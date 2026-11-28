@@ -1135,6 +1135,9 @@ class BrowserFindingRuleTests(SimpleTestCase):
         self.assertRegex(css, r'\.pj-queue__table \.pj-queue__dpjp-name \{[^}]*min-width: 11rem')
         self.assertRegex(css, r'\.pj-queue__table \.pj-sticky \{ min-width: 11rem')
 
+    def test_taller_neighbour_does_not_stretch_inputs(self):
+        self.assertRegex(self.css(), r'(?m)^\.pj-field \{[^}]*align-content: start')
+
     def test_escape_returns_focus_to_the_step_picker(self):
         script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(encoding='utf-8')
         self.assertIn("picker.querySelector('summary').focus()", script)

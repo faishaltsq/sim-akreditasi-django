@@ -115,7 +115,9 @@ fieldset.pj-multi { min-inline-size: 0; }
   min-width: 0;
   box-sizing: border-box;
 }
-.pj-field { display: grid; gap: .2rem; min-width: 0; }
+/* align-content: field pendek di baris grid tidak merenggangkan inputnya saat
+   tetangganya lebih tinggi (mis. memuat nilai turunan). */
+.pj-field { display: grid; gap: .2rem; min-width: 0; align-content: start; }
 .pj-field__label { font-weight: 600; font-size: .82rem; color: var(--ink-800); }
 .pj-field__hint { font-size: .75rem; color: var(--ink-500); }
 .pj-field input,
