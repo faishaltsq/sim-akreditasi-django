@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Dasbor Poli Rawat Jalan: ARIMA{% endblock %}
 {% block page_title %}Dasbor Poli Rawat Jalan{% endblock %}
 {% block page_subtitle %}Antrean poli spesialis hari ini{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="/static/css/poli.css">
+<link rel="stylesheet" href="{% static 'css/poli.css' %}">
 {% endblock %}
 
 {% block content %}

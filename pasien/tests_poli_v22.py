@@ -9,6 +9,7 @@ import sys
 from html.parser import HTMLParser
 
 from django.conf import settings
+from django.contrib.staticfiles.storage import StaticFilesStorage
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -799,3 +800,32 @@ class QueueCardParityTests(PoliV22Fixture):
         self.assertIn(self.visit.get_flag_khusus_display(),
                       self.card(self.page(), self.visit))
 
+
+# ── Review akhir I4: aset poli lewat {% static %} (cache immutable) ──────────
+
+class MarkedStaticStorage(StaticFilesStorage):
+    """URL bertanda: membedakan ``{% static %}`` dari path yang ditulis tangan."""
+
+    def url(self, name):
+        return f'/static/hashed/{name}'
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES={
+    **TEST_STORAGES,
+    'staticfiles': {'BACKEND': 'pasien.tests_poli_v22.MarkedStaticStorage'},
+})
+class PoliStaticUrlTests(PoliV22Fixture):
+    def test_every_poli_page_loads_assets_through_static_storage(self):
+        pages = ('/pasien/rajal/', f'/pasien/kunjungan/{self.visit.pk}/asesmen-poli/?step=6')
+        for url in pages:
+            with self.subTest(url=url):
+                body = self.client.get(url).content.decode()
+                self.assertIn('href="/static/hashed/css/poli.css"', body)
+                self.assertNotRegex(body, r'(?:href|src)="/static/(?:css|js|img)/poli')
+
+    def test_no_template_hardcodes_a_poli_asset(self):
+        hardcoded = []
+        for path in (settings.BASE_DIR / 'templates').rglob('*.html'):
+            if re.search(r'(?:href|src)=["\']/static/(?:css|js|img)/poli', path.read_text(encoding='utf-8')):
+                hardcoded.append(path.name)
+        self.assertEqual(hardcoded, [])
