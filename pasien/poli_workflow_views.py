@@ -22,7 +22,7 @@ from .services.igd_assessment_workflow import (
     RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation, get_visit, save_step,
 )
 from .services.poli_rbac import (
-    DPJP, FILL_ROLES, ROLE_LABELS, authorize_step, resolve_role,
+    DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
 from .workflow_schemas import RAJAL_JANTUNG_STEPS
 
@@ -55,7 +55,6 @@ def poli_workflow(request, pk):
     role = resolve_role(request.user, visit)
     spec = RAJAL_JANTUNG_STEPS[step]
     values = (workflow.draft_payload or {}).get(str(step), {}) if workflow else {}
-    from .services.poli_rbac import PERAWAT as _PERAWAT
     layer_mode = _layer_mode(request, role)
     can_fill = (
         role in FILL_ROLES[step]
@@ -109,13 +108,12 @@ def _layer_mode(request, role):
     DPJP dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan
     saat berpindah langkah.
     """
-    from .services.poli_rbac import PERAWAT as _PERAWAT
     raw = (request.GET.get('lapis') or '').upper()
     if raw in ('1', 'L1'):
         return 'L1'
     if raw in ('12', 'L12', '2'):
         return 'L12'
-    return 'L1' if role == _PERAWAT else 'L12'
+    return 'L1' if role == PERAWAT else 'L12'
 
 
 def _missing_step_numbers(visit, workflow):
@@ -368,10 +366,6 @@ def _delta_bb_text(delta):
         previous = previous[:-2]
     return f'{teks} kg dibanding {previous} kg'
 
-
-def _missing(visit, workflow):
-    from .services.igd_finalization import missing_sections
-    return missing_sections(visit, workflow)
 
 
 @login_required
