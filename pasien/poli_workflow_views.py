@@ -177,7 +177,16 @@ def _field_view(item, values):
         'choices': [{'value': code, 'label': labels.get(code, code)} for code in item.choices],
         'minimum': item.minimum, 'maximum': item.maximum,
         'value': value,
+        'layer': item.layer,
+        'legacy': item.legacy,
     }
+    if item.kind == 'select' and value and value in item.legacy_choices and value not in item.choices:
+        # Kode lama yang tersimpan tetap menjadi opsi terpilih dan TIDAK
+        # disabled: opsi disabled tidak terkirim, sehingga menyimpan ulang
+        # akan menghapus kodenya tanpa disadari.
+        view['choices'].append({'value': value, 'label': f'{labels.get(value, value)} (kode lama)'})
+    # Field warisan hanya tampil bila draf sudah memuat nilainya.
+    view['hidden'] = bool(item.legacy and value in ('', None, [], {}))
     if item.kind == 'multiselect':
         selected = value if isinstance(value, list) else []
         view['selected'] = selected

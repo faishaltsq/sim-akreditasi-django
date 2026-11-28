@@ -175,7 +175,7 @@ class SchemaRegistryTest(PoliFixture):
             save_step(self.visit.pk, self.nurse, 1, {'penjamin': 'GRATIS'}, 0,
                       service_line='RAJAL_JANTUNG')
         self.assertEqual(ctx.exception.errors['penjamin'],
-                         ['Pilihan harus salah satu dari: UMUM, BPJS, ASURANSI.'])
+                         ['Pilihan harus salah satu dari: UMUM, BPJS, ASURANSI, PERUSAHAAN.'])
 
     def test_rajal_rejects_numeric_value_outside_declared_range(self):
         with self.assertRaises(WorkflowValidation) as ctx:

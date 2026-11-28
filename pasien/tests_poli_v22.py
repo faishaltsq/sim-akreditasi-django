@@ -134,3 +134,140 @@ class LegacyActionReplacementTests(PoliV22Fixture):
         resp = self.client.get(self.URL)
         self.assertContains(resp, f'modalSoap{self.visit.pk}')
         self.assertNotContains(resp, 'asesmen-poli/')
+
+
+# ── Task 3: penyelarasan field v2.2 ──────────────────────────────────────────
+
+def _jantung_field(step, name):
+    from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+    return next(item for item in RAJAL_JANTUNG_STEPS[step].fields if item.name == name)
+
+
+def _labels(name, codes):
+    from pasien.workflow_schemas import STEP_LABELS
+    return [STEP_LABELS[name][code] for code in codes]
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class V22FieldAlignmentTests(PoliV22Fixture):
+    def save(self, step, fields, version=0, visit=None):
+        from pasien.services.igd_assessment_workflow import save_step
+        return save_step((visit or self.visit).pk, self.nurse, step, fields, version,
+                         service_line='RAJAL_JANTUNG')
+
+    def get_step(self, step, visit=None):
+        pk = (visit or self.visit).pk
+        return self.client.get(f'/pasien/kunjungan/{pk}/asesmen-poli/?step={step}')
+
+    def test_jenis_kunjungan_options_v22(self):
+        field = _jantung_field(1, 'jenis_kunjungan_klinis')
+        self.assertEqual(field.choices, ('BARU', 'KONTROL_RUTIN', 'KONSUL_ANTAR_POLI', 'PASCA_RANAP'))
+        self.assertEqual(_labels('jenis_kunjungan_klinis', field.choices), [
+            'Kunjungan Baru', 'Kontrol Rutin', 'Konsultasi Antar-Poli',
+            'Kunjungan Pasca-Rawat Inap (Kontrol Post-Op/Cath Lab)'])
+
+    def test_legacy_code_still_valid(self):
+        field = _jantung_field(1, 'jenis_kunjungan_klinis')
+        self.assertEqual(field.clean('LAMA'), ('LAMA', None))
+        self.assertEqual(field.clean('KONTROL'), ('KONTROL', None))
+        self.assertIsNone(field.clean('NGAWUR')[0])
+        self.save(1, {'jenis_kunjungan_klinis': 'LAMA'})
+        resp = self.get_step(1)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        # Opsi kode lama tetap terpilih dan TIDAK disabled (disabled tidak terkirim).
+        self.assertRegex(html, r'<option value="LAMA"[^>]*\bselected\b[^>]*>[^<]*\(kode lama\)')
+        self.assertNotRegex(html, r'<option value="LAMA"[^>]*\bdisabled\b')
+        # Draf tanpa nilai itu tidak pernah menawarkan kode lama.
+        fresh = self.get_step(1, self.make_visit('QA-V22-FRESH'))
+        self.assertNotContains(fresh, 'value="LAMA"')
+        self.assertNotContains(fresh, '(kode lama)')
+        # Menyimpan ulang langkah yang sama tetap lolos validasi.
+        version = self.workflow_for(self.visit).version
+        again = self.save(1, {'jenis_kunjungan_klinis': 'LAMA', 'asal_rujukan': 'FKTP'}, version)
+        self.assertEqual(again.draft_payload['1']['jenis_kunjungan_klinis'], 'LAMA')
+
+    def test_penjamin_perusahaan(self):
+        from decimal import Decimal
+        from klinis.models import KasusTersering, KasusTindakan, KelompokLayanan, MasterIcd10, MasterIcd9
+        from klinis.services.tarif import resolve
+        from pasien.workflow_schemas import PENJAMIN_CHOICES
+        self.assertIn(('PERUSAHAAN', 'Perusahaan / Kerja Sama'), KunjunganPasien.TIPE_PENJAMIN)
+        self.assertIn('PERUSAHAAN', PENJAMIN_CHOICES)
+        group, _ = KelompokLayanan.objects.get_or_create(kode='RAJAL', defaults={'nama': 'Rawat Jalan'})
+        icd10 = MasterIcd10.objects.create(kode='Z.V22', nama='Sintetis')
+        case = KasusTersering.objects.create(kelompok=group, icd10=icd10, urutan=902)
+        icd9 = MasterIcd9.objects.create(kode='V22.01', nama='Tindakan sintetis')
+        KasusTindakan.objects.create(kasus=case, icd9=icd9, tarif_umum='20000', tarif_bpjs='9000')
+        visit = self.make_visit('QA-V22-PERUSAHAAN')
+        visit.penjamin = 'PERUSAHAAN'
+        visit.save(update_fields=['penjamin'])
+        self.assertEqual(resolve(visit, 'V22.01'), Decimal('20000'))
+
+    def test_cara_datang_is_mobilitas(self):
+        field = _jantung_field(2, 'mobilitas_datang')
+        self.assertEqual(field.label, 'Cara datang')
+        self.assertEqual(_labels('mobilitas_datang', field.choices),
+                         ['Jalan Kaki Mandiri', 'Kursi Roda', 'Brankar / Dibantu Petugas'])
+        legacy = _jantung_field(2, 'cara_datang')
+        self.assertTrue(legacy.legacy)
+        self.assertNotEqual(legacy.label, 'Cara datang')
+        self.assertNotIn('name="cara_datang"', self.get_step(2).content.decode())
+        self.save(2, {'cara_datang': 'AMBULANS'})
+        html = self.get_step(2).content.decode()
+        self.assertRegex(html, r'<option value="AMBULANS"[^>]*\bselected\b[^>]*>[^<]*\(kode lama\)')
+
+    def test_step5_kategori_fields(self):
+        jatuh = _jantung_field(5, 'risiko_jatuh_kategori')
+        self.assertEqual(jatuh.choices, ('RENDAH', 'SEDANG', 'TINGGI'))
+        self.assertEqual(_labels('risiko_jatuh_kategori', jatuh.choices),
+                         ['Tidak Berisiko (Rendah)', 'Risiko Sedang', 'Risiko Tinggi'])
+        gizi = _jantung_field(5, 'skrining_gizi_kategori')
+        self.assertEqual(gizi.choices, ('TIDAK_BERISIKO', 'BERISIKO'))
+        self.assertEqual(_labels('skrining_gizi_kategori', gizi.choices),
+                         ['Tidak Berisiko Malnutrisi', 'Berisiko Malnutrisi'])
+        for name in ('skrining_gizi_mst', 'skrining_jatuh_skor'):
+            self.assertEqual(_jantung_field(5, name).kind, 'number')
+        workflow = self.save(5, {'risiko_jatuh_kategori': 'TINGGI',
+                                 'skrining_gizi_kategori': 'BERISIKO'})
+        self.assertEqual(workflow.draft_payload['5']['risiko_jatuh_kategori'], 'TINGGI')
+
+    def test_step6_keadaan_umum_select(self):
+        field = _jantung_field(6, 'keadaan_umum_kardio')
+        self.assertEqual(field.kind, 'select')
+        self.assertEqual(len(field.choices), 4)
+        self.assertEqual(_labels('keadaan_umum_kardio', field.choices), [
+            'Compos Mentis: Tampak Baik', 'Compos Mentis: Tampak Sakit Ringan',
+            'Tampak Sakit Sedang', 'Tampak Sakit Berat'])
+        gcs = _jantung_field(6, 'gcs_total')
+        self.assertEqual((gcs.kind, gcs.minimum, gcs.maximum), ('number', 3, 15))
+        self.assertTrue(_jantung_field(6, 'keadaan_umum').legacy)
+        self.save(6, {'keadaan_umum': 'Compos mentis'})
+        self.assertEqual(self.get_step(6).status_code, 200)
+
+    def test_no_ascii_comparators_in_labels(self):
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS, STEP_LABELS
+        banned = ('<=', '>=', '->', '—')
+
+        def walk(item):
+            yield item.label
+            for child in item.children:
+                yield from walk(child)
+
+        texts = [text for mapping in STEP_LABELS.values() for text in mapping.values()]
+        texts += [text for spec in RAJAL_JANTUNG_STEPS.values()
+                  for item in spec.fields for text in walk(item)]
+        for text in texts:
+            for token in banned:
+                self.assertNotIn(token, text, text)
+        self.assertIn('≥', STEP_LABELS['jvp']['MENINGKAT'])
+
+    def test_layer_metadata(self):
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+        for number, spec in RAJAL_JANTUNG_STEPS.items():
+            for item in spec.fields:
+                self.assertIn(item.layer, (1, 2), f'{number}.{item.name}')
+        for step, name in ((1, 'asal_rujukan'), (2, 'onset_gejala'), (3, 'riwayat_jantung'),
+                           (4, 'berat_badan'), (6, 'fisik_kardio')):
+            self.assertEqual(_jantung_field(step, name).layer, 2, name)
+        self.assertEqual(_jantung_field(4, 'ttv_sistole').layer, 1)

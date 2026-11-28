@@ -449,6 +449,7 @@ class KunjunganPasien(models.Model):
         ('UMUM',    'Umum / Tunai'),
         ('BPJS',    'BPJS Kesehatan'),
         ('ASURANSI','Asuransi Swasta'),
+        ('PERUSAHAAN','Perusahaan / Kerja Sama'),
     ]
     STATUS_KUNJUNGAN = [
         ('DAFTAR',    'Terdaftar'),

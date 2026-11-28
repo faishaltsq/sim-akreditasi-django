@@ -50,9 +50,60 @@ IGD_STEPS = {
 
 RAJAL_JANTUNG_SCHEMA_KEY = 'RAJAL_JANTUNG_V1'
 
-PENJAMIN_CHOICES = ('UMUM', 'BPJS', 'ASURANSI')
-JENIS_KUNJUNGAN_KLINIS_CHOICES = ('BARU', 'LAMA', 'KONTROL')
+#: S1-L1-07: penjamin / cara bayar. PERUSAHAAN memakai tarif master RS
+#: (non-BPJS), sama seperti UMUM dan ASURANSI.
+PENJAMIN_CHOICES = ('UMUM', 'BPJS', 'ASURANSI', 'PERUSAHAAN')
+PENJAMIN_LABELS = {
+    'UMUM': 'Umum / Tunai',
+    'BPJS': 'BPJS Kesehatan / JKN',
+    'ASURANSI': 'Asuransi Swasta',
+    'PERUSAHAAN': 'Perusahaan / Kerja Sama',
+}
+
+#: S1-L1-05: jenis kunjungan v2.2. ``LAMA`` dan ``KONTROL`` adalah kode v1
+#: yang masih lolos validasi supaya draf lama tetap bisa dibuka dan disimpan.
+JENIS_KUNJUNGAN_KLINIS_CHOICES = ('BARU', 'KONTROL_RUTIN', 'KONSUL_ANTAR_POLI', 'PASCA_RANAP')
+JENIS_KUNJUNGAN_KLINIS_LEGACY = ('LAMA', 'KONTROL')
+JENIS_KUNJUNGAN_KLINIS_LABELS = {
+    'BARU': 'Kunjungan Baru',
+    'KONTROL_RUTIN': 'Kontrol Rutin',
+    'KONSUL_ANTAR_POLI': 'Konsultasi Antar-Poli',
+    'PASCA_RANAP': 'Kunjungan Pasca-Rawat Inap (Kontrol Post-Op/Cath Lab)',
+    'LAMA': 'Kunjungan Lama',
+    'KONTROL': 'Kontrol',
+}
+
+#: v1 ``cara_datang`` digantikan ``mobilitas_datang`` (S2-L1-01); kode lama
+#: hanya dirender bila draf sudah memuatnya.
 CARA_DATANG_CHOICES = ('SENDIRI', 'AMBULANS', 'RUJUKAN')
+CARA_DATANG_LABELS = {
+    'SENDIRI': 'Datang Sendiri',
+    'AMBULANS': 'Ambulans',
+    'RUJUKAN': 'Rujukan',
+}
+
+#: S5-L1-01 dan S5-L1-03: kategori menggantikan skor angka sebagai isian utama.
+RISIKO_JATUH_KATEGORI_CHOICES = ('RENDAH', 'SEDANG', 'TINGGI')
+RISIKO_JATUH_KATEGORI_LABELS = {
+    'RENDAH': 'Tidak Berisiko (Rendah)',
+    'SEDANG': 'Risiko Sedang',
+    'TINGGI': 'Risiko Tinggi',
+}
+SKRINING_GIZI_KATEGORI_CHOICES = ('TIDAK_BERISIKO', 'BERISIKO')
+SKRINING_GIZI_KATEGORI_LABELS = {
+    'TIDAK_BERISIKO': 'Tidak Berisiko Malnutrisi',
+    'BERISIKO': 'Berisiko Malnutrisi',
+}
+
+#: S6-L1-01: keadaan umum & kesadaran. Pemisah em dash pada matriks diganti
+#: titik dua (aturan UI: tanpa em dash).
+KEADAAN_UMUM_KARDIO_CHOICES = ('CM_BAIK', 'CM_SAKIT_RINGAN', 'SAKIT_SEDANG', 'SAKIT_BERAT')
+KEADAAN_UMUM_KARDIO_LABELS = {
+    'CM_BAIK': 'Compos Mentis: Tampak Baik',
+    'CM_SAKIT_RINGAN': 'Compos Mentis: Tampak Sakit Ringan',
+    'SAKIT_SEDANG': 'Tampak Sakit Sedang',
+    'SAKIT_BERAT': 'Tampak Sakit Berat',
+}
 
 # ── Langkah 10 (F7): evaluasi akhir, disposisi 4 cabang, mutu unit ───────────
 # Matriks S10-L1-02/03/05, S10-L2-01 — opsi dikutip verbatim. Kode pendek
@@ -80,9 +131,9 @@ KONDISI_AKHIR_TO_KONDISI_PULANG = {
 
 RESPONS_TERAPI_CHOICES = ('BAIK', 'CUKUP_BAIK', 'KURANG_OPTIMAL')
 RESPONS_TERAPI_LABELS = {
-    'BAIK': 'Baik — Keluhan Berkurang & Hemodinamik Stabil',
-    'CUKUP_BAIK': 'Cukup Baik — Perlu Evaluasi Lanjutan',
-    'KURANG_OPTIMAL': 'Kurang Optimal — Perlu Eskalasi Terapi',
+    'BAIK': 'Baik: Keluhan Berkurang & Hemodinamik Stabil',
+    'CUKUP_BAIK': 'Cukup Baik: Perlu Evaluasi Lanjutan',
+    'KURANG_OPTIMAL': 'Kurang Optimal: Perlu Eskalasi Terapi',
 }
 
 #: S10-L1-05. Label "Admisi Rawat Inap" mengikuti AMBIGU-12 (satu label di
@@ -370,7 +421,7 @@ MURMUR_LOKASI_LAINNYA = 'LAINNYA'
 JVP_CHOICES = ('TIDAK_MENINGKAT', 'MENINGKAT')
 JVP_LABELS = {
     'TIDAK_MENINGKAT': 'Tidak Meningkat (5 + 0 s.d. 2 cmH2O)',
-    'MENINGKAT': 'Meningkat (5 + >= 3 cmH2O)',
+    'MENINGKAT': 'Meningkat (5 + ≥ 3 cmH2O)',
 }
 
 #: S6-L2-02 — edema ekstremitas bawah / sakral.
@@ -385,7 +436,7 @@ EDEMA_LABELS = {
 PERFUSI_PERIFER_CHOICES = ('AKRAL_HANGAT_CRT_NORMAL', 'AKRAL_DINGIN_CRT_MEMANJANG')
 PERFUSI_PERIFER_LABELS = {
     'AKRAL_HANGAT_CRT_NORMAL': 'Akral Hangat, CRT < 2 detik, Pulsasi Kuat',
-    'AKRAL_DINGIN_CRT_MEMANJANG': 'Akral Dingin / CRT >= 3 detik / Pulsasi Melemah',
+    'AKRAL_DINGIN_CRT_MEMANJANG': 'Akral Dingin / CRT ≥ 3 detik / Pulsasi Melemah',
 }
 
 # ── Langkah 8 & 9 (F5, matriks S8-L1-01..05, S8-L2-01..03, S9-L1-19) ────────
@@ -399,8 +450,8 @@ PERFUSI_PERIFER_LABELS = {
 #: diterima lalu diabaikan.
 INPUT_MODE_CHOICES = ('MANUAL', 'MASTER', 'AI')
 INPUT_MODE_LABELS = {
-    'MANUAL': 'Manual — pengisian langsung DPJP/PPA',
-    'MASTER': 'Master — katalog ICD-10 / formularium / paket edukasi',
+    'MANUAL': 'Manual: pengisian langsung DPJP/PPA',
+    'MASTER': 'Master: katalog ICD-10 / formularium / paket edukasi',
     'AI': 'Bantuan AI (Clinical Decision Support)',
 }
 #: Mode yang belum punya penyedia pada rilis ini (F9).
@@ -532,6 +583,12 @@ GDMT_PENYESUAIAN_LABELS = {
 #: Pemetaan kode → label untuk seluruh langkah; dipakai template dan API draft
 #: supaya nilai mentah tidak pernah tampil sebagai kode di layar.
 STEP_LABELS = {
+    'penjamin': PENJAMIN_LABELS,
+    'jenis_kunjungan_klinis': JENIS_KUNJUNGAN_KLINIS_LABELS,
+    'cara_datang': CARA_DATANG_LABELS,
+    'risiko_jatuh_kategori': RISIKO_JATUH_KATEGORI_LABELS,
+    'skrining_gizi_kategori': SKRINING_GIZI_KATEGORI_LABELS,
+    'keadaan_umum_kardio': KEADAAN_UMUM_KARDIO_LABELS,
     'asal_rujukan': ASAL_RUJUKAN_LABELS,
     'status_rujukan': STATUS_RUJUKAN_LABELS,
     'mobilitas_datang': MOBILITAS_DATANG_LABELS,
@@ -608,6 +665,18 @@ class StepField:
     children: tuple = ()
     #: Hanya untuk ``kind='group'``: field kondisional antar sub-field.
     conditional: tuple = ()
+    #: Lapis matriks v2.2: 1 = Lapis 1 (isian cepat), 2 = Lapis 2 (asesmen mendalam).
+    layer: int = 1
+    #: Field warisan: diterima ``clean`` dan tidak pernah ditawarkan kosong;
+    #: hanya dirender bila draf sudah memuat nilainya.
+    legacy: bool = False
+    #: Kode yang lolos ``clean`` tetapi tidak muncul sebagai ``<option>`` baru.
+    #: Nilai tersimpan dirender sebagai "<label> (kode lama)".
+    legacy_choices: tuple = ()
+
+    @property
+    def accepted_choices(self):
+        return tuple(self.choices) + tuple(self.legacy_choices)
 
     def clean(self, value):
         """Return ``(cleaned, error)``; ``error`` is a message or ``None``."""
@@ -620,7 +689,7 @@ class StepField:
                 return None, f'Maksimal {self.max_length} karakter.'
             return value.strip(), None
         if self.kind == 'select':
-            if value not in self.choices:
+            if value not in self.accepted_choices:
                 return None, f'Pilihan harus salah satu dari: {", ".join(self.choices)}.'
             return value, None
         if self.kind == 'multiselect':
@@ -710,8 +779,8 @@ class StepSpec:
         return cleaned, errors
 
 
-def _vital(name, minimum, maximum, label):
-    return StepField(name, 'number', label=label, minimum=minimum, maximum=maximum)
+def _vital(name, minimum, maximum, label, layer=1):
+    return StepField(name, 'number', label=label, minimum=minimum, maximum=maximum, layer=layer)
 
 def validate_disposisi_rajal(values):
     """Aturan percabangan S10-L1-05; fungsi murni tanpa akses basis data.
@@ -746,37 +815,39 @@ def validate_disposisi_rajal(values):
 RAJAL_JANTUNG_STEPS = {
     1: StepSpec(1, 'Registrasi & Penjamin', (
         StepField('penjamin', 'select', label='Penjamin', choices=PENJAMIN_CHOICES),
-        StepField('jenis_kunjungan_klinis', 'select', label='Jenis kunjungan klinis', choices=JENIS_KUNJUNGAN_KLINIS_CHOICES),
-        StepField('asal_rujukan', 'select', label='Asal rujukan', choices=ASAL_RUJUKAN_CHOICES),
-        StepField('status_rujukan', 'select', label='Status rujukan / SEP', choices=STATUS_RUJUKAN_CHOICES),
+        StepField('jenis_kunjungan_klinis', 'select', label='Jenis kunjungan klinis',
+                  choices=JENIS_KUNJUNGAN_KLINIS_CHOICES, legacy_choices=JENIS_KUNJUNGAN_KLINIS_LEGACY),
+        StepField('asal_rujukan', 'select', label='Asal rujukan', choices=ASAL_RUJUKAN_CHOICES, layer=2),
+        StepField('status_rujukan', 'select', label='Status rujukan / SEP', choices=STATUS_RUJUKAN_CHOICES, layer=2),
     )),
     2: StepSpec(2, 'Triase & Cara Datang', (
         StepField('keluhan_utama', 'text', label='Keluhan utama'),
-        StepField('cara_datang', 'select', label='Cara datang', choices=CARA_DATANG_CHOICES),
-        StepField('mobilitas_datang', 'select', label='Mobilitas datang', choices=MOBILITAS_DATANG_CHOICES),
+        StepField('cara_datang', 'select', label='Cara datang (kode v1)', choices=(), legacy=True,
+                  legacy_choices=CARA_DATANG_CHOICES),
+        StepField('mobilitas_datang', 'select', label='Cara datang', choices=MOBILITAS_DATANG_CHOICES),
         StepField('red_flag_kardio', 'select', label='Red flag kardiovaskular', choices=RED_FLAG_CHOICES),
         StepField('alur_awal', 'select', label='Keputusan alur awal', choices=ALUR_AWAL_CHOICES),
         # S2-L2-01/S2-L2-02 — matriks menempatkan keduanya di Langkah 2 Lapis 2.
-        StepField('onset_gejala', 'select', label='Waktu onset gejala utama', choices=ONSET_GEJALA_CHOICES),
-        StepField('pemicu_gejala', 'select', label='Pemicu gejala', choices=PEMICU_GEJALA_CHOICES),
+        StepField('onset_gejala', 'select', label='Waktu onset gejala utama', choices=ONSET_GEJALA_CHOICES, layer=2),
+        StepField('pemicu_gejala', 'select', label='Pemicu gejala', choices=PEMICU_GEJALA_CHOICES, layer=2),
     )),
     3: StepSpec(3, 'Anamnesis & Riwayat', (
         StepField('anamnesis_rps', 'text', label='Riwayat penyakit sekarang'),
         StepField('keluhan_utama_kardio', 'select', label='Keluhan utama kardiovaskular', choices=KELUHAN_UTAMA_CHOICES),
         StepField('nyeri_karakteristik_kardio', 'select', label='Karakteristik nyeri dada', choices=NYERI_KARAKTERISTIK_CHOICES),
         StepField('nyeri_penjalaran', 'select', label='Penjalaran nyeri', choices=NYERI_PENJALARAN_CHOICES),
-        StepField('riwayat_jantung', 'multiselect', label='Riwayat penyakit jantung sebelumnya', choices=RIWAYAT_JANTUNG_CHOICES),
-        StepField('faktor_risiko_kardio', 'multiselect', label='Faktor risiko kardiovaskular', choices=FAKTOR_RISIKO_CHOICES),
-        StepField('status_merokok', 'select', label='Status merokok', choices=STATUS_MEROKOK_CHOICES),
+        StepField('riwayat_jantung', 'multiselect', label='Riwayat penyakit jantung sebelumnya', choices=RIWAYAT_JANTUNG_CHOICES, layer=2),
+        StepField('faktor_risiko_kardio', 'multiselect', label='Faktor risiko kardiovaskular', choices=FAKTOR_RISIKO_CHOICES, layer=2),
+        StepField('status_merokok', 'select', label='Status merokok', choices=STATUS_MEROKOK_CHOICES, layer=2),
         # Batas angka tidak ada pada matriks (S3-L2-03 hanya menyebut "estimasi
         # batang/hari dan lama merokok"), jadi tidak ada minimum/maksimum yang
         # dikarang di sini.
-        StepField('batang_per_hari', 'number', label='Estimasi batang/hari'),
-        StepField('tahun_merokok', 'number', label='Lama merokok (tahun)'),
-        StepField('status_kehamilan_menyusui', 'select', label='Status kehamilan & menyusui', choices=STATUS_KEHAMILAN_CHOICES),
-        StepField('kepatuhan_obat', 'select', label='Riwayat obat rutin kardiovaskular (kepatuhan)', choices=KEPATUHAN_OBAT_CHOICES),
-        StepField('obat_rutin', 'multiselect', label='Kelompok obat rutin', choices=OBAT_RUTIN_CHOICES),
-        StepField('obat_rutin_terakhir', 'text', label='Waktu konsumsi dosis terakhir', max_length=200),
+        StepField('batang_per_hari', 'number', label='Estimasi batang/hari', layer=2),
+        StepField('tahun_merokok', 'number', label='Lama merokok (tahun)', layer=2),
+        StepField('status_kehamilan_menyusui', 'select', label='Status kehamilan & menyusui', choices=STATUS_KEHAMILAN_CHOICES, layer=2),
+        StepField('kepatuhan_obat', 'select', label='Riwayat obat rutin kardiovaskular (kepatuhan)', choices=KEPATUHAN_OBAT_CHOICES, layer=2),
+        StepField('obat_rutin', 'multiselect', label='Kelompok obat rutin', choices=OBAT_RUTIN_CHOICES, layer=2),
+        StepField('obat_rutin_terakhir', 'text', label='Waktu konsumsi dosis terakhir', max_length=200, layer=2),
     )),
     4: StepSpec(4, 'Tanda-Tanda Vital', (
         _vital('ttv_sistole', 0, 350, 'Sistole'),
@@ -785,23 +856,32 @@ RAJAL_JANTUNG_STEPS = {
         _vital('ttv_rr', 0, 150, 'Laju napas'),
         _vital('ttv_suhu', 20, 45, 'Suhu'),
         _vital('ttv_spo2', 0, 100, 'SpO2'),
-        _vital('ttv_skala_nyeri', 0, 10, 'Skala nyeri'),
+        _vital('ttv_skala_nyeri', 0, 10, 'Skala nyeri', layer=2),
         StepField('irama_nadi', 'select', label='Irama nadi', choices=IRAMA_NADI_CHOICES),
-        _vital('berat_badan', 1, 400, 'Berat badan (kg)'),
-        _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)'),
+        _vital('berat_badan', 1, 400, 'Berat badan (kg)', layer=2),
+        _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)', layer=2),
     )),
     5: StepSpec(5, 'Skrining Gizi & Jatuh', (
-        _vital('skrining_gizi_mst', 0, 5, 'Skor MST'),
-        _vital('skrining_jatuh_skor', 0, 125, 'Skor Morse'),
+        StepField('risiko_jatuh_kategori', 'select', label='Skrining risiko jatuh',
+                  choices=RISIKO_JATUH_KATEGORI_CHOICES),
+        StepField('skrining_gizi_kategori', 'select', label='Skrining gizi awal (MST)',
+                  choices=SKRINING_GIZI_KATEGORI_CHOICES),
+        # Skor angka v1 tetap opsional; matriks tidak menetapkan skornya (AMBIGU-08).
+        _vital('skrining_gizi_mst', 0, 5, 'Skor MST (opsional)'),
+        _vital('skrining_jatuh_skor', 0, 125, 'Skor Morse (opsional)'),
         StepField('status_fungsional', 'select', label='Status fungsional', choices=STATUS_FUNGSIONAL_CHOICES),
-        StepField('dukungan_sosial', 'select', label='Dukungan sosial & keluarga', choices=DUKUNGAN_SOSIAL_CHOICES),
+        StepField('dukungan_sosial', 'select', label='Dukungan sosial & keluarga', choices=DUKUNGAN_SOSIAL_CHOICES, layer=2),
         # S5-L2-01, S5-L2-03 — aspek psikologis & spiritual (F3.7).
-        StepField('kondisi_psikologis', 'select', label='Kondisi psikologis / kecemasan', choices=KONDISI_PSIKOLOGIS_CHOICES),
-        StepField('kebutuhan_spiritual', 'select', label='Kebutuhan spiritual / nilai budaya khusus', choices=KEBUTUHAN_SPIRITUAL_CHOICES),
-        StepField('keterangan_spiritual', 'text', label='Keterangan pendampingan rohani/budaya', max_length=500),
+        StepField('kondisi_psikologis', 'select', label='Kondisi psikologis / kecemasan', choices=KONDISI_PSIKOLOGIS_CHOICES, layer=2),
+        StepField('kebutuhan_spiritual', 'select', label='Kebutuhan spiritual / nilai budaya khusus', choices=KEBUTUHAN_SPIRITUAL_CHOICES, layer=2),
+        StepField('keterangan_spiritual', 'text', label='Keterangan pendampingan rohani/budaya', max_length=500, layer=2),
     )),
     6: StepSpec(6, 'Pemeriksaan Fisik', (
-        StepField('keadaan_umum', 'text', label='Keadaan umum'),
+        StepField('keadaan_umum_kardio', 'select', label='Keadaan umum & kesadaran',
+                  choices=KEADAAN_UMUM_KARDIO_CHOICES),
+        # S6-L1-01: skor GCS "bila diperlukan"; batas 3-15 adalah skala GCS baku.
+        StepField('gcs_total', 'number', label='Skor GCS', minimum=3, maximum=15),
+        StepField('keadaan_umum', 'text', label='Keadaan umum (teks v1)', legacy=True),
         StepField('fisik_lokalis', 'text', label='Pemeriksaan fisik lokalis'),
         StepField('iktus_kordis', 'select', label='Iktus kordis', choices=IKTUS_KORDIS_CHOICES),
         StepField('bunyi_jantung', 'select', label='Bunyi jantung & bunyi tambahan', choices=BUNYI_JANTUNG_CHOICES),
@@ -820,7 +900,7 @@ RAJAL_JANTUNG_STEPS = {
         ), conditional=(
             ConditionalField('murmur_lokasi_lainnya', 'murmur_lokasi', MURMUR_LOKASI_LAINNYA,
                              label='Keterangan lokasi lain'),
-        )),
+        ), layer=2),
         # F3.6: penanda anatomi memakai validasi yang sama dengan jalur IGD
         # (maks 100, koordinat 0–1), disimpan di payload — bukan kolom baru.
         StepField('penanda_anatomi', 'markers', label='Penanda anatomi'),
@@ -841,16 +921,16 @@ RAJAL_JANTUNG_STEPS = {
         StepField('rencana_tindak_lanjut', 'select', label='Rencana tindak lanjut utama',
                   choices=RENCANA_TINDAK_LANJUT_CHOICES),
         StepField('terapi_status', 'select', label='Status terapi farmakologis / e-resep',
-                  choices=TERAPI_STATUS_CHOICES),
+                  choices=TERAPI_STATUS_CHOICES, layer=2),
         StepField('edukasi', 'multiselect', label='Edukasi pasien & keluarga',
-                  choices=EDUKASI_KARDIO_CHOICES),
+                  choices=EDUKASI_KARDIO_CHOICES, layer=2),
         # S8-L2-02 menuntut bukti bertanda tangan pasien/keluarga; nama
         # penerima edukasi karena itu ikut tercatat, bukan dikarang dari data
         # pasien saat PDF dibuat.
         StepField('edukasi_penerima', 'text', label='Nama pasien/keluarga penerima edukasi',
-                  max_length=150),
+                  max_length=150, layer=2),
         StepField('jadwal_kontrol', 'select', label='Jadwal kontrol berikutnya',
-                  choices=JADWAL_KONTROL_CHOICES),
+                  choices=JADWAL_KONTROL_CHOICES, layer=2),
         StepField('rencana_terapi', 'text', label='Rencana terapi'),
     )),
     9: StepSpec(9, 'Pelaksanaan Asuhan — CPPT & Billing', (
@@ -885,7 +965,7 @@ RAJAL_JANTUNG_STEPS = {
         # S10-L2-01 — catatan insiden/risiko mutu unit.
         StepField('insiden_keselamatan', 'select',
                   label='Catatan insiden keselamatan / risiko mutu unit',
-                  choices=INSIDEN_RAJAL_CHOICES),
+                  choices=INSIDEN_RAJAL_CHOICES, layer=2),
     )),
 }
 

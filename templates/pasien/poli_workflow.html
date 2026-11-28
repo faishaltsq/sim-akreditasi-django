@@ -106,6 +106,7 @@
     <form id="poli-step-form" method="post" action="{{ request.path }}">
       {% csrf_token %}
       {% for item in fields %}
+      {% if not item.hidden %}
       <div class="poli-field">
         <label for="poli-field-{{ item.name }}">{{ item.label }}</label>
         {% if item.name == 'input_mode' %}
@@ -158,6 +159,7 @@
         <textarea id="poli-field-{{ item.name }}" name="{{ item.name }}"{% if readonly %} disabled{% endif %}>{{ item.value }}</textarea>
         {% endif %}
       </div>
+      {% endif %}
       {% empty %}
       <p>Langkah ini tidak memiliki isian langsung.</p>
       {% endfor %}
