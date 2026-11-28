@@ -267,7 +267,10 @@ fieldset.pj-layer2 > legend {
   .pj-main { grid-column: 2; }
   .pj-panel { grid-column: 3; }
   .pj-steps-strip { display: none; }
-  .pj-steps { grid-auto-flow: row; }
+  /* Ukuran kolom strip (max-content) harus direset, bila tidak teks langkah
+     melebar keluar rail dan menimpa formulir. */
+  .pj-steps { grid-auto-flow: row; grid-auto-columns: minmax(0, 1fr); }
+  .pj-steps li { min-width: 0; }
   .pj-steps__link { white-space: normal; }
 }
 @media (max-width: 767px) {
@@ -276,11 +279,6 @@ fieldset.pj-layer2 > legend {
   .pj-steps-rail,
   .pj-steps-strip { display: none; }
   .pj-step-picker { display: block; }
-  .pj-field input,
-  .pj-field select,
-  .pj-field textarea { min-height: 44px; font-size: 1rem; }
-  .pj-field textarea { min-height: 6rem; }
-  .pj-toggle button { min-height: 40px; }
   .pj-panel dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
   .pj-panel dt { margin-top: .4rem; }
   .pj-actions {
@@ -290,7 +288,6 @@ fieldset.pj-layer2 > legend {
     background: var(--canvas);
     border-top: 1px solid var(--line);
   }
-  .pj-actions .btn { min-height: 44px; }
 }
 
 
@@ -402,6 +399,46 @@ fieldset.pj-layer2 > legend {
   cursor: pointer;
 }
 .pj-anatomy__raw textarea { width: 100%; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .75rem; }
+
+/* ── Target sentuh >= 44px di bawah 992px (ponsel dan tablet) ───────────── */
+@media (max-width: 991px) {
+  .pj-field input,
+  .pj-field select,
+  .pj-field textarea { min-height: 44px; font-size: 1rem; }
+  .pj-field textarea { min-height: 6rem; }
+  .pj-check,
+  .poli-check,
+  .pj-toggle button,
+  .pj-steps__link,
+  .pj-step-picker > summary,
+  .pj-pill,
+  .pj-anatomy__tabs [role="tab"],
+  .pj-anatomy__tools button,
+  .pj-anatomy__list button,
+  .pj-anatomy__form button,
+  .pj-anatomy__form select,
+  .pj-anatomy__form input,
+  .pj-anatomy__raw > summary,
+  .pj-panel__links .pj-chip,
+  .poli-toolbar__btn { min-height: 44px; }
+  .pj-steps__link { align-items: center; }
+  .pj-anatomy__tabs [role="tab"],
+  .pj-anatomy__tools button,
+  .pj-anatomy__list button,
+  .pj-panel__links .pj-chip { min-width: 44px; }
+  .pj-anatomy__pin { width: 44px; height: 44px; }
+  .content-area .btn,
+  .content-area .form-select,
+  .content-area .form-control,
+  .content-area .dropdown-item { min-height: 44px; }
+  .content-area .btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+  .content-area .dropdown-item { display: flex; align-items: center; }
+  .content-area .btn-close { width: 44px; height: 44px; padding: 0; }
+  .content-area .form-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+  .content-area .form-check-label { display: flex; align-items: center; min-height: 44px; flex: 1; }
+  .pj-queue__card h3 a,
+  .pj-queue__table .pj-sticky a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 
 /* Header aplikasi pada halaman modul: judul + pencarian + pil pengguna tidak
    muat dalam satu baris di 768-1199px, sehingga bilahnya membungkus alih-alih
