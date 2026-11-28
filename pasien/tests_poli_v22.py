@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 
 from django.conf import settings
 from django.contrib.staticfiles.storage import StaticFilesStorage
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -891,3 +891,67 @@ class PoliStaticUrlTests(PoliV22Fixture):
             if re.search(r'(?:href|src)=["\']/static/(?:css|js|img)/poli', path.read_text(encoding='utf-8')):
                 hardcoded.append(path.name)
         self.assertEqual(hardcoded, [])
+
+
+# ── Review akhir I1: mode Lapis ──────────────────────────────────────────────
+
+class _StepPageMixin:
+    """Simpan dan buka satu langkah pada kunjungan fixture."""
+
+    def save(self, step, fields, version=0, user=None):
+        from pasien.services.igd_assessment_workflow import save_step
+        return save_step(self.visit.pk, user or self.nurse, step, fields, version,
+                         service_line='RAJAL_JANTUNG')
+
+    def get_step(self, step, query='', user=None):
+        if user:
+            self.client.force_login(user)
+        return self.client.get(
+            f'/pasien/kunjungan/{self.visit.pk}/asesmen-poli/?step={step}{query}')
+
+    def body(self, step, query='', user=None):
+        return self.get_step(step, query, user).content.decode()
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class LayerModeReadBlockTests(_StepPageMixin, PoliV22Fixture):
+    READ_BLOCK = r'<section class="pj-layer2-read"[^>]*\bdata-poli-layer2-read\b[^>]*>'
+
+    def read_tag(self, body):
+        match = re.search(self.READ_BLOCK, body)
+        self.assertIsNotNone(match, 'blok ringkasan Lapis 2 tidak dirender')
+        return match.group(0)
+
+    def test_read_block_is_rendered_and_toggled_by_attribute(self):
+        self.save(3, {'status_merokok': _jantung_field(3, 'status_merokok').choices[0]})
+        self.assertNotIn(' hidden', self.read_tag(self.body(3, '&lapis=1')))
+        self.assertIn(' hidden', self.read_tag(self.body(3, '&lapis=12')))
+
+    def test_read_block_waits_hidden_when_nothing_is_filled(self):
+        for query in ('&lapis=1', '&lapis=12'):
+            with self.subTest(query=query):
+                self.assertIn(' hidden', self.read_tag(self.body(3, query)))
+
+    def test_no_summary_paragraph_inside_the_hidden_fieldset(self):
+        self.assertNotIn('data-poli-layer-summary', self.body(3, '&lapis=1'))
+
+    def test_group_summary_uses_child_labels_and_choice_labels(self):
+        self.save(6, {'fisik_kardio': {
+            'murmur_derajat': '2/6', 'murmur_lokasi': 'MITRAL', 'jvp': 'TIDAK_MENINGKAT'}})
+        rows = {row['label']: row['text']
+                for row in self.get_step(6, '&lapis=1').context['layer2_filled']}
+        text = rows['Pemeriksaan fisik kardiovaskular']
+        self.assertIn('Derajat murmur: 2/6', text)
+        self.assertIn('Tekanan vena jugularis (JVP): Tidak Meningkat', text)
+        for raw in ('murmur_derajat', 'jvp=', 'TIDAK_MENINGKAT', 'MITRAL'):
+            self.assertNotIn(raw, text)
+
+    def test_summary_numbers_use_decimal_comma(self):
+        self.save(4, {'berat_badan': 60.5})
+        rows = {row['label']: row['text']
+                for row in self.get_step(4, '&lapis=1').context['layer2_filled']}
+        self.assertEqual(rows['Berat badan (kg)'], '60,5')
+
+    def test_step_without_layer_two_says_so(self):
+        self.assertIn('Langkah ini tidak memiliki isian Lapis 2', self.body(7))
+        self.assertNotIn('Langkah ini tidak memiliki isian Lapis 2', self.body(3))

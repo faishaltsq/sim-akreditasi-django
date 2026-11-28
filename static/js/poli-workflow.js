@@ -108,34 +108,75 @@
     return payload;
   }
 
-  // Mode tampilan Lapis: mengubah atribut hidden fieldset Lapis 2 dan
-  // menyimpan pilihan di URL supaya bertahan saat berpindah langkah. Field
-  // Lapis 2 yang sudah berisi tidak pernah dibuang, hanya dilipat.
+  // Mode tampilan Lapis. Fieldset Lapis 2 dilipat (tidak dibuang) dan isinya
+  // diringkas dari kontrol yang ada di layar, sehingga ringkasan tidak pernah
+  // basi. Pilihan ditulis ke URL dan ke setiap tautan langkah.
   var layerFieldset = root.querySelector('[data-poli-layer="2"]');
+  var layerRead = root.querySelector('[data-poli-layer2-read]');
   var layerToggle = root.querySelector('[data-poli-layer-toggle]');
-  if (layerToggle && layerFieldset) {
-    var summary = layerFieldset.querySelector('[data-poli-layer-summary]');
-    function hasLayer2Value() {
-      var inputs = layerFieldset.querySelectorAll('input, select, textarea');
-      for (var i = 0; i < inputs.length; i += 1) {
-        var node = inputs[i];
-        if (node.type === 'checkbox' && !node.checked) continue;
-        if (node.value !== '') return true;
-      }
-      return false;
+
+  function labelText(box) {
+    var label = box.querySelector(':scope > label, :scope > fieldset > legend');
+    return label ? label.textContent.trim() : '';
+  }
+
+  function controlText(box) {
+    var control = box.querySelector(
+      ':scope > select, :scope > textarea, :scope > input:not([type="hidden"]):not([type="checkbox"])');
+    if (!control || control.value.trim() === '') return '';
+    if (control.tagName === 'SELECT') return control.options[control.selectedIndex].text.trim();
+    if (control.type === 'number') return control.value.replace('.', ',');
+    return control.value.trim();
+  }
+
+  function fieldSummary(box) {
+    var multi = box.querySelector(':scope > fieldset.pj-multi');
+    if (!multi) return controlText(box);
+    var children = multi.querySelectorAll(':scope > .pj-field');
+    if (children.length) {
+      return Array.prototype.map.call(children, function (child) {
+        var text = child.hidden ? '' : controlText(child);
+        return text ? labelText(child) + ': ' + text : '';
+      }).filter(Boolean).join('; ');
     }
+    return Array.prototype.map.call(multi.querySelectorAll('input[type="checkbox"]:checked'), function (check) {
+      return check.parentNode.textContent.trim();
+    }).join(', ');
+  }
+
+  // Mengembalikan true bila ada isian Lapis 2 yang diringkas.
+  function renderLayerRead() {
+    var list = layerRead.querySelector('dl');
+    list.textContent = '';
+    Array.prototype.forEach.call(layerFieldset.querySelectorAll(':scope > .pj-grid > .pj-field'), function (box) {
+      var text = fieldSummary(box);
+      if (!text) return;
+      var term = document.createElement('dt');
+      term.textContent = labelText(box);
+      var detail = document.createElement('dd');
+      detail.textContent = text;
+      list.appendChild(term);
+      list.appendChild(detail);
+    });
+    return list.children.length > 0;
+  }
+
+  if (layerToggle) {
     function setLayer(mode, persist) {
       var collapsed = mode === 'L1';
-      layerFieldset.hidden = collapsed;
+      if (layerFieldset) {
+        layerFieldset.hidden = collapsed;
+        if (layerRead) layerRead.hidden = !(collapsed && renderLayerRead());
+      }
       Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
         button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
       });
       root.setAttribute('data-layer', mode);
-      if (summary) {
-        summary.textContent = collapsed && hasLayer2Value()
-          ? 'Lapis 2 sudah berisi; pilih "Lapis 1 + 2" untuk melihat dan menyunting.'
-          : '';
-      }
+      Array.prototype.forEach.call(root.querySelectorAll('a[href^="?"][href*="lapis="]'), function (link) {
+        var query = new URLSearchParams(link.getAttribute('href').slice(1));
+        query.set('lapis', mode);
+        link.setAttribute('href', '?' + query.toString());
+      });
       if (persist && window.history && window.history.replaceState) {
         var url = new URL(window.location.href);
         url.searchParams.set('lapis', mode === 'L1' ? '1' : '12');

@@ -181,12 +181,10 @@ fieldset.pj-layer2 > legend {
   color: var(--ink-700);
   padding: 0 .3rem;
 }
-.pj-layer2-summary { font-size: .78rem; color: var(--ink-500); margin: 0; }
 .pj-layer2-read { border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem; background: var(--subtle); }
 .pj-layer2-read dl { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .2rem .6rem; margin: .3rem 0; font-size: .82rem; }
 .pj-layer2-read dt { font-weight: 600; color: var(--ink-700); }
 .pj-layer2-read dd { margin: 0; overflow-wrap: anywhere; }
-.pj-layer2-summary:empty { display: none; }
 
 /* Mode tampilan: dua tombol, aksen hanya pada yang aktif. */
 .pj-toggle { display: inline-flex; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }

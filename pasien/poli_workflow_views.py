@@ -129,31 +129,43 @@ def _layer2_filled(spec, values):
     Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
     sebagai teks (bukan hilang bersama fieldset yang dilipat).
     """
-    from pasien.workflow_schemas import STEP_LABELS
     out = []
     for item in spec.fields:
         if item.layer != 2:
             continue
-        value = values.get(item.name)
-        if value in (None, '', [], {}):
-            continue
-        labels = STEP_LABELS.get(item.name, {})
-        if isinstance(value, dict):
-            parts = [f'{labels.get(k, k)}={v}' for k, v in value.items() if v not in (None, '', [], {})]
-            text = '; '.join(parts)
-        elif isinstance(value, list):
-            text = ', '.join(
-                labels.get(part, part) if not isinstance(part, dict)
-                else str(part.get('label', part))
-                for part in value
-            )
-        elif item.kind == 'select':
-            text = labels.get(value, str(value))
-        else:
-            text = str(value)
+        text = _readable(item, values.get(item.name))
         if text:
             out.append({'label': item.label or item.name, 'text': text})
     return out
+
+
+def _readable(item, value):
+    """Satu nilai tersimpan sebagai teks: label anak dan label pilihan, bukan kode."""
+    from pasien.workflow_schemas import STEP_LABELS
+
+    if value in (None, '', [], {}):
+        return ''
+    if item.kind == 'group' and isinstance(value, dict):
+        parts = []
+        for child in item.children:
+            text = _readable(child, value.get(child.name))
+            if text:
+                parts.append(f'{child.label}: {text}')
+        return '; '.join(parts)
+    labels = STEP_LABELS.get(item.name, {})
+    if isinstance(value, list):
+        return ', '.join(
+            str(part.get('label', '')) if isinstance(part, dict) else labels.get(part, part)
+            for part in value
+        )
+    if item.kind == 'number':
+        return _angka(value)
+    if item.kind == 'select':
+        text = labels.get(value, str(value))
+        if value in item.legacy_choices and value not in item.choices:
+            text = f'{text} (kode lama)'
+        return text
+    return str(value)
 
 
 def _missing_step_numbers(visit, workflow):

@@ -81,6 +81,9 @@
         {% endfor %}
       </div>
     </div>
+    {% if not fields_l2 %}
+    <p class="pj-field__hint mb-0">Langkah ini tidak memiliki isian Lapis 2; pilihan mode berlaku di langkah lain.</p>
+    {% endif %}
 
     {% if show_toolbar %}
       {% include "pasien/_poli_input_toolbar.html" %}
@@ -96,8 +99,8 @@
         {% endfor %}
       </div>
 
-      {% if layer_mode == 'L1' and layer2_filled %}
-      <section class="pj-layer2-read" aria-labelledby="pj-layer2-read-heading" data-poli-layer2-read>
+      {% if fields_l2 %}
+      <section class="pj-layer2-read" aria-labelledby="pj-layer2-read-heading" data-poli-layer2-read{% if layer_mode != 'L1' or not layer2_filled %} hidden{% endif %}>
         <h3 id="pj-layer2-read-heading" class="pj-legend">Lapis 2 sudah terisi</h3>
         <dl>
           {% for row in layer2_filled %}
@@ -105,14 +108,11 @@
           <dd>{{ row.text }}</dd>
           {% endfor %}
         </dl>
-        <p class="pj-field__hint">Pilih "Lapis 1 + 2" untuk menyunting isian ini.</p>
+        <p class="pj-field__hint" data-poli-layer2-hint>Pilih "Lapis 1 + 2" untuk menyunting isian ini.</p>
       </section>
-      {% endif %}
 
-      {% if fields_l2 %}
       <fieldset class="pj-layer2" data-poli-layer="2"{% if layer_mode == 'L1' %} hidden{% endif %}>
         <legend>Lapis 2: asesmen mendalam</legend>
-        <p class="pj-layer2-summary" data-poli-layer-summary></p>
         <div class="pj-grid">
           {% for item in fields_l2 %}
           {% if not item.hidden %}
