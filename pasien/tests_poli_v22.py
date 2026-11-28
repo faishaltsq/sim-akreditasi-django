@@ -471,3 +471,75 @@ class PoliShellMarkupTests(PoliV22Fixture):
         self.assertIn('data-poli-layer-toggle', body)
         self.assertIn('disabled', body)
         self.assertNotIn('Simpan langkah 1', body)
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class AnatomyWidgetTests(PoliV22Fixture):
+    """Task 6: diagram jantung/ekstremitas menggantikan textarea JSON."""
+
+    def save(self, step, fields, version=0, user=None):
+        from pasien.services.igd_assessment_workflow import save_step
+        return save_step(self.visit.pk, user or self.nurse, step, fields, version,
+                         service_line='RAJAL_JANTUNG')
+
+    def get_step(self, step, user=None):
+        if user:
+            self.client.force_login(user)
+        return self.client.get(f'/pasien/kunjungan/{self.visit.pk}/asesmen-poli/?step={step}')
+
+    def test_igd_validator_unchanged(self):
+        from pasien.anatomy_markers import validate_markers
+        self.assertEqual(validate_markers(None), ([], None))
+        legacy = [{'side': 'JANTUNG', 'x': 0.2, 'y': 0.3, 'kind': 'MURMUR', 'label': 'Apeks'}]
+        self.assertEqual(validate_markers(legacy)[0], None)
+        ok = [{'side': 'FRONT', 'x': 0.2, 'y': 0.3, 'kind': 'LUKA', 'label': 'Lengan'}]
+        self.assertEqual(validate_markers(ok), (ok, None))
+
+    def test_poli_accepts_kardio_and_legacy_rejects_unknown_side(self):
+        from pasien.services.igd_assessment_workflow import WorkflowValidation
+        workflow = self.save(6, {'penanda_anatomi': [
+            {'side': 'JANTUNG', 'x': 0.42, 'y': 0.55, 'kind': 'MURMUR', 'label': 'Apeks'},
+            {'side': 'FRONT', 'x': 0.2, 'y': 0.3, 'kind': 'NYERI', 'label': 'Prekordial'},
+        ]})
+        self.assertEqual(len(workflow.draft_payload['6']['penanda_anatomi']), 2)
+        with self.assertRaises(WorkflowValidation) as ctx:
+            self.save(6, {'penanda_anatomi': [
+                {'side': 'PUNGGUNG', 'x': 0.2, 'y': 0.3, 'kind': 'MURMUR', 'label': 'X'},
+            ]}, version=workflow.version)
+        self.assertIn('penanda_anatomi', ctx.exception.errors)
+
+    def test_widget_replaces_json_textarea(self):
+        self.save(6, {'keadaan_umum_kardio': 'CM_BAIK', 'penanda_anatomi': [
+            {'side': 'JANTUNG', 'x': 0.5, 'y': 0.5, 'kind': 'MURMUR', 'label': 'Apeks'},
+        ]})
+        resp = self.get_step(6)
+        body = resp.content.decode()
+        self.assertNotIn('placeholder=\'[{"side"', body)
+        self.assertNotIn("placeholder='[{&quot;side&quot;", body)
+        self.assertIn('data-poli-anatomy', body)
+        self.assertIn('data-poli-anatomy-image="JANTUNG"', body)
+        self.assertIn('data-poli-anatomy-image="EKSTREMITAS"', body)
+        self.assertEqual(body.count('data-poli-anatomy-image='), 2)
+        for control in ('data-poli-zoom="in"', 'data-poli-zoom="out"', 'data-poli-zoom="reset"'):
+            self.assertIn(control, body)
+        self.assertIn('aria-label="Perbesar"', body)
+        self.assertIn('data-poli-marker-list', body)
+        self.assertIn('<input type="hidden" name="penanda_anatomi"', body)
+        self.assertIn('Apeks', body)
+
+    def test_legacy_front_marker_is_listed_as_old_diagram(self):
+        self.save(6, {'penanda_anatomi': [
+            {'side': 'FRONT', 'x': 0.2, 'y': 0.3, 'kind': 'NYERI', 'label': 'Lengan kiri'},
+        ]})
+        body = self.get_step(6).content.decode()
+        self.assertIn('(diagram tubuh lama)', body)
+        self.assertEqual(body.count('data-poli-pin'), 0)  # diisi JS, bukan server
+
+    def test_final_step_six_disables_widget_controls(self):
+        workflow = self.save(6, {'keadaan_umum_kardio': 'CM_BAIK'}, user=self.dpjp_user)
+        workflow.status = 'FINAL'
+        workflow.save(update_fields=['status'])
+        self.visit.status = 'PULANG'
+        self.visit.save(update_fields=['status'])
+        body = self.get_step(6, user=self.dpjp_user).content.decode()
+        self.assertIn('data-poli-marker-input disabled', body)
+        self.assertNotIn('data-poli-marker-save', body)

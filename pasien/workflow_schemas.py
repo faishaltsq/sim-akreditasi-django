@@ -719,8 +719,10 @@ class StepField:
                 return None, f'Pilihan harus salah satu dari: {", ".join(self.choices)}.'
             return value, None
         if self.kind == 'markers':
-            from .anatomy_markers import validate_markers
-            markers, error = validate_markers(value)
+            from .anatomy_markers import POLI_KINDS, POLI_SIDES, validate_markers
+            # Jalur rajal jantung: diagram kardio + penanda lama FRONT/BACK tetap
+            # diterima. IGD tetap memakai default validate_markers (tidak berubah).
+            markers, error = validate_markers(value, sides=POLI_SIDES, kinds=POLI_KINDS)
             return (None, error) if error else (markers, None)
         if self.kind == 'group':
             if not isinstance(value, dict):

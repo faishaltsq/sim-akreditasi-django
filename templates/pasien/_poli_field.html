@@ -48,11 +48,8 @@ sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
     {% endfor %}
   </fieldset>
   {% elif item.kind == 'markers' %}
-  <span class="pj-field__label" id="poli-field-{{ item.name }}-label">{{ item.label }}</span>
-  <textarea id="poli-field-{{ item.name }}" name="{{ item.name }}" data-poli-json="1" aria-labelledby="poli-field-{{ item.name }}-label"
-            placeholder='[{"side":"FRONT","x":0.42,"y":0.55,"kind":"NYERI","label":"Nyeri prekordial"}]'{% if readonly %} disabled{% endif %}>{{ item.json }}</textarea>
-  <small class="pj-field__hint">Daftar JSON penanda: maksimal 100, koordinat x/y 0-1, side FRONT/BACK, kind LUKA/NYERI/LAINNYA.</small>
-  {% elif item.kind == 'number' %}
+  {% include "pasien/_poli_anatomy.html" with item=item readonly=readonly %}
+{% elif item.kind == 'number' %}
   <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
   <input type="number" id="poli-field-{{ item.name }}" name="{{ item.name }}"
          value="{{ item.value }}"{% if item.minimum is not None %} min="{{ item.minimum }}"{% endif %}{% if item.maximum is not None %} max="{{ item.maximum }}"{% endif %}{% if readonly %} disabled{% endif %}>
