@@ -592,10 +592,21 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 .pj-queue__dpjp-form { display: flex; gap: .25rem; }
 .pj-queue__table .pj-queue__dpjp-form .pj-queue__select { max-width: 10rem; }
 .pj-queue__menu { font-size: .82rem; }
+/* Tabel empat kolom: aksi dua kolom supaya muat di 1366px tanpa geser. */
+.pj-queue__row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; min-width: 15rem; }
+.pj-queue__row-actions > .btn-group > .btn { width: 100%; }
+.pj-queue__care > * + * { margin-top: .5rem; }
+.pj-queue__ticket { overflow-wrap: anywhere; }
 
-@media (max-width: 767px) {
+/* Di bawah 1200px area konten terlalu sempit untuk tabel: pakai kartu. */
+@media (max-width: 1199px) {
   .pj-queue__table { display: none; }
-  .pj-queue__card-list { display: block; }
+  .pj-queue__card-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    align-items: start;
+    gap: .5rem;
+  }
   .pj-queue__card {
     display: grid;
     gap: .35rem;
@@ -603,7 +614,6 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface);
-    margin-bottom: .5rem;
   }
   .pj-queue__card h3 { font-size: .95rem; margin: 0; }
   .pj-queue__card-actions,

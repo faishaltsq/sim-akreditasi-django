@@ -1453,3 +1453,23 @@ class TransferIgdTests(_StepPageMixin, PoliV22Fixture):
         response = self.client.get(reverse('pasien:poli_transfer_igd', args=[self.visit.pk]))
         self.assertEqual(response.status_code, 405)
         self.assertFalse(self.igd_visits().exists())
+
+
+class QueueFitsEveryWidthTests(SimpleTestCase):
+    """Antrean tidak boleh menyembunyikan aksi di balik geser samping."""
+    source = PoliStylesheetRuleTests.source
+    media = PoliStylesheetRuleTests.media
+
+    def test_cards_replace_the_table_below_1200px(self):
+        block = self.media(self.source('css/poli.css'), 'max-width: 1199px')
+        self.assertRegex(block, r'\.pj-queue__table \{ display: none; \}')
+        self.assertRegex(block, r'\.pj-queue__card-list \{[^}]*display: grid')
+
+    def test_table_has_four_columns_so_actions_fit_at_1366px(self):
+        text = (settings.BASE_DIR / 'templates' / 'pasien' / 'rajal_dashboard.html').read_text(
+            encoding='utf-8')
+        head = text[text.index('<thead'):text.index('</thead>')]
+        self.assertEqual(
+            re.findall(r'<th[^>]*>([^<]+)</th>', head),
+            ['Pasien', 'Antrean', 'Status dan DPJP', 'Aksi'])
+        self.assertNotIn('min-width: 260px', head)

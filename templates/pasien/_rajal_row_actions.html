@@ -7,7 +7,7 @@ modal lama. Menu "Lainnya" berlaku untuk semua baris. Modalnya ada di
 ``_rajal_row_modals.html``, dirender di luar tabel dan daftar kartu.
 Param: ``k``, ``variant``.
 {% endcomment %}
-<div class="{% if variant == 'card' %}pj-queue__card-actions{% else %}btn-group btn-group-sm pj-queue__row-actions{% endif %}">
+<div class="{% if variant == 'card' %}pj-queue__card-actions{% else %}pj-queue__row-actions{% endif %}">
     {% if k.poli_deep_link %}
     <!-- F8.1: deep-link langkah RME, tautan biasa (tanpa JS). -->
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1" title="Langkah 1 · Registrasi &amp; Penjamin">{% if variant == 'card' %}01 Registrasi{% else %}<span class="pj-mono">01</span> Registrasi{% endif %}</a>
@@ -73,5 +73,5 @@ Param: ``k``, ``variant``.
             </li>
         </ul>
     </div>
-    {% if variant == 'card' %}{% include "pasien/_rajal_detail_link.html" %}{% endif %}
+    {% include "pasien/_rajal_detail_link.html" %}
 </div>

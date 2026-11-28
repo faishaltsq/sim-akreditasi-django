@@ -217,14 +217,9 @@
                     <thead class="table-light">
                         <tr>
                             <th class="pj-sticky ps-3">Pasien</th>
-                            <th>No. Antrean</th>
-                            <th>Poliklinik</th>
-                            <th>Penjamin</th>
-                            <th>Status Antrean</th>
-                            <th>DPJP</th>
-                            <th>Waktu Daftar</th>
-                            <th style="min-width: 260px;">Aksi Klinis</th>
-                            <th class="text-end pe-3">Detail</th>
+                            <th>Antrean</th>
+                            <th>Status dan DPJP</th>
+                            <th>Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -237,31 +232,19 @@
                                 <div class="small text-muted">RM: <strong>{{ k.pasien.no_rm }}</strong> &bull; {{ k.pasien.get_jenis_kelamin_display }}, {{ k.pasien.usia }} th</div>
                                 {% include "pasien/_rajal_safety_badges.html" %}
                             </td>
-                            <td>
+                            <td class="pj-queue__ticket">
                                 <span class="badge bg-dark font-monospace fs-6 px-2 py-1">{{ k.nomor_antrean|default:"-" }}</span>
-                                <div><small class="text-muted font-monospace">{{ k.no_kunjungan }}</small></div>
+                                <div class="small text-muted font-monospace">{{ k.no_kunjungan }}</div>
+                                <div class="fw-semibold">{{ k.unit_label|default:k.poliklinik|default:"Poli Umum" }}</div>
+                                <div class="small text-muted">{{ k.get_penjamin_display }}</div>
+                                <div class="small text-muted">Daftar <span class="font-monospace">{{ k.tanggal_masuk|date:"H:i" }}</span>, {{ k.tanggal_masuk|timesince }} lalu</div>
                             </td>
-                            <td>
-                                <span class="badge bg-primary-subtle text-primary fw-semibold px-2 py-1">
-                                    <i class="bi bi-hospital me-1" aria-hidden="true"></i>{{ k.unit_label|default:k.poliklinik|default:"Poli Umum" }}
-                                </span>
-                            </td>
-                            <td><span class="badge bg-light text-dark border small">{{ k.get_penjamin_display }}</span></td>
-                            <td>
+                            <td class="pj-queue__care">
                                 {% include "pasien/_rajal_status_form.html" %}
-                            </td>
-                            <td>
                                 {% include "pasien/_rajal_dpjp.html" %}
-                            </td>
-                            <td>
-                                <div class="font-monospace text-muted">{{ k.tanggal_masuk|date:"H:i" }}</div>
-                                <small class="text-muted">{{ k.tanggal_masuk|timesince }} lalu</small>
                             </td>
                             <td class="text-center">
                                 {% include "pasien/_rajal_row_actions.html" with variant="row" %}
-                            </td>
-                            <td class="text-end pe-3">
-                                {% include "pasien/_rajal_detail_link.html" with variant="row" %}
                             </td>
                         </tr>
 
