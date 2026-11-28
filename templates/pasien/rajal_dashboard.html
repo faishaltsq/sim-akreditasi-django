@@ -358,7 +358,8 @@
                                     <a class="btn btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10" title="Langkah 10 — Evaluasi akhir &amp; disposisi">
                                         <i class="bi bi-check-circle me-1"></i>Disposisi
                                     </a>
-                                    {% else %}
+                                    {% endif %}
+                                    {% if k.legacy_actions %}
                                     <!-- 1. SOAP CPPT -->
                                     <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalSoap{{ k.pk }}" title="Catat SOAP Medis">
                                         <i class="bi bi-pencil-square me-1"></i>SOAP
@@ -376,24 +377,6 @@
                                     <div class="btn-group btn-group-sm">
                                         <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"></button>
                                         <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="font-size: .82rem;">
-                                            {% if k.poli_deep_link %}
-                                            <li>
-                                                <a class="dropdown-item text-secondary" href="#" data-bs-toggle="modal" data-bs-target="#modalSoap{{ k.pk }}">
-                                                    <i class="bi bi-pencil-square me-1"></i> SOAP cepat (jalur lama)
-                                                </a>
-                                            </li>
-                                            <li>
-                                                <a class="dropdown-item text-secondary" href="#" data-bs-toggle="modal" data-bs-target="#modalOrderR{{ k.pk }}">
-                                                    <i class="bi bi-radioactive me-1"></i> Order penunjang (modal lama)
-                                                </a>
-                                            </li>
-                                            <li>
-                                                <a class="dropdown-item text-secondary" href="#" data-bs-toggle="modal" data-bs-target="#modalPulangR{{ k.pk }}">
-                                                    <i class="bi bi-check-circle me-1"></i> Pulang / SKDP (modal lama)
-                                                </a>
-                                            </li>
-                                            <li><hr class="dropdown-divider"></li>
-                                            {% endif %}
                                             <li>
                                                 <a class="dropdown-item text-primary" href="#" data-bs-toggle="modal" data-bs-target="#modalRanapR{{ k.pk }}">
                                                     <i class="bi bi-hospital me-1"></i> Admisi Rawat Inap (SPRI)
@@ -449,6 +432,7 @@
                             </td>
                         </tr>
 
+                        {% if k.legacy_actions %}
                         <!-- MODAL SOAP / RME CPPT -->
                         <div class="modal fade" id="modalSoap{{ k.pk }}" tabindex="-1">
                             <div class="modal-dialog modal-lg modal-dialog-centered">
@@ -595,6 +579,8 @@
                                 </div>
                             </div>
                         </div>
+
+                        {% endif %}
 
                         <!-- MODAL DISPOSISI: 2. RAWAT INAP (ADMISI RANAP) -->
                         <div class="modal fade" id="modalRanapR{{ k.pk }}" tabindex="-1">

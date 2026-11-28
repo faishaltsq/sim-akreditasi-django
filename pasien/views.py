@@ -1483,6 +1483,7 @@ def rajal_dashboard(request):
         )
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
         kunjungan.poli_deep_link = poli_deep_links and kunjungan.pk in poli_visit_ids
+        kunjungan.legacy_actions = not kunjungan.poli_deep_link
         if kunjungan.poli_deep_link:
             # F8.2: satu tombol SOAP, dua target, satu aturan bernama.
             kunjungan.soap_step = poli_completeness(
