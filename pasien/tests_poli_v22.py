@@ -617,6 +617,23 @@ class QueueRedesignTests(PoliV22Fixture):
         self.assertIn('Belum ada pasien aktif', body)
         self.assertIn('Daftarkan pasien', body)
 
+    def test_card_header_and_empty_state_use_poli_label(self):
+        """Kode unit di query string tidak boleh bocor ke judul kartu."""
+        body = self.client.get(self.URL + '?poli=POLI_JANTUNG').content.decode()
+        self.assertIn('Antrean pasien Poli Jantung &amp; Pembuluh Darah', body)
+        self.assertNotIn('Antrean pasien POLI_JANTUNG', body)
+        self.visit.status = 'PULANG'
+        self.visit.save(update_fields=['status'])
+        empty = self.client.get(self.URL + '?poli=POLI_JANTUNG').content.decode()
+        self.assertIn('Belum ada pasien aktif di Poli Jantung &amp; Pembuluh Darah hari ini.', empty)
+        self.assertNotIn('POLI_JANTUNG hari ini', empty)
+
+    def test_desktop_actions_carry_step_numbers(self):
+        body = self.client.get(self.URL).content.decode()
+        self.assertIn('<span class="pj-mono">01</span> Registrasi', body)
+        self.assertIn('<span class="pj-mono">07</span> Penunjang', body)
+        self.assertIn('<span class="pj-mono">10</span> Disposisi', body)
+
     def test_no_dead_hash_links(self):
         body = self.client.get(self.URL).content.decode()
         for match in re.finditer(r'<a [^>]*href="#"([^>]*)>', body):

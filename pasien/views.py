@@ -1514,6 +1514,19 @@ def rajal_dashboard(request):
             kunjungan.soap_step = poli_completeness(
                 poli_workflows.get(kunjungan.pk)).soap_step
 
+    # Label filter untuk judul kartu dan pesan kosong: pengguna membaca nama
+    # poli, bukan kode unit yang datang dari query string.
+    poli_filter_label = ''
+    if poli_filter:
+        if poli_active_code:
+            poli_filter_label = _POLIKLINIK_LABEL.get(poli_active_code, '')
+        if not poli_filter_label:
+            poli_filter_label = next(
+                (label for code, label in POLIKLINIK_CHOICES
+                 if poli_filter.upper() in (code, label.upper())),
+                poli_filter,
+            )
+
     available_beds = (
         Bed.objects.filter(status='TERSEDIA')
         .select_related('ruangan')
@@ -1551,6 +1564,7 @@ def rajal_dashboard(request):
         'poli_active_code':    poli_active_code,
         'penunjang_items':     _penunjang_order_choices(),
         'available_beds':      available_beds,
+        'poli_filter_label':   poli_filter_label,
         'active_bookings':     active_bookings,
         'critical_orders':     critical_orders,
         'kondisi_choices':     DischargeRecord.KONDISI_PULANG,

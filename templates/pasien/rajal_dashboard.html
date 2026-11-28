@@ -204,7 +204,7 @@
             <div class="d-flex align-items-center gap-2">
                 <i class="bi bi-people-fill text-primary fs-5" aria-hidden="true"></i>
                 <h3 class="mb-0 fw-semibold" style="font-size: 1rem;">
-                    Antrean pasien {% if poli_filter %}{{ poli_filter }}{% else %}seluruh poli{% endif %}
+                    Antrean pasien {% if poli_filter %}{{ poli_filter_label }}{% else %}seluruh poli{% endif %}
                 </h3>
             </div>
             <span class="pj-chip pj-chip--accent">{{ pasien_rajal_list|length }} pasien</span>
@@ -299,19 +299,19 @@
                                     <!-- F8.1: deep-link langkah RME, tautan biasa (tanpa JS).
                                          1. Registrasi & Penjamin (Langkah 1) -->
                                     <a class="btn btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1" title="Langkah 1 · Registrasi &amp; Penjamin">
-                                        <i class="bi bi-person-vcard me-1"></i>Registrasi
+                                        <span class="pj-mono">01</span> Registrasi
                                     </a>
                                     <!-- 2. SOAP: Langkah 2 bila Langkah 1–6 belum lengkap, Langkah 8 bila sudah -->
                                     <a class="btn btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step={{ k.soap_step }}" title="Langkah {{ k.soap_step }} · {% if k.soap_step == 8 %}diagnosis &amp; rencana{% else %}skrining awal (Langkah 1–6 belum lengkap){% endif %}">
-                                        <i class="bi bi-pencil-square me-1"></i>SOAP
+                                        <span class="pj-mono">{{ k.soap_step|stringformat:"02d" }}</span> SOAP
                                     </a>
                                     <!-- 3. Penunjang (Langkah 7) -->
                                     <a class="btn btn-outline-info text-dark" href="{% url 'pasien:poli_workflow' k.pk %}?step=7" title="Langkah 7 · Pemeriksaan penunjang &amp; order 3 tingkat">
-                                        <i class="bi bi-radioactive me-1"></i>Penunjang
+                                        <span class="pj-mono">07</span> Penunjang
                                     </a>
                                     <!-- 4. Disposisi (Langkah 10) -->
                                     <a class="btn btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10" title="Langkah 10 · Evaluasi akhir &amp; disposisi">
-                                        <i class="bi bi-check-circle me-1"></i>Disposisi
+                                        <span class="pj-mono">10</span> Disposisi
                                     </a>
                                     {% endif %}
                                     {% if k.legacy_actions %}
@@ -796,7 +796,7 @@
                 <i class="bi bi-hospital text-muted" style="font-size: 2.5rem;"></i>
                 <p class="text-muted mt-2 mb-0">
                     {% if poli_filter %}
-                    Belum ada pasien aktif di {{ poli_filter }} hari ini.
+                    Belum ada pasien aktif di {{ poli_filter_label }} hari ini.
                     {% else %}
                     Belum ada pasien aktif di Poli Rawat Jalan hari ini.
                     {% endif %}
