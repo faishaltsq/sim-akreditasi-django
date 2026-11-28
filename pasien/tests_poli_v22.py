@@ -349,6 +349,9 @@ class V22DerivedValueTests(PoliV22Fixture):
         from decimal import Decimal
         from pasien.services.igd_finalization import clinical_snapshot
         other = self.make_visit('QA-V22-BB-A')
+        KunjunganPasien.objects.filter(pk=other.pk).update(
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=14))
+        other.refresh_from_db()
         self.save(4, {'berat_badan': 58}, visit=other)
         workflow = self.workflow_for(other)
         workflow.status = 'FINAL'
@@ -370,13 +373,13 @@ class V22DerivedValueTests(PoliV22Fixture):
         self.assertIsNone(resp.context['clinical']['delta_bb'])
         self.assertContains(resp, 'Kunjungan jantung pertama, belum ada pembanding')
 
-    def sign_previous_visit(self, number, weight):
-        """Kunjungan jantung sebelumnya dengan berat yang sudah difinalisasi."""
+    def sign_previous_visit(self, number, weight, days_ago=14):
+        """Kunjungan jantung lain dengan berat yang sudah difinalisasi."""
         from pasien.models import IgdAssessmentRevision
         from pasien.services.igd_finalization import clinical_snapshot
         other = self.make_visit(number)
         KunjunganPasien.objects.filter(pk=other.pk).update(
-            tanggal_masuk=timezone.now() - timezone.timedelta(days=14))
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=days_ago))
         other.refresh_from_db()
         self.save(4, {'berat_badan': weight}, visit=other)
         workflow = self.workflow_for(other)
@@ -415,6 +418,53 @@ class V22DerivedValueTests(PoliV22Fixture):
         resp = self.get_step(5)
         self.assertContains(resp, 'Belum ada pembanding: kunjungan jantung sebelumnya')
         self.assertNotContains(resp, 'Kunjungan jantung pertama')
+
+    def add_revision(self, number, revision, weight):
+        """Addendum: revisi baru pada kunjungan lama, ditandatangani belakangan."""
+        from pasien.models import IgdAssessmentRevision
+        other = KunjunganPasien.objects.get(no_kunjungan=number)
+        workflow = self.workflow_for(other)
+        step4 = {} if weight is None else {'berat_badan': weight}
+        IgdAssessmentRevision.objects.create(
+            workflow=workflow, revision=revision,
+            snapshot={'draft_payload': {'4': step4}}, signed_by=self.dpjp_user,
+        )
+
+    def delta_after_current_weight(self):
+        self.save(4, {'berat_badan': 60.5})
+        return self.get_step(4).context['clinical']
+
+    def test_delta_bb_ignores_a_later_visit(self):
+        self.sign_previous_visit('QA-V22-BB-LATER', 50, days_ago=-3)
+        clinical = self.delta_after_current_weight()
+        self.assertIsNone(clinical['delta_bb'])
+        self.assertEqual(clinical['delta_bb_text'], 'Kunjungan jantung pertama, belum ada pembanding')
+
+    def test_delta_bb_ignores_a_cancelled_visit(self):
+        self.sign_previous_visit('QA-V22-BB-OLD', 58, days_ago=30)
+        self.sign_previous_visit('QA-V22-BB-VOID', 40, days_ago=7)
+        KunjunganPasien.objects.filter(no_kunjungan='QA-V22-BB-VOID').update(status='BATAL')
+        self.assertEqual(self.delta_after_current_weight()['delta_bb']['previous'], 58)
+
+    def test_delta_bb_addendum_on_older_visit_does_not_outrank_newer_visit(self):
+        self.sign_previous_visit('QA-V22-BB-A30', 70, days_ago=30)
+        self.sign_previous_visit('QA-V22-BB-A07', 58, days_ago=7)
+        self.add_revision('QA-V22-BB-A30', 2, 71)
+        self.assertEqual(self.delta_after_current_weight()['delta_bb']['previous'], 58)
+
+    def test_delta_bb_uses_only_the_latest_revision_of_a_visit(self):
+        self.sign_previous_visit('QA-V22-BB-B30', 58, days_ago=30)
+        self.sign_previous_visit('QA-V22-BB-B07', 90, days_ago=7)
+        self.add_revision('QA-V22-BB-B07', 2, None)
+        self.assertEqual(self.delta_after_current_weight()['delta_bb']['previous'], 58)
+
+    def test_earlier_visit_known_only_by_poliklinik_is_not_called_first_visit(self):
+        earlier = self.make_visit('QA-V22-BB-POLI')
+        KunjunganPasien.objects.filter(pk=earlier.pk).update(
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=30),
+            unit_kerja=None, poliklinik='POLI_JANTUNG')
+        clinical = self.delta_after_current_weight()
+        self.assertIn('Belum ada pembanding: kunjungan jantung sebelumnya', clinical['delta_bb_text'])
 
     def test_save_response_carries_fresh_derived_values(self):
         self.client.force_login(self.nurse)
