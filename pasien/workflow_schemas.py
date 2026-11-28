@@ -822,7 +822,7 @@ RAJAL_JANTUNG_STEPS = {
     )),
     2: StepSpec(2, 'Triase & Cara Datang', (
         StepField('keluhan_utama', 'text', label='Keluhan utama'),
-        StepField('cara_datang', 'select', label='Cara datang (kode v1)', choices=(), legacy=True,
+        StepField('cara_datang', 'select', label='Cara datang (kode lama)', choices=(), legacy=True,
                   legacy_choices=CARA_DATANG_CHOICES),
         StepField('mobilitas_datang', 'select', label='Cara datang', choices=MOBILITAS_DATANG_CHOICES),
         StepField('red_flag_kardio', 'select', label='Red flag kardiovaskular', choices=RED_FLAG_CHOICES),

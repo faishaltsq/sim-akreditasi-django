@@ -271,3 +271,24 @@ class V22FieldAlignmentTests(PoliV22Fixture):
                            (4, 'berat_badan'), (6, 'fisik_kardio')):
             self.assertEqual(_jantung_field(step, name).layer, 2, name)
         self.assertEqual(_jantung_field(4, 'ttv_sistole').layer, 1)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class V22RegistrationPerusahaanTests(PoliV22Fixture):
+    def test_registration_accepts_perusahaan(self):
+        from pasien.services.pendaftaran import daftarkan
+        result, error = daftarkan({
+            'tipe_pasien': 'BARU', 'nama_lengkap': 'Pasien Perusahaan Uji',
+            'tanggal_lahir': '1985-03-04', 'jenis_layanan': 'IGD', 'penjamin': 'PERUSAHAAN',
+        })
+        self.assertIsNone(error, error)
+        visit = KunjunganPasien.objects.get(pasien__nama_lengkap='Pasien Perusahaan Uji')
+        self.assertEqual(visit.penjamin, 'PERUSAHAAN')
+
+    def test_registration_still_rejects_unknown_penjamin(self):
+        from pasien.services.pendaftaran import daftarkan
+        _, error = daftarkan({
+            'tipe_pasien': 'BARU', 'nama_lengkap': 'Pasien Salah',
+            'tanggal_lahir': '1985-03-04', 'jenis_layanan': 'IGD', 'penjamin': 'JASARAHARJA',
+        })
+        self.assertIsNotNone(error)

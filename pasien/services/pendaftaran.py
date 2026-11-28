@@ -65,7 +65,7 @@ def daftarkan(data, *, kanal='KIOSK', base_url=''):
     jenis_layanan = data.get('jenis_layanan', 'RAJAL').upper()
     no_wa = (data.get('no_wa') or '').strip()
     penjamin = (data.get('penjamin') or 'UMUM').upper()
-    if tipe_pasien not in ('BARU', 'LAMA') or jenis_layanan not in ('IGD', 'RAJAL') or penjamin not in ('UMUM', 'BPJS', 'ASURANSI'):
+    if tipe_pasien not in ('BARU', 'LAMA') or jenis_layanan not in ('IGD', 'RAJAL') or penjamin not in {code for code, _ in KunjunganPasien.TIPE_PENJAMIN}:
         return None, _galat('Pilihan layanan tidak valid.')
 
     jadwal = None
