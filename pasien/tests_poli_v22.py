@@ -386,3 +386,88 @@ class V22DerivedValueTests(PoliV22Fixture):
         self.save(3, {'alergi_status': 'TIDAK_ADA'})
         self.patient.refresh_from_db()
         self.assertEqual(self.patient.alergi_obat, 'Penisilin (Anafilaksis)')
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class PoliShellMarkupTests(PoliV22Fixture):
+    """Task 5: shell, navigasi, mode Lapis, panel, dan salinan tanpa em dash."""
+
+    def get_step(self, step, query='', user=None):
+        if user:
+            self.client.force_login(user)
+        return self.client.get(
+            f'/pasien/kunjungan/{self.visit.pk}/asesmen-poli/?step={step}{query}')
+
+    def save(self, step, fields, version=0, user=None):
+        from pasien.services.igd_assessment_workflow import save_step
+        return save_step(self.visit.pk, user or self.nurse, step, fields, version,
+                         service_line='RAJAL_JANTUNG')
+
+    def test_identity_header_shows_patient_clinic_fields(self):
+        resp = self.get_step(3)
+        body = resp.content.decode()
+        self.assertIn('data-poli-identity', body)
+        self.assertIn(self.patient.nama_lengkap, body)
+        self.assertIn(f'<strong class="pj-mono">{self.patient.no_rm}</strong>', body)
+        self.assertIn(self.visit.no_kunjungan, body)
+        self.assertIn(self.visit.get_penjamin_display(), body)
+        # Badge alergi hanya bila master memuat alergi.
+        self.assertNotIn('data-safety-badge="allergy"', body)
+        self.patient.alergi_obat = 'Iodium (Urtikaria)'
+        self.patient.save(update_fields=['alergi_obat'])
+        self.assertIn('data-safety-badge="allergy"', self.get_step(3).content.decode())
+
+    def test_missing_steps_are_humanized(self):
+        body = self.get_step(3).content.decode()
+        self.assertNotIn('step_3', body)
+        self.assertNotIn('step_10', body)
+        self.assertIn('?step=10&amp;lapis=', body)
+        missing = self.get_step(3).context['missing_sections']
+        self.assertTrue(all(isinstance(item['number'], int) and item['title'] for item in missing))
+        self.assertIn(3, [item['number'] for item in missing])
+
+    def test_layer_toggle_collapses_layer_two(self):
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+        step_with_l2 = next(number for number in sorted(RAJAL_JANTUNG_STEPS)
+                            if any(item.layer == 2 for item in RAJAL_JANTUNG_STEPS[number].fields))
+        l1_only = self.get_step(step_with_l2, '&lapis=1')
+        self.assertEqual(l1_only.context['layer_mode'], 'L1')
+        self.assertRegex(l1_only.content.decode(), r'data-poli-layer="2" hidden')
+        both = self.get_step(step_with_l2, '&lapis=12')
+        self.assertEqual(both.context['layer_mode'], 'L12')
+        self.assertNotRegex(both.content.decode(), r'data-poli-layer="2"\s+hidden')
+
+    def test_layer_default_follows_role(self):
+        self.assertEqual(self.get_step(3).context['layer_mode'], 'L1')
+        self.assertEqual(self.get_step(3, user=self.dpjp_user).context['layer_mode'], 'L12')
+
+    def test_step_nav_single_source_and_active_state(self):
+        body = self.get_step(4).content.decode()
+        self.assertEqual(body.count('data-poli-step-link'), 30)
+        self.assertEqual(body.count('aria-current="step"'), 3)
+        self.assertIn('data-poli-nav="rail"', body)
+        self.assertIn('data-poli-nav="strip"', body)
+        self.assertIn('data-poli-step-picker', body)
+
+    def test_no_em_dash_in_module_pages(self):
+        for step in (1, 4, 8, 9, 10):
+            with self.subTest(step=step):
+                self.assertNotIn('\u2014', self.get_step(step, user=self.dpjp_user).content.decode())
+        viewer = type(self.nurse)(username='asesor_v22')
+        from accounts.models import UserProfile
+        viewer.set_password('fixture-only')
+        viewer.save()
+        UserProfile.objects.update_or_create(
+            user=viewer, defaults={'role': 'ASESOR', 'unit_kerja': self.unit})
+        self.assertNotIn('\u2014', self.get_step(5, user=viewer).content.decode())
+
+    def test_readonly_final_keeps_layer_toggle(self):
+        workflow = self.save(1, {'penjamin': 'UMUM'}, user=self.dpjp_user)
+        workflow.status = 'FINAL'
+        workflow.save(update_fields=['status'])
+        self.visit.status = 'PULANG'
+        self.visit.save(update_fields=['status'])
+        resp = self.get_step(1, '&lapis=12', user=self.dpjp_user)
+        body = resp.content.decode()
+        self.assertIn('data-poli-layer-toggle', body)
+        self.assertIn('disabled', body)
+        self.assertNotIn('Simpan langkah 1', body)

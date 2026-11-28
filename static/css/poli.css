@@ -1,0 +1,313 @@
+/* Modul asesmen POLI-JANTUNG (spesifikasi v2.2).
+ *
+ * Satu stylesheet untuk modul 10 langkah dan antrean dasbor: token warna,
+ * tipografi, radius, dan spasi diambil dari :root static/css/style.css
+ * (DESIGN.md). Tidak ada hex baru di sini.
+ *
+ * Kelas berawalan .pj- agar tidak bertabrakan dengan komponen Bootstrap atau
+ * kelas .poli-* lama yang masih dipakai panel kanan langkah 9.
+ */
+
+/* ── Kerangka layar ─────────────────────────────────────────────────────── */
+.pj-shell {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+/* Header identitas kunjungan: terlihat di setiap langkah (SKP 1). */
+.pj-id {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1.25rem;
+  padding: .6rem .85rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: .85rem;
+  color: var(--ink-700);
+}
+.pj-id__row { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; align-items: center; }
+.pj-id__name { font-weight: 600; color: var(--ink-900); overflow-wrap: anywhere; }
+.pj-mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pj-id__badges { display: flex; gap: .35rem; flex-wrap: wrap; }
+.pj-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .1rem .45rem;
+  border-radius: 4px;
+  font-size: .72rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.pj-badge--danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); }
+.pj-badge--warning { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-badge--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
+.pj-badge--neutral { background: var(--subtle); color: var(--ink-700); border-color: var(--line); }
+
+/* Navigasi langkah: satu sumber markup, tiga tata letak. */
+.pj-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem; }
+.pj-steps__link {
+  display: flex;
+  gap: .5rem;
+  align-items: baseline;
+  padding: .45rem .55rem;
+  border-radius: 6px;
+  color: var(--ink-700);
+  text-decoration: none;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.pj-steps__link:hover { background: var(--surface-hover); color: var(--ink-900); }
+.pj-steps__link[aria-current="step"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.pj-steps__num {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .72rem;
+  font-weight: 600;
+  min-width: 1.4rem;
+  color: var(--ink-500);
+}
+.pj-steps__link[aria-current="step"] .pj-steps__num { color: var(--accent-ink); }
+.pj-steps__done { color: var(--success); font-size: .7rem; }
+
+.pj-main { display: grid; gap: 1rem; min-width: 0; }
+
+/* ── Field ──────────────────────────────────────────────────────────────── */
+.pj-grid {
+  display: grid;
+  gap: .75rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pj-field { display: grid; gap: .2rem; min-width: 0; }
+.pj-field__label { font-weight: 600; font-size: .82rem; color: var(--ink-800); }
+.pj-field__hint { font-size: .75rem; color: var(--ink-500); }
+.pj-field input,
+.pj-field select,
+.pj-field textarea {
+  width: 100%;
+  padding: .45rem .55rem;
+  font-size: .875rem;
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.pj-field input[type="number"] { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.pj-field textarea { min-height: 5rem; resize: vertical; }
+.pj-field input:focus-visible,
+.pj-field select:focus-visible,
+.pj-field textarea:focus-visible,
+.pj-steps__link:focus-visible,
+.pj-toggle button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.pj-field--wide { grid-column: 1 / -1; }
+
+/* Nilai turunan (MAP, IMT, delta BB): hasil hitung, bukan isian. */
+.pj-derived {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .8rem;
+  color: var(--ink-700);
+}
+
+.pj-multi {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: .5rem .6rem;
+  display: grid;
+  gap: .2rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pj-multi legend { font-size: .8rem; font-weight: 600; padding: 0 .25rem; }
+.pj-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+
+/* Lapis 2 sebagai fieldset berjudul; disembunyikan saat mode Lapis 1. */
+.pj-legend {
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin: .5rem 0 .15rem;
+}
+fieldset.pj-layer2 {
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  padding: .75rem;
+  margin: 0;
+}
+fieldset.pj-layer2 > legend {
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  padding: 0 .3rem;
+}
+.pj-layer2-summary { font-size: .78rem; color: var(--ink-500); margin: 0; }
+.pj-layer2-summary:empty { display: none; }
+
+/* Mode tampilan: dua tombol, aksen hanya pada yang aktif. */
+.pj-toggle { display: inline-flex; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.pj-toggle button {
+  padding: .3rem .7rem;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pj-toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+/* Bilah aksi. */
+.pj-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
+.pj-actions .btn { border-radius: 8px; }
+.pj-status { font-size: .8rem; min-height: 1.1em; color: var(--ink-600); }
+
+/* Panel ringkasan. */
+.pj-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: .85rem;
+  font-size: .82rem;
+}
+.pj-panel h2 { font-size: .9rem; font-weight: 600; margin: 0 0 .5rem; color: var(--ink-900); }
+.pj-panel dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .3rem .6rem; margin: 0; }
+.pj-panel dt { font-weight: 600; color: var(--ink-700); }
+.pj-panel dd { margin: 0; overflow-wrap: anywhere; }
+.pj-panel__links { display: flex; flex-wrap: wrap; gap: .3rem; }
+
+/* Banner status. */
+.pj-banner { padding: .6rem .8rem; border-radius: 8px; font-size: .85rem; border: 1px solid transparent; }
+.pj-banner--draft { background: var(--subtle); color: var(--ink-700); border-color: var(--line); }
+.pj-banner--final { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-banner--red { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+/* Pemilih langkah ponsel. */
+.pj-step-picker { display: none; }
+.pj-step-picker > summary {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  padding: .55rem .7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: .85rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.pj-step-picker > summary::-webkit-details-marker { display: none; }
+.pj-step-picker[open] > summary { border-color: var(--accent-line); }
+.pj-step-picker__body { margin-top: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .35rem; }
+
+/* ── Tata letak per lebar layar ─────────────────────────────────────────── */
+@media (min-width: 768px) {
+  .pj-grid { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  .pj-multi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pj-steps { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .25rem; }
+  .pj-steps li { scroll-snap-align: center; }
+  .pj-steps__link { white-space: nowrap; }
+}
+@media (min-width: 1200px) {
+  .pj-shell { grid-template-columns: 220px minmax(0, 1fr) 300px; }
+  .pj-steps { grid-auto-flow: row; }
+  .pj-steps__link { white-space: normal; }
+}
+@media (max-width: 767px) {
+  .pj-shell { gap: .75rem; }
+  .pj-id { position: static; font-size: .8rem; }
+  .pj-steps-rail { display: none; }
+  .pj-step-picker { display: block; }
+  .pj-field input,
+  .pj-field select,
+  .pj-field textarea { min-height: 44px; font-size: 1rem; }
+  .pj-field textarea { min-height: 6rem; }
+  .pj-toggle button { min-height: 40px; }
+  .pj-panel dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .pj-panel dt { margin-top: .4rem; }
+  .pj-actions {
+    position: sticky;
+    bottom: 0;
+    padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+  }
+  .pj-actions .btn { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-steps__link,
+  .pj-toggle button,
+  .pj-field input,
+  .pj-field select,
+  .pj-field textarea {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Antrean rawat jalan ────────────────────────────────────────────────── */
+.pj-queue thead th {
+  font-size: .72rem;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pj-queue td { vertical-align: top; font-size: .85rem; }
+.pj-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
+}
+.pj-queue tbody tr:hover .pj-sticky { background: var(--surface-hover); }
+.pj-queue__card { display: none; }
+.pj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .05rem .45rem;
+  border-radius: 4px;
+  font-size: .72rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  color: var(--ink-700);
+}
+.pj-chip--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
+.pj-chip--warning { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-chip--accent { background: var(--accent-tint); color: var(--accent-ink); border-color: var(--accent-line); }
+.pj-action-grid { display: flex; flex-wrap: wrap; gap: .25rem; }
+
+@media (max-width: 767px) {
+  .pj-queue__table { display: none; }
+  .pj-queue__card {
+    display: grid;
+    gap: .35rem;
+    padding: .7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    margin-bottom: .5rem;
+  }
+  .pj-queue__card h3 { font-size: .95rem; margin: 0; }
+  .pj-queue__card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+  .pj-queue__card-actions .btn { min-height: 44px; }
+}

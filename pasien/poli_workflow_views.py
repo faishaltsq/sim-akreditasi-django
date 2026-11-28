@@ -55,6 +55,8 @@ def poli_workflow(request, pk):
     role = resolve_role(request.user, visit)
     spec = RAJAL_JANTUNG_STEPS[step]
     values = (workflow.draft_payload or {}).get(str(step), {}) if workflow else {}
+    from .services.poli_rbac import PERAWAT as _PERAWAT
+    layer_mode = _layer_mode(request, role)
     can_fill = (
         role in FILL_ROLES[step]
         and (workflow is None or workflow.status != 'FINAL')
@@ -74,6 +76,8 @@ def poli_workflow(request, pk):
         'step': step,
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields],
+        'fields_l1': [_field_view(item, values) for item in spec.fields if item.layer == 1],
+        'fields_l2': [_field_view(item, values) for item in spec.fields if item.layer == 2],
         'can_fill': can_fill,
         'can_finalize': (
             role == DPJP
@@ -83,7 +87,11 @@ def poli_workflow(request, pk):
         'readonly': not can_fill,
         'role_label': ROLE_LABELS.get(role, 'Tanpa peran asesmen'),
         'is_final': bool(workflow and workflow.status == 'FINAL'),
-        'missing_sections': [] if workflow is None else _missing(visit, workflow),
+        'missing_sections': _missing_step_numbers(visit, workflow),
+        'layer_mode': layer_mode,
+        'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
+                        {'value': 'L12', 'label': 'Lapis 1 + 2'}],
+        'step_total': len(RAJAL_JANTUNG_STEPS),
         'rollout_enabled': settings.POLI_JANTUNG_WORKFLOW_ENABLED,
         'clinical': _clinical_context(visit, values),
         **_step8_context(request, visit, workflow, step, values),
@@ -93,6 +101,50 @@ def poli_workflow(request, pk):
             workflow and workflow.status == 'FINAL' and role == DPJP
         ),
     })
+
+def _layer_mode(request, role):
+    """Mode tampilan Lapis: ``L1`` (isian cepat) atau ``L12`` (mendalam).
+
+    Default mengikuti peran menurut matriks: perawat memulai dari Lapis 1,
+    DPJP dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan
+    saat berpindah langkah.
+    """
+    from .services.poli_rbac import PERAWAT as _PERAWAT
+    raw = (request.GET.get('lapis') or '').upper()
+    if raw in ('1', 'L1'):
+        return 'L1'
+    if raw in ('12', 'L12', '2'):
+        return 'L12'
+    return 'L1' if role == _PERAWAT else 'L12'
+
+
+def _missing_step_numbers(visit, workflow):
+    """``[{'number','title'}]`` untuk langkah yang belum terisi.
+
+    Kunci internal (``step_3``) tidak pernah dirender: pengguna membaca nomor
+    dan judul langkah, bukan nama variabel.
+    """
+    from .services.igd_finalization import missing_sections
+    if workflow is None:
+        # Episode tanpa draft: belum ada satu pun langkah yang terisi, dan
+        # daftar kosong akan terbaca sebagai "sudah lengkap".
+        return [{'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title}
+                for number in sorted(RAJAL_JANTUNG_STEPS)]
+    numbers = []
+    for key in missing_sections(visit, workflow):
+        _, _, raw = str(key).partition('_')
+        try:
+            numbers.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    seen, out = set(), []
+    for number in sorted(numbers):
+        if number in seen or number not in RAJAL_JANTUNG_STEPS:
+            continue
+        seen.add(number)
+        out.append({'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title})
+    return out
+
 
 def _step8_context(request, visit, workflow, step, values):
     """Data Langkah 8/9: toolbar, diagnosis, GDMT, resep draf, edukasi, SKDP.

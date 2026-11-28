@@ -985,7 +985,7 @@ RAJAL_JANTUNG_STEPS = {
                   choices=JADWAL_KONTROL_CHOICES, layer=2),
         StepField('rencana_terapi', 'text', label='Rencana terapi'),
     )),
-    9: StepSpec(9, 'Pelaksanaan Asuhan — CPPT & Billing', (
+    9: StepSpec(9, 'Pelaksanaan Asuhan: CPPT & Billing', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
     )),

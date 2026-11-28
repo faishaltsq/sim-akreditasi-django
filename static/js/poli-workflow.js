@@ -101,6 +101,66 @@
     return payload;
   }
 
+  // Mode tampilan Lapis: mengubah atribut hidden fieldset Lapis 2 dan
+  // menyimpan pilihan di URL supaya bertahan saat berpindah langkah. Field
+  // Lapis 2 yang sudah berisi tidak pernah dibuang, hanya dilipat.
+  var layerFieldset = root.querySelector('[data-poli-layer="2"]');
+  var layerToggle = root.querySelector('[data-poli-layer-toggle]');
+  if (layerToggle && layerFieldset) {
+    var summary = layerFieldset.querySelector('[data-poli-layer-summary]');
+    function hasLayer2Value() {
+      var inputs = layerFieldset.querySelectorAll('input, select, textarea');
+      for (var i = 0; i < inputs.length; i += 1) {
+        var node = inputs[i];
+        if (node.type === 'checkbox' && !node.checked) continue;
+        if (node.value !== '') return true;
+      }
+      return false;
+    }
+    function setLayer(mode, persist) {
+      var collapsed = mode === 'L1';
+      layerFieldset.hidden = collapsed;
+      Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
+      });
+      root.setAttribute('data-layer', mode);
+      if (summary) {
+        summary.textContent = collapsed && hasLayer2Value()
+          ? 'Lapis 2 sudah berisi; pilih "Lapis 1 + 2" untuk melihat dan menyunting.'
+          : '';
+      }
+      if (persist && window.history && window.history.replaceState) {
+        var url = new URL(window.location.href);
+        url.searchParams.set('lapis', mode === 'L1' ? '1' : '12');
+        window.history.replaceState({}, '', url);
+      }
+    }
+    Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
+      button.addEventListener('click', function () {
+        setLayer(button.getAttribute('data-poli-layer-mode'), true);
+      });
+    });
+    setLayer(root.getAttribute('data-layer') === 'L1' ? 'L1' : 'L12', false);
+  }
+
+  // Pemilih langkah ponsel: tutup setelah memilih, dan Escape menutupnya.
+  var picker = root.querySelector('[data-poli-step-picker]');
+  if (picker) {
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && picker.open) picker.open = false;
+    });
+  }
+
+  // Strip langkah tablet: bawa item aktif ke tengah supaya posisi tidak hilang.
+  var activeStep = root.querySelector('[data-poli-step-link][aria-current="step"]');
+  if (activeStep && activeStep.scrollIntoView) {
+    try {
+      activeStep.scrollIntoView({ block: 'nearest', inline: 'center' });
+    } catch (error) {
+      /* browser lama: posisi awal sudah cukup informatif */
+    }
+  }
+
   var stepForm = document.getElementById('poli-step-form');
   if (stepForm) {
     // AMBIGU-17(b): sub-field teks hanya tampil untuk satu nilai pemicu, dan
