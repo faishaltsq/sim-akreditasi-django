@@ -156,12 +156,12 @@
 
             <!-- TAB 1: PENDAFTARAN PASIEN BARU & LAMA (2-BOX LAYOUT) -->
             <div class="tab-pane fade{% if request.GET.tab != 'shift' %} show active{% endif %} p-3 p-md-4" id="pane-pasien-baru" role="tabpanel">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h5 class="fw-bold mb-1 text-dark"><i class="bi bi-layout-split me-2 text-primary"></i>Loket Pendaftaran &amp; Admisi Pasien</h5>
                         <p class="text-muted small mb-0">Pilih <strong>Kotak 1</strong> untuk pasien lama yang pernah berobat, atau isi <strong>Kotak 2</strong> untuk pasien baru.</p>
                     </div>
-                    <div class="d-none d-md-flex gap-2">
+                    <div class="d-none d-md-flex flex-wrap gap-2">
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2"><i class="bi bi-clock-history me-1"></i>Pasien Lama: Cari RM/Nama</span>
                         <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2"><i class="bi bi-person-plus me-1"></i>Pasien Baru: Lengkapi Identitas</span>
                     </div>
@@ -327,12 +327,12 @@
                     <!-- ========================================================================= -->
                     <div class="col-lg-7">
                         <div class="card h-100 border-success shadow-sm d-flex flex-column" style="border-width: 2px; border-radius: .85rem; position: relative;">
-                            <div class="card-header bg-success text-white py-2.5 px-3 d-flex justify-content-between align-items-center" style="border-radius: .75rem .75rem 0 0;">
-                                <div class="d-flex align-items-center gap-2">
+                            <div class="card-header bg-success text-white py-2.5 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-radius: .75rem .75rem 0 0;">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
                                     <div class="fw-bold fs-6"><i class="bi bi-person-plus-fill me-1"></i>KOTAK 2: PASIEN BARU</div>
                                     <span class="badge bg-white text-success fw-bold" style="font-size: .72rem;">Pendaftaran Pertama Kali</span>
                                 </div>
-                                <span class="badge bg-success-subtle text-white border border-light" style="font-size: .7rem;" title="Kepatuhan STARKES SKP 1 (Identifikasi Pasien) & MRMIK (Rekam Medis)"><i class="bi bi-shield-check me-1"></i>SKP 1 &amp; MRMIK Ready</span>
+                                <span class="badge bg-white text-success border border-light" style="font-size: .7rem;" title="Kepatuhan STARKES SKP 1 (Identifikasi Pasien) & MRMIK (Rekam Medis)"><i class="bi bi-shield-check me-1"></i>SKP 1 &amp; MRMIK Ready</span>
                             </div>
                             <div class="card-body p-3 p-md-4 flex-grow-1">
                                 <form method="POST" action="{% url 'pasien:kunjungan_baru' %}" id="formPasienBaru" enctype="multipart/form-data">

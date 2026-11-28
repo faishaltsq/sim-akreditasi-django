@@ -1557,9 +1557,17 @@ select:focus-visible, input:focus-visible, textarea:focus-visible {
     .sidebar-brand { grid-template-columns: 44px minmax(0, 1fr); }
     .brand-mark { width: 44px; height: 44px; }
     .v3-topsearch { height: auto; min-height: 44px; }
-    .v3-topsearch input { min-height: 42px; }
+    .v3-topsearch input { min-height: 44px; }
     .v3-breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
     .btn-logout,
     .mobile-topbar .btn-menu { width: 44px; height: 44px; flex-shrink: 0; }
     .offcanvas-sidebar .btn-close { width: 44px; height: 44px; padding: 0; }
+    .content-area .form-check-label { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Bilah atas: judul, pencarian, dan pil pengguna tidak muat sebaris di
+   768-1199px, sehingga bilahnya membungkus alih-alih melebarkan halaman. */
+@media (min-width: 768px) and (max-width: 1199px) {
+    .top-bar { flex-wrap: wrap; row-gap: .35rem; }
+    .top-bar .page-heading { flex: 1 1 100%; }
 }

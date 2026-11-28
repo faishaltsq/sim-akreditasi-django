@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320"
+     role="img" aria-label="Diagram skematik jantung tampak depan dengan area auskultasi aorta, pulmonal, trikuspid, dan mitral; kanan pasien di kiri gambar">
+  <title>Diagram skematik jantung, tampak depan</title>
+
+  <!-- Pembuluh besar. Biru: darah sisi kanan. Merah: darah sisi kiri. -->
+  <path d="M108 62 L126 62 L126 130 L108 142 Z" fill="#B9CBE8" stroke="#33405A" stroke-width="1.5"/>
+  <path d="M150 140 C146 108 150 70 182 66 C208 64 220 82 220 108 L202 108 C202 92 196 83 184 84 C168 86 166 112 170 138 Z"
+        fill="#E5ABAB" stroke="#33405A" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M166 146 C166 112 174 94 200 89 L238 82 L242 99 L210 105 C192 110 186 126 188 148 Z"
+        fill="#A9C0E4" stroke="#33405A" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <!-- Siluet jantung (sisi kiri pasien, apeks ke kanan bawah gambar). -->
+  <path d="M120 128 C96 146 90 190 114 220 C142 252 196 272 238 264 C252 230 248 172 218 142 C192 118 146 110 120 128 Z"
+        fill="#F0CFCF" stroke="#33405A" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Ruang sisi kanan pasien. -->
+  <path d="M120 128 C96 146 90 190 114 220 C140 249 185 267 224 266 C196 230 172 176 164 119 C148 117 132 120 120 128 Z"
+        fill="#CFDBF0" stroke="#33405A" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Sekat atrium-ventrikel. -->
+  <path d="M110 164 C134 178 154 176 171 164 M171 164 C192 178 216 174 234 164"
+        fill="none" stroke="#8794A8" stroke-width="1.5"/>
+
+  <!-- Garis tengah dada. -->
+  <path d="M160 46 L160 286" fill="none" stroke="#8794A8" stroke-width="1" stroke-dasharray="3 5"/>
+
+  <g font-family="IBM Plex Sans, sans-serif" font-size="11" fill="#33405A">
+    <g data-area="aorta">
+      <path d="M96 96 L134 96" fill="none" stroke="#33405A" stroke-width="1"/>
+      <circle cx="142" cy="96" r="9" fill="#4F5BD5" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="142" y="100" text-anchor="middle" fill="#FFFFFF" font-weight="600">A</text>
+      <text x="92" y="94" text-anchor="end">Aorta</text>
+      <text x="92" y="108" text-anchor="end" fill="#55637C">ICS II kanan</text>
+    </g>
+    <g data-area="pulmonal">
+      <path d="M193 99 L246 76" fill="none" stroke="#33405A" stroke-width="1"/>
+      <circle cx="184" cy="102" r="9" fill="#4F5BD5" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="184" y="106" text-anchor="middle" fill="#FFFFFF" font-weight="600">P</text>
+      <text x="250" y="76">Pulmonal</text>
+      <text x="250" y="90" fill="#55637C">ICS II kiri</text>
+    </g>
+    <g data-area="trikuspid">
+      <path d="M169 206 L96 240" fill="none" stroke="#33405A" stroke-width="1"/>
+      <circle cx="177" cy="202" r="9" fill="#4F5BD5" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="177" y="206" text-anchor="middle" fill="#FFFFFF" font-weight="600">T</text>
+      <text x="92" y="242" text-anchor="end">Trikuspid</text>
+      <text x="92" y="256" text-anchor="end" fill="#55637C">ICS IV-V kiri</text>
+    </g>
+    <g data-area="mitral">
+      <path d="M233 240 L252 222" fill="none" stroke="#33405A" stroke-width="1"/>
+      <circle cx="226" cy="246" r="9" fill="#4F5BD5" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="226" y="250" text-anchor="middle" fill="#FFFFFF" font-weight="600">M</text>
+      <text x="252" y="204">Mitral</text>
+      <text x="252" y="218" fill="#55637C">apeks</text>
+    </g>
+
+    <text x="10" y="48" fill="#55637C">Kanan pasien</text>
+    <text x="310" y="48" text-anchor="end" fill="#55637C">Kiri pasien</text>
+    <text x="160" y="24" text-anchor="middle" fill="#55637C">Diagram skematik, bukan gambar radiologis</text>
+    <text x="160" y="306" text-anchor="middle" fill="#55637C">Titik: area auskultasi katup</text>
+  </g>
+</svg>

@@ -39,3 +39,31 @@ class ShellTouchTargetTests(SimpleTestCase):
                 rule = self.rule_for(selector)
                 self.assertIn('width: 44px', rule)
                 self.assertIn('height: 44px', rule)
+
+    def test_search_input_itself_is_44px(self):
+        self.assertIn('min-height: 44px', self.rule_for('.v3-topsearch input'))
+
+
+class ShellWidthTests(SimpleTestCase):
+    def source(self, relative):
+        return (settings.BASE_DIR / relative).read_text(encoding='utf-8')
+
+    def test_top_bar_wraps_between_768_and_1199px_on_every_page(self):
+        css = self.source('static/css/style.css')
+        self.assertRegex(
+            css, r'@media \(min-width: 768px\) and \(max-width: 1199px\) \{\s*'
+                 r'\.top-bar \{ flex-wrap: wrap;')
+
+    def test_registration_headers_wrap_and_badge_is_readable(self):
+        html = self.source('templates/pasien/pendaftaran_dashboard.html')
+        self.assertIn('<div class="d-none d-md-flex flex-wrap gap-2">', html)
+        self.assertNotIn('bg-success-subtle text-white', html)
+
+
+class ContentChoiceTargetTests(SimpleTestCase):
+    """Radio dan centang disentuh lewat labelnya."""
+    block = ShellTouchTargetTests.block
+    rule_for = ShellTouchTargetTests.rule_for
+
+    def test_choice_labels_are_44px(self):
+        self.assertIn('min-height: 44px', self.rule_for('.content-area .form-check-label'))
