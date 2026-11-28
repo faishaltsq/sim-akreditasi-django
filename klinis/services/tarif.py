@@ -15,6 +15,9 @@ SUMBER_TINDAKAN = 'TINDAKAN'  # baris TindakanAsesmen (sync_billing_tindakan)
 SUMBER_PENUNJANG = 'PENUNJANG'  # order katalog penunjang (F4.6)
 #: Semua sumber yang ditulis kode, bukan petugas. Dipakai laporan/rekonsiliasi.
 SUMBER_OTOMATIS = (SUMBER_ICD9, SUMBER_TINDAKAN, SUMBER_PENUNJANG)
+#: Tagihan yang lahir dari asesmen klinis. Pembacanya (rekap, detail, hapus
+#: asesmen) harus memakai keduanya; penunjang punya siklus ordernya sendiri.
+SUMBER_ASESMEN_KLINIS = (SUMBER_ICD9, SUMBER_TINDAKAN)
 
 
 def _kelompok_for(kunjungan):

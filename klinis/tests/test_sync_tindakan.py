@@ -7,7 +7,9 @@ from django.utils import timezone
 
 from akreditasi.models import UnitKerja
 from klinis.models import MasterIcd9
-from klinis.services.tarif import refresh_acuan, resolve, sync_billing_tindakan
+from klinis.services.tarif import (
+    SUMBER_TINDAKAN, refresh_acuan, resolve, sync_billing_tindakan,
+)
 from pasien.models import BillingItem, KunjunganPasien, Pasien, TindakanAsesmen
 
 
@@ -46,7 +48,7 @@ class SyncBillingTindakanTest(TestCase):
             refresh_acuan(self.kunjungan, [line])
             line.save()
             sync_billing_tindakan(self.kunjungan, [line], user=self.user)
-            item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber='ASESMEN', kode_icd='99.18')
+            item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN, kode_icd='99.18')
             self.assertEqual(item.harga_satuan, Decimal('175000'))
         line.refresh_from_db()
         self.assertEqual(line.tarif_acuan, self.acuan)
@@ -57,7 +59,7 @@ class SyncBillingTindakanTest(TestCase):
         refresh_acuan(self.kunjungan, [line])
         line.save()
         sync_billing_tindakan(self.kunjungan, [line], user=self.user)
-        item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber='ASESMEN', kode_icd='99.18')
+        item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN, kode_icd='99.18')
         self.assertEqual(item.harga_satuan, self.acuan)
         self.assertEqual(item.nama_item, 'Pemasangan Infus')
         self.assertEqual(item.kuantitas, Decimal('1'))
@@ -67,7 +69,7 @@ class SyncBillingTindakanTest(TestCase):
         refresh_acuan(self.kunjungan, [line])
         line.save()
         sync_billing_tindakan(self.kunjungan, [line], user=self.user)
-        self.assertFalse(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').exists())
+        self.assertFalse(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).exists())
 
     def test_removing_line_deletes_only_its_billing(self):
         keep = self._line(tarif=None)
@@ -77,10 +79,10 @@ class SyncBillingTindakanTest(TestCase):
             refresh_acuan(self.kunjungan, [line])
             line.save()
         sync_billing_tindakan(self.kunjungan, [keep, drop], user=self.user)
-        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').count(), 2)
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).count(), 2)
 
         sync_billing_tindakan(self.kunjungan, [keep], user=self.user)
-        kodes = set(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN')
+        kodes = set(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN)
                     .values_list('kode_icd', flat=True))
         self.assertEqual(kodes, {'99.18'})
 
@@ -104,7 +106,7 @@ class SyncBillingTindakanTest(TestCase):
         line.save()
         sync_billing_tindakan(self.kunjungan, [line], user=self.user)
         self.assertEqual(
-            BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').count(), 1)
+            BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).count(), 1)
         self.assertEqual(
-            BillingItem.objects.get(kunjungan=self.kunjungan, sumber='ASESMEN').harga_satuan,
+            BillingItem.objects.get(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).harga_satuan,
             Decimal('200000'))

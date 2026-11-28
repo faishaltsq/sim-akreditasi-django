@@ -43,7 +43,9 @@ from klinis.models import (
     AturanEpAsesmen, MasterIcd9, KasusTindakan, TarifPenunjang,
     Pemetaan3S, SlkiLuaran, SikiIntervensi, SdkiDiagnosis
 )
-from klinis.services.tarif import sync_billing, _kelompok_for, resolve_detail
+from klinis.services.tarif import (
+    SUMBER_ASESMEN_KLINIS, sync_billing, _kelompok_for, resolve_detail,
+)
 from klinis.services.saran import saran_untuk
 from klinis.services.ep_tindakan import primary_for
 from klinis.services.penunjang_catalogue import item_snapshot, orderable_items, resolve_items
@@ -3281,7 +3283,7 @@ def asesmen_rekap(request):
         .annotate(
             tarif_asesmen=Sum(
                 Round(F('billing__kuantitas') * F('billing__harga_satuan'),2),
-                filter=Q(billing__sumber__in=['ASESMEN','PROFESI'],billing__is_void=False)
+                filter=Q(billing__sumber__in=[*SUMBER_ASESMEN_KLINIS,'PROFESI'],billing__is_void=False)
             )
         )
         .order_by('-tanggal_masuk')
@@ -3346,7 +3348,7 @@ def asesmen_detail(request, pk):
     if not can_read_kunjungan(k, profile):
         raise PermissionDenied("Anda tidak memiliki akses ke kunjungan unit lain.")
 
-    billing_asesmen = k.billing.filter(sumber__in=['ASESMEN','PROFESI'],is_void=False)
+    billing_asesmen = k.billing.filter(sumber__in=[*SUMBER_ASESMEN_KLINIS,'PROFESI'],is_void=False)
     total_tarif = billing_asesmen.aggregate(
         total=Sum(Round(F('kuantitas') * F('harga_satuan'),2))
     )['total'] or 0
@@ -3367,7 +3369,7 @@ def asesmen_hapus(request, pk):
     """
     Menghapus data asesmen awal IGD dengan sistem pengamanan prompt 'HAPUS'.
     Mengosongkan field klinis di KunjunganPasien, menghapus korelasi EP, lampiran berkas,
-    dan billing tindakan bersumber ASESMEN. Record KunjunganPasien tetap dipertahankan.
+    dan billing tindakan asesmen. Record KunjunganPasien tetap dipertahankan.
     """
     k = get_object_or_404(KunjunganPasien, pk=pk)
     profile = getattr(request.user, 'profile', None)
@@ -3383,7 +3385,7 @@ def asesmen_hapus(request, pk):
         # 1. Hapus artefak asesmen
         k.korelasi_ep.all().delete()
         k.lampiran_asesmen.all().delete()
-        BillingItem.objects.filter(kunjungan=k, sumber='ASESMEN').delete()
+        BillingItem.objects.filter(kunjungan=k, sumber__in=SUMBER_ASESMEN_KLINIS).delete()
 
         # 2. Reset field klinis
         for field, nilai in ASESMEN_DELETE_NILAI.items():

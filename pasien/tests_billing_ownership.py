@@ -30,12 +30,16 @@ from uuid import uuid4
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import UnitKerja
 from klinis.models import MasterIcd9
-from klinis.services.tarif import refresh_acuan, sync_billing, sync_billing_tindakan
+from klinis.services.tarif import (
+    SUMBER_TINDAKAN, refresh_acuan, sync_billing, sync_billing_tindakan,
+)
 from pasien.models import BillingItem, KunjunganPasien, Pasien, TindakanAsesmen
+from pasien.tests_asesmen_rekap import AsesmenRekapBaseTest
 
 
 class BillingOwnershipTest(TestCase):
@@ -152,3 +156,36 @@ class BillingOwnershipTest(TestCase):
         sync_billing_tindakan(self.kunjungan, [line], user=self.user)
         sync_billing(self.kunjungan, ['89.52'], user=self.user)
         self.assertTrue(BillingItem.objects.filter(pk=manual.pk).exists())
+
+
+class AssessmentBillingReadersTest(AsesmenRekapBaseTest):
+    """Pembaca tagihan asesmen harus ikut menghitung baris turunan tindakan."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.login(username='dokter_igd', password='password123')
+        self.billing_tindakan = BillingItem.objects.create(
+            kunjungan=self.kunjungan,
+            kategori='JASA_MEDIS',
+            nama_item='Pemasangan Infus',
+            kode_icd='99.18',
+            harga_satuan=50000,
+            kuantitas=1,
+            sumber=SUMBER_TINDAKAN,
+        )
+
+    def test_rekap_total_includes_tindakan_lines(self):
+        res = self.client.get(reverse('pasien:asesmen_rekap'))
+        row = [k for k in res.context['page_obj'] if k.pk == self.kunjungan.pk][0]
+        self.assertEqual(row.tarif_asesmen, Decimal('170000'))
+
+    def test_detail_lists_and_totals_tindakan_lines(self):
+        res = self.client.get(reverse('pasien:asesmen_detail', kwargs={'pk': self.kunjungan.pk}))
+        self.assertIn(self.billing_tindakan, list(res.context['billing_asesmen']))
+        self.assertEqual(res.context['total_tarif_asesmen'], Decimal('170000'))
+
+    def test_delete_assessment_removes_tindakan_billing(self):
+        self.client.post(reverse('pasien:asesmen_hapus', kwargs={'pk': self.kunjungan.pk}),
+                         {'konfirmasi': 'HAPUS'})
+        self.assertFalse(BillingItem.objects.filter(pk=self.billing_tindakan.pk).exists())
+        self.assertTrue(BillingItem.objects.filter(pk=self.billing_manual.pk).exists())

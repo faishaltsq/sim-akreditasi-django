@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import UnitKerja
-from klinis.services.tarif import resolve
+from klinis.services.tarif import SUMBER_ICD9, SUMBER_TINDAKAN, resolve
 from pasien.models import BillingItem, KunjunganPasien, Pasien, TindakanAsesmen
 
 
@@ -60,7 +60,7 @@ class SimpanTindakanTest(TestCase):
         self.assertEqual(line.kode, '99.18')
         self.assertEqual(line.tarif_acuan, self.acuan)
         self.assertIsNone(line.tarif)
-        item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber='ASESMEN')
+        item = BillingItem.objects.get(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN)
         self.assertEqual(item.harga_satuan, self.acuan)
         self.assertEqual(line.billing_item_id, item.pk)
 
@@ -73,14 +73,14 @@ class SimpanTindakanTest(TestCase):
         self.assertEqual(line.tarif, Decimal('175000'))
         self.assertEqual(line.tarif_acuan, self.acuan)
         self.assertEqual(
-            BillingItem.objects.get(kunjungan=self.kunjungan, sumber='ASESMEN').harga_satuan,
+            BillingItem.objects.get(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).harga_satuan,
             Decimal('175000'))
 
     def test_override_without_note_is_rejected_atomically(self):
         resp = self._post(self._row(0, **{'tindakan_0_tarif': '175000'}))
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(TindakanAsesmen.objects.filter(kunjungan=self.kunjungan).exists())
-        self.assertFalse(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').exists())
+        self.assertFalse(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).exists())
 
     def test_duplicate_code_keeps_one_line(self):
         self._post({
@@ -88,14 +88,14 @@ class SimpanTindakanTest(TestCase):
             **self._row(1, nama='Infus duplikat'),
         })
         self.assertEqual(TindakanAsesmen.objects.filter(kunjungan=self.kunjungan).count(), 1)
-        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').count(), 1)
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).count(), 1)
 
     def test_resave_is_idempotent(self):
         self._post(self._row(0))
         line = TindakanAsesmen.objects.get(kunjungan=self.kunjungan)
         self._post(self._row(0, **{'tindakan_0_id': str(line.pk), 'tindakan_0_nama': 'Infus RL 20 tpm'}))
         self.assertEqual(TindakanAsesmen.objects.filter(kunjungan=self.kunjungan).count(), 1)
-        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').count(), 1)
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).count(), 1)
         line.refresh_from_db()
         self.assertEqual(line.nama, 'Infus RL 20 tpm')
 
@@ -104,7 +104,7 @@ class SimpanTindakanTest(TestCase):
             **self._row(0),
             **self._row(1, kode='89.52', nama='EKG 12 Lead'),
         })
-        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN').count(), 2)
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN).count(), 2)
 
         kept = TindakanAsesmen.objects.get(kunjungan=self.kunjungan, kode='99.18')
         self._post({
@@ -112,7 +112,7 @@ class SimpanTindakanTest(TestCase):
             **self._row(1, **{'tindakan_1_hapus': '1'}),
         })
         self.assertEqual(TindakanAsesmen.objects.filter(kunjungan=self.kunjungan).count(), 1)
-        kodes = set(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN')
+        kodes = set(BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN)
                     .values_list('kode_icd', flat=True))
         self.assertEqual(kodes, {'99.18'})
 
@@ -144,7 +144,7 @@ class SimpanTindakanTest(TestCase):
     def test_legacy_text_path_still_syncs(self):
         self._post({'icd9_tindakan': '89.52 - EKG 12 Lead'})
         self.assertTrue(BillingItem.objects.filter(
-            kunjungan=self.kunjungan, sumber='ASESMEN', kode_icd='89.52').exists())
+            kunjungan=self.kunjungan, sumber=SUMBER_ICD9, kode_icd='89.52').exists())
         self.assertFalse(TindakanAsesmen.objects.filter(kunjungan=self.kunjungan).exists())
 
     def test_summary_text_reflects_lines(self):
