@@ -11,10 +11,12 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 import json
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -66,6 +68,7 @@ def poli_workflow(request, pk):
         'kunjungan': visit,
         'pasien': visit.pasien,
         'dpjp_display': _dpjp_display(visit, workflow),
+        **_igd_transfer_context(request.user, visit, role),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
@@ -108,6 +111,47 @@ def poli_workflow(request, pk):
             workflow and workflow.status == 'FINAL' and role == DPJP
         ),
     })
+
+def _igd_transfer_context(user, visit, role):
+    """Keadaan tombol transfer cito di banner red flag."""
+    from .services.poli_transfer import TRANSFER_ROLES, active_transfer
+
+    transfer = active_transfer(visit)
+    profile = getattr(user, 'profile', None)
+    return {
+        'igd_transfer': transfer,
+        'can_transfer_igd': (
+            transfer is None and role in TRANSFER_ROLES
+            and visit.status not in CLOSED_VISIT_STATUSES
+        ),
+        # Tautan dasbor IGD hanya untuk akun yang memang boleh membukanya.
+        'can_open_igd': bool(
+            user.is_superuser
+            or (profile and 'igd' in profile.get_allowed_patient_modules())),
+    }
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_transfer_igd(request, pk):
+    """Daftarkan pasien poli ber-red-flag ke antrean IGD, lalu kembali ke modul."""
+    require_poli_rollout()
+    from .services.poli_transfer import transfer_to_igd
+
+    back = f'{reverse("pasien:poli_workflow", args=[pk])}?step=2'
+    try:
+        igd, created = transfer_to_igd(pk, request.user)
+    except WorkflowValidation as exc:
+        messages.error(request, ' '.join(
+            message for rows in exc.errors.values() for message in rows))
+        return redirect(back)
+    if created:
+        messages.success(request, f'Pasien masuk antrean IGD nomor {igd.nomor_antrean}.')
+    else:
+        messages.info(request, f'Pasien sudah ada di antrean IGD nomor {igd.nomor_antrean}.')
+    return redirect(back)
+
 
 def _dpjp_display(visit, workflow=None):
     """Nama DPJP episode untuk header identitas (SKP 1).

@@ -302,7 +302,7 @@ class LayerOneHttpTest(PoliFixture):
         body = self.get_step(2).content.decode()
         self.assertIn('Red flag:', body)
         self.assertIn('Nyeri Dada Khas Angina (Suspek SKA)', body)
-        self.assertIn(reverse('pasien:igd_dashboard'), body)
+        self.assertIn(reverse('pasien:poli_transfer_igd', args=[self.visit.pk]), body)
         self.assertIn('EKG belum diorder', body)
 
     def test_door_to_ecg_badge_is_patuh_when_order_is_within_ten_minutes(self):

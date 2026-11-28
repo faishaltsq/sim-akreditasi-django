@@ -335,6 +335,13 @@
     });
   }
 
+  // Aksi formulir biasa yang berdampak nyata (transfer cito) dikonfirmasi dulu.
+  Array.prototype.forEach.call(root.querySelectorAll('form[data-poli-confirm]'), function (form) {
+    form.addEventListener('submit', function (event) {
+      if (!window.confirm(form.getAttribute('data-poli-confirm'))) event.preventDefault();
+    });
+  });
+
   window.addEventListener('beforeunload', function (event) {
     if (!isDirty() && !unsavedSections().length) return;
     event.preventDefault();

@@ -1389,3 +1389,67 @@ class SecondReviewShellTests(_StepPageMixin, PoliV22Fixture):
         body = self.body(8, user=self.nurse)
         self.assertRegex(body, r'name="input_mode" value="[^"]*" disabled')
         self.assertRegex(body, r'data-poli-mode="MANUAL"[^>]*disabled')
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class TransferIgdTests(_StepPageMixin, PoliV22Fixture):
+    """Tombol "Transfer ke IGD" mendaftarkan pasien ke antrean IGD."""
+
+    def red_flag(self):
+        self.save(2, {'red_flag_kardio': 'ANGINA'})
+
+    def transfer(self, user=None):
+        self.client.force_login(user or self.nurse)
+        return self.client.post(
+            reverse('pasien:poli_transfer_igd', args=[self.visit.pk]), follow=True)
+
+    def igd_visits(self):
+        return KunjunganPasien.objects.filter(pasien=self.patient, jenis_kunjungan='IGD')
+
+    def test_nurse_and_dpjp_see_a_transfer_form_not_a_link_they_cannot_open(self):
+        self.red_flag()
+        action = reverse('pasien:poli_transfer_igd', args=[self.visit.pk])
+        for user in (self.nurse, self.dpjp_user):
+            with self.subTest(user=user.username):
+                body = self.body(2, user=user)
+                self.assertIn(f'action="{action}"', body)
+                self.assertNotIn(f'href="{reverse("pasien:igd_dashboard")}">Transfer', body)
+
+    def test_transfer_registers_a_red_triage_igd_visit_and_returns_to_the_module(self):
+        self.red_flag()
+        response = self.transfer()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.redirect_chain[-1][0].split('?')[0],
+                         reverse('pasien:poli_workflow', args=[self.visit.pk]))
+        igd = self.igd_visits().get()
+        self.assertEqual((igd.triage, igd.status, igd.flag_khusus), ('MERAH', 'TRIAGE', 'KRITIS'))
+        self.assertTrue(igd.nomor_antrean)
+        self.assertEqual(igd.penjamin, self.visit.penjamin)
+        self.assertIn(self.visit.no_kunjungan, igd.catatan_admisi)
+        self.assertIn('Nyeri Dada Khas Angina', igd.catatan_admisi)
+        self.assertContains(response, igd.nomor_antrean)
+        self.assertNotContains(response, 'name="transfer-igd"')
+
+    def test_second_transfer_does_not_create_a_second_visit(self):
+        self.red_flag()
+        self.transfer()
+        self.transfer(self.dpjp_user)
+        self.assertEqual(self.igd_visits().count(), 1)
+
+    def test_transfer_without_red_flag_is_refused(self):
+        response = self.transfer()
+        self.assertFalse(self.igd_visits().exists())
+        self.assertContains(response, 'Transfer ke IGD memerlukan red flag')
+
+    def test_non_clinical_team_role_cannot_transfer(self):
+        self.red_flag()
+        self.client.force_login(self.records)
+        response = self.client.post(reverse('pasien:poli_transfer_igd', args=[self.visit.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.igd_visits().exists())
+
+    def test_get_does_not_transfer(self):
+        self.red_flag()
+        response = self.client.get(reverse('pasien:poli_transfer_igd', args=[self.visit.pk]))
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(self.igd_visits().exists())

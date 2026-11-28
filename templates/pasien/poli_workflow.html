@@ -67,7 +67,18 @@
         <span class="pj-badge pj-badge--warning">EKG belum diorder</span>
         {% endif %}
       {% endif %}
-      <a class="btn btn-sm btn-danger" href="{% url 'pasien:igd_dashboard' %}">Transfer ke IGD</a>
+      {% if igd_transfer %}
+      <span>Sudah di antrean IGD nomor <strong class="pj-mono">{{ igd_transfer.nomor_antrean }}</strong></span>
+        {% if can_open_igd %}<a class="btn btn-sm btn-outline-danger" href="{% url 'pasien:igd_dashboard' %}">Buka dasbor IGD</a>{% endif %}
+      {% elif can_transfer_igd %}
+      <form method="post" action="{% url 'pasien:poli_transfer_igd' kunjungan.pk %}"
+            data-poli-confirm="Daftarkan {{ pasien.nama_lengkap }} ke antrean IGD dengan triase merah?">
+        {% csrf_token %}
+        <button type="submit" name="transfer-igd" class="btn btn-sm btn-danger">Transfer ke IGD</button>
+      </form>
+      {% else %}
+      <span>Transfer ke IGD dilakukan perawat atau DPJP poli.</span>
+      {% endif %}
     </div>
     {% endif %}
 
