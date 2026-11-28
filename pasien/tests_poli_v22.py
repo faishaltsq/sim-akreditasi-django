@@ -1124,6 +1124,17 @@ class BrowserFindingRuleTests(SimpleTestCase):
                          '.poli-toolbar__btn', '.poli-gdmt-group'):
             self.assertRegex(css, re.escape(selector) + r'[^{}]*\{', selector)
 
+    def test_tablet_strip_centres_its_own_active_step(self):
+        """``querySelector`` tanpa lingkup mengambil tautan rail yang tersembunyi."""
+        script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(encoding='utf-8')
+        self.assertIn("root.querySelector('.pj-steps-strip')", script)
+        self.assertIn('strip.scrollLeft', script)
+
+    def test_queue_name_columns_are_not_squeezed(self):
+        css = self.css()
+        self.assertRegex(css, r'\.pj-queue__table \.pj-queue__dpjp-name \{[^}]*min-width: 11rem')
+        self.assertRegex(css, r'\.pj-queue__table \.pj-sticky \{ min-width: 11rem')
+
     def test_escape_returns_focus_to_the_step_picker(self):
         script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(encoding='utf-8')
         self.assertIn("picker.querySelector('summary').focus()", script)

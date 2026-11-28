@@ -4,7 +4,7 @@ ditetapkan pengguna ini (F0.11), pemilih akun dokter. Tanpa ``id`` karena
 dirender di tabel dan di kartu. Param: ``k``, ``dpjp_accounts``.
 {% endcomment %}
 <div class="pj-queue__dpjp">
-    <span class="pj-queue__dpjp-name" title="{{ k.dpjp }}">DPJP: {{ k.dpjp|default:"Belum ditetapkan" }}</span>
+    <span class="pj-queue__dpjp-name" title="{{ k.dpjp }}"><span class="pj-queue__dpjp-label">DPJP: </span>{{ k.dpjp|default:"Belum ditetapkan" }}</span>
     {% if k.dpjp_assignable %}
     <form method="POST" action="{% url 'pasien:rajal_dpjp_simpan' k.pk %}" class="pj-queue__dpjp-form">
         {% csrf_token %}

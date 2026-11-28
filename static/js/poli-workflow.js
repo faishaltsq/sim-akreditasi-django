@@ -223,13 +223,14 @@
   }
 
   // Strip langkah tablet: bawa item aktif ke tengah supaya posisi tidak hilang.
-  var activeStep = root.querySelector('[data-poli-step-link][aria-current="step"]');
-  if (activeStep && activeStep.scrollIntoView) {
-    try {
-      activeStep.scrollIntoView({ block: 'nearest', inline: 'center' });
-    } catch (error) {
-      /* browser lama: posisi awal sudah cukup informatif */
-    }
+  // Dicari di dalam strip (rail desktop memuat tautan aktif yang sama), dan
+  // hanya strip yang digulir, bukan halaman.
+  var strip = root.querySelector('.pj-steps-strip');
+  var activeStep = strip && strip.querySelector('[aria-current="step"]');
+  if (activeStep) {
+    var box = activeStep.getBoundingClientRect();
+    var frame = strip.getBoundingClientRect();
+    strip.scrollLeft += box.left - frame.left - (frame.width - box.width) / 2;
   }
 
   // Nilai turunan dihitung server: setelah simpan teksnya diganti dengan
