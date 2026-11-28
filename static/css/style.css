@@ -1547,3 +1547,19 @@ select:focus-visible, input:focus-visible, textarea:focus-visible {
     .pdca-cell { min-height: 96px; }
     .cell-tag { min-height: 32px; padding: 4px 8px; }
 }
+
+/* Kerangka aplikasi di tablet dan layar sentuh: sidebar, merek, pencarian,
+   dan bilah atas dijangkau ujung jari, apa pun jenis penunjuk yang dilaporkan. */
+@media (max-width: 991.98px), (pointer: coarse) {
+    .sidebar-nav .nav-link { min-height: 44px; }
+    .sidebar-search .form-control,
+    .sidebar-search .input-group-text { min-height: 44px; }
+    .sidebar-brand { grid-template-columns: 44px minmax(0, 1fr); }
+    .brand-mark { width: 44px; height: 44px; }
+    .v3-topsearch { height: auto; min-height: 44px; }
+    .v3-topsearch input { min-height: 42px; }
+    .v3-breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+    .btn-logout,
+    .mobile-topbar .btn-menu { width: 44px; height: 44px; flex-shrink: 0; }
+    .offcanvas-sidebar .btn-close { width: 44px; height: 44px; padding: 0; }
+}
