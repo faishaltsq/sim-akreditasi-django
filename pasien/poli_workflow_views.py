@@ -65,6 +65,7 @@ def poli_workflow(request, pk):
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
+        'dpjp_display': _dpjp_display(visit),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
@@ -107,6 +108,27 @@ def poli_workflow(request, pk):
             workflow and workflow.status == 'FINAL' and role == DPJP
         ),
     })
+
+def _dpjp_display(visit):
+    """Nama DPJP aktif episode untuk header identitas (SKP 1).
+
+    Dibaca dari penugasan aktif, bukan string ``visit.dpjp``. Penugasan ganda
+    tidak dipilih diam-diam: semuanya disebut.
+    """
+    from .services.poli_rbac import active_dpjp_assignments
+
+    names = []
+    for row in active_dpjp_assignments(visit).select_related('doctor__profile'):
+        profile = getattr(row.doctor, 'profile', None)
+        names.append(
+            getattr(profile, 'full_name', '')
+            or row.doctor.get_full_name() or row.doctor.username)
+    if not names:
+        return 'Belum ditetapkan'
+    if len(names) > 1:
+        return f'{", ".join(names)} (penugasan ganda, perlu diperbaiki)'
+    return names[0]
+
 
 def _layer_mode(request, role):
     """Mode tampilan Lapis: ``L1`` (isian cepat) atau ``L12`` (mendalam).

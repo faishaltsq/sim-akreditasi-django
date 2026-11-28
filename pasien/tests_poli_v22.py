@@ -485,6 +485,8 @@ class PoliShellMarkupTests(PoliV22Fixture):
         self.assertIn(f'<strong class="pj-mono">{self.patient.no_rm}</strong>', body)
         self.assertIn(self.visit.no_kunjungan, body)
         self.assertIn(self.visit.get_penjamin_display(), body)
+        self.assertIn('DPJP <strong>dpjp_jantung</strong>', body)
+        self.assertNotIn('DPJP <strong>Belum ditetapkan</strong>', body)
         # Badge alergi hanya bila master memuat alergi.
         self.assertNotIn('data-safety-badge="allergy"', body)
         self.patient.alergi_obat = 'Iodium (Urtikaria)'

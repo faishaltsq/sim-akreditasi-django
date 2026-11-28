@@ -35,6 +35,7 @@
 }
 .pj-id__row { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; align-items: center; }
 .pj-id__name { font-weight: 600; color: var(--ink-900); overflow-wrap: anywhere; }
+.pj-id__row > span { min-width: 0; overflow-wrap: anywhere; }
 .pj-mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pj-id__badges { display: flex; gap: .35rem; flex-wrap: wrap; }
 .pj-badge {

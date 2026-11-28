@@ -20,6 +20,7 @@
       <span>Kunjungan <strong class="pj-mono">{{ kunjungan.no_kunjungan }}</strong></span>
     </div>
     <div class="pj-id__row">
+      <span>DPJP <strong>{{ dpjp_display }}</strong></span>
       <span>Penjamin <strong>{{ kunjungan.get_penjamin_display }}</strong></span>
       <span>Unit <strong>{{ kunjungan.unit_kerja.code|default:"-" }}</strong></span>
       <span>Status <strong>{{ kunjungan.get_status_display }}</strong></span>
