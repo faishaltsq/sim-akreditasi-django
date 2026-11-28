@@ -505,6 +505,12 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 /* Header aplikasi pada halaman modul: judul + pencarian + pil pengguna tidak
    muat dalam satu baris di 768-1199px, sehingga bilahnya membungkus alih-alih
    mendorong halaman melebar. Hanya berlaku di halaman yang memuat poli.css. */
+/* Header identitas kunjungan yang menempel (SKP 1). Bilah aplikasi yang juga
+   sticky akan menutupinya saat digulir, jadi di halaman modul bilah itu ikut
+   bergulir. */
+@media (min-width: 768px) {
+  .main-content:has(.pj-shell) > .top-bar { position: static; }
+}
 @media (min-width: 768px) and (max-width: 1199px) {
   .top-bar { flex-wrap: wrap; row-gap: .35rem; }
   .top-bar .page-heading { flex: 1 1 100%; }
@@ -512,9 +518,12 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 
 /* Fokus keyboard tidak boleh tertutup header identitas atau bilah aksi sticky. */
 @media (min-width: 768px) {
-  html:has(.pj-id) { scroll-padding-top: 7.5rem; }
+  /* Header identitas setinggi 147px pada 768px. */
+  html:has(.pj-id) { scroll-padding-top: 10rem; }
 }
 @media (max-width: 767px) {
+  /* Bilah aplikasi ponsel sticky di atas, bilah aksi sticky di bawah. */
+  html:has(.pj-shell) { scroll-padding-top: 4.5rem; }
   html:has(.pj-actions) { scroll-padding-bottom: 6rem; }
 }
 

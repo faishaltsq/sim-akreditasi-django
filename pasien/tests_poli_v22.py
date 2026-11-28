@@ -1138,6 +1138,16 @@ class BrowserFindingRuleTests(SimpleTestCase):
     def test_taller_neighbour_does_not_stretch_inputs(self):
         self.assertRegex(self.css(), r'(?m)^\.pj-field \{[^}]*align-content: start')
 
+    def test_app_top_bar_does_not_cover_the_sticky_identity_header(self):
+        self.assertRegex(
+            self.css(), r'\.main-content:has\(\.pj-shell\) > \.top-bar \{ position: static; \}')
+
+    def test_keyboard_focus_clears_sticky_bars(self):
+        css = self.css()
+        for rule in ('scroll-padding-top: 10rem', 'scroll-padding-top: 4.5rem',
+                     'scroll-padding-bottom: 6rem'):
+            self.assertIn(rule, css)
+
     def test_escape_returns_focus_to_the_step_picker(self):
         script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(encoding='utf-8')
         self.assertIn("picker.querySelector('summary').focus()", script)
