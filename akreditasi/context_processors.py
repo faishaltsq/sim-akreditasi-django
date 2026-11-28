@@ -197,7 +197,19 @@ def sidebar_context(request):
         except Exception:
             pass
 
+    # Kode unit poli yang sedang dibuka lewat ?poli= (alias apa pun). Hanya
+    # dihitung bila parameter ada, supaya halaman lain tidak menambah query.
+    sidebar_poli_active = ''
+    poli_param = request.GET.get('poli', '') if hasattr(request, 'GET') else ''
+    if poli_param:
+        try:
+            from .layanan_unit import alias_index, resolve_code
+            sidebar_poli_active = resolve_code(poli_param, None, alias_index()) or ''
+        except Exception:
+            sidebar_poli_active = ''
+
     return {
+        'sidebar_poli_active': sidebar_poli_active,
         'sidebar_framework': framework,
         'sidebar_categories': categories,
         'categories_by_kelompok': categories_by_kelompok,
