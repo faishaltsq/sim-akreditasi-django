@@ -56,6 +56,7 @@ def poli_workflow(request, pk):
     spec = RAJAL_JANTUNG_STEPS[step]
     values = (workflow.draft_payload or {}).get(str(step), {}) if workflow else {}
     layer_mode = _layer_mode(request, role)
+    clinical = _clinical_context(visit, workflow, values)
     can_fill = (
         role in FILL_ROLES[step]
         and (workflow is None or workflow.status != 'FINAL')
@@ -75,8 +76,10 @@ def poli_workflow(request, pk):
         'step': step,
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields],
-        'fields_l1': [_field_view(item, values) for item in spec.fields if item.layer == 1],
-        'fields_l2': [_field_view(item, values) for item in spec.fields if item.layer == 2],
+        'fields_l1': _with_derived(
+            [_field_view(item, values) for item in spec.fields if item.layer == 1], clinical),
+        'fields_l2': _with_derived(
+            [_field_view(item, values) for item in spec.fields if item.layer == 2], clinical),
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer2_filled(spec, values),
@@ -94,8 +97,9 @@ def poli_workflow(request, pk):
         'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
                         {'value': 'L12', 'label': 'Lapis 1 + 2'}],
         'step_total': len(RAJAL_JANTUNG_STEPS),
+        'next_step': step + 1 if step + 1 in RAJAL_JANTUNG_STEPS else None,
         'rollout_enabled': settings.POLI_JANTUNG_WORKFLOW_ENABLED,
-        'clinical': _clinical_context(visit, values),
+        'clinical': clinical,
         **_step8_context(request, visit, workflow, step, values),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step),
@@ -315,11 +319,13 @@ def _field_view(item, values):
     return view
 
 
-def _clinical_context(visit, values):
+def _clinical_context(visit, workflow, values):
     """Nilai turunan yang ditampilkan bersama draft (F2.2–F2.6, ADR-6).
 
-    Dihitung dari ``draft_payload`` langkah 4/5 yang sedang dibuka, bukan dari
-    kolom model: jalur rajal tidak menyimpan TTV ke ``KunjunganPasien``.
+    TTV dan skrining dihitung dari ``draft_payload`` langkah yang sedang dibuka
+    (``values``), bukan dari kolom model: jalur rajal tidak menyimpan TTV ke
+    ``KunjunganPasien``. Berat badan (Langkah 4) dan riwayat (Langkah 3) selalu
+    dibaca dari draft langkahnya sendiri karena panel tampil di semua langkah.
     """
     from pasien.models import (
         hitung_imt, hitung_map, imt_kategori, indeks_brinkman, map_kategori, ttv_alerts,
@@ -336,14 +342,12 @@ def _clinical_context(visit, values):
     mst = values.get('skrining_gizi_mst')
     # F3: nilai langkah 3 ditampilkan di panel untuk semua langkah, bukan hanya
     # saat langkah 3 dibuka — peringatan kehamilan harus terlihat saat menulis.
-    workflow = getattr(visit, 'igd_workflow', None)
     step3 = ((workflow.draft_payload or {}).get('3') or {}) if workflow else {}
     kehamilan = pregnancy_status(visit)
-    from .services.poli_weight import weight_delta
-    delta_bb = weight_delta(visit, berat)
-    return {
+    delta_bb, delta_bb_text = _delta_bb(visit, workflow)
+    clinical = {
         'delta_bb': delta_bb,
-        'delta_bb_text': _delta_bb_text(delta_bb),
+        'delta_bb_text': delta_bb_text,
         'map_value': hitung_map(sistole, diastole),
         'map_kategori': map_kategori(sistole, diastole),
         # ADR-14: ambang hipertensi berasal dari konfigurasi, jadi sumbernya
@@ -384,23 +388,107 @@ def _clinical_context(visit, values):
         ],
         'obat_rutin_terakhir': step3.get('obat_rutin_terakhir') or '',
     }
+    clinical['derived'] = _derived_texts(clinical)
+    return clinical
+
+
+BB_BELUM_DICATAT = 'Berat badan kunjungan ini belum dicatat'
+BB_KUNJUNGAN_PERTAMA = 'Kunjungan jantung pertama, belum ada pembanding'
+BB_TANPA_PEMBANDING = (
+    'Belum ada pembanding: kunjungan jantung sebelumnya belum punya berat badan '
+    'yang difinalisasi'
+)
+
+
+def _delta_bb(visit, workflow):
+    """``(delta, teks)`` selisih BB; berat selalu dari draft Langkah 4.
+
+    Tiga keadaan dibedakan: berat belum dicatat, tidak ada pembanding, dan
+    selisih beserta tanggal kunjungan pembanding. Angka tidak pernah dikarang.
+    """
+    from .services.poli_weight import has_earlier_cardiac_visit, weight_delta
+
+    step4 = ((workflow.draft_payload or {}).get('4') or {}) if workflow else {}
+    berat = step4.get('berat_badan')
+    if berat in (None, ''):
+        return None, BB_BELUM_DICATAT
+    delta = weight_delta(visit, berat)
+    if delta:
+        return delta, _delta_bb_text(delta)
+    if has_earlier_cardiac_visit(visit):
+        return None, BB_TANPA_PEMBANDING
+    return None, BB_KUNJUNGAN_PERTAMA
 
 
 def _delta_bb_text(delta):
-    """Teks selisih BB ber-koma desimal, atau kalimat "belum ada pembanding".
+    """``+2,5 kg dibanding 58 kg pada 14/11/2026`` (koma desimal)."""
+    from django.utils import timezone
 
-    Angka tidak pernah dikarang: ``None`` menghasilkan kalimat eksplisit, bukan
-    ``0 kg`` yang akan terbaca sebagai "berat stabil".
-    """
-    if not delta:
-        return 'Kunjungan jantung pertama, belum ada pembanding'
     value = delta['value']
     sign = '+' if value > 0 else ''
     teks = f'{sign}{value:.1f}'.replace('.', ',')
     previous = f"{delta['previous']:.1f}".replace('.', ',')
     if previous.endswith(',0'):
         previous = previous[:-2]
-    return f'{teks} kg dibanding {previous} kg'
+    tanggal = timezone.localtime(delta['previous_visit_at']).strftime('%d/%m/%Y')
+    return f'{teks} kg dibanding {previous} kg pada {tanggal}'
+
+
+MAP_KATEGORI_LABELS = {
+    'NORMAL': 'Normal', 'HIPERTENSI': 'Hipertensi',
+    'KRISIS': 'Krisis hipertensi', 'HIPOTENSI': 'Hipotensi',
+}
+IMT_KATEGORI_LABELS = {
+    'UNDERWEIGHT': 'Berat badan kurang', 'NORMAL': 'Normal',
+    'OVERWEIGHT': 'Berat badan berlebih', 'OBESITAS_I': 'Obesitas I',
+    'OBESITAS_II': 'Obesitas II',
+}
+#: Field sumber -> (kunci nilai turunan, label, field yang memengaruhinya).
+DERIVED_UNDER = {
+    'ttv_diastole': ('map', 'MAP', 'ttv_sistole,ttv_diastole'),
+    'berat_badan': ('delta_bb', 'Selisih BB', 'berat_badan'),
+    'tinggi_badan': ('imt', 'IMT', 'berat_badan,tinggi_badan'),
+    'tahun_merokok': ('brinkman', 'Indeks Brinkman', 'batang_per_hari,tahun_merokok'),
+}
+
+
+def _angka(value):
+    """Angka berkoma desimal tanpa ``,0`` yang tidak bermakna."""
+    text = str(value).replace('.', ',')
+    return text[:-2] if text.endswith(',0') else text
+
+
+def _derived_texts(clinical):
+    """Teks nilai turunan untuk tampilan inline dan balasan simpan draft."""
+    map_value, imt, brinkman = clinical['map_value'], clinical['imt'], clinical['brinkman']
+    return {
+        'map': (
+            'belum dihitung, isi sistole dan diastole' if map_value is None
+            else f'{_angka(map_value)} mmHg, {MAP_KATEGORI_LABELS[clinical["map_kategori"]]}'
+        ),
+        'imt': (
+            'belum dihitung, isi berat dan tinggi badan' if imt is None
+            else f'{_angka(imt)} kg/m², {IMT_KATEGORI_LABELS[clinical["imt_kategori"]]}'
+        ),
+        'delta_bb': clinical['delta_bb_text'],
+        'brinkman': (
+            'belum dihitung, isi batang/hari dan lama merokok' if brinkman is None
+            else f'{_angka(brinkman)} (klasifikasi belum ditetapkan)'
+        ),
+    }
+
+
+def _with_derived(fields, clinical):
+    """Tempelkan nilai turunan tepat di bawah field sumbernya."""
+    for view in fields:
+        entry = DERIVED_UNDER.get(view['name'])
+        if entry:
+            key, label, sources = entry
+            view['derived'] = {
+                'key': key, 'label': label, 'sources': sources,
+                'text': clinical['derived'][key],
+            }
+    return fields
 
 
 
@@ -427,10 +515,12 @@ def poli_workflow_draft(request, pk, step):
         return JsonResponse({'success': False, 'error': str(exc), 'fields': exc.errors}, status=400)
     except (ValueError, TypeError, UnicodeDecodeError):
         return JsonResponse({'success': False, 'error': 'Payload atau nilai field tidak valid.'}, status=400)
+    saved = (workflow.draft_payload or {}).get(str(step), {})
     return JsonResponse({
         'success': True,
         'version': workflow.version,
-        'values': (workflow.draft_payload or {}).get(str(step), {}),
+        'values': saved,
+        'derived': _clinical_context(workflow.kunjungan, workflow, saved)['derived'],
         'saved_at': workflow.updated_at.isoformat(),
         'step': workflow.last_step,
     })

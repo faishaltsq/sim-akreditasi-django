@@ -2,6 +2,7 @@
 
 Fixture bersama ada di ``PoliV22Fixture``; kelas uji berikutnya mewarisinya.
 """
+import json
 import os
 import re
 import subprocess
@@ -368,6 +369,67 @@ class V22DerivedValueTests(PoliV22Fixture):
         resp = self.get_step(4)
         self.assertIsNone(resp.context['clinical']['delta_bb'])
         self.assertContains(resp, 'Kunjungan jantung pertama, belum ada pembanding')
+
+    def sign_previous_visit(self, number, weight):
+        """Kunjungan jantung sebelumnya dengan berat yang sudah difinalisasi."""
+        from pasien.models import IgdAssessmentRevision
+        from pasien.services.igd_finalization import clinical_snapshot
+        other = self.make_visit(number)
+        KunjunganPasien.objects.filter(pk=other.pk).update(
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=14))
+        other.refresh_from_db()
+        self.save(4, {'berat_badan': weight}, visit=other)
+        workflow = self.workflow_for(other)
+        workflow.status = 'FINAL'
+        workflow.save(update_fields=['status'])
+        IgdAssessmentRevision.objects.create(
+            workflow=workflow, revision=1,
+            snapshot=clinical_snapshot(other, workflow), signed_by=self.dpjp_user,
+        )
+        return timezone.localtime(other.tanggal_masuk).strftime('%d/%m/%Y')
+
+    def test_delta_bb_is_stated_on_every_step_from_step_four_draft(self):
+        """Panel membaca draft Langkah 4, bukan nilai langkah yang sedang dibuka."""
+        tanggal = self.sign_previous_visit('QA-V22-BB-B', 58)
+        self.save(4, {'berat_badan': 60.5})
+        for step in (1, 3, 8, 10):
+            with self.subTest(step=step):
+                resp = self.get_step(step, user=self.dpjp_user)
+                self.assertContains(resp, f'+2,5 kg dibanding 58 kg pada {tanggal}')
+                self.assertNotContains(resp, 'Kunjungan jantung pertama')
+
+    def test_delta_bb_without_current_weight_is_not_called_first_visit(self):
+        self.sign_previous_visit('QA-V22-BB-C', 58)
+        for step in (2, 4):
+            with self.subTest(step=step):
+                resp = self.get_step(step)
+                self.assertContains(resp, 'Berat badan kunjungan ini belum dicatat')
+                self.assertNotContains(resp, 'Kunjungan jantung pertama')
+                self.assertNotContains(resp, 'belum ada pembanding')
+
+    def test_returning_patient_without_signed_weight_is_not_called_first_visit(self):
+        earlier = self.make_visit('QA-V22-BB-D')
+        KunjunganPasien.objects.filter(pk=earlier.pk).update(
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=30))
+        self.save(4, {'berat_badan': 60.5})
+        resp = self.get_step(5)
+        self.assertContains(resp, 'Belum ada pembanding: kunjungan jantung sebelumnya')
+        self.assertNotContains(resp, 'Kunjungan jantung pertama')
+
+    def test_save_response_carries_fresh_derived_values(self):
+        self.client.force_login(self.nurse)
+        resp = self.client.post(
+            reverse('pasien:poli_workflow_draft', args=[self.visit.pk, 4]),
+            data=json.dumps({'version': 0, 'fields': {
+                'ttv_sistole': 128, 'ttv_diastole': 82, 'berat_badan': 60.5,
+                'tinggi_badan': 165, 'ttv_suhu': 36.6}}),
+            content_type='application/json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        derived = resp.json()['derived']
+        self.assertEqual(derived['map'], '97,3 mmHg, Normal')
+        self.assertEqual(derived['imt'], '22,22 kg/m², Normal')
+        self.assertEqual(derived['delta_bb'], 'Kunjungan jantung pertama, belum ada pembanding')
+        self.assertEqual(resp.json()['values']['ttv_suhu'], 36.6)
 
     def test_allergy_requires_substance_and_reaction(self):
         from pasien.services.igd_assessment_workflow import WorkflowValidation

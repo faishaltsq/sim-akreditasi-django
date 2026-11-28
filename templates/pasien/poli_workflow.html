@@ -126,10 +126,17 @@
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
 
-      {% if can_fill %}
+      {% if can_fill or next_step %}
       <div class="pj-actions">
+        {% if can_fill %}
         <button type="submit" class="btn btn-primary">Simpan langkah {{ step }}</button>
+        {% endif %}
+        {% if next_step %}
+        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}&amp;lapis={{ layer_mode }}">Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
+        {% endif %}
+        {% if can_fill %}
         <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
+        {% endif %}
       </div>
       {% endif %}
     </form>
@@ -626,15 +633,15 @@
       </dd>
       {% endif %}
       <dt>Selisih berat badan</dt>
-      <dd data-poli-delta-bb>{{ clinical.delta_bb_text }}</dd>
+      <dd data-poli-delta-bb><span data-poli-derived="delta_bb">{{ clinical.delta_bb_text }}</span></dd>
       {% if clinical.map_value is not None %}
       <dt>MAP</dt>
-      <dd>{{ clinical.map_value }} mmHg, {{ clinical.map_kategori }}
+      <dd><span data-poli-derived="map">{{ clinical.map_value }} mmHg, {{ clinical.map_kategori }}</span>
         <small class="pj-field__hint d-block">{{ clinical.map_kategori_source }}</small></dd>
       {% endif %}
       {% if clinical.imt is not None %}
       <dt>IMT</dt>
-      <dd>{{ clinical.imt }} kg/m², {{ clinical.imt_kategori }}</dd>
+      <dd><span data-poli-derived="imt">{{ clinical.imt }} kg/m², {{ clinical.imt_kategori }}</span></dd>
       {% endif %}
       {% if clinical.morse_grade %}
       <dt>Risiko jatuh (Morse)</dt>

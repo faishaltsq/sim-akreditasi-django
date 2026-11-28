@@ -57,4 +57,7 @@ sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
   <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
   <textarea id="poli-field-{{ item.name }}" name="{{ item.name }}"{% if readonly %} disabled{% endif %}>{{ item.value }}</textarea>
   {% endif %}
+  {% if item.derived %}
+  <p class="pj-derived" data-poli-derived-sources="{{ item.derived.sources }}" role="status">{{ item.derived.label }}: <span data-poli-derived="{{ item.derived.key }}">{{ item.derived.text }}</span></p>
+  {% endif %}
 </div>

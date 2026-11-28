@@ -168,8 +168,30 @@
     }
   }
 
+  // Nilai turunan dihitung server: setelah simpan teksnya diganti dengan
+  // balasan, dan selama isian sumbernya berubah ditandai belum dihitung ulang
+  // supaya angka lama tidak terbaca sebagai hasil isian baru.
+  function applyDerived(derived) {
+    if (!derived) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-derived]'), function (node) {
+      var key = node.getAttribute('data-poli-derived');
+      if (Object.prototype.hasOwnProperty.call(derived, key)) node.textContent = derived[key];
+    });
+  }
+
+  function markDerivedStale(name) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-derived-sources]'), function (node) {
+      if (node.getAttribute('data-poli-derived-sources').split(',').indexOf(name) === -1) return;
+      var target = node.querySelector('[data-poli-derived]');
+      if (target) target.textContent = 'dihitung ulang setelah langkah disimpan';
+    });
+  }
+
   var stepForm = document.getElementById('poli-step-form');
   if (stepForm) {
+    stepForm.addEventListener('input', function (event) {
+      if (event.target.name) markDerivedStale(event.target.name);
+    });
     // AMBIGU-17(b): sub-field teks hanya tampil untuk satu nilai pemicu, dan
     // nilainya dikosongkan saat disembunyikan supaya teks basi tidak pernah
     // ikut terkirim bersama kode lokasi lain.
@@ -215,6 +237,7 @@
       post(draftUrl, { fields: collectFields(stepForm), version: version }).then(function (result) {
         if (result.ok) {
           applyVersion(result.data.version);
+          applyDerived(result.data.derived);
           setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
           return;
         }
