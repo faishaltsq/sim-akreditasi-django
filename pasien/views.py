@@ -1363,6 +1363,30 @@ def igd_status_update(request, pk):
 
 # ── DASBOR POLI RAWAT JALAN ───────────────────────────────────────────────────
 
+#: Kode unit -> kode pilihan poliklinik; kebalikan ``POLI_UNIT_CODE``.
+_UNIT_TO_POLIKLINIK = {unit: code for code, unit in POLI_UNIT_CODE.items()}
+_POLIKLINIK_LABEL = dict(POLIKLINIK_CHOICES)
+
+
+def _queue_unit_label(visit, index=None):
+    """Label poliklinik satu baris antrean, dari unit yang benar-benar melayani.
+
+    Kolom ``poliklinik`` dapat berisi kode lama (mis. ``POLI_ANAK`` pada episode
+    jantung), sehingga membaca kolom itu saja membuat tabel dan pill berbeda
+    pendapat. Unit kerja menang; kolom dipakai hanya bila tidak ada unit.
+    """
+    code = visit_unit_code(visit, index if index is not None else alias_index())
+    if code:
+        poli_code = _UNIT_TO_POLIKLINIK.get(code)
+        if poli_code:
+            return _POLIKLINIK_LABEL.get(poli_code, poli_code)
+        unit = getattr(visit, 'unit_kerja', None)
+        if unit is not None and unit.name:
+            return unit.name
+    raw = visit.poliklinik or ''
+    return _POLIKLINIK_LABEL.get(raw, raw) or 'Poli Umum'
+
+
 @login_required
 @require_patient_module('rajal')
 def rajal_dashboard(request):
@@ -1481,6 +1505,7 @@ def rajal_dashboard(request):
         kunjungan.has_allergy = bool(
             kunjungan.pasien.has_alergi or kunjungan.pasien_id in allergy_patient_ids
         )
+        kunjungan.unit_label = _queue_unit_label(kunjungan, index)
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
         kunjungan.poli_deep_link = poli_deep_links and kunjungan.pk in poli_visit_ids
         kunjungan.legacy_actions = not kunjungan.poli_deep_link

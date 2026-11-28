@@ -13,9 +13,12 @@
   var draftUrl = root.getAttribute('data-draft-url');
   var actionUrl = root.getAttribute('data-action-url');
 
+  // Django mengirim csrftoken sebagai cookie HttpOnly (CSRF_COOKIE_HTTPONLY=True),
+  // jadi document.cookie tidak pernah memuatnya: token dibaca dari input form
+  // yang dirender {% templatetag openblock %} csrf_token {% templatetag closeblock %}.
   function csrfToken() {
-    var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
+    var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : '';
   }
 
   function statusNode(node) {
@@ -75,6 +78,9 @@
     var checked = {};
     Array.prototype.forEach.call(form.querySelectorAll('[name]'), function (field) {
       if (field.disabled) return;
+      // Token CSRF bukan isian langkah: mengirimnya membuat server menolak
+      // seluruh payload sebagai field asing.
+      if (field.name === 'csrfmiddlewaretoken') return;
       if (field.type === 'checkbox') {
         // Multi-select: satu kunci berisi daftar nilai yang dicentang.
         if (!field.checked) return;

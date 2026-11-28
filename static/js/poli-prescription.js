@@ -15,8 +15,9 @@
   var version = Number(root.getAttribute('data-version') || 0);
 
   function csrfToken() {
-    var match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
+    // Cookie csrftoken bersifat HttpOnly; token diambil dari form.
+    var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : '';
   }
 
   function newRequestId() {

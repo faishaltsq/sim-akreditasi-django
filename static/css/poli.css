@@ -18,6 +18,8 @@
 
 /* Header identitas kunjungan: terlihat di setiap langkah (SKP 1). */
 .pj-id {
+  /* Rentang penuh: header berdiri di atas grid, bukan menempati kolom rail. */
+  grid-column: 1 / -1;
   position: sticky;
   top: 0;
   z-index: 5;
@@ -50,6 +52,14 @@
 .pj-badge--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
 .pj-badge--neutral { background: var(--subtle); color: var(--ink-700); border-color: var(--line); }
 
+/* Item grid tidak boleh melebar melebihi kolomnya: tanpa min-width:0 isi
+   berlebar max-content (strip langkah) mendorong seluruh halaman. */
+.pj-shell > * { min-width: 0; }
+
+/* Strip langkah tablet: wadah yang menggulir, bukan halaman. */
+.pj-steps-strip { display: none; min-width: 0; max-width: 100%; overflow-x: auto; scroll-snap-type: x proximity; }
+.pj-steps-strip .pj-steps { padding-bottom: .25rem; }
+
 /* Navigasi langkah: satu sumber markup, tiga tata letak. */
 .pj-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem; }
 .pj-steps__link {
@@ -80,13 +90,26 @@
 .pj-steps__link[aria-current="step"] .pj-steps__num { color: var(--accent-ink); }
 .pj-steps__done { color: var(--success); font-size: .7rem; }
 
-.pj-main { display: grid; gap: 1rem; min-width: 0; }
+.pj-main { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.pj-main > * { min-width: 0; max-width: 100%; }
+/* Chrome memberi <fieldset> `min-inline-size: min-content`, sehingga sebagai
+   grid item ia menolak menyusut dan mendorong halaman melebar. */
+.pj-main > fieldset,
+.pj-grid > fieldset,
+fieldset.pj-layer2,
+fieldset.pj-multi { min-inline-size: 0; }
+.pj-grid > * { min-width: 0; }
 
 /* ── Field ──────────────────────────────────────────────────────────────── */
 .pj-grid {
   display: grid;
   gap: .75rem 1rem;
   grid-template-columns: minmax(0, 1fr);
+  /* Fieldset tidak meneruskan lebarnya ke anak grid: tanpa width:100% kotak
+     grid menyusut ke lebar konten dan memaksa halaman melebar. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .pj-field { display: grid; gap: .2rem; min-width: 0; }
 .pj-field__label { font-weight: 600; font-size: .82rem; color: var(--ink-800); }
@@ -170,6 +193,12 @@ fieldset.pj-layer2 > legend {
 }
 .pj-toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 
+/* Formulir tindakan/diagnosis Langkah 9: deret kontrol yang membungkus,
+   bukan melebar. Tanpa wrap, satu baris input mendorong halaman. */
+.poli-dx-form, .poli-gdmt-apply, .poli-toolbar { flex-wrap: wrap; max-width: 100%; }
+.poli-dx-form > *, .poli-gdmt-apply > * { min-width: 0; max-width: 100%; }
+.poli-dx-form input[type="text"], .poli-gdmt-apply input[type="text"] { flex: 1 1 12rem; }
+
 /* Bilah aksi. */
 .pj-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
 .pj-actions .btn { border-radius: 8px; }
@@ -196,7 +225,7 @@ fieldset.pj-layer2 > legend {
 .pj-banner--red { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 
 /* Pemilih langkah ponsel. */
-.pj-step-picker { display: none; }
+.pj-step-picker { display: none; grid-column: 1 / -1; }
 .pj-step-picker > summary {
   display: flex;
   gap: .5rem;
@@ -218,19 +247,27 @@ fieldset.pj-layer2 > legend {
 @media (min-width: 768px) {
   .pj-grid { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
   .pj-multi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pj-steps { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .25rem; }
+  /* 768-1199: strip horizontal menggantikan rail; rail baru muncul >= 1200. */
+  .pj-steps-rail { display: none; }
+  .pj-steps-strip { display: block; }
+  .pj-steps { grid-auto-flow: column; grid-auto-columns: max-content; }
   .pj-steps li { scroll-snap-align: center; }
   .pj-steps__link { white-space: nowrap; }
 }
 @media (min-width: 1200px) {
   .pj-shell { grid-template-columns: 220px minmax(0, 1fr) 300px; }
+  .pj-steps-rail { display: block; grid-column: 1; }
+  .pj-main { grid-column: 2; }
+  .pj-panel { grid-column: 3; }
+  .pj-steps-strip { display: none; }
   .pj-steps { grid-auto-flow: row; }
   .pj-steps__link { white-space: normal; }
 }
 @media (max-width: 767px) {
   .pj-shell { gap: .75rem; }
   .pj-id { position: static; font-size: .8rem; }
-  .pj-steps-rail { display: none; }
+  .pj-steps-rail,
+  .pj-steps-strip { display: none; }
   .pj-step-picker { display: block; }
   .pj-field input,
   .pj-field select,
@@ -324,6 +361,14 @@ fieldset.pj-layer2 > legend {
 }
 .pj-anatomy__raw textarea { width: 100%; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .75rem; }
 
+/* Header aplikasi pada halaman modul: judul + pencarian + pil pengguna tidak
+   muat dalam satu baris di 768-1199px, sehingga bilahnya membungkus alih-alih
+   mendorong halaman melebar. Hanya berlaku di halaman yang memuat poli.css. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .top-bar { flex-wrap: wrap; row-gap: .35rem; }
+  .top-bar .page-heading { flex: 1 1 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pj-anatomy__zoom { transition: none; }
 
@@ -356,6 +401,7 @@ fieldset.pj-layer2 > legend {
 }
 .pj-queue tbody tr:hover .pj-sticky { background: var(--surface-hover); }
 .pj-queue__card { display: none; }
+.pj-queue__card-list { display: none; }
 .pj-chip {
   display: inline-flex;
   align-items: center;
@@ -375,6 +421,7 @@ fieldset.pj-layer2 > legend {
 
 @media (max-width: 767px) {
   .pj-queue__table { display: none; }
+  .pj-queue__card-list { display: block; }
   .pj-queue__card {
     display: grid;
     gap: .35rem;
@@ -388,3 +435,38 @@ fieldset.pj-layer2 > legend {
   .pj-queue__card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
   .pj-queue__card-actions .btn { min-height: 44px; }
 }
+
+/* ── Bilah filter poli (menggantikan <style> inline dasbor) ─────────────── */
+.pj-pillbar {
+  display: flex;
+  gap: .4rem;
+  overflow-x: auto;
+  padding-bottom: .25rem;
+  scrollbar-width: none;
+}
+.pj-pillbar::-webkit-scrollbar { display: none; }
+.pj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .4rem .85rem;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink-700);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.pj-pill:hover { background: var(--surface-hover); color: var(--ink-900); border-color: var(--line-strong); }
+.pj-pill.is-active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pj-pill__count {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .7rem;
+  padding: 0 .3rem;
+  border-radius: 4px;
+  background: var(--subtle);
+  color: var(--ink-700);
+}
+.pj-pill.is-active .pj-pill__count { background: rgba(255, 255, 255, .2); color: #fff; }

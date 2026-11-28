@@ -77,7 +77,8 @@ Sisi/дженis mengikuti ``anatomy_markers.KARDIO_*`` ditambah penanda lama
     {% endfor %}
   </ul>
 
-  <input type="hidden" name="{{ item.name }}" value="{{ item.json }}" data-poli-marker-input{% if readonly %} disabled{% endif %}>
+  {# data-poli-json: kolektor form mem-parse nilai ini menjadi daftar, bukan string. #}
+  <input type="hidden" name="{{ item.name }}" value="{{ item.json }}" data-poli-json="1" data-poli-marker-input{% if readonly %} disabled{% endif %}>
   <details class="pj-anatomy__raw">
     <summary class="pj-field__hint">Sunting JSON penanda</summary>
     <textarea data-poli-marker-raw rows="3" aria-label="JSON penanda anatomi"{% if readonly %} disabled{% endif %}>{{ item.json }}</textarea>

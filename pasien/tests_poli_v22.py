@@ -3,6 +3,7 @@
 Fixture bersama ada di ``PoliV22Fixture``; kelas uji berikutnya mewarisinya.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -543,3 +544,68 @@ class AnatomyWidgetTests(PoliV22Fixture):
         body = self.get_step(6, user=self.dpjp_user).content.decode()
         self.assertIn('data-poli-marker-input disabled', body)
         self.assertNotIn('data-poli-marker-save', body)
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class QueueRedesignTests(PoliV22Fixture):
+    """Task 7: antrean responsif, unit label, kartu ponsel, tanpa em dash."""
+
+    URL = '/pasien/rajal/'
+
+    def setUp(self):
+        super().setUp()
+        self.visit.poliklinik = 'POLI_ANAK'
+        self.visit.save(update_fields=['poliklinik'])
+
+    def test_unit_label_column_uses_serving_unit(self):
+        resp = self.client.get(self.URL + '?poli=POLI_JANTUNG')
+        body = resp.content.decode()
+        self.assertIn('Poli Jantung &amp; Pembuluh Darah', body)
+        # Kode mentah tidak boleh jadi teks sel; di tautan filter pill tetap sah.
+        self.assertNotIn('>POLI_ANAK<', body)
+        row = [k for k in resp.context['pasien_rajal_list'] if k.pk == self.visit.pk][0]
+        self.assertTrue(row.unit_label)
+
+    def test_no_hero_banner_and_toolbar_kept(self):
+        body = self.client.get(self.URL).content.decode()
+        self.assertNotIn('Dasbor Poli Rawat Jalan (Spesialis)', body)
+        self.assertIn('href="/pasien/pendaftaran/"', body)
+        self.assertIn('Pendaftaran Baru', body)
+
+    def test_sticky_identity_column_and_css(self):
+        body = self.client.get(self.URL).content.decode()
+        self.assertIn('class="pj-sticky ps-3"', body)
+        css = open(os.path.join(str(settings.BASE_DIR), 'static', 'css', 'poli.css'), encoding='utf-8').read()
+        self.assertIn('.pj-sticky', css)
+        self.assertIn('position: sticky', css)
+        self.assertIn('left: 0', css)
+
+    def test_safety_indicator_has_icon_and_text(self):
+        self.patient.alergi_obat = 'Iodium (Urtikaria)'
+        self.patient.save(update_fields=['alergi_obat'])
+        body = self.client.get(self.URL).content.decode()
+        self.assertIn('data-safety-badge="allergy"', body)
+        self.assertIn('aria-hidden="true"', body)
+        self.assertIn('>Alergi<', body.replace('\n', '').replace('  ', ''))
+
+    def test_mobile_card_uses_numbered_step_actions(self):
+        body = self.client.get(self.URL).content.decode()
+        self.assertIn('pj-queue__card', body)
+        self.assertIn('pj-queue__card-actions', body)
+        self.assertIn('01 Registrasi', body)
+
+    def test_empty_state_names_cause_and_offers_action(self):
+        self.visit.status = 'PULANG'
+        self.visit.save(update_fields=['status'])
+        body = self.client.get(self.URL).content.decode()
+        self.assertIn('Belum ada pasien aktif', body)
+        self.assertIn('Daftarkan pasien', body)
+
+    def test_no_dead_hash_links(self):
+        body = self.client.get(self.URL).content.decode()
+        for match in re.finditer(r'<a [^>]*href="#"([^>]*)>', body):
+            self.assertIn('data-bs-toggle', match.group(1), match.group(0))
+
+    def test_no_em_dash_in_dashboard_and_longitudinal(self):
+        self.assertNotIn('\u2014', self.client.get(self.URL).content.decode())
+        self.assertNotIn('\u2014', self.client.get(
+            f'/pasien/rajal/kunjungan/{self.visit.pk}/longitudinal/').content.decode())

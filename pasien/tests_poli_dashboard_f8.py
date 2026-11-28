@@ -13,6 +13,7 @@ from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
+from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -204,9 +205,17 @@ class SafetyIndicatorTest(_DashboardFixture):
     """F8.3 — kolom identitas melekat + ikon alergi dan nilai kritis."""
 
     def test_identity_column_is_sticky(self):
+        """Task 7 memindahkan gaya sticky dari <style> inline ke static/css/poli.css.
+
+        Markup kini memakai kelas `.pj-sticky`; aturannya diuji dari berkas CSS
+        supaya keduanya tidak dapat berbeda pendapat.
+        """
         _, html = self.render()
-        self.assertIn('class="poli-ident-col', html)
-        self.assertIn('position: sticky; left: 0', html)
+        self.assertIn('class="pj-sticky', html)
+        css = (settings.BASE_DIR / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
+        self.assertIn('.pj-sticky', css)
+        self.assertIn('position: sticky', css)
+        self.assertIn('left: 0', css)
 
     def test_allergy_badge_from_structured_allergy(self):
         AlergiPasienTerstruktur.objects.create(

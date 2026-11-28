@@ -1,68 +1,23 @@
 {% extends "base.html" %}
 
-{% block title %}Dasbor Poli Rawat Jalan — ARIMA{% endblock %}
+{% block title %}Dasbor Poli Rawat Jalan: ARIMA{% endblock %}
 {% block page_title %}Dasbor Poli Rawat Jalan{% endblock %}
-{% block page_subtitle %}Antrean Poliklinik Spesialis &amp; Disposisi Klinis — RS MonsisKami{% endblock %}
+{% block page_subtitle %}Antrean poli spesialis hari ini{% endblock %}
 
 {% block extra_css %}
-<style>
-    .poli-pill {
-        display: inline-flex; align-items: center; gap: .35rem;
-        padding: .4rem .85rem; border-radius: 2rem;
-        font-size: .78rem; font-weight: 600; text-decoration: none;
-        border: 1px solid var(--border); color: var(--text-secondary); background: #fff;
-        white-space: nowrap; transition: all .15s;
-    }
-    .poli-pill:hover { background: var(--surface-hover); color: var(--brand-navy); border-color: var(--border-strong); }
-    .poli-pill.active { background: var(--primary-deep); color: #fff; border-color: var(--primary-deep); }
-    .poli-pill .badge { font-size: .65rem; }
-    .poli-scroll { overflow-x: auto; white-space: nowrap; -ms-overflow-style: none; scrollbar-width: none; }
-    .poli-scroll::-webkit-scrollbar { display: none; }
-
-    /* Queue Status Badges */
-    .q-menunggu { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: .25rem .55rem; border-radius: .35rem; font-size: .72rem; font-weight: 600; }
-    .q-dipanggil { background: var(--primary-light); color: #2E3886; border: 1px solid #B9C0F2; padding: .25rem .55rem; border-radius: .35rem; font-size: .72rem; font-weight: 600; animation: pulse-q 1.5s infinite; }
-    .q-dilayani { background: var(--success-light); color: var(--success-deep); border: 1px solid #93D8AC; padding: .25rem .55rem; border-radius: .35rem; font-size: .72rem; font-weight: 600; }
-    .q-selesai { background: var(--surface-hover); color: #6b7280; border: 1px solid var(--border-strong); padding: .25rem .55rem; border-radius: .35rem; font-size: .72rem; font-weight: 600; text-decoration: line-through; }
-    @keyframes pulse-q { 0%,100%{opacity:1;} 50%{opacity:.5;} }
-
-    /* F8.3 — kolom identitas melekat saat tabel digeser mendatar.
-       Latar wajib solid: tanpa itu baris di bawahnya tembus pandang. */
-    .poli-ident-col {
-        position: sticky; left: 0; z-index: 2;
-        background: #fff; min-width: 15rem;
-        box-shadow: 1px 0 0 var(--border);
-    }
-    thead .poli-ident-col { background: var(--bs-tertiary-bg, #f8f9fa); z-index: 3; }
-    tr:hover .poli-ident-col { background: var(--surface-hover, #f5f6f8); }
-</style>
+<link rel="stylesheet" href="/static/css/poli.css">
 {% endblock %}
 
 {% block content %}
 <div class="container-fluid p-0">
 
-    <!-- HERO BANNER -->
-    <div class="card border-0 shadow-sm mb-4 overflow-hidden" style="border-radius: 1rem;">
-        <div class="card-body p-0">
-            <div class="d-flex align-items-center" style="background: #232C66; min-height: 105px;">
-                <div class="d-flex align-items-center justify-content-center flex-shrink-0 px-4 px-md-5" style="min-height:105px;">
-                    <i class="bi bi-hospital-fill text-white" style="font-size: 2.8rem; opacity: .9;"></i>
-                </div>
-                <div class="py-3 pe-4">
-                    <h2 class="fw-bold text-white mb-1" style="font-size: 1.7rem; letter-spacing: -.03em; line-height: 1.1;">
-                        Dasbor Poli Rawat Jalan (Spesialis)
-                    </h2>
-                    <p class="text-white-50 mb-0" style="font-size: .82rem;">
-                        Antrean Pasien per Poliklinik &bull; Disposisi: Pulang (Selesai) atau Admisi Rawat Inap &bull; RS MonsisKami
-                    </p>
-                </div>
-                <div class="ms-auto pe-4 d-none d-md-block">
-                    <a href="{% url 'pasien:pendaftaran_dashboard' %}" class="btn btn-outline-light btn-sm fw-semibold"
-                       title="Buat kunjungan baru (Langkah 1 — Registrasi &amp; Penjamin dibuka dari baris antrean setelah kunjungan tersimpan)">
-                        <i class="bi bi-plus-circle me-1"></i> Pendaftaran Baru
-                    </a>
-                </div>
-            </div>
+    <!-- Bilah alat: aksi utama di atas antrean (judul halaman ada di header). -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="h5 mb-0 fw-semibold">Antrean Poliklinik Spesialis</h2>
+        <div class="d-flex gap-2">
+            <a href="{% url 'pasien:pendaftaran_dashboard' %}" class="btn btn-primary btn-sm">
+                <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Pendaftaran Baru
+            </a>
         </div>
     </div>
 
@@ -73,7 +28,7 @@
         <div class="w-100">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <div class="fw-bold text-danger d-flex align-items-center gap-2" style="font-size:.95rem;">
-                    <span>⚠️ CRITICAL VALUE ALERT — Nilai Lab Kritis Terdeteksi di Poli</span>
+                    <span>⚠️ CRITICAL VALUE ALERT · Nilai Lab Kritis Terdeteksi di Poli</span>
                 </div>
                 <span class="badge bg-danger rounded-pill px-2 py-1">{{ critical_orders|length }} Kasus Kritis</span>
             </div>
@@ -119,7 +74,7 @@
                         <i class="bi bi-exclamation-octagon-fill fs-5"></i>
                         <div>
                             <h6 class="modal-title fw-bold mb-0" id="modalCriticalLabRajalLabel{{ o.pk }}">PELAPORAN NILAI KRITIS LABORATORIUM (POLIKLINIK)</h6>
-                            <small class="text-white-50">RS MONSISKAMI ARIMA — Cito Reporting &amp; Safety Protocol</small>
+                            <small class="text-white-50">RS MONSISKAMI ARIMA · Cito Reporting &amp; Safety Protocol</small>
                         </div>
                     </div>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -228,15 +183,15 @@
     <!-- PILL NAVIGATION PER POLIKLINIK -->
     <div class="card border-0 shadow-sm mb-4" style="border-radius: .75rem;">
         <div class="card-body py-3">
-            <div class="poli-scroll d-flex gap-2 align-items-center">
-                <a href="{% url 'pasien:rajal_dashboard' %}" class="poli-pill {% if not poli_filter %}active{% endif %}">
+            <div class="pj-pillbar" role="group" aria-label="Filter poliklinik">
+                <a href="{% url 'pasien:rajal_dashboard' %}" class="pj-pill{% if not poli_filter %} is-active{% endif %}"{% if not poli_filter %} aria-current="page"{% endif %}>
                     <i class="bi bi-grid-3x3"></i> Semua Poli
-                    <span class="badge {% if not poli_filter %}bg-white text-primary{% else %}bg-secondary{% endif %}">{{ pasien_rajal_list|length }}</span>
+                    <span class="pj-pill__count">{{ pasien_rajal_list|length }}</span>
                 </a>
                 {% for code, data in poli_counts.items %}
-                <a href="{% url 'pasien:rajal_dashboard' %}?poli={{ data.label|urlencode }}" class="poli-pill {% if poli_active_code == code %}active{% endif %}">
+                <a href="{% url 'pasien:rajal_dashboard' %}?poli={{ data.label|urlencode }}" class="pj-pill{% if poli_active_code == code %} is-active{% endif %}"{% if poli_active_code == code %} aria-current="page"{% endif %}>
                     {{ data.label }}
-                    <span class="badge {% if poli_active_code == code %}bg-white text-primary{% else %}bg-primary-subtle text-primary{% endif %}">{{ data.count }}</span>
+                    <span class="pj-pill__count">{{ data.count }}</span>
                 </a>
                 {% endfor %}
             </div>
@@ -244,44 +199,44 @@
     </div>
 
     <!-- TABEL PASIEN RAWAT JALAN AKTIF -->
-    <div class="card border-0 shadow-sm" style="border-radius: .75rem;">
+    <div class="card border-0 shadow-sm pj-queue" style="border-radius: .75rem;">
         <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-people-fill text-primary fs-5"></i>
-                <h5 class="mb-0 fw-bold" style="font-size: 1.05rem;">
-                    Antrean Pasien {% if poli_filter %}— {{ poli_filter }}{% else %}Seluruh Poli{% endif %}
-                </h5>
+                <i class="bi bi-people-fill text-primary fs-5" aria-hidden="true"></i>
+                <h3 class="mb-0 fw-semibold" style="font-size: 1rem;">
+                    Antrean pasien {% if poli_filter %}{{ poli_filter }}{% else %}seluruh poli{% endif %}
+                </h3>
             </div>
-            <span class="badge bg-primary-subtle text-primary fw-semibold">{{ pasien_rajal_list|length }} Pasien</span>
+            <span class="pj-chip pj-chip--accent">{{ pasien_rajal_list|length }} pasien</span>
         </div>
         <div class="card-body p-0">
             {% if pasien_rajal_list %}
-            <div class="table-responsive">
+            <div class="table-responsive pj-queue__table">
                 <table class="table table-hover align-middle mb-0" style="font-size: .85rem;">
-                    <thead class="table-light text-muted small">
+                    <thead class="table-light">
                         <tr>
-                            <th class="poli-ident-col ps-3">Pasien</th>
+                            <th class="pj-sticky ps-3">Pasien</th>
                             <th>No. Antrean</th>
                             <th>Poliklinik</th>
                             <th>Penjamin</th>
                             <th>Status Antrean</th>
                             <th>DPJP</th>
                             <th>Waktu Daftar</th>
-                            <th class="text-center" style="min-width: 280px;">Aksi Klinis</th>
+                            <th style="min-width: 260px;">Aksi Klinis</th>
                             <th class="text-end pe-3">Detail</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for k in pasien_rajal_list %}
                         <tr>
-                            <td class="poli-ident-col ps-3">
+                            <td class="pj-sticky ps-3">
                                 <a href="{% url 'pasien:pasien_detail' k.pasien.pk %}" class="fw-bold text-decoration-none text-dark">
                                     {{ k.pasien.nama_lengkap }}
                                 </a>
                                 <div class="small text-muted">RM: <strong>{{ k.pasien.no_rm }}</strong> &bull; {{ k.pasien.get_jenis_kelamin_display }}, {{ k.pasien.usia }} th</div>
                                 <div class="d-flex flex-wrap gap-1 mt-1">
                                     {% if k.has_allergy %}
-                                    <span class="badge bg-danger" data-safety-badge="allergy" title="Alergi tercatat — periksa sebelum meresepkan">
+                                    <span class="badge bg-danger" data-safety-badge="allergy" title="Alergi tercatat, periksa sebelum meresepkan">
                                         <i class="bi bi-exclamation-triangle-fill me-1"></i>Alergi
                                     </span>
                                     {% endif %}
@@ -301,7 +256,7 @@
                             </td>
                             <td>
                                 <span class="badge bg-primary-subtle text-primary fw-semibold px-2 py-1">
-                                    <i class="bi bi-hospital me-1"></i>{{ k.poliklinik|default:"Poli Umum" }}
+                                    <i class="bi bi-hospital me-1" aria-hidden="true"></i>{{ k.unit_label|default:k.poliklinik|default:"Poli Umum" }}
                                 </span>
                             </td>
                             <td><span class="badge bg-light text-dark border small">{{ k.get_penjamin_display }}</span></td>
@@ -322,7 +277,7 @@
                                 <form method="POST" action="{% url 'pasien:rajal_dpjp_simpan' k.pk %}" class="d-flex gap-1 mt-1">
                                     {% csrf_token %}
                                     <select name="dpjp_user" class="form-select form-select-sm py-0 px-1" style="font-size:.7rem; max-width:10rem;" aria-label="DPJP untuk {{ k.pasien.nama_lengkap }}">
-                                        <option value="">— Tanpa DPJP —</option>
+                                        <option value="">Tanpa DPJP</option>
                                         {% for akun in dpjp_accounts %}
                                         <option value="{{ akun.pk }}" {% if akun.pk == k.dpjp_doctor_id %}selected{% endif %}>{{ akun.profile.full_name|default:akun.username }}</option>
                                         {% endfor %}
@@ -341,21 +296,21 @@
                             <td class="text-center">
                                 <div class="btn-group btn-group-sm">
                                     {% if k.poli_deep_link %}
-                                    <!-- F8.1 — deep-link langkah RME, tautan biasa (tanpa JS).
+                                    <!-- F8.1: deep-link langkah RME, tautan biasa (tanpa JS).
                                          1. Registrasi & Penjamin (Langkah 1) -->
-                                    <a class="btn btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1" title="Langkah 1 — Registrasi &amp; Penjamin">
+                                    <a class="btn btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1" title="Langkah 1 · Registrasi &amp; Penjamin">
                                         <i class="bi bi-person-vcard me-1"></i>Registrasi
                                     </a>
                                     <!-- 2. SOAP: Langkah 2 bila Langkah 1–6 belum lengkap, Langkah 8 bila sudah -->
-                                    <a class="btn btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step={{ k.soap_step }}" title="Langkah {{ k.soap_step }} — {% if k.soap_step == 8 %}diagnosis &amp; rencana{% else %}skrining awal (Langkah 1–6 belum lengkap){% endif %}">
+                                    <a class="btn btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step={{ k.soap_step }}" title="Langkah {{ k.soap_step }} · {% if k.soap_step == 8 %}diagnosis &amp; rencana{% else %}skrining awal (Langkah 1–6 belum lengkap){% endif %}">
                                         <i class="bi bi-pencil-square me-1"></i>SOAP
                                     </a>
                                     <!-- 3. Penunjang (Langkah 7) -->
-                                    <a class="btn btn-outline-info text-dark" href="{% url 'pasien:poli_workflow' k.pk %}?step=7" title="Langkah 7 — Pemeriksaan penunjang &amp; order 3 tingkat">
+                                    <a class="btn btn-outline-info text-dark" href="{% url 'pasien:poli_workflow' k.pk %}?step=7" title="Langkah 7 · Pemeriksaan penunjang &amp; order 3 tingkat">
                                         <i class="bi bi-radioactive me-1"></i>Penunjang
                                     </a>
                                     <!-- 4. Disposisi (Langkah 10) -->
-                                    <a class="btn btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10" title="Langkah 10 — Evaluasi akhir &amp; disposisi">
+                                    <a class="btn btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10" title="Langkah 10 · Evaluasi akhir &amp; disposisi">
                                         <i class="bi bi-check-circle me-1"></i>Disposisi
                                     </a>
                                     {% endif %}
@@ -441,26 +396,26 @@
                                         {% csrf_token %}
                                         <div class="modal-header bg-primary-subtle">
                                             <h6 class="modal-title fw-bold text-primary">
-                                                <i class="bi bi-journal-medical me-1"></i> Catatan Perkembangan Pasien Terintegrasi (CPPT / SOAP) — {{ k.pasien.nama_lengkap }}
+                                                <i class="bi bi-journal-medical me-1"></i> Catatan Perkembangan Pasien Terintegrasi (CPPT / SOAP) · {{ k.pasien.nama_lengkap }}
                                             </h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
                                             <div class="row g-2 mb-3">
                                                 <div class="col-md-6">
-                                                    <label class="form-label small fw-bold">S — Subjective (Anamnesa / Keluhan Pasien)</label>
+                                                    <label class="form-label small fw-bold">S · Subjective (Anamnesa / Keluhan Pasien)</label>
                                                     <textarea name="subjektif" class="form-control form-control-sm" rows="3" placeholder="Keluhan utama, riwayat penyakit sekarang/dahulu, alergi..."></textarea>
                                                 </div>
                                                 <div class="col-md-6">
-                                                    <label class="form-label small fw-bold">O — Objective (Pemeriksaan Fisik &amp; TTV)</label>
+                                                    <label class="form-label small fw-bold">O · Objective (Pemeriksaan Fisik &amp; TTV)</label>
                                                     <textarea name="objektif" class="form-control form-control-sm" rows="3" placeholder="Keadaan umum, tensi, nadi, respirasi, suhu, status lokalis..."></textarea>
                                                 </div>
                                                 <div class="col-md-6">
-                                                    <label class="form-label small fw-bold">A — Assessment (Diagnosa Medis / Masalah)</label>
+                                                    <label class="form-label small fw-bold">A · Assessment (Diagnosa Medis / Masalah)</label>
                                                     <textarea name="asesmen" class="form-control form-control-sm" rows="3" placeholder="Diagnosa kerja, diagnosa banding..."></textarea>
                                                 </div>
                                                 <div class="col-md-6">
-                                                    <label class="form-label small fw-bold">P — Plan (Instruksi / Rencana Terapi / Edukasi)</label>
+                                                    <label class="form-label small fw-bold">P · Plan (Instruksi / Rencana Terapi / Edukasi)</label>
                                                     <textarea name="plan" class="form-control form-control-sm" rows="3" placeholder="Rencana pengobatan, tindakan lanjutan, jadwal kontrol..."></textarea>
                                                 </div>
                                                 <div class="col-12 mt-2">
@@ -494,12 +449,12 @@
                                             <div class="mb-3">
                                                 <label class="form-label small fw-semibold">Pemeriksaan Penunjang <span class="text-danger">*</span></label>
                                                 <select name="catalogue_item" class="form-select form-select-sm" required>
-                                                    <option value="">— Pilih pemeriksaan dari katalog —</option>
+                                                    <option value="">Pilih pemeriksaan dari katalog</option>
                                                     {% regroup penunjang_items by jenis_order as penunjang_groups %}
                                                     {% for group in penunjang_groups %}
                                                     <optgroup label="{{ group.grouper }}">
                                                         {% for item in group.list %}
-                                                        <option value="{{ item.id }}">{{ item.kode }} — {{ item.nama }}</option>
+                                                        <option value="{{ item.id }}">{{ item.kode }} · {{ item.nama }}</option>
                                                         {% endfor %}
                                                     </optgroup>
                                                     {% endfor %}
@@ -537,7 +492,7 @@
                                         <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
                                         <div class="modal-header bg-success-subtle">
                                             <h6 class="modal-title fw-bold text-success">
-                                                <i class="bi bi-check-circle me-1"></i> Selesai Pelayanan &amp; SKDP — {{ k.pasien.nama_lengkap }}
+                                                <i class="bi bi-check-circle me-1"></i> Selesai Pelayanan &amp; SKDP · {{ k.pasien.nama_lengkap }}
                                             </h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
@@ -592,7 +547,7 @@
                                         <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
                                         <div class="modal-header bg-primary-subtle">
                                             <h6 class="modal-title fw-bold text-primary">
-                                                <i class="bi bi-hospital me-1"></i> Admisi Rawat Inap &amp; SPRI — {{ k.pasien.nama_lengkap }}
+                                                <i class="bi bi-hospital me-1"></i> Admisi Rawat Inap &amp; SPRI · {{ k.pasien.nama_lengkap }}
                                             </h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
@@ -603,7 +558,7 @@
                                                     <option value="">-- Pilih Ruangan / Bed --</option>
                                                     {% for b in available_beds %}
                                                     <option value="{{ b.pk }}">
-                                                        [{{ b.ruangan.get_kelas_display }}] {{ b.ruangan.nama }} — Bed {{ b.kode_bed }}
+                                                        [{{ b.ruangan.get_kelas_display }}] {{ b.ruangan.nama }} · Bed {{ b.kode_bed }}
                                                     </option>
                                                     {% empty %}
                                                     <option value="" disabled>Tidak ada bed kosong saat ini!</option>
@@ -640,7 +595,7 @@
                                         <input type="hidden" name="aksi" value="KONSUL_INTERNAL">
                                         <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
                                         <div class="modal-header bg-warning-subtle">
-                                            <h6 class="modal-title fw-bold text-dark"><i class="bi bi-arrow-left-right me-1"></i> Konsul Antar-Poli — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold text-dark"><i class="bi bi-arrow-left-right me-1"></i> Konsul Antar-Poli · {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -685,16 +640,16 @@
                                     <form method="POST" action="{% url 'pasien:booking_kamar_buat' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header bg-primary-subtle">
-                                            <h6 class="modal-title fw-bold text-primary"><i class="bi bi-calendar-plus me-1"></i> Pesan / Booking Kamar Rawat Inap — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold text-primary"><i class="bi bi-calendar-plus me-1"></i> Pesan / Booking Kamar Rawat Inap · {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
                                             <div class="mb-3">
                                                 <label class="form-label small fw-semibold">Pilih Tempat Tidur Tersedia <span class="text-danger">*</span></label>
                                                 <select name="bed_id" class="form-select form-select-sm" required>
-                                                    <option value="">— Pilih Bed —</option>
+                                                    <option value="">Pilih Bed</option>
                                                     {% for bed in available_beds %}
-                                                    <option value="{{ bed.id }}">{{ bed.ruangan.nama }} — Bed {{ bed.kode_bed }} (Kelas {{ bed.ruangan.get_kelas_display }})</option>
+                                                    <option value="{{ bed.id }}">{{ bed.ruangan.nama }} · Bed {{ bed.kode_bed }} (Kelas {{ bed.ruangan.get_kelas_display }})</option>
                                                     {% endfor %}
                                                 </select>
                                             </div>
@@ -727,7 +682,7 @@
                                     <form method="POST" action="{% url 'pasien:general_consent_simpan' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header" style="background:var(--primary-light);">
-                                            <h6 class="modal-title fw-bold" style="color:var(--primary);"><i class="bi bi-file-earmark-check me-1"></i> Formulir General Consent Rawat Inap — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold" style="color:var(--primary);"><i class="bi bi-file-earmark-check me-1"></i> Formulir General Consent Rawat Inap · {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -793,16 +748,60 @@
                     </tbody>
                 </table>
             </div>
+
+            <!-- Ponsel: satu kartu per pasien, bukan tabel yang melebar. -->
+            <div class="pj-queue__card-list p-2">
+                {% for k in pasien_rajal_list %}
+                <article class="pj-queue__card">
+                    <h3>
+                        <a href="{% url 'pasien:pasien_detail' k.pasien.pk %}" class="text-decoration-none text-dark">{{ k.pasien.nama_lengkap }}</a>
+                    </h3>
+                    <div class="pj-field__hint">
+                        <span class="pj-mono">RM {{ k.pasien.no_rm }}</span>
+                        &middot; {{ k.pasien.get_jenis_kelamin_display }}, {{ k.pasien.usia }} th
+                        &middot; Antrean <strong class="pj-mono">{{ k.nomor_antrean|default:"-" }}</strong>
+                    </div>
+                    <div class="pj-field__hint">
+                        {{ k.unit_label|default:k.poliklinik|default:"Poli Umum" }} &middot; {{ k.get_penjamin_display }}
+                    </div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% if k.has_allergy %}
+                        <span class="pj-chip pj-chip--warning" data-safety-badge="allergy">
+                            <i class="bi bi-exclamation-octagon" aria-hidden="true"></i>Alergi
+                        </span>
+                        {% endif %}
+                        {% if k.unread_critical %}
+                        <span class="pj-chip pj-chip--warning" data-safety-badge="critical-unread">
+                            <i class="bi bi-activity" aria-hidden="true"></i>Nilai kritis belum dibaca
+                        </span>
+                        {% endif %}
+                        <span class="pj-chip">{{ k.get_status_antrean_display|default:k.status_antrean }}</span>
+                        <span class="pj-chip">{{ k.dpjp|default:"Belum ada DPJP" }}</span>
+                    </div>
+                    <div class="pj-queue__card-actions">
+                        {% if k.poli_deep_link %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1">01 Registrasi</a>
+                        <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step={{ k.soap_step }}">{{ k.soap_step|stringformat:"02d" }} SOAP</a>
+                        <a class="btn btn-sm btn-outline-info text-dark" href="{% url 'pasien:poli_workflow' k.pk %}?step=7">07 Penunjang</a>
+                        <a class="btn btn-sm btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10">10 Disposisi</a>
+                        {% else %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:kunjungan_detail' k.pk %}">Buka rekam medis</a>
+                        {% endif %}
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
             {% else %}
             <div class="text-center py-5">
                 <i class="bi bi-hospital text-muted" style="font-size: 2.5rem;"></i>
                 <p class="text-muted mt-2 mb-0">
                     {% if poli_filter %}
-                    Tidak ada pasien aktif di <strong>{{ poli_filter }}</strong> saat ini.
+                    Belum ada pasien aktif di {{ poli_filter }} hari ini.
                     {% else %}
-                    Belum ada pasien terdaftar di Poli Rawat Jalan hari ini.
+                    Belum ada pasien aktif di Poli Rawat Jalan hari ini.
                     {% endif %}
                 </p>
+                <a class="btn btn-sm btn-outline-primary mt-3" href="{% url 'pasien:pendaftaran_dashboard' %}">Daftarkan pasien</a>
             </div>
             {% endif %}
         </div>
