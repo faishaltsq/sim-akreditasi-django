@@ -440,7 +440,7 @@
           <label for="poli-cppt-objektif">O · Objektif (terisi otomatis, dapat disunting)</label>
           <textarea id="poli-cppt-objektif" data-cppt-field="objektif" maxlength="10000">{{ step9.cppt_objective_default }}</textarea>
           <p class="poli-hint">
-            Sumber: {{ step9.cppt_vitals.source }}.
+            Sumber: {{ step9.cppt_vitals.source_label }}.
             {% if step9.cppt_vitals.map is not None %}MAP {{ step9.cppt_vitals.map }} mmHg.{% endif %}
             {{ step9.cppt_investigations|length }} hasil penunjang terakhir, {{ step9.cppt_markers|length }} penanda anatomi.
           </p>
@@ -507,11 +507,11 @@
           <tr data-tindakan-id="{{ line.id }}">
             <td>{{ line.kode }}</td>
             <td>{{ line.nama }}</td>
-            <td>{{ line.execution_team|default:"-" }}</td>
+            <td>{% if line.execution_team == 'MEDIS' %}Dokter{% elif line.execution_team == 'KEPERAWATAN' %}Perawat{% else %}-{% endif %}</td>
             <td>{{ line.quantity }}</td>
             <td>{% if line.tarif_acuan %}Rp {{ line.tarif_acuan }}{% else %}belum ditetapkan{% endif %}</td>
             <td>{{ line.standard_item__code|default:"-" }} · {{ line.ep_status }}</td>
-            <td>{% if line.financial_status == 'VOID' %}<strong>VOID</strong>{% else %}{{ line.execution_status }}{% endif %}</td>
+            <td>{% if line.financial_status == 'VOID' %}<strong>Tagihan dibatalkan</strong>{% elif line.execution_status == 'PERFORMED' %}Dilaksanakan{% elif line.execution_status == 'PLANNED' %}Direncanakan{% elif line.execution_status == 'CANCELLED' %}Dibatalkan{% else %}Historis{% endif %}</td>
             <td>
               {% if step9.professional_can_void and line.billing_item_id and line.financial_status != 'VOID' %}
               <button type="button" class="btn btn-sm btn-outline-danger" data-tindakan-void="{{ line.id }}">Batalkan tagihan</button>
@@ -651,12 +651,12 @@
       <dd data-poli-delta-bb><span data-poli-derived="delta_bb">{{ clinical.delta_bb_text }}</span></dd>
       {% if clinical.map_value is not None %}
       <dt>MAP</dt>
-      <dd><span data-poli-derived="map">{{ clinical.map_value }} mmHg, {{ clinical.map_kategori }}</span>
+      <dd><span data-poli-derived="map">{{ clinical.derived.map }}</span>
         <small class="pj-field__hint d-block">{{ clinical.map_kategori_source }}</small></dd>
       {% endif %}
       {% if clinical.imt is not None %}
       <dt>IMT</dt>
-      <dd><span data-poli-derived="imt">{{ clinical.imt }} kg/m², {{ clinical.imt_kategori }}</span></dd>
+      <dd><span data-poli-derived="imt">{{ clinical.derived.imt }}</span></dd>
       {% endif %}
       {% if clinical.morse_grade %}
       <dt>Risiko jatuh (Morse)</dt>
@@ -688,12 +688,12 @@
         <span class="pj-badge pj-badge--danger">Peringatan</span>
         {{ clinical.kehamilan_label }}, hindari
         {% for group in clinical.kehamilan_kontraindikasi %}{{ group }}{% if not forloop.last %}, {% endif %}{% endfor %}.
-        <small class="pj-field__hint d-block">Sumber: matriks §9a; pemetaan produk ke kelompok bergantung kelas/zat di katalog (AMBIGU-17).</small>
+        <small class="pj-field__hint d-block">Produk dikelompokkan menurut kelas atau zat aktif di katalog obat.</small>
       </dd>
       {% endif %}
       {% if clinical.brinkman is not None %}
       <dt>Indeks Brinkman</dt>
-      <dd>{{ clinical.brinkman }} <small class="pj-field__hint">(batang/hari × tahun; klasifikasi belum ditetapkan, AMBIGU-03)</small></dd>
+      <dd>{{ clinical.brinkman }} <small class="pj-field__hint">(batang/hari × tahun; klasifikasi belum ditetapkan)</small></dd>
       {% endif %}
       {% if clinical.kepatuhan_obat_label or clinical.obat_rutin_labels %}
       <dt>Obat rutin</dt>

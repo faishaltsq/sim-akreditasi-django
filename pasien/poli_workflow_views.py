@@ -437,7 +437,7 @@ def _clinical_context(visit, workflow, values):
     from pasien.models import (
         hitung_imt, hitung_map, imt_kategori, indeks_brinkman, map_kategori, ttv_alerts,
     )
-    from pasien.clinical_thresholds import hipertensi_threshold_source
+    from pasien.clinical_thresholds import hipertensi_threshold_note
     from pasien.forms_igd_workflow import MORSE_SEDANG_MIN, MORSE_TINGGI_MIN, MST_BERISIKO_MIN
     from pasien.services.pregnancy_safety import PREGNANCY_CONTRA_CLASSES, pregnancy_status
     from pasien.workflow_schemas import STEP_LABELS
@@ -459,7 +459,7 @@ def _clinical_context(visit, workflow, values):
         'map_kategori': map_kategori(sistole, diastole),
         # ADR-14: ambang hipertensi berasal dari konfigurasi, jadi sumbernya
         # wajib ikut tampil — bukan angka telanjang tanpa provenance.
-        'map_kategori_source': hipertensi_threshold_source(),
+        'map_kategori_source': hipertensi_threshold_note(),
         'imt': imt,
         'imt_kategori': imt_kategori(imt),
         'morse_grade': (

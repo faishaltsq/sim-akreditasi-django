@@ -306,7 +306,7 @@ class GdmtPanelTest(TestCase):
         self.assertEqual(adjustment_note('TITRASI_NAIK'),
                          'GDMT: Titrasi Naik')
         self.assertEqual(adjustment_note('TITRASI_NAIK', 'sesak membaik'),
-                         'GDMT: Titrasi Naik — sesak membaik')
+                         'GDMT: Titrasi Naik; sesak membaik')
         with self.assertRaises(ValueError):
             adjustment_note('NAIKKAN_DUA_KALI')
 
@@ -362,7 +362,7 @@ class GdmtShortcutTest(Langkah8Fixture):
     def test_adjustment_note_is_persisted_in_regimen(self):
         saved = self._save([self._line('1', adjustment_note('TITRASI_NAIK', 'TD 110/70'))], str(uuid.uuid4()))
         row = ResepDetail.objects.get(resep_id=saved['prescription_id'])
-        self.assertEqual(row.regimen['instructions'], 'GDMT: Titrasi Naik — TD 110/70')
+        self.assertEqual(row.regimen['instructions'], 'GDMT: Titrasi Naik; TD 110/70')
 
     def test_step8_renders_empty_group_state_and_no_invented_drug(self):
         self.client.force_login(self.dpjp_user)

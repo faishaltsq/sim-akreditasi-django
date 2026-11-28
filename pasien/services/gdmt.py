@@ -115,4 +115,4 @@ def adjustment_note(code, note=''):
     label = GDMT_PENYESUAIAN_LABELS[code]
     text = f'GDMT: {label}'
     note = str(note or '').strip()
-    return f'{text} — {note}' if note else text
+    return f'{text}; {note}' if note else text

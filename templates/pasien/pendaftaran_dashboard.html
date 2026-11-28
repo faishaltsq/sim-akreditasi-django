@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
 {% load l10n %}
-{% block title %}Dasbor Pendaftaran & Admisi — ARIMA{% endblock %}
+{% block title %}Dasbor Pendaftaran & Admisi · ARIMA{% endblock %}
 {% block page_title %}Dasbor Pendaftaran & Admisi{% endblock %}
-{% block page_subtitle %}Front Office & Pelayanan Terpadu — RS MonsisKami{% endblock %}
+{% block page_subtitle %}Front Office & Pelayanan Terpadu · RS MonsisKami{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -274,7 +274,7 @@
                                                 <div class="col-12">
                                                     <label class="form-label small mb-1">Dokter Spesialis (DPJP):</label>
                                                     <select name="dpjp" id="dpjpSelectLama" class="form-select form-select-sm">
-                                                        <option value="">— Pilih Dokter DPJP —</option>
+                                                        <option value="">Pilih Dokter DPJP</option>
                                                         {% for val, label, polis in dpjp_choices_poli %}
                                                         <option value="{{ val }}" data-poli="{{ polis }}">{{ label }}</option>
                                                         {% endfor %}
@@ -609,7 +609,7 @@
                                                 <div class="col-md-6">
                                                     <label class="form-label small mb-1">Dokter DPJP Spesialis:</label>
                                                     <select name="dpjp" id="dpjpSelectBaru" class="form-select form-select-sm">
-                                                        <option value="">— Pilih Dokter DPJP —</option>
+                                                        <option value="">Pilih Dokter DPJP</option>
                                                         {% for val, label, polis in dpjp_choices_poli %}
                                                         <option value="{{ val }}" data-poli="{{ polis }}">{{ label }}</option>
                                                         {% endfor %}
@@ -727,10 +727,10 @@
                         <div class="col-md-4">
                             <label class="form-label fw-bold small text-danger">Triage Awal <span class="text-danger">*</span></label>
                             <select name="triage" class="form-select border-danger text-danger fw-bold" required>
-                                <option value="MERAH" selected>🔴 Merah — P1 (Resusitasi / Kritis)</option>
-                                <option value="KUNING">🟡 Kuning — P2 (Urgent)</option>
-                                <option value="HIJAU">🟢 Hijau — P3 (Non-Urgent)</option>
-                                <option value="HITAM">⚫ Hitam — P4 (Fatal / DoA)</option>
+                                <option value="MERAH" selected>Merah: P1 (Resusitasi / Kritis)</option>
+                                <option value="KUNING">Kuning: P2 (Urgent)</option>
+                                <option value="HIJAU">Hijau: P3 (Non-Urgent)</option>
+                                <option value="HITAM">Hitam: P4 (Fatal / DoA)</option>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -1300,7 +1300,7 @@
                                     <form method="POST" action="{% url 'pasien:pendaftaran_ttv_simpan' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header">
-                                            <h6 class="modal-title fw-bold">RME Awal (TTV) — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold">RME Awal (TTV): {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -1354,7 +1354,7 @@
                                     <form method="POST" action="{% url 'pasien:pendaftaran_route' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header">
-                                            <h6 class="modal-title fw-bold">Routing Ulang — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold">Routing Ulang: {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -1393,7 +1393,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label small fw-semibold">DPJP / Dokter Jaga (akun)</label>
                                                 <select name="dpjp_user" class="form-select form-select-sm">
-                                                    <option value="">— Tanpa DPJP —</option>
+                                                    <option value="">Tanpa DPJP</option>
                                                     {% for akun_id, akun_nama in dpjp_accounts %}
                                                     <option value="{{ akun_id }}">{{ akun_nama }}</option>
                                                     {% endfor %}
@@ -1656,7 +1656,7 @@
                                     }
                                 }
                             } else {
-                                nikResult.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill"></i> NIK tidak ditemukan — daftarkan sebagai pasien baru.</span>';
+                                nikResult.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill"></i> NIK tidak ditemukan; daftarkan sebagai pasien baru.</span>';
                             }
                         })
                         .catch(() => { nikResult.innerHTML = '<span class="text-danger">Gagal koneksi API.</span>'; });

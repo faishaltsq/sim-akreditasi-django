@@ -131,6 +131,13 @@
     return payload;
   }
 
+  // Galat server menyebut nama field; pengguna membaca labelnya di layar.
+  function fieldLabel(name) {
+    var control = root.querySelector('[name="' + name + '"], #poli-field-' + name);
+    var box = control && control.closest('.pj-field');
+    return box ? labelText(box) : '';
+  }
+
   // Mode tampilan Lapis. Fieldset Lapis 2 dilipat (tidak dibuang) dan isinya
   // diringkas dari kontrol yang ada di layar, sehingga ringkasan tidak pernah
   // basi. Pilihan ditulis ke URL dan ke setiap tautan langkah.
@@ -328,7 +335,10 @@
         }
         var fields = result.data.fields || {};
         var first = Object.keys(fields)[0];
-        setStatus(node, (first ? first + ': ' : '') + (result.data.error || 'Gagal menyimpan.'), true);
+        var label = first ? fieldLabel(first) : '';
+        var reason = first && fields[first].join ? fields[first].join(' ') : '';
+        setStatus(node, (label ? label + ': ' : '') +
+          (reason || result.data.error || 'Gagal menyimpan.'), true);
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
       });

@@ -258,8 +258,7 @@ def tambah_tindakan_poli(visit, actor, *, kode, pelaksana, quantity=Decimal('1')
         )
     if pelaksana == 'NAKES_LAIN':
         raise ValidationError(
-            'Pelaksana "Nakes Lain" belum punya nilai pada TindakanAsesmen.execution_team '
-            '(hanya MEDIS/KEPERAWATAN); pilih Dokter atau Perawat.'
+            'Pelaksana "Nakes Lain" belum dapat dicatat; pilih Dokter atau Perawat.'
         )
     if pelaksana not in PELAKSANA_TEAM:
         raise ValidationError('Pelaksana tindakan tidak dikenal.')

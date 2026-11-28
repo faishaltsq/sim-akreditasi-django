@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.layanan_unit import alias_index, resolve_code
-from pasien.models import POLIKLINIK_CHOICES, KunjunganPasien, Pasien
+from pasien.models import POLIKLINIK_CHOICES, KunjunganPasien, OrderPenunjang, Pasien
 from pasien.services.poli_completeness import poli_completeness
 
 from .tests_poli_workflow import TEST_STORAGES, PoliFixture
@@ -1520,3 +1520,77 @@ class Step9AccessibleControlTests(_StepPageMixin, PoliV22Fixture):
         block = PoliStylesheetRuleTests.media(self, css, 'max-width: 991px')
         self.assertIn('.poli-doc-list a', block)
         self.assertIn('.pj-main .poli-hint a', block)
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class RegistrationPageTextTests(PoliV22Fixture):
+    def test_registration_page_has_no_em_dash(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('pasien:pendaftaran_dashboard'))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        found = [body[max(0, m.start() - 60):m.start() + 40].replace('\n', ' ')
+                 for m in re.finditer('\u2014', body)]
+        self.assertFalse(found, '\n'.join(found))
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class ReadableClinicalTextTests(_StepPageMixin, PoliV22Fixture):
+    """Layar klinis tidak menampilkan kode mentah atau catatan pengembang."""
+
+    def filled(self):
+        self.save(4, {'ttv_sistole': 128, 'ttv_diastole': 82, 'berat_badan': 80,
+                      'tinggi_badan': 165})
+        self.save(3, {'batang_per_hari': 10, 'tahun_merokok': 3}, version=1)
+
+    def test_side_panel_uses_words_not_codes_or_setting_names(self):
+        self.filled()
+        for step in (1, 4, 9):
+            with self.subTest(step=step):
+                body = self.body(step)
+                if step == 4:
+                    # MAP dan IMT panel mengikuti nilai langkah yang dibuka.
+                    panel = body[body.index('Ringkasan kunjungan'):]
+                    self.assertIn('Obesitas I', panel)
+                    self.assertIn('belum diratifikasi Komite Medis', panel)
+                for banned in ('OBESITAS_I', '>NORMAL', 'AMBIGU', 'ADR-', 'CLINICAL_HT',
+                               'draft_payload', 'matriks §'):
+                    self.assertNotIn(banned, body)
+
+    def test_vitals_source_is_named_for_people(self):
+        from pasien.services.professional_presentation import latest_vitals
+        self.filled()
+        vitals = latest_vitals(self.visit, self.workflow_for(self.visit))
+        self.assertEqual(vitals['source_label'], 'Langkah 4 (Tanda-Tanda Vital)')
+
+    def test_cppt_objective_text_has_no_em_dash_or_anatomy_codes(self):
+        from pasien.services.professional_presentation import (
+            LABELS, cppt_objective_default,
+        )
+        self.visit.penanda_anatomi = [
+            {'side': 'JANTUNG', 'kind': 'MURMUR', 'label': '', 'x': 0.5, 'y': 0.5}]
+        self.visit.save(update_fields=['penanda_anatomi'])
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit, jenis='EKG', nama_pemeriksaan='EKG 12-lead',
+            status='SELESAI')
+        text = cppt_objective_default(self.visit)
+        self.assertNotIn('\u2014', text)
+        self.assertIn('EKG 12-lead, hasil belum diinterpretasi', text)
+        self.assertIn('Murmur (Jantung)', text)
+        for banned in ('JANTUNG', 'MURMUR', 'x=0.5'):
+            self.assertNotIn(banned, text)
+        self.assertFalse([label for label in LABELS.values() if '\u2014' in label])
+
+    def test_staff_messages_do_not_name_model_fields(self):
+        source = (settings.BASE_DIR / 'pasien' / 'asesmen_tindakan.py').read_text(encoding='utf-8')
+        self.assertNotIn("pada TindakanAsesmen.execution_team '", source)
+        template = (settings.BASE_DIR / 'templates' / 'pasien' / 'poli_workflow.html').read_text(
+            encoding='utf-8')
+        self.assertNotIn('{{ line.execution_team|default:"-" }}', template)
+        script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(
+            encoding='utf-8')
+        self.assertIn('fieldLabel(first)', script)
+
+    def test_adjustment_note_has_no_em_dash(self):
+        from pasien.services.gdmt import adjustment_note
+        self.assertNotIn('\u2014', adjustment_note('TITRASI_NAIK', 'sesak membaik'))
