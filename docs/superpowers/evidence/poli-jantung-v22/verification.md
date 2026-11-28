@@ -55,7 +55,7 @@ pusat kontrol dan matriks PDCA, Firefox, Safari, dan perangkat fisik.
 
 ## 3. Delivery Gate antislop (mode during)
 
-**Hasil: belum bersih**, karena R-33; regresi penuh juga belum selesai (bagian 4).
+**Hasil: belum bersih**, karena R-33.
 
 | Aturan | Status | Bukti |
 |---|---|---|
@@ -78,14 +78,24 @@ pusat kontrol dan matriks PDCA, Firefox, Safari, dan perangkat fisik.
 
 ## 4. Regresi
 
-**Suite penuh belum selesai dijalankan pada kode akhir.** Run pada `53b2e8e` dihentikan Claude Code
-karena memori komputer menipis, kira-kira di tengah jalan (sekitar 1800 dari 3300 lebih tes). Pada
-bagian yang sempat berjalan ada **2 penanda gagal**; namanya tidak tercetak karena run terputus.
+Pada `bca4b92`, 29-11-2026, `PYTHONUTF8=1 python manage.py test` dijalankan **per bagian** di
+latar depan (run sekali jalan sebelumnya dihentikan karena memori komputer menipis). Daftar id tes
+gabungan bagian dicocokkan dengan hasil penemuan suite penuh: **3292 tes, semuanya dijalankan.**
 
-- Satu penyebab ditemukan dengan membaca kode: `tests_poli_layer1`
-  (`test_step_four_panel_shows_map_imt_and_alerts`) masih mengharapkan kode mentah `KRISIS` dan
-  `OBESITAS_I`. Harapannya sudah disesuaikan, **belum dijalankan**.
-- Kegagalan kedua **belum diketahui**.
-- Sepuluh kegagalan lama dari putaran pertama sudah diperbaiki dan lulus dalam run modul terkait.
-- Modul yang diubah pada putaran ini lulus dalam run terfokus sebelum commit masing-masing; `tests_poli_layer1`
-  tidak dijalankan ulang setelah perubahan teks panel, dan itu sebabnya lolos.
+| Bagian | Dijalankan | Hasil |
+|---|---|---|
+| `accounts`, `config`, `klinis` | 136 | lulus |
+| `akreditasi` | 932 | lulus |
+| `pasien` (6 bagian, termasuk `tests_3s_cascade`) | 1352 | 1 gagal pada run pukul 00.18, 9 dilewati |
+| `sdm` (2 bagian) | 877 | lulus |
+
+Jumlah per bagian 3297, lima lebih banyak dari 3292: sebagian tes berjalan lebih dari sekali antarbagian.
+
+- Satu kegagalan: `tests_estimasi.CheckinTerlambatTest.test_checkin_terlambat_menghitung_ulang_dan_mengabari`.
+  Tes membentuk jam "45 menit lalu" tanpa tanggal, sehingga antara 00.00 dan 00.45 jatuh ke
+  hari sebelumnya. Diulang pukul 00.46: 20 tes modul itu **lulus**. Berkas tesnya sama dengan
+  `master`; tidak diubah.
+- Kegagalan kedua pada run yang terputus (sekitar pukul 23.2x sampai 23.3x) namanya tidak tercetak.
+  Dugaan dari membaca kode: tes pasangannya (`...tepat_waktu...`, "1 jam lagi") yang melewati tengah
+  malam. Dugaan ini belum dibuktikan.
+- Sepuluh kegagalan lama dari putaran pertama sudah tidak muncul.
