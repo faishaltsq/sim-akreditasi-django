@@ -36,7 +36,10 @@ KATEGORI_PER_JENIS = {
 
 #: Penjamin yang dikenal ``TarifPenunjang``; selain ini ditagih sebagai UMUM
 #: (ADR-10: satu nominal per item sampai tabel tarif resmi per penjamin ada).
-PENJAMIN_DIKENAL = ('UMUM', 'BPJS', 'ASURANSI')
+#: PERUSAHAAN ikut dikenali supaya tarif penunjang pasien kerja sama tidak
+#: jatuh ke tarif dasar hanya karena penjaminnya bukan tiga kode lama. Sampai
+#: tabel tarif per penjamin ada, nilainya tetap dicari lalu jatuh ke UMUM.
+PENJAMIN_DIKENAL = ('UMUM', 'BPJS', 'ASURANSI', 'PERUSAHAAN')
 PENJAMIN_DASAR = 'UMUM'
 
 
