@@ -337,12 +337,26 @@ fieldset.pj-layer2 > legend {
   transition: transform 120ms ease-out;
 }
 .pj-anatomy__zoom img { display: block; max-width: none; height: auto; }
+.pj-anatomy__zoom img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Titik bernomor 28px; tombolnya (bidang sentuh) dapat lebih besar. */
 .pj-anatomy__pin {
   position: absolute;
   transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pj-anatomy__pin-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: .75rem;
   font-weight: 600;
@@ -350,13 +364,34 @@ fieldset.pj-layer2 > legend {
   background: var(--accent);
   border: 2px solid var(--surface);
   border-radius: 50%;
-  cursor: pointer;
 }
-.pj-anatomy__pin:disabled { cursor: default; opacity: .85; }
+.pj-anatomy__pin:hover .pj-anatomy__pin-dot { background: var(--accent-ink); }
+.pj-anatomy__pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pj-anatomy__pin:disabled { cursor: not-allowed; opacity: .85; }
+/* Kursor silang keyboard. */
+.pj-anatomy__cursor {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.pj-anatomy__cursor::before,
+.pj-anatomy__cursor::after {
+  content: "";
+  position: absolute;
+  background: var(--danger);
+}
+.pj-anatomy__cursor::before { left: 50%; top: -8px; bottom: -8px; width: 2px; transform: translateX(-50%); }
+.pj-anatomy__cursor::after { top: 50%; left: -8px; right: -8px; height: 2px; transform: translateY(-50%); }
 .pj-anatomy__form { display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; }
 .pj-anatomy__form label { display: grid; gap: .15rem; font-size: .78rem; font-weight: 600; }
 .pj-anatomy__list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-.pj-anatomy__list li { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .82rem; }
+.pj-anatomy__list li { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .82rem; padding: .15rem .35rem; border-radius: 6px; overflow-wrap: anywhere; }
+.pj-anatomy__list li[aria-current="true"] { background: var(--accent-tint); }
+.pj-anatomy__list li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pj-anatomy__list button {
   padding: .1rem .45rem;
   font-size: .72rem;

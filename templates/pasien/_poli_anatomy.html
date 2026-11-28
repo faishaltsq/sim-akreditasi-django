@@ -8,11 +8,12 @@ berubah hanya cara mengisinya. ``static/js/poli-anatomy.js`` menangani klik,
 keyboard, zoom, dan hapus penanda. Tanpa JS, daftar yang sudah ada tetap
 terbaca dan textarea JSON cadangan tetap dapat disunting.
 
-Sisi/дженis mengikuti ``anatomy_markers.KARDIO_*`` ditambah penanda lama
-(FRONT/BACK, LUKA/NYERI) supaya draft v1 tidak hilang.
+Sisi dan jenis mengikuti ``anatomy_markers.KARDIO_*`` ditambah penanda lama
+(FRONT/BACK, LUKA/NYERI) supaya draft v1 tidak hilang. Penanda tubuh lama hanya
+tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
 {% endcomment %}
 <div class="pj-anatomy" data-poli-anatomy
-     data-kinds='["IKTUS","MURMUR","EDEMA","PULSASI_LEMAH","ISKEMIA","LAINNYA","LUKA","NYERI"]'>
+     data-kind-labels="{{ item.kind_labels }}" data-side-labels="{{ item.side_labels }}">
   <div class="pj-anatomy__tabs" role="tablist" aria-label="Pilih diagram">
     <button type="button" role="tab" aria-selected="true" data-poli-anatomy-tab="JANTUNG">Jantung</button>
     <button type="button" role="tab" aria-selected="false" data-poli-anatomy-tab="EKSTREMITAS">Ekstremitas kanan-kiri</button>
@@ -29,29 +30,32 @@ Sisi/дженis mengikuti ``anatomy_markers.KARDIO_*`` ditambah penanda lama
     <div class="pj-anatomy__zoom" data-poli-anatomy-zoom>
       <img src="{% static 'img/poli/jantung.svg' %}" width="320" height="320"
            alt="Diagram skematik jantung untuk menaruh penanda"
-           data-poli-anatomy-image="JANTUNG" tabindex="0">
+           aria-describedby="pj-anatomy-help"
+           data-poli-anatomy-image="JANTUNG"{% if not readonly %} tabindex="0"{% endif %}>
       <img src="{% static 'img/poli/ekstremitas.svg' %}" width="320" height="320"
            alt="Diagram skematik ekstremitas kanan dan kiri untuk menaruh penanda"
-           data-poli-anatomy-image="EKSTREMITAS" tabindex="0" hidden>
+           aria-describedby="pj-anatomy-help"
+           data-poli-anatomy-image="EKSTREMITAS"{% if not readonly %} tabindex="0"{% endif %} hidden>
+      <span class="pj-anatomy__cursor" data-poli-cursor aria-hidden="true" hidden></span>
     </div>
   </div>
 
-  <p class="pj-field__hint">
+  <p class="pj-field__hint" id="pj-anatomy-help">
     Klik atau ketuk gambar untuk menambah penanda. Dengan keyboard: fokuskan
-    gambar, panah memindah kursor silang 2%, Enter menaruh penanda.
+    gambar, panah memindah kursor silang 2%, Enter menaruh penanda. Memilih
+    nomor penanda menyorot barisnya di daftar; menghapus hanya lewat tombol
+    Hapus.
   </p>
+  <p class="visually-hidden" data-poli-anatomy-live role="status" aria-live="polite"></p>
 
   {% if not readonly %}
   <fieldset class="pj-anatomy__form" data-poli-marker-form hidden>
     <legend>Tambah penanda</legend>
     <label>Jenis
       <select data-poli-marker-kind>
-        <option value="IKTUS">Iktus kordis</option>
-        <option value="MURMUR">Murmur</option>
-        <option value="EDEMA">Edema</option>
-        <option value="PULSASI_LEMAH">Pulsasi lemah</option>
-        <option value="ISKEMIA">Iskemia</option>
-        <option value="LAINNYA" selected>Lainnya</option>
+        {% for kind in item.kind_options %}
+        <option value="{{ kind.value }}"{% if kind.value == 'LAINNYA' %} selected{% endif %}>{{ kind.label }}</option>
+        {% endfor %}
       </select>
     </label>
     <label>Label
@@ -63,13 +67,14 @@ Sisi/дженis mengikuti ``anatomy_markers.KARDIO_*`` ditambah penanda lama
   {% endif %}
 
   <ul class="pj-anatomy__list" data-poli-marker-list aria-label="Daftar penanda anatomi">
-    {% for marker in item.value %}
-    <li data-poli-marker-row data-side="{{ marker.side }}" data-kind="{{ marker.kind }}" data-label="{{ marker.label }}" data-x="{{ marker.x }}" data-y="{{ marker.y }}">
-      <span class="pj-badge pj-badge--neutral">{{ marker.kind }}</span>
+    {% for marker in item.rows %}
+    <li data-poli-marker-row tabindex="-1">
+      <span class="pj-badge pj-badge--neutral pj-mono">{{ marker.number }}</span>
+      <span class="pj-badge pj-badge--neutral">{{ marker.kind_label }}</span>
       <span data-poli-marker-text>{{ marker.label }}</span>
-      <small class="pj-field__hint">{{ marker.side }}{% if marker.side == 'FRONT' or marker.side == 'BACK' %} (diagram tubuh lama){% endif %}</small>
+      <small class="pj-field__hint">{{ marker.side_label }}</small>
       {% if not readonly %}
-      <button type="button" data-poli-marker-remove aria-label="Hapus penanda {{ marker.label }}">Hapus</button>
+      <button type="button" data-poli-marker-remove aria-label="Hapus penanda {{ marker.number }}: {{ marker.label }}">Hapus</button>
       {% endif %}
     </li>
     {% empty %}

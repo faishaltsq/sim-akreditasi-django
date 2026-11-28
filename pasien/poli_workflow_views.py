@@ -324,11 +324,31 @@ def _field_view(item, values):
             children.append(child_view)
         view['children'] = children
     elif item.kind == 'markers':
-        import json
-        markers = value if isinstance(value, list) else []
-        view['value'] = markers
-        view['json'] = json.dumps(markers) if markers else ''
+        view.update(_markers_view(value))
     return view
+
+
+def _markers_view(value):
+    """Penanda anatomi: JSON tersimpan apa adanya plus baris berlabel."""
+    from pasien.anatomy_markers import KARDIO_KINDS, KIND_LABELS, SIDE_LABELS
+
+    markers = value if isinstance(value, list) else []
+    return {
+        'value': markers,
+        'json': json.dumps(markers) if markers else '',
+        'rows': [
+            {
+                'number': number,
+                'label': marker.get('label', ''),
+                'kind_label': KIND_LABELS.get(marker.get('kind'), marker.get('kind')),
+                'side_label': SIDE_LABELS.get(marker.get('side'), marker.get('side')),
+            }
+            for number, marker in enumerate(markers, start=1)
+        ],
+        'kind_options': [{'value': code, 'label': KIND_LABELS[code]} for code in KARDIO_KINDS],
+        'kind_labels': json.dumps(KIND_LABELS),
+        'side_labels': json.dumps(SIDE_LABELS),
+    }
 
 
 def _clinical_context(visit, workflow, values):

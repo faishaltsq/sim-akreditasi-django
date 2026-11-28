@@ -955,3 +955,49 @@ class LayerModeReadBlockTests(_StepPageMixin, PoliV22Fixture):
     def test_step_without_layer_two_says_so(self):
         self.assertIn('Langkah ini tidak memiliki isian Lapis 2', self.body(7))
         self.assertNotIn('Langkah ini tidak memiliki isian Lapis 2', self.body(3))
+
+
+# ── Review akhir I2/I3: diagram anatomi ──────────────────────────────────────
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class AnatomyReviewTests(_StepPageMixin, PoliV22Fixture):
+    def setUp(self):
+        super().setUp()
+        self.save(6, {'penanda_anatomi': [
+            {'side': 'JANTUNG', 'x': 0.5, 'y': 0.5, 'kind': 'PULSASI_LEMAH', 'label': 'Apeks'},
+            {'side': 'FRONT', 'x': 0.2, 'y': 0.3, 'kind': 'NYERI', 'label': 'Lengan kiri'},
+        ]})
+
+    def test_keyboard_cursor_element_exists(self):
+        self.assertRegex(self.body(6), r'<span[^>]*\bdata-poli-cursor\b[^>]*>')
+
+    def test_marker_list_shows_indonesian_labels_not_codes(self):
+        body = self.body(6)
+        rows = re.findall(r'<li data-poli-marker-row.*?</li>', body, re.S)
+        self.assertEqual(len(rows), 2)
+        visible = [re.sub(r'<[^>]+>', ' ', row) for row in rows]
+        self.assertIn('Pulsasi lemah', visible[0])
+        self.assertIn('Jantung', visible[0])
+        self.assertIn('Nyeri', visible[1])
+        self.assertIn('Tubuh depan (diagram tubuh lama)', ' '.join(visible[1].split()))
+        for text in visible:
+            for raw in ('PULSASI_LEMAH', 'JANTUNG', 'FRONT', 'NYERI'):
+                self.assertNotIn(raw, text)
+
+    def test_stored_json_keeps_only_validated_keys(self):
+        resp = self.get_step(6)
+        field = next(item for item in resp.context['fields'] if item['name'] == 'penanda_anatomi')
+        for marker in json.loads(field['json']):
+            self.assertEqual(set(marker), {'side', 'x', 'y', 'kind', 'label'})
+
+    def test_label_maps_cover_every_accepted_code(self):
+        from pasien.anatomy_markers import KIND_LABELS, POLI_KINDS, POLI_SIDES, SIDE_LABELS
+        self.assertEqual(set(KIND_LABELS), set(POLI_KINDS))
+        self.assertEqual(set(SIDE_LABELS), set(POLI_SIDES))
+
+    def test_no_cyrillic_in_poli_sources(self):
+        paths = list((settings.BASE_DIR / 'templates' / 'pasien').glob('_poli*.html'))
+        paths += list((settings.BASE_DIR / 'static' / 'js').glob('poli-*.js'))
+        for path in paths:
+            self.assertIsNone(re.search('[Ѐ-ӿ]', path.read_text(encoding='utf-8')),
+                              path.name)

@@ -47,6 +47,18 @@ KARDIO_KINDS = ('IKTUS', 'MURMUR', 'EDEMA', 'PULSASI_LEMAH', 'ISKEMIA', 'LAINNYA
 POLI_SIDES = KARDIO_SIDES + SIDES
 POLI_KINDS = KARDIO_KINDS + KINDS
 
+#: Label tampilan setiap kode; kode mentah tidak pernah dibaca pengguna.
+KIND_LABELS = {
+    'IKTUS': 'Iktus kordis', 'MURMUR': 'Murmur', 'EDEMA': 'Edema',
+    'PULSASI_LEMAH': 'Pulsasi lemah', 'ISKEMIA': 'Iskemia', 'LAINNYA': 'Lainnya',
+    'LUKA': 'Luka', 'NYERI': 'Nyeri',
+}
+SIDE_LABELS = {
+    'JANTUNG': 'Jantung', 'EKSTREMITAS': 'Ekstremitas',
+    'FRONT': 'Tubuh depan (diagram tubuh lama)',
+    'BACK': 'Tubuh belakang (diagram tubuh lama)',
+}
+
 
 def validate_markers(value, sides=SIDES, kinds=KINDS):
     """``(cleaned, error)`` untuk satu daftar penanda; ``error`` atau ``None``.
