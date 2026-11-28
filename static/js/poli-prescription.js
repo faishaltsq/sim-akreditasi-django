@@ -12,7 +12,26 @@
 
   var actionUrl = root.getAttribute('data-action-url');
   var step = root.getAttribute('data-step');
-  var version = Number(root.getAttribute('data-version') || 0);
+
+  // Versi bersama dengan skrip langkah dan CPPT (lihat poli-workflow.js).
+  function currentVersion() { return Number(root.getAttribute('data-version') || 0); }
+
+  /* Menandai bagian yang punya isian belum tersimpan. ``snapshot`` diambil saat
+     kirim, sehingga isian yang diubah selama simpan berjalan tetap ditandai. */
+  function trackUnsaved(section, label) {
+    var edits = 0;
+    function touch() {
+      edits += 1;
+      section.setAttribute('data-poli-unsaved', label);
+    }
+    section.addEventListener('input', touch);
+    section.addEventListener('change', touch);
+    return {
+      touch: touch,
+      snapshot: function () { return edits; },
+      saved: function (sent) { if (sent === edits) section.removeAttribute('data-poli-unsaved'); }
+    };
+  }
 
   function csrfToken() {
     // Cookie csrftoken bersifat HttpOnly; token diambil dari form.
@@ -50,10 +69,9 @@
   }
 
   function applyVersion(next) {
-    version = Number(next);
-    root.setAttribute('data-version', String(version));
+    root.setAttribute('data-version', String(Number(next)));
     var badge = root.querySelector('[data-poli-version]');
-    if (badge) badge.textContent = String(version);
+    if (badge) badge.textContent = String(Number(next));
   }
 
   /* ── Toolbar metode input (F5.7) ──────────────────────────────────────── */
@@ -64,7 +82,7 @@
   if (toolbar) {
     toolbar.addEventListener('click', function (event) {
       var button = event.target.closest('[data-poli-mode]');
-      if (!button) return;
+      if (!button || button.disabled) return;
       var mode = button.getAttribute('data-poli-mode');
       if (modeInput) {
         modeInput.value = mode;
@@ -83,6 +101,7 @@
   /* ── Diagnosis (F5.1) ─────────────────────────────────────────────────── */
   var dxSection = root.querySelector('[data-poli-diagnosis]');
   if (dxSection) {
+    var dxTracker = trackUnsaved(dxSection, 'Isian diagnosis');
     var dxAdd = dxSection.querySelector('[data-poli-dx-add]');
     if (dxAdd) {
       dxAdd.addEventListener('click', function () {
@@ -120,9 +139,11 @@
         }
         changes.push(change);
         setStatus(status, 'Menyimpan diagnosis…', false);
-        post({ operation: 'diagnosis_set', fields: { changes: changes }, version: version, request_id: newRequestId() })
+        var sent = dxTracker.snapshot();
+        post({ operation: 'diagnosis_set', fields: { changes: changes }, version: currentVersion(), request_id: newRequestId() })
           .then(function (result) {
             if (result.ok) {
+              dxTracker.saved(sent);
               window.location.reload();
               return;
             }
@@ -143,6 +164,7 @@
   // Draf yang sudah ada harus dikirim balik supaya penyimpanan berikutnya
   // memperbarui baris yang sama, bukan membuat resep kedua.
   var prescriptionId = Number(rxSection.getAttribute('data-prescription-id') || 0) || null;
+  var rxTracker = trackUnsaved(rxSection, 'Draf resep');
 
   function rowFor(productId) {
     return rowsBody.querySelector('[data-poli-rx-row][data-product-id="' + productId + '"]');
@@ -171,7 +193,7 @@
     var remove = event.target.closest('[data-poli-rx-remove]');
     if (remove) {
       var row = remove.closest('[data-poli-rx-row]');
-      if (row) row.remove();
+      if (row) { row.remove(); rxTracker.touch(); }
     }
   });
 
@@ -194,6 +216,7 @@
         var radio = target.querySelector('input[type="radio"]');
         if (radio) radio.checked = true;
       }
+      if (!existing) rxTracker.touch();
       setStatus(rxStatus, existing ? 'Baris diperbarui.' : 'Baris ditambahkan.', false);
     });
   });
@@ -215,6 +238,7 @@
       var row = selected.closest('[data-poli-rx-row]');
       row.setAttribute('data-gdmt-adjust', adjust);
       row.setAttribute('data-gdmt-note', note);
+      rxTracker.touch();
       setStatus(rxStatus, 'Penyesuaian diterapkan pada baris terpilih; simpan draf untuk menyimpan.', false);
     });
   }
@@ -259,9 +283,11 @@
     if (prescriptionId) fields.prescription_id = prescriptionId;
     if (serving) fields.serving_unit_id = Number(serving);
     setStatus(status, 'Menyimpan draf resep…', false);
-    return post({ operation: 'prescription_save', fields: fields, version: version, request_id: newRequestId() })
+    var sent = rxTracker.snapshot();
+    return post({ operation: 'prescription_save', fields: fields, version: currentVersion(), request_id: newRequestId() })
       .then(function (result) {
         if (result.ok) {
+          rxTracker.saved(sent);
           applyVersion(result.data.version);
           prescriptionId = result.data.prescription_id || prescriptionId;
           rxSection.setAttribute('data-prescription-id', String(prescriptionId || ''));
@@ -287,7 +313,7 @@
         post({
           operation: 'prescription_submit',
           fields: { prescription_id: prescriptionId, acknowledgements: [] },
-          version: version,
+          version: currentVersion(),
           request_id: newRequestId()
         }).then(function (result) {
           if (result.ok) {

@@ -84,11 +84,15 @@ STEP_ACCESS = {'fill': FILL_ROLES, 'read': READ_ROLES, 'verify': VERIFY_ROLES}
 ACTION_LABELS = {'fill': 'mengisi', 'read': 'membaca', 'verify': 'memverifikasi'}
 
 
-def active_dpjp_assignments(visit, user=None):
-    """Penugasan DPJP aktif untuk episode ini (opsional disaring per akun)."""
+def active_dpjp_assignments(visit, user=None, on=None):
+    """Penugasan DPJP aktif untuk episode ini (opsional disaring per akun).
+
+    ``on`` menanyakan penugasan yang berlaku pada tanggal lampau, untuk
+    menampilkan episode final; otorisasi selalu memakai hari ini.
+    """
     if not visit.unit_kerja_id:
         return PenugasanDpjpEpisode.objects.none()
-    day = timezone.localdate()
+    day = on or timezone.localdate()
     qs = PenugasanDpjpEpisode.objects.filter(
         visit=visit, unit_id=visit.unit_kerja_id, is_active=True,
         valid_from__lte=day, valid_until__gte=day,

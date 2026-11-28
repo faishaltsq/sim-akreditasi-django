@@ -65,7 +65,7 @@ def poli_workflow(request, pk):
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
-        'dpjp_display': _dpjp_display(visit),
+        'dpjp_display': _dpjp_display(visit, workflow),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
@@ -109,16 +109,22 @@ def poli_workflow(request, pk):
         ),
     })
 
-def _dpjp_display(visit):
-    """Nama DPJP aktif episode untuk header identitas (SKP 1).
+def _dpjp_display(visit, workflow=None):
+    """Nama DPJP episode untuk header identitas (SKP 1).
 
-    Dibaca dari penugasan aktif, bukan string ``visit.dpjp``. Penugasan ganda
-    tidak dipilih diam-diam: semuanya disebut.
+    Dibaca dari penugasan, bukan string ``visit.dpjp``. Episode final menyebut
+    DPJP yang memegangnya saat difinalisasi, bukan penugasan hari ini.
+    Penugasan ganda tidak dipilih diam-diam: semuanya disebut.
     """
+    from django.utils import timezone
+
     from .services.poli_rbac import active_dpjp_assignments
 
+    on = None
+    if workflow and workflow.status == 'FINAL' and workflow.finalized_at:
+        on = timezone.localdate(workflow.finalized_at)
     names = []
-    for row in active_dpjp_assignments(visit).select_related('doctor__profile'):
+    for row in active_dpjp_assignments(visit, on=on).select_related('doctor__profile'):
         profile = getattr(row.doctor, 'profile', None)
         names.append(
             getattr(profile, 'full_name', '')
@@ -322,7 +328,9 @@ def _field_view(item, values):
             open_now = int(source) >= item.show_min
         except (TypeError, ValueError):
             open_now = False
-        view['show_hidden'] = not open_now
+        # Teks yang sudah ditulis tetap terlihat: isi yang tersembunyi akan
+        # ikut tersimpan dan ditandatangani tanpa dibaca.
+        view['show_hidden'] = not open_now and not value
     if item.kind == 'multiselect':
         selected = value if isinstance(value, list) else []
         view['selected'] = selected

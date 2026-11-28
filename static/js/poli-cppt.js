@@ -12,7 +12,29 @@
   if (!root) return;
 
   var actionUrl = root.getAttribute('data-action-url');
-  var version = Number(root.getAttribute('data-version') || 0);
+
+  // Versi bersama dengan skrip langkah dan resep (lihat poli-workflow.js).
+  function currentVersion() { return Number(root.getAttribute('data-version') || 0); }
+
+  function applyVersion(next) {
+    if (next === undefined || next === null) return;
+    root.setAttribute('data-version', String(Number(next)));
+    var badge = root.querySelector('[data-poli-version]');
+    if (badge) badge.textContent = String(Number(next));
+  }
+
+  // Isian CPPT yang belum tersimpan: dihitung, supaya ketikan selama simpan
+  // berjalan tetap dianggap belum tersimpan.
+  var cpptEdits = 0;
+
+  function touchCppt() {
+    cpptEdits += 1;
+    cpptForm.setAttribute('data-poli-unsaved', 'Catatan CPPT');
+  }
+
+  function cpptSaved(sent) {
+    if (sent === cpptEdits) cpptForm.removeAttribute('data-poli-unsaved');
+  }
 
   function csrfToken() {
     // Cookie csrftoken bersifat HttpOnly; token diambil dari form.
@@ -115,31 +137,33 @@
     postJson(actionUrl, {
       operation: 'cppt_create',
       fields: { service_id: service.id, format_code: service.format, payload: payloadFromForm() },
-      version: version,
+      version: currentVersion(),
       request_id: newRequestId()
     }).then(function (result) {
       if (!result.ok) {
         setStatus(statusNode, result.data.error || 'CPPT gagal dibuat.', true);
         return;
       }
-      version = result.data.version;
-      root.setAttribute('data-version', String(version));
+      applyVersion(result.data.version);
       done(result.data);
     });
   }
 
   function saveNote(statusNode) {
+    var sent = cpptEdits;
     createNote(statusNode, function (data) {
       postJson(actionUrl, {
         operation: 'cppt_save',
         fields: { note_id: data.cppt_id, note_version: data.note_version, payload: payloadFromForm() },
-        version: version,
+        version: currentVersion(),
         request_id: newRequestId()
       }).then(function (result) {
         if (!result.ok) {
           setStatus(statusNode, result.data.error || 'Draft CPPT gagal disimpan.', true);
           return;
         }
+        applyVersion(result.data.version);
+        cpptSaved(sent);
         setStatus(statusNode, 'Draft CPPT tersimpan. Muat ulang untuk melihat catatan.', false);
       });
     });
@@ -156,6 +180,7 @@
       setStatus(statusNode, 'Konfirmasi kredensial penanda tangan wajib dicentang.', true);
       return;
     }
+    var sent = cpptEdits;
     createNote(statusNode, function (data) {
       postJson(actionUrl, {
         operation: 'cppt_sign',
@@ -165,13 +190,15 @@
           ttd_image: image,
           credential_confirmed: true
         },
-        version: version,
+        version: currentVersion(),
         request_id: newRequestId()
       }).then(function (result) {
         if (!result.ok) {
           setStatus(statusNode, result.data.error || 'Tanda tangan gagal.', true);
           return;
         }
+        applyVersion(result.data.version);
+        cpptSaved(sent);
         setStatus(statusNode, 'Catatan ditandatangani; batas verifikasi DPJP 24 jam tercatat.', false);
       });
     });
@@ -179,6 +206,9 @@
 
   if (cpptForm) {
     var cpptStatus = cpptForm.querySelector('[data-poli-status]');
+
+    cpptForm.addEventListener('input', touchCppt);
+    cpptForm.addEventListener('change', touchCppt);
 
     cpptForm.querySelector('[data-cppt-save]').addEventListener('click', function () {
       saveNote(cpptStatus);
@@ -224,6 +254,7 @@
         event.preventDefault();
         drawing = true;
         dirty = true;
+        touchCppt();
         var p = position(event);
         context.beginPath();
         context.moveTo(p.x, p.y);
@@ -265,13 +296,14 @@
       postJson(actionUrl, {
         operation: 'cppt_verify',
         fields: { note_id: Number(noteId), note_version: Number(noteVersion) },
-        version: version,
+        version: currentVersion(),
         request_id: newRequestId()
       }).then(function (result) {
         if (!result.ok) {
           setStatus(statusNode, result.data.error || 'Verifikasi ditolak.', true);
           return;
         }
+        applyVersion(result.data.version);
         setStatus(statusNode, 'Catatan terverifikasi DPJP.', false);
       });
     });

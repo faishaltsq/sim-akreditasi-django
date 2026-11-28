@@ -8,7 +8,6 @@
   var root = document.querySelector('[data-poli-root]');
   if (!root) return;
 
-  var version = Number(root.getAttribute('data-version') || 0);
   var step = root.getAttribute('data-step');
   var draftUrl = root.getAttribute('data-draft-url');
   var actionUrl = root.getAttribute('data-action-url');
@@ -18,7 +17,8 @@
   // tersembunyi yang dirender tag csrf_token di formulir.
   // Perubahan isian langkah yang belum tersimpan. Hitungan, bukan boolean:
   // isian yang diubah saat simpan masih berjalan tetap dianggap belum tersimpan.
-  // Diagnosis, resep, dan CPPT punya alur simpan sendiri dan tidak dihitung.
+  // Diagnosis, resep, dan CPPT punya alur simpan sendiri; bagiannya menandai
+  // diri dengan data-poli-unsaved.
   var changes = 0;
   var savedChanges = 0;
 
@@ -29,6 +29,16 @@
   }
 
   function isDirty() { return changes !== savedChanges || pendingMarker(); }
+
+  function unsavedSections() {
+    return Array.prototype.map.call(root.querySelectorAll('[data-poli-unsaved]'), function (node) {
+      return node.getAttribute('data-poli-unsaved');
+    });
+  }
+
+  // Versi draft dipakai bersama oleh skrip resep dan CPPT: sumbernya atribut
+  // data-version, bukan salinan di tiap berkas, supaya tidak saling basi.
+  function currentVersion() { return Number(root.getAttribute('data-version') || 0); }
 
   function csrfToken() {
     var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
@@ -48,10 +58,9 @@
   }
 
   function applyVersion(next) {
-    version = Number(next);
-    root.setAttribute('data-version', String(version));
+    root.setAttribute('data-version', String(Number(next)));
     var badge = root.querySelector('[data-poli-version]');
-    if (badge) badge.textContent = String(version);
+    if (badge) badge.textContent = String(Number(next));
   }
 
   function post(url, body) {
@@ -264,11 +273,6 @@
     };
     stepForm.addEventListener('input', trackChange);
     stepForm.addEventListener('change', trackChange);
-    window.addEventListener('beforeunload', function (event) {
-      if (!isDirty()) return;
-      event.preventDefault();
-      event.returnValue = '';
-    });
     // AMBIGU-17(b): sub-field teks hanya tampil untuk satu nilai pemicu, dan
     // nilainya dikosongkan saat disembunyikan supaya teks basi tidak pernah
     // ikut terkirim bersama kode lokasi lain.
@@ -295,9 +299,11 @@
       var minimum = Number(node.getAttribute('data-poli-show-min'));
       function sync() {
         var score = Number(source.value);
-        // Hanya disembunyikan: mengetik "10" melewati "1", dan teks PQRST yang
-        // sudah ditulis tidak boleh hilang karenanya.
-        node.hidden = !(source.value !== '' && !isNaN(score) && score >= minimum);
+        var text = node.querySelector('textarea, input, select');
+        // Hanya disembunyikan bila kosong: mengetik "10" melewati "1", dan teks
+        // PQRST yang sudah ditulis tetap terlihat karena ikut tersimpan.
+        node.hidden = !(source.value !== '' && !isNaN(score) && score >= minimum)
+          && !(text && text.value.trim());
       }
       source.addEventListener('input', sync);
       source.addEventListener('change', sync);
@@ -308,7 +314,7 @@
       var node = stepForm.querySelector('[data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
       var sending = changes;
-      post(draftUrl, { fields: collectFields(stepForm), version: version }).then(function (result) {
+      post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
         if (result.ok) {
           savedChanges = sending;
           applyVersion(result.data.version);
@@ -329,6 +335,12 @@
     });
   }
 
+  window.addEventListener('beforeunload', function (event) {
+    if (!isDirty() && !unsavedSections().length) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+
   Array.prototype.forEach.call(root.querySelectorAll('[data-poli-action]'), function (button) {
     button.addEventListener('click', function () {
       var operation = button.getAttribute('data-poli-action');
@@ -336,9 +348,21 @@
       var payload;
       // Tanda tangan dan finalisasi memakai versi tersimpan; finalisasi memuat
       // ulang halaman, jadi isian yang belum disimpan akan hilang.
-      if (operation !== 'addendum' && isDirty()) {
+      if (operation !== 'addendum' && changes !== savedChanges) {
         setStatus(node, 'Ada isian langkah yang belum disimpan. Simpan langkah lebih dulu.', true);
         return;
+      }
+      if (operation !== 'addendum' && pendingMarker()) {
+        setStatus(node, 'Ada penanda anatomi yang belum ditambahkan. Pilih Tambahkan atau Batal.', true);
+        return;
+      }
+      var side = unsavedSections();
+      if (operation === 'finalize' && side.length) {
+        // Finalisasi memuat ulang halaman: tanyakan dulu, jangan buang diam-diam.
+        if (!window.confirm(side.join(' dan ') + ' belum disimpan dan akan hilang. Lanjutkan finalisasi?')) return;
+        Array.prototype.forEach.call(root.querySelectorAll('[data-poli-unsaved]'), function (section) {
+          section.removeAttribute('data-poli-unsaved');
+        });
       }
       if (operation === 'sign') {
         payload = { section: 'MEDIS' };
@@ -361,7 +385,7 @@
       post(actionUrl, {
         operation: operation,
         fields: payload,
-        version: version,
+        version: currentVersion(),
         request_id: newRequestId()
       }).then(function (result) {
         if (result.ok) {

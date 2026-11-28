@@ -8,7 +8,7 @@ sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
      {% if item.show_min is not None %}data-poli-show-min="{{ item.show_min }}" data-poli-show-source="{{ item.show_source }}"{% if item.show_hidden %} hidden{% endif %}{% endif %}>
   {% if item.name == 'input_mode' %}
   <label class="pj-field__label" for="poli-field-input_mode">Metode input</label>
-  <input type="hidden" id="poli-field-input_mode" name="input_mode" value="{{ input_mode_value }}">
+  <input type="hidden" id="poli-field-input_mode" name="input_mode" value="{{ input_mode_value }}"{% if readonly %} disabled{% endif %}>
   <p class="pj-field__hint">Dipilih lewat toolbar di atas formulir. Nilai tersimpan:
     <strong data-poli-mode-value>{{ input_mode_value|default:"belum dipilih" }}</strong></p>
   {% elif item.kind == 'select' %}

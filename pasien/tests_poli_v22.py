@@ -1349,3 +1349,43 @@ class ClearedFieldTests(_StepPageMixin, PoliV22Fixture):
     def first_choice(self, step, name):
         from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
         return next(f for f in RAJAL_JANTUNG_STEPS[step].fields if f.name == name).choices[0]
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class SecondReviewShellTests(_StepPageMixin, PoliV22Fixture):
+    def identity(self, body):
+        start = body.index('data-poli-identity')
+        return body[start:body.index('data-poli-nav="rail"')]
+
+    def test_final_episode_names_the_dpjp_who_held_it_at_finalization(self):
+        from pasien.models import PenugasanDpjpEpisode
+        self.save(2, {'keluhan_utama': 'Nyeri'})
+        today = timezone.localdate()
+        PenugasanDpjpEpisode.objects.filter(visit=self.visit).update(
+            valid_from=today - timezone.timedelta(days=60),
+            valid_until=today - timezone.timedelta(days=30))
+        workflow = self.workflow_for(self.visit)
+        workflow.status = 'FINAL'
+        workflow.finalized_at = timezone.now() - timezone.timedelta(days=40)
+        workflow.save(update_fields=['status', 'finalized_at'])
+        header = self.identity(self.body(3, user=self.dpjp_user))
+        self.assertIn('DPJP <strong>dpjp_jantung</strong>', header)
+
+    def test_open_episode_with_expired_assignment_still_says_missing(self):
+        from pasien.models import PenugasanDpjpEpisode
+        today = timezone.localdate()
+        PenugasanDpjpEpisode.objects.filter(visit=self.visit).update(
+            valid_from=today - timezone.timedelta(days=60),
+            valid_until=today - timezone.timedelta(days=30))
+        self.assertIn('DPJP <strong>Belum ditetapkan</strong>', self.identity(self.body(3)))
+
+    def test_pqrst_text_stays_visible_when_score_drops_below_threshold(self):
+        self.save(4, {'ttv_skala_nyeri': 2, 'nyeri_p': 'Aktivitas'})
+        body = self.body(4)
+        self.assertRegex(body, r'data-poli-show-source="ttv_skala_nyeri">\s*<label[^>]*for="poli-field-nyeri_p"')
+        self.assertRegex(body, r'data-poli-show-source="ttv_skala_nyeri" hidden>\s*<label[^>]*for="poli-field-nyeri_q"')
+
+    def test_readonly_step_disables_input_mode_controls(self):
+        body = self.body(8, user=self.nurse)
+        self.assertRegex(body, r'name="input_mode" value="[^"]*" disabled')
+        self.assertRegex(body, r'data-poli-mode="MANUAL"[^>]*disabled')
