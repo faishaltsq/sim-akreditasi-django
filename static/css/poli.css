@@ -407,7 +407,6 @@ fieldset.pj-layer2 > legend {
   box-shadow: 1px 0 0 var(--line);
 }
 .pj-queue tbody tr:hover .pj-sticky { background: var(--surface-hover); }
-.pj-queue__card { display: none; }
 .pj-queue__card-list { display: none; }
 .pj-chip {
   display: inline-flex;
@@ -424,7 +423,16 @@ fieldset.pj-layer2 > legend {
 .pj-chip--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
 .pj-chip--warning { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
 .pj-chip--accent { background: var(--accent-tint); color: var(--accent-ink); border-color: var(--accent-line); }
-.pj-action-grid { display: flex; flex-wrap: wrap; gap: .25rem; }
+.pj-chip--danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); }
+.pj-queue__badges { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
+.pj-queue__badges:empty { display: none; }
+.pj-queue__select { width: auto; max-width: 100%; font-size: .75rem; }
+.pj-queue__dpjp { display: grid; gap: .25rem; min-width: 0; }
+.pj-queue__dpjp-name { font-size: .78rem; color: var(--ink-700); overflow-wrap: anywhere; }
+.pj-queue__table .pj-queue__dpjp-name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-queue__dpjp-form { display: flex; gap: .25rem; }
+.pj-queue__table .pj-queue__dpjp-form .pj-queue__select { max-width: 10rem; }
+.pj-queue__menu { font-size: .82rem; }
 
 @media (max-width: 767px) {
   .pj-queue__table { display: none; }
@@ -439,8 +447,12 @@ fieldset.pj-layer2 > legend {
     margin-bottom: .5rem;
   }
   .pj-queue__card h3 { font-size: .95rem; margin: 0; }
-  .pj-queue__card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
-  .pj-queue__card-actions .btn { min-height: 44px; }
+  .pj-queue__card-actions,
+  .pj-queue__card-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+  .pj-queue__card-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pj-queue__card-more > .btn-group > .btn { width: 100%; }
+  .pj-queue__card .pj-queue__select { width: 100%; font-size: 1rem; }
+  .pj-queue__card .pj-queue__dpjp-form .pj-queue__select { flex: 1 1 0; min-width: 0; }
 }
 
 /* ── Bilah filter poli (menggantikan <style> inline dasbor) ─────────────── */

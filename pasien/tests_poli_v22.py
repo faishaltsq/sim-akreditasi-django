@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 import sys
+from html.parser import HTMLParser
 
 from django.conf import settings
 from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.layanan_unit import alias_index, resolve_code
@@ -652,3 +654,148 @@ class QueueRedesignTests(PoliV22Fixture):
         self.assertNotIn('\u2014', self.client.get(self.URL).content.decode())
         self.assertNotIn('\u2014', self.client.get(
             f'/pasien/rajal/kunjungan/{self.visit.pk}/longitudinal/').content.decode())
+
+
+# \u2500\u2500 Review akhir C1: antrean ponsel setara tabel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+
+class _IdCollector(HTMLParser):
+    """Catat setiap ``id`` beserta kelas seluruh leluhur elemennya."""
+
+    VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
+            'meta', 'source', 'track', 'wbr'}
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.ids = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = set((attrs.get('class') or '').split())
+        if attrs.get('id'):
+            inherited = set().union(*(entry[1] for entry in self.stack))
+            self.ids.append((attrs['id'], inherited))
+        if tag not in self.VOID:
+            self.stack.append((tag, classes))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                return
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class QueueCardParityTests(PoliV22Fixture):
+    """Di bawah 768px kartu adalah satu-satunya antrean: aksinya harus lengkap."""
+
+    URL = '/pasien/rajal/'
+    SHARED_MODALS = ('modalRanapR', 'modalBookingR', 'modalConsentR', 'modalKonsulR')
+    LEGACY_MODALS = ('modalSoap', 'modalOrderR', 'modalPulangR')
+
+    def setUp(self):
+        # ADMIN_RS melihat semua unit dan berwenang menetapkan DPJP.
+        self.client.force_login(self.admin)
+        self.paru = KunjunganPasien.objects.create(
+            pasien=self.patient, no_kunjungan='QA-V22-CARD-PARU', jenis_kunjungan='RAJAL',
+            tanggal_masuk=timezone.now(), unit_kerja=self.other_unit,
+            poliklinik='POLI_PARU', penjamin='BPJS',
+        )
+
+    def page(self):
+        return self.client.get(self.URL).content.decode()
+
+    def block(self, html, opening, tag, visit):
+        match = re.search(
+            rf'<{opening}data-visit="{visit.pk}"[^>]*>(.*?)</{tag}>', html, re.S)
+        self.assertIsNotNone(match, f'{tag} kunjungan {visit.pk} tidak ditemukan')
+        return match.group(1)
+
+    def card(self, html, visit):
+        return self.block(html, 'article class="pj-queue__card" ', 'article', visit)
+
+    def assert_shared_actions(self, card, visit):
+        status_url = reverse('pasien:rajal_antrean_status', args=[visit.pk])
+        self.assertIn(f'action="{status_url}"', card)
+        self.assertIn('name="status_antrean"', card)
+        self.assertIn(f'aria-label="Status antrean {visit.pasien.nama_lengkap}"', card)
+        for prefix in self.SHARED_MODALS:
+            self.assertIn(f'data-bs-target="#{prefix}{visit.pk}"', card)
+        self.assertIn(reverse('pasien:cetak_gelang', args=[visit.pasien_id]), card)
+        self.assertIn(reverse('pasien:cetak_skdp', args=[visit.pk]), card)
+
+    def assert_dpjp_form(self, card, visit):
+        self.assertIn(f'action="{reverse("pasien:rajal_dpjp_simpan", args=[visit.pk])}"', card)
+        self.assertIn('name="dpjp_user"', card)
+        self.assertIn('>Tetapkan</button>', card)
+        self.assertNotIn('>Set</button>', card)
+
+    def test_cardiology_card_offers_every_row_action(self):
+        card = self.card(self.page(), self.visit)
+        base = reverse('pasien:poli_workflow', args=[self.visit.pk])
+        for step in (1, poli_completeness(None).soap_step, 7, 10):
+            self.assertIn(f'href="{base}?step={step}"', card)
+        longitudinal = reverse('pasien:rajal_longitudinal', args=[self.visit.pk])
+        self.assertIn(f'href="{longitudinal}"', card)
+        self.assert_shared_actions(card, self.visit)
+        self.assert_dpjp_form(card, self.visit)
+        for prefix in self.LEGACY_MODALS:
+            self.assertNotIn(f'{prefix}{self.visit.pk}', card)
+
+    def test_legacy_card_offers_every_row_action(self):
+        card = self.card(self.page(), self.paru)
+        for prefix in self.LEGACY_MODALS:
+            self.assertIn(f'data-bs-target="#{prefix}{self.paru.pk}"', card)
+        self.assert_shared_actions(card, self.paru)
+        self.assertIn(reverse('pasien:cetak_sep', args=[self.paru.pk]), card)
+        detail = reverse('pasien:kunjungan_detail', args=[self.paru.pk])
+        self.assertIn(f'href="{detail}"', card)
+        # DPJP hanya dapat ditetapkan dari antrean untuk episode POLI-JANTUNG.
+        self.assertNotIn('name="dpjp_user"', card)
+
+    @override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=False)
+    def test_flag_off_cardiology_card_has_legacy_actions_and_dpjp(self):
+        card = self.card(self.page(), self.visit)
+        for prefix in self.LEGACY_MODALS:
+            self.assertIn(f'data-bs-target="#{prefix}{self.visit.pk}"', card)
+        self.assert_dpjp_form(card, self.visit)
+        self.assertNotIn('asesmen-poli/', card)
+
+    def test_card_and_table_row_reach_the_same_destinations(self):
+        html = self.page()
+        pattern = re.compile(r'(?:href|action|data-bs-target)="([^"]+)"')
+        for visit in (self.visit, self.paru):
+            with self.subTest(visit=visit.no_kunjungan):
+                row = set(pattern.findall(self.block(html, 'tr ', 'tr', visit)))
+                card = set(pattern.findall(self.card(html, visit)))
+                self.assertEqual(row, card)
+
+    def test_each_modal_exists_once_outside_hidden_queue_wrappers(self):
+        html = self.page()
+        collector = _IdCollector()
+        collector.feed(html)
+        modals = {pk: classes for pk, classes in collector.ids if pk.startswith('modal')}
+        targets = set(re.findall(r'data-bs-target="#(modal[A-Za-z]+\d+)"', html))
+        self.assertTrue(targets)
+        self.assertTrue(targets <= set(modals), targets - set(modals))
+        for modal_id, ancestors in modals.items():
+            for wrapper in ('pj-queue__table', 'pj-queue__card-list', 'table-responsive'):
+                self.assertNotIn(wrapper, ancestors, modal_id)
+        all_ids = [pk for pk, _ in collector.ids]
+        duplicates = sorted({pk for pk in all_ids if all_ids.count(pk) > 1})
+        self.assertEqual(duplicates, [])
+
+    def test_allergy_badge_uses_one_severity_colour(self):
+        self.patient.alergi_obat = 'Iodium (Urtikaria)'
+        self.patient.save(update_fields=['alergi_obat'])
+        html = self.page()
+        badges = re.findall(r'<span class="([^"]*)" data-safety-badge="allergy"', html)
+        self.assertEqual(len(badges), 4)  # dua baris tabel + dua kartu
+        self.assertEqual(set(badges), {'pj-chip pj-chip--danger'})
+
+    def test_special_flag_is_shown_on_card_too(self):
+        self.visit.flag_khusus = 'KRITIS'
+        self.visit.save(update_fields=['flag_khusus'])
+        self.assertIn(self.visit.get_flag_khusus_display(),
+                      self.card(self.page(), self.visit))
+

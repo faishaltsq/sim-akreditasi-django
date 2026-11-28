@@ -1,0 +1,361 @@
+{% comment %}
+Modal satu baris antrean. Dirender sekali per pasien di luar tabel dan daftar
+kartu: modal di dalam leluhur ``display:none`` tidak pernah tampil.
+Param: ``k``, ``available_beds``, ``penunjang_items``, ``kondisi_choices``.
+{% endcomment %}
+{% if k.legacy_actions %}
+<!-- MODAL SOAP / RME CPPT -->
+<div class="modal fade" id="modalSoap{{ k.pk }}" tabindex="-1" aria-labelledby="modalSoapJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:rajal_soap_simpan' k.pk %}">
+                {% csrf_token %}
+                <div class="modal-header bg-primary-subtle">
+                    <h6 id="modalSoapJudul{{ k.pk }}" class="modal-title fw-bold text-primary">
+                        <i class="bi bi-journal-medical me-1"></i> Catatan Perkembangan Pasien Terintegrasi (CPPT / SOAP) · {{ k.pasien.nama_lengkap }}
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label for="modalSoap_subjektif_{{ k.pk }}" class="form-label small fw-bold">S · Subjective (Anamnesa / Keluhan Pasien)</label>
+                            <textarea id="modalSoap_subjektif_{{ k.pk }}" name="subjektif" class="form-control form-control-sm" rows="3" placeholder="Keluhan utama, riwayat penyakit sekarang/dahulu, alergi..."></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="modalSoap_objektif_{{ k.pk }}" class="form-label small fw-bold">O · Objective (Pemeriksaan Fisik &amp; TTV)</label>
+                            <textarea id="modalSoap_objektif_{{ k.pk }}" name="objektif" class="form-control form-control-sm" rows="3" placeholder="Keadaan umum, tensi, nadi, respirasi, suhu, status lokalis..."></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="modalSoap_asesmen_{{ k.pk }}" class="form-label small fw-bold">A · Assessment (Diagnosa Medis / Masalah)</label>
+                            <textarea id="modalSoap_asesmen_{{ k.pk }}" name="asesmen" class="form-control form-control-sm" rows="3" placeholder="Diagnosa kerja, diagnosa banding..."></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="modalSoap_plan_{{ k.pk }}" class="form-label small fw-bold">P · Plan (Instruksi / Rencana Terapi / Edukasi)</label>
+                            <textarea id="modalSoap_plan_{{ k.pk }}" name="plan" class="form-control form-control-sm" rows="3" placeholder="Rencana pengobatan, tindakan lanjutan, jadwal kontrol..."></textarea>
+                        </div>
+                        <div class="col-12 mt-2">
+                            <label for="modalSoap_icd10_kode_{{ k.pk }}" class="form-label small fw-semibold">Kode Diagnosa ICD-10</label>
+                            <input id="modalSoap_icd10_kode_{{ k.pk }}" type="text" name="icd10_kode" class="form-control form-control-sm" placeholder="Contoh: I10 - Essential (primary) hypertension, E11 - Type 2 diabetes...">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-3">
+                        <i class="bi bi-save me-1"></i> Simpan Catatan CPPT
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL ORDER PENUNJANG (LAB/RAD) -->
+<div class="modal fade" id="modalOrderR{{ k.pk }}" tabindex="-1" aria-labelledby="modalOrderRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:order_penunjang_buat' k.pk %}">
+                {% csrf_token %}
+                <div class="modal-header bg-info-subtle">
+                    <h6 id="modalOrderRJudul{{ k.pk }}" class="modal-title fw-bold text-info"><i class="bi bi-radioactive me-1"></i> Order Pemeriksaan Penunjang</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="modalOrderR_catalogue_item_{{ k.pk }}" class="form-label small fw-semibold">Pemeriksaan Penunjang <span class="text-danger">*</span></label>
+                        <select id="modalOrderR_catalogue_item_{{ k.pk }}" name="catalogue_item" class="form-select form-select-sm" required>
+                            <option value="">Pilih pemeriksaan dari katalog</option>
+                            {% regroup penunjang_items by jenis_order as penunjang_groups %}
+                            {% for group in penunjang_groups %}
+                            <optgroup label="{{ group.grouper }}">
+                                {% for item in group.list %}
+                                <option value="{{ item.id }}">{{ item.kode }} · {{ item.nama }}</option>
+                                {% endfor %}
+                            </optgroup>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text" style="font-size:.68rem;">Daftar berasal dari katalog pemeriksaan penunjang yang sudah aktif dan direview.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalOrderR_prioritas_{{ k.pk }}" class="form-label small fw-semibold">Prioritas <span class="text-danger">*</span></label>
+                        <select id="modalOrderR_prioritas_{{ k.pk }}" name="prioritas" class="form-select form-select-sm" required>
+                            <option value="RUTIN" selected>RUTIN (Sesuai Antrean Poli)</option>
+                            <option value="CITO">⚡ CITO (Gawat Darurat)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalOrderR_catatan_klinis_{{ k.pk }}" class="form-label small fw-semibold">Catatan Klinis / Indikasi</label>
+                        <textarea id="modalOrderR_catatan_klinis_{{ k.pk }}" name="catatan_klinis" class="form-control form-control-sm" rows="2" placeholder="Evaluasi nyeri lutut, monitoring DM tipe 2..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-info btn-sm text-white">Kirim Permintaan Order</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL DISPOSISI: 1. PULANG (SELESAI PELAYANAN) -->
+<div class="modal fade" id="modalPulangR{{ k.pk }}" tabindex="-1" aria-labelledby="modalPulangRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:kunjungan_disposisi' k.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="aksi" value="PULANG">
+                <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
+                <div class="modal-header bg-success-subtle">
+                    <h6 id="modalPulangRJudul{{ k.pk }}" class="modal-title fw-bold text-success">
+                        <i class="bi bi-check-circle me-1"></i> Selesai Pelayanan &amp; SKDP · {{ k.pasien.nama_lengkap }}
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="modalPulangR_kondisi_pulang_{{ k.pk }}" class="form-label small fw-semibold">Hasil Konsultasi / Kondisi <span class="text-danger">*</span></label>
+                        <select id="modalPulangR_kondisi_pulang_{{ k.pk }}" name="kondisi_pulang" class="form-select form-select-sm" required>
+                            {% for code, label in kondisi_choices %}
+                            <option value="{{ code }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalPulangR_resume_medis_{{ k.pk }}" class="form-label small fw-semibold">Resume / Anjuran Medis <span class="text-danger">*</span></label>
+                        <textarea id="modalPulangR_resume_medis_{{ k.pk }}" name="resume_medis" class="form-control form-control-sm" rows="3" required placeholder="Hasil pemeriksaan, diagnosa kerja, terapi yang diberikan..."></textarea>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-sm-6">
+                            <label for="modalPulangR_obat_pulang_{{ k.pk }}" class="form-label small fw-semibold">Obat / Resep Pulang</label>
+                            <input id="modalPulangR_obat_pulang_{{ k.pk }}" type="text" name="obat_pulang" class="form-control form-control-sm" placeholder="Paracetamol 3x500mg...">
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label for="modalPulangR_jadwal_kontrol_{{ k.pk }}" class="form-label small fw-semibold">Jadwal Kontrol Ulang (SKDP)</label>
+                            <input id="modalPulangR_jadwal_kontrol_{{ k.pk }}" type="date" name="jadwal_kontrol" class="form-control form-control-sm">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalPulangR_edukasi_pulang_{{ k.pk }}" class="form-label small fw-semibold">Edukasi Pasien</label>
+                        <input id="modalPulangR_edukasi_pulang_{{ k.pk }}" type="text" name="edukasi_pulang" class="form-control form-control-sm" placeholder="Pola makan, minum obat teratur, pantau tensi rutin...">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-success btn-sm px-3">
+                        <i class="bi bi-check-lg me-1"></i> Selesaikan &amp; Terbitkan SKDP
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+<!-- MODAL DISPOSISI: 2. RAWAT INAP (ADMISI RANAP) -->
+<div class="modal fade" id="modalRanapR{{ k.pk }}" tabindex="-1" aria-labelledby="modalRanapRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:kunjungan_disposisi' k.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="aksi" value="RANAP">
+                <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
+                <div class="modal-header bg-primary-subtle">
+                    <h6 id="modalRanapRJudul{{ k.pk }}" class="modal-title fw-bold text-primary">
+                        <i class="bi bi-hospital me-1"></i> Admisi Rawat Inap &amp; SPRI · {{ k.pasien.nama_lengkap }}
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="modalRanapR_bed_id_{{ k.pk }}" class="form-label small fw-semibold">Pilih Kamar &amp; Bed <span class="text-danger">*</span></label>
+                        <select id="modalRanapR_bed_id_{{ k.pk }}" name="bed_id" class="form-select form-select-sm" required>
+                            <option value="">-- Pilih Ruangan / Bed --</option>
+                            {% for b in available_beds %}
+                            <option value="{{ b.pk }}">
+                                [{{ b.ruangan.get_kelas_display }}] {{ b.ruangan.nama }} · Bed {{ b.kode_bed }}
+                            </option>
+                            {% empty %}
+                            <option value="" disabled>Tidak ada bed kosong saat ini!</option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text small text-muted">Bed akan otomatis terkunci dan SPRI terbit saat admisi diproses.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalRanapR_dpjp_{{ k.pk }}" class="form-label small fw-semibold">DPJP Rawat Inap</label>
+                        <input id="modalRanapR_dpjp_{{ k.pk }}" type="text" name="dpjp" class="form-control form-control-sm" value="{{ k.dpjp }}" placeholder="Dokter Penanggung Jawab Rawat Inap...">
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalRanapR_catatan_admisi_{{ k.pk }}" class="form-label small fw-semibold">Catatan Admisi &amp; Indikasi SPRI</label>
+                        <textarea id="modalRanapR_catatan_admisi_{{ k.pk }}" name="catatan_admisi" class="form-control form-control-sm" rows="3" placeholder="Indikasi masuk rawat inap, instruksi awal ruangan, diet, lab cito..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-3">
+                        <i class="bi bi-door-open-fill me-1"></i> Admisi Ranap &amp; SPRI
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL DISPOSISI: 3. KONSUL ANTAR-POLI -->
+<div class="modal fade" id="modalKonsulR{{ k.pk }}" tabindex="-1" aria-labelledby="modalKonsulRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:kunjungan_disposisi' k.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="aksi" value="KONSUL_INTERNAL">
+                <input type="hidden" name="next_url" value="pasien:rajal_dashboard">
+                <div class="modal-header bg-warning-subtle">
+                    <h6 id="modalKonsulRJudul{{ k.pk }}" class="modal-title fw-bold text-dark"><i class="bi bi-arrow-left-right me-1"></i> Konsul Antar-Poli · {{ k.pasien.nama_lengkap }}</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="modalKonsulR_poli_tujuan_{{ k.pk }}" class="form-label small fw-semibold">Poli Tujuan Konsul <span class="text-danger">*</span></label>
+                        <select id="modalKonsulR_poli_tujuan_{{ k.pk }}" name="poli_tujuan" class="form-select form-select-sm" required>
+                            <option value="">-- Pilih Poli Tujuan --</option>
+                            <option value="Poli Umum">Poli Umum</option>
+                            <option value="Poli Penyakit Dalam">Poli Penyakit Dalam</option>
+                            <option value="Poli Anak">Poli Anak</option>
+                            <option value="Poli Bedah">Poli Bedah</option>
+                            <option value="Poli Kebidanan &amp; Kandungan">Poli Kebidanan &amp; Kandungan</option>
+                            <option value="Poli Saraf">Poli Saraf</option>
+                            <option value="Poli Jantung">Poli Jantung</option>
+                            <option value="Poli Mata">Poli Mata</option>
+                            <option value="Poli THT">Poli THT</option>
+                            <option value="Poli Gigi &amp; Mulut">Poli Gigi &amp; Mulut</option>
+                            <option value="Poli Paru">Poli Paru</option>
+                            <option value="Poli Kulit &amp; Kelamin">Poli Kulit &amp; Kelamin</option>
+                            <option value="Poli Jiwa">Poli Jiwa</option>
+                            <option value="Poli Orthopedi">Poli Orthopedi</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalKonsulR_catatan_konsul_{{ k.pk }}" class="form-label small fw-semibold">Alasan Konsul / Permohonan Konsultasi</label>
+                        <textarea id="modalKonsulR_catatan_konsul_{{ k.pk }}" name="catatan_konsul" class="form-control form-control-sm" rows="3" placeholder="Mohon evaluasi lanjutan dari segi spesialisasi terkait..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-warning btn-sm text-dark px-3 fw-bold">Transfer Antrean Konsul</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL BOOKING KAMAR (RAJAL) -->
+<div class="modal fade" id="modalBookingR{{ k.pk }}" tabindex="-1" aria-labelledby="modalBookingRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:booking_kamar_buat' k.pk %}">
+                {% csrf_token %}
+                <div class="modal-header bg-primary-subtle">
+                    <h6 id="modalBookingRJudul{{ k.pk }}" class="modal-title fw-bold text-primary"><i class="bi bi-calendar-plus me-1"></i> Pesan / Booking Kamar Rawat Inap · {{ k.pasien.nama_lengkap }}</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="modalBookingR_bed_id_{{ k.pk }}" class="form-label small fw-semibold">Pilih Tempat Tidur Tersedia <span class="text-danger">*</span></label>
+                        <select id="modalBookingR_bed_id_{{ k.pk }}" name="bed_id" class="form-select form-select-sm" required>
+                            <option value="">Pilih Bed</option>
+                            {% for bed in available_beds %}
+                            <option value="{{ bed.id }}">{{ bed.ruangan.nama }} · Bed {{ bed.kode_bed }} (Kelas {{ bed.ruangan.get_kelas_display }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalBookingR_durasi_jam_{{ k.pk }}" class="form-label small fw-semibold">Durasi Booking (Jam)</label>
+                        <select id="modalBookingR_durasi_jam_{{ k.pk }}" name="durasi_jam" class="form-select form-select-sm">
+                            <option value="2" selected>2 Jam</option>
+                            <option value="4">4 Jam</option>
+                            <option value="6">6 Jam</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="modalBookingR_catatan_{{ k.pk }}" class="form-label small fw-semibold">Catatan / Indikasi</label>
+                        <textarea id="modalBookingR_catatan_{{ k.pk }}" name="catatan" class="form-control form-control-sm" rows="2" placeholder="Rencana transfer ranap, kebutuhan isolasi, indikasi klinis..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-3"><i class="bi bi-calendar-check me-1"></i> Pesan Sekarang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL GENERAL CONSENT RAWAT INAP (RAJAL) -->
+<div class="modal fade" id="modalConsentR{{ k.pk }}" tabindex="-1" aria-labelledby="modalConsentRJudul{{ k.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'pasien:general_consent_simpan' k.pk %}">
+                {% csrf_token %}
+                <div class="modal-header" style="background:var(--primary-light);">
+                    <h6 id="modalConsentRJudul{{ k.pk }}" class="modal-title fw-bold" style="color:var(--primary);"><i class="bi bi-file-earmark-check me-1"></i> Formulir General Consent Rawat Inap · {{ k.pasien.nama_lengkap }}</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-12 col-sm-6">
+                            <label for="modalConsentR_nama_pj_{{ k.pk }}" class="form-label small fw-semibold">Nama Penanggung Jawab / Wali <span class="text-danger">*</span></label>
+                            <input id="modalConsentR_nama_pj_{{ k.pk }}" type="text" name="nama_pj" class="form-control form-control-sm" required placeholder="Nama lengkap PJ">
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label for="modalConsentR_nik_pj_{{ k.pk }}" class="form-label small fw-semibold">NIK Penanggung Jawab <span class="text-danger">*</span></label>
+                            <input id="modalConsentR_nik_pj_{{ k.pk }}" type="text" name="nik_pj" class="form-control form-control-sm" required maxlength="20" placeholder="16 digit NIK KTP">
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <label for="modalConsentR_hubungan_{{ k.pk }}" class="form-label small fw-semibold">Hubungan dgn Pasien</label>
+                            <select id="modalConsentR_hubungan_{{ k.pk }}" name="hubungan" class="form-select form-select-sm">
+                                <option value="DIRI_SENDIRI">Diri Sendiri (Pasien)</option>
+                                <option value="SUAMI_ISTRI">Suami / Istri</option>
+                                <option value="ORANG_TUA">Orang Tua</option>
+                                <option value="ANAK">Anak Kandung</option>
+                                <option value="SAUDARA">Saudara Kandung</option>
+                                <option value="WALI">Wali / Lainnya</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <label for="modalConsentR_telepon_pj_{{ k.pk }}" class="form-label small fw-semibold">No. Telepon / HP</label>
+                            <input id="modalConsentR_telepon_pj_{{ k.pk }}" type="text" name="telepon_pj" class="form-control form-control-sm" placeholder="0812xxxxxxxx">
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <label for="modalConsentR_jaminan_biaya_{{ k.pk }}" class="form-label small fw-semibold">Penjamin Biaya</label>
+                            <select id="modalConsentR_jaminan_biaya_{{ k.pk }}" name="jaminan_biaya" class="form-select form-select-sm">
+                                <option value="BPJS">BPJS Kesehatan / KIS</option>
+                                <option value="UMUM">Biaya Pribadi (Umum)</option>
+                                <option value="ASURANSI">Asuransi Swasta</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label for="modalConsentR_alamat_pj_{{ k.pk }}" class="form-label small fw-semibold">Alamat Lengkap</label>
+                            <textarea id="modalConsentR_alamat_pj_{{ k.pk }}" name="alamat_pj" class="form-control form-control-sm" rows="1" placeholder="Jl. Contoh No. 10 RT01/RW02 Kel. X Kec. Y Kota Z"></textarea>
+                        </div>
+                    </div>
+                    <hr class="my-2">
+                    <div class="small fw-bold mb-2" style="color:var(--primary);"><i class="bi bi-shield-check me-1"></i> Persetujuan (STARKES HPK 1.1)</div>
+                    <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="setuju_perawatan_umum" value="1" checked id="conRPerawatan{{ k.pk }}"><label class="form-check-label small" for="conRPerawatan{{ k.pk }}">Setuju Perawatan & Tindakan Medis Umum</label></div>
+                    <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="setuju_pelepasan_informasi" value="1" checked id="conRInfo{{ k.pk }}"><label class="form-check-label small" for="conRInfo{{ k.pk }}">Setuju Pelepasan Informasi Medis & Privasi</label></div>
+                    <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="setuju_tata_tertib" value="1" checked id="conRTatib{{ k.pk }}"><label class="form-check-label small" for="conRTatib{{ k.pk }}">Setuju Tata Tertib Rawat Inap & Jam Besuk</label></div>
+                    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="pernyataan_selisih_biaya" value="1" checked id="conRSelisih{{ k.pk }}"><label class="form-check-label small" for="conRSelisih{{ k.pk }}">Bersedia Menanggung Selisih Biaya (Naik Kelas)</label></div>
+                    <div class="mb-2">
+                        <label for="modalConsentR_nama_anggota_akses_info_{{ k.pk }}" class="form-label small fw-semibold">Keluarga yang Boleh Menerima Informasi Medis</label>
+                        <input id="modalConsentR_nama_anggota_akses_info_{{ k.pk }}" type="text" name="nama_anggota_akses_info" class="form-control form-control-sm" placeholder="Nama keluarga yang diperbolehkan (opsional)">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <a href="{% url 'pasien:cetak_general_consent' k.pk %}" class="btn btn-outline-secondary btn-sm me-auto" target="_blank"><i class="bi bi-printer me-1"></i> Cetak A4</a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm px-3 fw-semibold" style="background:var(--primary); color:var(--surface); border:none;"><i class="bi bi-check-circle me-1"></i> Simpan Consent</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
