@@ -1001,3 +1001,32 @@ class AnatomyReviewTests(_StepPageMixin, PoliV22Fixture):
         for path in paths:
             self.assertIsNone(re.search('[Ѐ-ӿ]', path.read_text(encoding='utf-8')),
                               path.name)
+
+
+# ── Review akhir I5: angka desimal pada input ────────────────────────────────
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class DecimalInputTests(_StepPageMixin, PoliV22Fixture):
+    def input_tag(self, body, name):
+        match = re.search(rf'<input type="number" id="poli-field-{name}"[^>]*>', body)
+        self.assertIsNotNone(match, name)
+        return match.group(0)
+
+    def test_decimal_values_render_with_dot_and_any_step(self):
+        self.save(4, {'ttv_suhu': 36.6, 'berat_badan': 60.5, 'tinggi_badan': 165.5,
+                      'ttv_nadi': 80})
+        body = self.body(4)
+        for name, value in (('ttv_suhu', '36.6'), ('berat_badan', '60.5'),
+                            ('tinggi_badan', '165.5')):
+            with self.subTest(name=name):
+                tag = self.input_tag(body, name)
+                self.assertIn(f'value="{value}"', tag)
+                self.assertIn('step="any"', tag)
+        self.assertNotIn('step="any"', self.input_tag(body, 'ttv_nadi'))
+        self.assertIn('value="80"', self.input_tag(body, 'ttv_nadi'))
+
+    def test_smoking_estimates_accept_decimals(self):
+        self.save(3, {'batang_per_hari': 2.5, 'tahun_merokok': 0.5})
+        body = self.body(3)
+        self.assertIn('value="0.5"', self.input_tag(body, 'tahun_merokok'))
+        self.assertIn('step="any"', self.input_tag(body, 'batang_per_hari'))

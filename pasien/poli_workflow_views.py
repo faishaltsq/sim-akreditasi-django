@@ -283,6 +283,7 @@ def _field_view(item, values):
         'legacy': item.legacy,
         'show_min': item.show_min,
         'show_source': item.show_source,
+        'decimal': item.decimal,
     }
     if item.kind == 'select' and value and value in item.legacy_choices and value not in item.choices:
         # Kode lama yang tersimpan tetap menjadi opsi terpilih dan TIDAK

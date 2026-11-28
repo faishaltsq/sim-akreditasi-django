@@ -690,6 +690,9 @@ class StepField:
     #: (S4-L2-03: PQRST terbuka pada NRS >= 4). ``None`` = selalu tampil.
     show_min: int | None = None
     show_source: str = ''
+    #: Hanya untuk ``kind='number'``: input menerima pecahan (``step="any"``).
+    #: Tanpa itu peramban menolak 36,6 atau 60,5 sebelum formulir terkirim.
+    decimal: bool = False
 
     @property
     def accepted_choices(self):
@@ -798,8 +801,9 @@ class StepSpec:
         return cleaned, errors
 
 
-def _vital(name, minimum, maximum, label, layer=1):
-    return StepField(name, 'number', label=label, minimum=minimum, maximum=maximum, layer=layer)
+def _vital(name, minimum, maximum, label, layer=1, decimal=False):
+    return StepField(name, 'number', label=label, minimum=minimum, maximum=maximum, layer=layer,
+                     decimal=decimal)
 
 def validate_disposisi_rajal(values):
     """Aturan percabangan S10-L1-05; fungsi murni tanpa akses basis data.
@@ -877,8 +881,8 @@ RAJAL_JANTUNG_STEPS = {
         # Batas angka tidak ada pada matriks (S3-L2-03 hanya menyebut "estimasi
         # batang/hari dan lama merokok"), jadi tidak ada minimum/maksimum yang
         # dikarang di sini.
-        StepField('batang_per_hari', 'number', label='Estimasi batang/hari', layer=2),
-        StepField('tahun_merokok', 'number', label='Lama merokok (tahun)', layer=2),
+        StepField('batang_per_hari', 'number', label='Estimasi batang/hari', layer=2, decimal=True),
+        StepField('tahun_merokok', 'number', label='Lama merokok (tahun)', layer=2, decimal=True),
         StepField('status_kehamilan_menyusui', 'select', label='Status kehamilan & menyusui', choices=STATUS_KEHAMILAN_CHOICES, layer=2),
         StepField('kepatuhan_obat', 'select', label='Riwayat obat rutin kardiovaskular (kepatuhan)', choices=KEPATUHAN_OBAT_CHOICES, layer=2),
         StepField('obat_rutin', 'multiselect', label='Kelompok obat rutin', choices=OBAT_RUTIN_CHOICES, layer=2),
@@ -895,7 +899,7 @@ RAJAL_JANTUNG_STEPS = {
         _vital('ttv_diastole', 0, 250, 'Diastole'),
         _vital('ttv_nadi', 0, 350, 'Nadi'),
         _vital('ttv_rr', 0, 150, 'Laju napas'),
-        _vital('ttv_suhu', 20, 45, 'Suhu'),
+        _vital('ttv_suhu', 20, 45, 'Suhu', decimal=True),
         _vital('ttv_spo2', 0, 100, 'SpO2'),
         _vital('ttv_skala_nyeri', 0, 10, 'Skala nyeri', layer=2),
         # S4-L2-03: NRS >= 4 membuka asesmen nyeri komprehensif PQRST.
@@ -912,8 +916,8 @@ RAJAL_JANTUNG_STEPS = {
         StepField('nyeri_evaluasi_ulang', 'text', label='Rencana evaluasi ulang nyeri',
                   max_length=500, layer=2, show_min=4, show_source='ttv_skala_nyeri'),
         StepField('irama_nadi', 'select', label='Irama nadi', choices=IRAMA_NADI_CHOICES),
-        _vital('berat_badan', 1, 400, 'Berat badan (kg)', layer=2),
-        _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)', layer=2),
+        _vital('berat_badan', 1, 400, 'Berat badan (kg)', layer=2, decimal=True),
+        _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)', layer=2, decimal=True),
     )),
     5: StepSpec(5, 'Skrining Gizi & Jatuh', (
         StepField('risiko_jatuh_kategori', 'select', label='Skrining risiko jatuh',

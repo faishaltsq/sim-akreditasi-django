@@ -1,3 +1,4 @@
+{% load l10n %}
 {% comment %}
 Satu field langkah POLI-JANTUNG. Dipakai untuk Lapis 1 dan Lapis 2 supaya
 bentuk kontrol, atribut aksesibilitas, dan perilaku readonly hanya ditulis
@@ -51,8 +52,9 @@ sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
   {% include "pasien/_poli_anatomy.html" with item=item readonly=readonly %}
 {% elif item.kind == 'number' %}
   <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
+  {# Nilai input angka selalu bertitik: "60,5" dibaca peramban sebagai kosong. #}
   <input type="number" id="poli-field-{{ item.name }}" name="{{ item.name }}"
-         value="{{ item.value }}"{% if item.minimum is not None %} min="{{ item.minimum }}"{% endif %}{% if item.maximum is not None %} max="{{ item.maximum }}"{% endif %}{% if readonly %} disabled{% endif %}>
+         value="{{ item.value|unlocalize }}"{% if item.minimum is not None %} min="{{ item.minimum|unlocalize }}"{% endif %}{% if item.maximum is not None %} max="{{ item.maximum|unlocalize }}"{% endif %}{% if item.decimal %} step="any"{% endif %}{% if readonly %} disabled{% endif %}>
   {% else %}
   <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
   <textarea id="poli-field-{{ item.name }}" name="{{ item.name }}"{% if readonly %} disabled{% endif %}>{{ item.value }}</textarea>
