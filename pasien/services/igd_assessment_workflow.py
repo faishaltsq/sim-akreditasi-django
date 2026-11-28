@@ -329,7 +329,8 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             service_line=RAJAL_JANTUNG_SERVICE_LINE, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
         )
     draft = dict(workflow.draft_payload or {})
-    draft[str(step)] = {**draft.get(str(step), {}), **cleaned}
+    previous_step = draft.get(str(step), {})
+    draft[str(step)] = {**previous_step, **cleaned}
     workflow.draft_payload = draft
     workflow.version += 1
     workflow.last_step = step
@@ -343,9 +344,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         _sync_red_flag(visit, cleaned.get('red_flag_kardio') or '')
     if step == 3:
         # S3-L2-06: alergi yang tercatat ikut ke master pasien supaya badge
-        # merah di header dan antrean membaca sumber yang sama.
-        from .poli_allergy import record_step3_allergy
-        record_step3_allergy(visit, draft.get('3') or {}, user)
+        # merah di header dan antrean membaca sumber yang sama. Hanya saat
+        # isian alergi berubah pada penyimpanan ini.
+        from .poli_allergy import allergy_changed, record_step3_allergy
+        if allergy_changed(previous_step, draft['3']):
+            record_step3_allergy(visit, draft['3'], user)
     if step == 8 and cleaned.get('jadwal_kontrol'):
         # F5.6: menyimpan jarak kontrol menerbitkan e-SKDP dengan skema nomor
         # yang sudah dipakai dasbor rawat jalan (lihat pasien/services/skdp.py).

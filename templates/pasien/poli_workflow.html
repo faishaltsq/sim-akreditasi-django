@@ -32,8 +32,9 @@
         </span>
         {% endif %}
         {% if clinical.red_flag_label %}
+        {# Teks lengkapnya ada di banner di bawah header. #}
         <span class="pj-badge pj-badge--warning">
-          <i class="bi bi-heart-pulse" aria-hidden="true"></i>Red flag: {{ clinical.red_flag_label }}
+          <i class="bi bi-heart-pulse" aria-hidden="true"></i>Red flag
         </span>
         {% endif %}
         {% if is_final %}

@@ -747,8 +747,10 @@
                                 <option value="UMUM">UMUM / Mandiri</option>
                                 <option value="BPJS">BPJS Kesehatan</option>
                                 <option value="ASURANSI">Asuransi Swasta</option>
-                                {# Jasa Raharja bukan kode TIPE_PENJAMIN: pendaftaran
-                                   menolaknya. Opsi dihapus, bukan dikirim lalu gagal. #}
+                                {% comment %}
+                                Jasa Raharja bukan kode TIPE_PENJAMIN: pendaftaran
+                                menolaknya. Opsi dihapus, bukan dikirim lalu gagal.
+                                {% endcomment %}
                             </select>
                         </div>
                         <div class="col-12">

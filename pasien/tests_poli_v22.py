@@ -1032,3 +1032,147 @@ class DecimalInputTests(_StepPageMixin, PoliV22Fixture):
         body = self.body(3)
         self.assertIn('value="0.5"', self.input_tag(body, 'tahun_merokok'))
         self.assertIn('step="any"', self.input_tag(body, 'batang_per_hari'))
+
+
+# ── Review akhir I6, I7, CB: CSS dan JS yang hanya terlihat di peramban ──────
+
+class PoliStylesheetRuleTests(SimpleTestCase):
+    def source(self, relative):
+        return (settings.BASE_DIR / 'static' / relative).read_text(encoding='utf-8')
+
+    def media(self, css, query):
+        """Gabungan isi semua blok ``@media (<query>)``."""
+        blocks = []
+        for match in re.finditer(re.escape(f'@media ({query})') + r'\s*\{', css):
+            depth, index = 1, match.end()
+            while depth and index < len(css):
+                depth += {'{': 1, '}': -1}.get(css[index], 0)
+                index += 1
+            blocks.append(css[match.end():index - 1])
+        self.assertTrue(blocks, query)
+        return '\n'.join(blocks)
+
+    def test_touch_targets_are_set_once_below_992px(self):
+        css = self.source('css/poli.css')
+        self.assertEqual(css.count('@media (max-width: 991px)'), 1)
+        block = self.media(css, 'max-width: 991px')
+        for selector in ('.pj-toggle button', '.pj-steps__link', '.pj-pill',
+                         '.pj-anatomy__tabs [role="tab"]', '.pj-anatomy__tools button',
+                         '.pj-anatomy__list button', '.pj-field input'):
+            self.assertIn(selector, block)
+        self.assertIn('min-height: 44px', block)
+        self.assertNotIn('min-height: 40px', css)
+
+    def test_desktop_rail_resets_strip_column_sizing(self):
+        block = self.media(self.source('css/poli.css'), 'min-width: 1200px')
+        self.assertRegex(block, r'\.pj-steps \{[^}]*grid-auto-columns: minmax\(0, 1fr\)')
+
+    def test_step_form_warns_before_leaving_with_unsaved_changes(self):
+        self.assertIn("addEventListener('beforeunload'", self.source('js/poli-workflow.js'))
+
+    def test_poli_scripts_have_clean_ui_strings(self):
+        for name in ('poli-workflow.js', 'poli-anatomy.js', 'poli-cppt.js',
+                     'poli-prescription.js', 'main.js'):
+            with self.subTest(name=name):
+                text = self.source(f'js/{name}')
+                self.assertNotIn('—', text)
+                self.assertNotIn('templatetag', text)
+                if name != 'main.js':
+                    self.assertNotRegex(text, r'[\'"]#(?:[0-9a-fA-F]{3}){1,2}[\'"]')
+
+
+# ── Review akhir CC dan temuan kecil ─────────────────────────────────────────
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class StepShellReviewTests(_StepPageMixin, PoliV22Fixture):
+    def identity(self, body):
+        start = body.index('data-poli-identity')
+        return body[start:body.index('data-poli-nav="rail"')]
+
+    def test_identity_header_names_the_active_dpjp(self):
+        self.assertIn('DPJP <strong>dpjp_jantung</strong>', self.identity(self.body(3)))
+        self.dpjp_user.profile.full_name = 'dr. Nama Lengkap Uji, Sp.JP(K)'
+        self.dpjp_user.profile.save(update_fields=['full_name'])
+        self.assertIn('DPJP <strong>dr. Nama Lengkap Uji, Sp.JP(K)</strong>',
+                      self.identity(self.body(3)))
+
+    def test_identity_header_states_missing_dpjp(self):
+        from pasien.models import PenugasanDpjpEpisode
+        PenugasanDpjpEpisode.objects.filter(visit=self.visit).update(is_active=False)
+        self.assertIn('DPJP <strong>Belum ditetapkan</strong>', self.identity(self.body(3)))
+
+    def test_red_flag_header_badge_is_short_and_banner_keeps_full_text(self):
+        self.save(2, {'red_flag_kardio': 'ANGINA'})
+        body = self.body(2)
+        label = 'Nyeri Dada Khas Angina (Suspek SKA)'
+        self.assertNotIn(label, self.identity(body))
+        self.assertIn('Red flag', self.identity(body))
+        banner = body[body.index('pj-banner--red'):]
+        self.assertIn(label, banner[:banner.index('</div>')])
+
+    def test_next_step_link_follows_layer_mode(self):
+        body = self.body(4, '&lapis=1')
+        self.assertRegex(body, r'data-poli-next-step href="\?step=5&amp;lapis=L1"')
+        self.assertIn('Langkah berikutnya', body)
+        self.assertNotIn('data-poli-next-step', self.body(10, user=self.dpjp_user))
+
+    def test_next_step_link_stays_for_read_only_account(self):
+        body = self.body(4, user=self.admin)
+        self.assertNotIn('Simpan langkah 4', body)
+        self.assertIn('data-poli-next-step', body)
+
+    def test_derived_values_sit_under_their_source_inputs(self):
+        self.save(4, {'ttv_sistole': 128, 'ttv_diastole': 82, 'berat_badan': 60.5,
+                      'tinggi_badan': 165})
+        body = self.body(4)
+        for source, following, key, text in (
+            ('ttv_diastole', 'ttv_nadi', 'map', '97,3 mmHg, Normal'),
+            ('berat_badan', 'tinggi_badan', 'delta_bb', 'Kunjungan jantung pertama'),
+            ('tinggi_badan', None, 'imt', '22,22 kg/m², Normal'),
+        ):
+            with self.subTest(source=source):
+                start = body.index(f'id="poli-field-{source}"')
+                end = body.index(f'id="poli-field-{following}"') if following else body.index('</form>')
+                chunk = body[start:end] if start < end else body[start:]
+                self.assertRegex(chunk, rf'class="pj-derived"[^>]*>[^<]*<span data-poli-derived="{key}">{re.escape(text)}')
+
+    def test_brinkman_sits_under_smoking_years(self):
+        self.save(3, {'batang_per_hari': 20, 'tahun_merokok': 15})
+        body = self.body(3)
+        start = body.index('id="poli-field-tahun_merokok"')
+        self.assertIn('<span data-poli-derived="brinkman">300 (klasifikasi belum ditetapkan)',
+                      body[start:start + 700])
+
+    def test_registration_template_comment_is_not_sent_to_browser(self):
+        self.client.force_login(self.admin)
+        html = self.client.get('/pasien/pendaftaran/').content.decode()
+        self.assertNotIn('Jasa Raharja bukan kode', html)
+        self.assertNotIn('{#', html)
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class AllergyMasterWriteTests(_StepPageMixin, PoliV22Fixture):
+    ALLERGY = {'alergi_status': 'OBAT', 'alergi_zat': 'Penisilin', 'alergi_reaksi': 'Ruam'}
+
+    def master(self):
+        self.patient.refresh_from_db()
+        return self.patient.alergi_obat
+
+    def remove_from_master(self):
+        self.patient.alergi_obat = ''
+        self.patient.save(update_fields=['alergi_obat'])
+
+    def test_unrelated_later_save_does_not_restore_removed_entry(self):
+        first = self.save(3, self.ALLERGY)
+        self.assertEqual(self.master(), 'Penisilin (Ruam)')
+        self.remove_from_master()
+        second = self.save(3, {'anamnesis_rps': 'Sesak saat aktivitas.'}, first.version)
+        self.assertEqual(self.master(), '')
+        # Formulir peramban selalu mengirim ulang isian alergi yang tidak berubah.
+        self.save(3, {**self.ALLERGY, 'anamnesis_rps': 'Membaik.'}, second.version)
+        self.assertEqual(self.master(), '')
+
+    def test_changed_allergy_is_still_written(self):
+        first = self.save(3, self.ALLERGY)
+        self.save(3, {**self.ALLERGY, 'alergi_zat': 'Aspirin'}, first.version)
+        self.assertEqual(self.master(), 'Penisilin (Ruam); Aspirin (Ruam)')

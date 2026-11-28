@@ -14,8 +14,8 @@
   var actionUrl = root.getAttribute('data-action-url');
 
   // Django mengirim csrftoken sebagai cookie HttpOnly (CSRF_COOKIE_HTTPONLY=True),
-  // jadi document.cookie tidak pernah memuatnya: token dibaca dari input form
-  // yang dirender {% templatetag openblock %} csrf_token {% templatetag closeblock %}.
+  // jadi document.cookie tidak pernah memuatnya: token dibaca dari input
+  // tersembunyi yang dirender tag csrf_token di formulir.
   // Perubahan isian langkah yang belum tersimpan. Hitungan, bukan boolean:
   // isian yang diubah saat simpan masih berjalan tetap dianggap belum tersimpan.
   // Diagnosis, resep, dan CPPT punya alur simpan sendiri dan tidak dihitung.
@@ -290,13 +290,9 @@
       var minimum = Number(node.getAttribute('data-poli-show-min'));
       function sync() {
         var score = Number(source.value);
-        var open = source.value !== '' && !isNaN(score) && score >= minimum;
-        node.hidden = !open;
-        if (!open) {
-          Array.prototype.forEach.call(node.querySelectorAll('input, textarea'), function (input) {
-            input.value = '';
-          });
-        }
+        // Hanya disembunyikan: mengetik "10" melewati "1", dan teks PQRST yang
+        // sudah ditulis tidak boleh hilang karenanya.
+        node.hidden = !(source.value !== '' && !isNaN(score) && score >= minimum);
       }
       source.addEventListener('input', sync);
       source.addEventListener('change', sync);

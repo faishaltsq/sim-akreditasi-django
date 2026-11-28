@@ -1,8 +1,8 @@
-/* Langkah 9 — CPPT multiprofesi, TTE kanvas, tindakan poli, unggahan panel (F6).
+/* Langkah 9: CPPT multiprofesi, TTE kanvas, tindakan poli, unggahan panel (F6).
  *
  * Semua keputusan klinis tetap di server: berkas ini hanya merakit payload dan
  * menampilkan balasan. Tidak ada dosis, kode, atau status yang ditentukan di
- * sini — chip, status kepatuhan, dan pilihan tindakan dirender server dari
+ * sini: chip, status kepatuhan, dan pilihan tindakan dirender server dari
  * matriks/katalog.
  */
 (function () {
@@ -32,7 +32,8 @@
   function setStatus(node, message, isError) {
     if (!node) return;
     node.textContent = message;
-    node.style.color = isError ? '#b91c1c' : '#166534';
+    // Warna status dari token CSS (DESIGN.md), bukan hex.
+    node.style.color = isError ? 'var(--danger)' : 'var(--success)';
   }
 
   function postJson(url, body) {
@@ -206,7 +207,9 @@
       var context = canvas.getContext('2d');
       context.lineWidth = 2;
       context.lineCap = 'round';
-      context.strokeStyle = '#111827';
+      // Kanvas tidak menerima var(): nilai token dibaca dari :root.
+      context.strokeStyle =
+        getComputedStyle(document.documentElement).getPropertyValue('--ink-900').trim() || 'black';
 
       function position(event) {
         var rect = canvas.getBoundingClientRect();
@@ -294,8 +297,10 @@
             setStatus(tindakanStatus, result.data.error || 'Tindakan gagal ditambahkan.', true);
             return;
           }
+          var billed = result.data.billing_amount
+            ? 'tagihan Rp ' + result.data.billing_amount : 'tagihan belum ditetapkan';
           setStatus(tindakanStatus,
-            'Tindakan ' + result.data.kode + ' tercatat; tagihan Rp ' + (result.data.billing_amount || '—') +
+            'Tindakan ' + result.data.kode + ' tercatat; ' + billed +
             (result.data.ep_code ? '; EP ' + result.data.ep_code : '') + '.', false);
         });
       });
@@ -373,7 +378,7 @@
       link.addEventListener('mouseenter', function () {
         var output = support.querySelector('[data-poli-preview-output]');
         if (!output) return;
-        output.textContent = link.getAttribute('data-preview-title') + ' — ' +
+        output.textContent = link.getAttribute('data-preview-title') + ' · ' +
           link.getAttribute('data-preview-file') + ' (' + link.getAttribute('data-preview-version') + ')';
       });
     });

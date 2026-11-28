@@ -10,6 +10,9 @@ menggandakan teks. Format entri ``"<zat> (<reaksi>)"`` dipisah ``"; "``.
 """
 SEPARATOR = '; '
 
+#: Isian Langkah 3 yang bersama-sama membentuk satu entri alergi.
+ALLERGY_FIELDS = ('alergi_status', 'alergi_zat', 'alergi_reaksi')
+
 #: ``alergi_status`` -> kolom master pasien yang menerima entri.
 TARGET_FIELD = {'OBAT': 'alergi_obat', 'KONTRAS': 'alergi_obat', 'MAKANAN_LAIN': 'alergi_lain'}
 
@@ -17,6 +20,19 @@ TARGET_FIELD = {'OBAT': 'alergi_obat', 'KONTRAS': 'alergi_obat', 'MAKANAN_LAIN':
 def allergy_entry(zat, reaksi):
     """``"Iodium (Urtikaria)"`` - satu bentuk entri untuk semua jalur."""
     return f'{(zat or "").strip()} ({(reaksi or "").strip()})'
+
+
+def allergy_changed(before, after):
+    """True bila penyimpanan ini benar-benar mengubah isian alergi.
+
+    Formulir selalu mengirim ulang seluruh isian Langkah 3. Menulis ke master
+    pada setiap simpan akan mengembalikan entri yang sudah dihapus petugas lain
+    dari master.
+    """
+    def key(values):
+        return tuple(((values or {}).get(name) or '').strip() for name in ALLERGY_FIELDS)
+
+    return key(before) != key(after)
 
 
 def record_step3_allergy(visit, values, user):
