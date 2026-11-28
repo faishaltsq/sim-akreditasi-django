@@ -1473,3 +1473,50 @@ class QueueFitsEveryWidthTests(SimpleTestCase):
             re.findall(r'<th[^>]*>([^<]+)</th>', head),
             ['Pasien', 'Antrean', 'Status dan DPJP', 'Aksi'])
         self.assertNotIn('min-width: 260px', head)
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class Step9AccessibleControlTests(_StepPageMixin, PoliV22Fixture):
+    def regulation(self, **file_fields):
+        from akreditasi.models import (
+            Category, EvidenceFile, EvidenceReq, Framework, StandardItem,
+        )
+        framework = Framework.objects.create(name='QA V22', version='QA')
+        category = Category.objects.create(framework=framework, code='QAR', name='QA')
+        item = StandardItem.objects.create(
+            category=category, code='QA.R', sub_standard='QA.R.1',
+            sub_title='Uji', description='Uji.')
+        requirement = EvidenceReq.objects.create(
+            standard_item=item, category_type='R', title='Panduan Praktik Uji')
+        EvidenceFile.objects.create(
+            requirement=requirement, file_name='ppk.pdf', status='VALID', **file_fields)
+
+    def test_regulation_with_a_file_opens_it(self):
+        self.regulation(file_url='https://example.invalid/ppk.pdf')
+        body = self.body(9)
+        self.assertRegex(body, r'<a href="https://example\.invalid/ppk\.pdf" target="_blank"')
+        self.assertNotIn('href="#" data-poli-preview', body)
+
+    def test_regulation_without_a_file_is_text_not_a_dead_link(self):
+        self.regulation()
+        body = self.body(9)
+        self.assertIn('Panduan Praktik Uji', body)
+        self.assertNotRegex(body, r'<a href="#"[^>]*data-poli-preview')
+        self.assertIn('Berkas belum diunggah', body)
+
+    def test_signature_has_a_keyboard_path(self):
+        # Formulir CPPT hanya dirender bagi akun berlayanan profesional, jadi
+        # kontrolnya diperiksa pada sumber templat.
+        body = (settings.BASE_DIR / 'templates' / 'pasien' / 'poli_workflow.html').read_text(
+            encoding='utf-8')
+        self.assertRegex(body, r'<button type="button"[^>]*data-cppt-type-signature')
+        self.assertRegex(body, r'data-cppt-canvas data-cppt-signer="\{\{ request\.user')
+        script = (settings.BASE_DIR / 'static' / 'js' / 'poli-cppt.js').read_text(encoding='utf-8')
+        self.assertIn('data-cppt-type-signature', script)
+        self.assertIn('fillText', script)
+
+    def test_document_links_are_touch_sized(self):
+        css = (settings.BASE_DIR / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
+        block = PoliStylesheetRuleTests.media(self, css, 'max-width: 991px')
+        self.assertIn('.poli-doc-list a', block)
+        self.assertIn('.pj-main .poli-hint a', block)

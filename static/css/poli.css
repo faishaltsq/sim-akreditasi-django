@@ -493,7 +493,9 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   .content-area .form-check-label { display: flex; align-items: center; min-height: 44px; flex: 1; }
   .content-area .btn-close { flex: 0 0 44px; }
   .pj-queue__card h3 a,
-  .pj-queue__table .pj-sticky a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .pj-queue__table .pj-sticky a,
+  .poli-doc-list a,
+  .pj-main .poli-hint a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .pj-main input:not([type="checkbox"], [type="radio"], [type="hidden"]),
   .pj-main select,
   .pj-main textarea,

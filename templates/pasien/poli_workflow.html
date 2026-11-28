@@ -459,11 +459,13 @@
         <fieldset class="poli-multi" data-cppt-tte>
           <legend>TTE · tanda tangan (matriks S9-L1-05/S9-L1-08)</legend>
           <p class="poli-hint">
-            Tanda tangan elektronik di sini adalah goresan kanvas ditambah konfirmasi
-            kredensial akun, bukan PIN dan bukan biometrik.
+            Tanda tangan elektronik di sini adalah goresan kanvas (atau nama akun yang
+            ditulis lewat tombol) ditambah konfirmasi kredensial akun, bukan PIN dan
+            bukan biometrik.
           </p>
-          <canvas width="420" height="140" data-cppt-canvas aria-label="Kanvas tanda tangan"></canvas>
+          <canvas width="420" height="140" data-cppt-canvas data-cppt-signer="{{ request.user.profile.full_name|default:request.user.get_full_name|default:request.user.username }}" aria-label="Kanvas tanda tangan"></canvas>
           <div class="poli-actions">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-cppt-type-signature>Tulis nama saya</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-cppt-clear>Bersihkan</button>
           </div>
           <label class="poli-check">

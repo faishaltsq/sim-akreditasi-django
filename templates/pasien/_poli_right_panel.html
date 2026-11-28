@@ -21,18 +21,16 @@ Empat bagian, semuanya dari sumber yang sudah ada:
     <ul class="poli-doc-list">
       {% for doc in step9.right_panel.regulations %}
       <li>
-        <a href="#" data-poli-preview
-           data-preview-title="{{ doc.requirement__title }}"
-           data-preview-file="{{ doc.file_name }}"
-           data-preview-version="v{{ doc.version }}"
-           title="{{ doc.requirement__title }} · {{ doc.file_name }} (v{{ doc.version }})">
-          {{ doc.requirement__title }}
-        </a>
+        {% if doc.url %}
+        <a href="{{ doc.url }}" target="_blank" rel="noopener">{{ doc.requirement__title }}</a>
+        {% else %}
+        <span>{{ doc.requirement__title }}</span>
+        <small class="text-muted d-block">Berkas belum diunggah</small>
+        {% endif %}
         <small class="text-muted d-block">{{ doc.requirement__standard_item__code|default:"·" }} · {{ doc.file_name }} · v{{ doc.version }}</small>
       </li>
       {% endfor %}
     </ul>
-    <p class="poli-hint" data-poli-preview-output role="status" aria-live="polite"></p>
     {% else %}
     <p class="poli-hint">Belum ada dokumen regulasi berstatus VALID pada perpustakaan bukti akreditasi.</p>
     {% endif %}

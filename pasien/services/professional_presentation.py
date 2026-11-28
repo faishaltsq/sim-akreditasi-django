@@ -278,16 +278,22 @@ def right_panel_context(visit, workflow):
     """
     from akreditasi.models import EvidenceFile
 
-    regulations = list(
-        EvidenceFile.objects
+    regulations = [
+        {
+            'id': doc.pk,
+            'file_name': doc.file_name,
+            'version': doc.version,
+            'uploaded_at': doc.uploaded_at.isoformat() if doc.uploaded_at else None,
+            'requirement__title': doc.requirement.title,
+            'requirement__standard_item__code': doc.requirement.standard_item.code,
+            # Kosong bila berkas belum ada: lebih baik teks daripada tautan mati.
+            'url': doc.get_download_url if (doc.file_url or doc.file) else '',
+        }
+        for doc in EvidenceFile.objects
         .filter(requirement__category_type='R', status='VALID')
-        .select_related('requirement')
+        .select_related('requirement__standard_item')
         .order_by('requirement__standard_item__code', 'requirement_id', '-uploaded_at')
-        .values('id', 'file_name', 'version', 'uploaded_at',
-                'requirement__title', 'requirement__standard_item__code')
-    )
-    for row in regulations:
-        row['uploaded_at'] = row['uploaded_at'].isoformat() if row['uploaded_at'] else None
+    ]
     values = (workflow.draft_payload or {}).get('9', {}) if workflow else {}
     return {
         'regulations': regulations,

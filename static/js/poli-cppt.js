@@ -278,6 +278,28 @@
       canvas.addEventListener('touchmove', move);
       canvas.addEventListener('touchend', stop);
 
+      // Jalur keyboard: nama akun ditulis ke kanvas yang sama dengan goresan,
+      // sehingga server menerima gambar tanda tangan tanpa perlu penunjuk.
+      var typed = root.querySelector('[data-cppt-type-signature]');
+      if (typed) {
+        typed.addEventListener('click', function () {
+          var name = canvas.getAttribute('data-cppt-signer');
+          context.clearRect(0, 0, canvas.width, canvas.height);
+          context.fillStyle = context.strokeStyle;
+          context.textBaseline = 'middle';
+          var size = 28;
+          do {
+            context.font = 'italic ' + size + 'px "IBM Plex Sans", sans-serif';
+            size -= 2;
+          } while (size > 12 && context.measureText(name).width > canvas.width - 24);
+          context.fillText(name, 12, canvas.height / 2, canvas.width - 24);
+          dirty = true;
+          touchCppt();
+          setStatus(cpptForm.querySelector('[data-poli-status]'),
+            'Nama ditulis sebagai tanda tangan: ' + name, false);
+        });
+      }
+
       var clear = root.querySelector('[data-cppt-clear]');
       if (clear) {
         clear.addEventListener('click', function () {
@@ -406,13 +428,5 @@
       });
     }
 
-    support.querySelectorAll('[data-poli-preview]').forEach(function (link) {
-      link.addEventListener('mouseenter', function () {
-        var output = support.querySelector('[data-poli-preview-output]');
-        if (!output) return;
-        output.textContent = link.getAttribute('data-preview-title') + ' · ' +
-          link.getAttribute('data-preview-file') + ' (' + link.getAttribute('data-preview-version') + ')';
-      });
-    });
   }
 })();
