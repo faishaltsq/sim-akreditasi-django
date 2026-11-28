@@ -96,6 +96,19 @@
         {% endfor %}
       </div>
 
+      {% if layer_mode == 'L1' and layer2_filled %}
+      <section class="pj-layer2-read" aria-labelledby="pj-layer2-read-heading" data-poli-layer2-read>
+        <h3 id="pj-layer2-read-heading" class="pj-legend">Lapis 2 sudah terisi</h3>
+        <dl>
+          {% for row in layer2_filled %}
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.text }}</dd>
+          {% endfor %}
+        </dl>
+        <p class="pj-field__hint">Pilih "Lapis 1 + 2" untuk menyunting isian ini.</p>
+      </section>
+      {% endif %}
+
       {% if fields_l2 %}
       <fieldset class="pj-layer2" data-poli-layer="2"{% if layer_mode == 'L1' %} hidden{% endif %}>
         <legend>Lapis 2: asesmen mendalam</legend>

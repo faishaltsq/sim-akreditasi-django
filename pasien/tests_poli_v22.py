@@ -461,6 +461,23 @@ class PoliShellMarkupTests(PoliV22Fixture):
             user=viewer, defaults={'role': 'ASESOR', 'unit_kerja': self.unit})
         self.assertNotIn('\u2014', self.get_step(5, user=viewer).content.decode())
 
+    def test_layer_one_mode_keeps_filled_layer_two_readable(self):
+        """Mode Lapis 1 melipat fieldset, bukan menyembunyikan data yang ada."""
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+        step_with_l2 = next(number for number in sorted(RAJAL_JANTUNG_STEPS)
+                            if any(item.layer == 2 for item in RAJAL_JANTUNG_STEPS[number].fields))
+        layer2_name = next(item.name for item in RAJAL_JANTUNG_STEPS[step_with_l2].fields
+                           if item.layer == 2 and item.kind == 'select')
+        self.save(step_with_l2, {layer2_name: _jantung_field(step_with_l2, layer2_name).choices[0]})
+        resp = self.client.get(
+            f'/pasien/kunjungan/{self.visit.pk}/asesmen-poli/?step={step_with_l2}&lapis=1')
+        body = resp.content.decode()
+        self.assertIn('data-poli-layer2-read', body)
+        self.assertIn('Lapis 2 sudah terisi', body)
+        self.assertTrue(resp.context['layer2_filled'])
+        # Fieldset tetap terlipat supaya isian cepat tidak terganggu.
+        self.assertRegex(body, r'data-poli-layer="2" hidden')
+
     def test_readonly_final_keeps_layer_toggle(self):
         workflow = self.save(1, {'penjamin': 'UMUM'}, user=self.dpjp_user)
         workflow.status = 'FINAL'

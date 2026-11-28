@@ -77,6 +77,9 @@ def poli_workflow(request, pk):
         'fields': [_field_view(item, values) for item in spec.fields],
         'fields_l1': [_field_view(item, values) for item in spec.fields if item.layer == 1],
         'fields_l2': [_field_view(item, values) for item in spec.fields if item.layer == 2],
+        # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
+        # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
+        'layer2_filled': _layer2_filled(spec, values),
         'can_fill': can_fill,
         'can_finalize': (
             role == DPJP
@@ -114,6 +117,34 @@ def _layer_mode(request, role):
     if raw in ('12', 'L12', '2'):
         return 'L12'
     return 'L1' if role == PERAWAT else 'L12'
+
+
+def _layer2_filled(spec, values):
+    """``[{'label','text'}]`` nilai Lapis 2 yang sudah terisi.
+
+    Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
+    sebagai teks (bukan hilang bersama fieldset yang dilipat).
+    """
+    out = []
+    for item in spec.fields:
+        if item.layer != 2:
+            continue
+        value = values.get(item.name)
+        if value in (None, '', [], {}):
+            continue
+        if isinstance(value, dict):
+            text = '; '.join(f'{k}={v}' for k, v in value.items() if v not in (None, '', [], {}))
+        elif isinstance(value, list):
+            text = ', '.join(str(part.get('label', part)) if isinstance(part, dict) else str(part)
+                             for part in value)
+        elif item.kind == 'select':
+            from pasien.workflow_schemas import STEP_LABELS
+            text = STEP_LABELS.get(item.name, {}).get(value, str(value))
+        else:
+            text = str(value)
+        if text:
+            out.append({'label': item.label or item.name, 'text': text})
+    return out
 
 
 def _missing_step_numbers(visit, workflow):
