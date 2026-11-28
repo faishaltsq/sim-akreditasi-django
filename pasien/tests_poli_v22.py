@@ -286,6 +286,15 @@ class V22RegistrationPerusahaanTests(PoliV22Fixture):
         visit = KunjunganPasien.objects.get(pasien__nama_lengkap='Pasien Perusahaan Uji')
         self.assertEqual(visit.penjamin, 'PERUSAHAAN')
 
+    def test_registration_selects_offer_perusahaan_once_each(self):
+        self.client.force_login(self.admin)
+        html = self.client.get('/pasien/pendaftaran/').content.decode()
+        for select_id in ('penjaminLama', 'penjaminBaru'):
+            start = html.index(f'id="{select_id}"')
+            block = html[start:html.index('</select>', start)]
+            self.assertEqual(block.count('value="PERUSAHAAN"'), 1, select_id)
+        self.assertEqual(html.count('value="PERUSAHAAN"'), 2)
+
     def test_registration_still_rejects_unknown_penjamin(self):
         from pasien.services.pendaftaran import daftarkan
         _, error = daftarkan({
