@@ -783,6 +783,25 @@ class StepSpec:
     def field_names(self):
         return tuple(item.name for item in self.fields)
 
+    def merge(self, stored, payload, cleaned):
+        """Isi langkah sesudah disimpan: gabungan draft lama dan isian baru.
+
+        Kunci yang dikirim kosong dihapus, karena pengguna mengosongkannya.
+        Kecuali select yang menyimpan kode yang tidak dikenalnya: formulir tidak
+        dapat menampilkannya, jadi kosong dari sana bukan perintah menghapus.
+        """
+        by_name = {item.name: item for item in self.fields}
+        merged = {**stored, **cleaned}
+        for name, value in payload.items():
+            if value is not None and value != '':
+                continue
+            spec = by_name.get(name)
+            if (spec is not None and spec.kind == 'select'
+                    and stored.get(name) not in spec.accepted_choices):
+                continue
+            merged.pop(name, None)
+        return merged
+
     def validate(self, payload):
         """Return ``(cleaned, errors)``; ``errors`` is ``{field: [message]}``."""
         errors = {}

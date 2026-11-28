@@ -97,10 +97,10 @@
       // seluruh payload sebagai field asing.
       if (field.name === 'csrfmiddlewaretoken') return;
       if (field.type === 'checkbox') {
-        // Multi-select: satu kunci berisi daftar nilai yang dicentang.
-        if (!field.checked) return;
+        // Multi-select: satu kunci berisi daftar nilai yang dicentang. Daftar
+        // kosong tetap dikirim, supaya melepas semua centang tersimpan.
         if (!checked[field.name]) { checked[field.name] = []; assign(payload, field.name, checked[field.name]); }
-        checked[field.name].push(field.value);
+        if (field.checked) checked[field.name].push(field.value);
         return;
       }
       if (field.hasAttribute('data-poli-json')) {

@@ -1311,3 +1311,41 @@ class AllergyMasterWriteTests(_StepPageMixin, PoliV22Fixture):
         first = self.save(3, self.ALLERGY)
         self.save(3, {**self.ALLERGY, 'alergi_zat': 'Aspirin'}, first.version)
         self.assertEqual(self.master(), 'Penisilin (Ruam); Aspirin (Ruam)')
+
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class ClearedFieldTests(_StepPageMixin, PoliV22Fixture):
+    """Isian yang dikosongkan harus benar-benar hilang dari draft."""
+
+    def draft(self, step):
+        return self.workflow_for(self.visit).draft_payload[str(step)]
+
+    def test_emptied_number_and_text_are_removed_and_other_keys_stay(self):
+        self.save(4, {'berat_badan': 60.5, 'tinggi_badan': 165, 'nyeri_p': 'Aktivitas'})
+        self.save(4, {'berat_badan': None, 'nyeri_p': ''}, version=1)
+        self.assertEqual(self.draft(4), {'tinggi_badan': 165})
+
+    def test_emptied_select_is_removed(self):
+        self.save(2, {'alur_awal': self.first_choice(2, 'alur_awal'), 'keluhan_utama': 'Nyeri'})
+        self.save(2, {'alur_awal': ''}, version=1)
+        self.assertEqual(self.draft(2), {'keluhan_utama': 'Nyeri'})
+
+    def test_stored_code_the_form_cannot_show_is_not_erased_by_a_blank(self):
+        """Select yang tidak mengenal kode tersimpan mengirim kosong; kode dijaga."""
+        self.save(2, {'keluhan_utama': 'Nyeri'})
+        workflow = self.workflow_for(self.visit)
+        workflow.draft_payload['2']['alur_awal'] = 'KODE_TIDAK_DIKENAL'
+        workflow.save(update_fields=['draft_payload'])
+        self.save(2, {'alur_awal': ''}, version=1)
+        self.assertEqual(self.draft(2)['alur_awal'], 'KODE_TIDAK_DIKENAL')
+
+    def test_conditional_allergy_rule_sees_the_cleared_value(self):
+        from pasien.services.igd_assessment_workflow import WorkflowValidation
+        self.save(3, {'alergi_status': 'OBAT', 'alergi_zat': 'Aspirin', 'alergi_reaksi': 'Ruam'})
+        with self.assertRaises(WorkflowValidation) as ctx:
+            self.save(3, {'alergi_zat': ''}, version=1)
+        self.assertIn('alergi_zat', ctx.exception.errors)
+
+    def first_choice(self, step, name):
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+        return next(f for f in RAJAL_JANTUNG_STEPS[step].fields if f.name == name).choices[0]

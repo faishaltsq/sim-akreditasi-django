@@ -298,18 +298,18 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     cleaned, errors = spec.validate(payload)
     if errors:
         raise WorkflowValidation(errors)
+    previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
+    new_step = spec.merge(previous_step, payload, cleaned)
     if step == 3:
         # Wajib bersyarat S3-L2-06 diperiksa terhadap draft baru: nama zat dan
         # reaksi boleh dikirim setelah dropdown-nya, tanpa ditolak di tengah.
-        merged_step3 = {**(((workflow.draft_payload if workflow else {}) or {}).get('3') or {}), **cleaned}
-        allergy_errors = validate_alergi_rajal(merged_step3)
+        allergy_errors = validate_alergi_rajal(new_step)
         if allergy_errors:
             raise WorkflowValidation(allergy_errors)
     if step == 10:
         # Percabangan S10-L1-05 divalidasi memakai nilai gabungan: isian cabang
         # boleh dikirim bertahap, jadi syaratnya diperiksa terhadap draft baru.
-        merged_step10 = {**(((workflow.draft_payload if workflow else {}) or {}).get('10') or {}), **cleaned}
-        branch_errors = validate_disposisi_rajal(merged_step10)
+        branch_errors = validate_disposisi_rajal(new_step)
         if branch_errors:
             raise WorkflowValidation(branch_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.
@@ -329,8 +329,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             service_line=RAJAL_JANTUNG_SERVICE_LINE, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
         )
     draft = dict(workflow.draft_payload or {})
-    previous_step = draft.get(str(step), {})
-    draft[str(step)] = {**previous_step, **cleaned}
+    draft[str(step)] = new_step
     workflow.draft_payload = draft
     workflow.version += 1
     workflow.last_step = step
