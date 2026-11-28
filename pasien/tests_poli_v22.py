@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.layanan_unit import alias_index, resolve_code
-from pasien.models import POLIKLINIK_CHOICES, KunjunganPasien
+from pasien.models import POLIKLINIK_CHOICES, KunjunganPasien, Pasien
 from pasien.services.poli_completeness import poli_completeness
 
 from .tests_poli_workflow import TEST_STORAGES, PoliFixture
@@ -786,7 +786,7 @@ class QueueCardParityTests(PoliV22Fixture):
         self.assertIn(f'aria-label="Status antrean {visit.pasien.nama_lengkap}"', card)
         for prefix in self.SHARED_MODALS:
             self.assertIn(f'data-bs-target="#{prefix}{visit.pk}"', card)
-        self.assertIn(reverse('pasien:cetak_gelang', args=[visit.pasien_id]), card)
+        self.assertIn(reverse('pasien:cetak_gelang', args=[visit.pk]), card)
         self.assertIn(reverse('pasien:cetak_skdp', args=[visit.pk]), card)
 
     def assert_dpjp_form(self, card, visit):
@@ -857,6 +857,22 @@ class QueueCardParityTests(PoliV22Fixture):
         badges = re.findall(r'<span class="([^"]*)" data-safety-badge="allergy"', html)
         self.assertEqual(len(badges), 4)  # dua baris tabel + dua kartu
         self.assertEqual(set(badges), {'pj-chip pj-chip--danger'})
+
+    def test_wristband_link_prints_this_patient(self):
+        """Route gelang menerima pk kunjungan; pk pasien mencetak gelang orang lain."""
+        other = Pasien.objects.create(
+            no_rm='QA-V22-GELANG', nama_lengkap='Pasien Gelang Uji',
+            tanggal_lahir='1990-01-01', jenis_kelamin='P',
+        )
+        visit = KunjunganPasien.objects.create(
+            pasien=other, no_kunjungan='QA-V22-GELANG', jenis_kunjungan='RAJAL',
+            tanggal_masuk=timezone.now(), unit_kerja=self.other_unit, poliklinik='POLI_PARU',
+        )
+        card = self.card(self.page(), visit)
+        href = re.search(r'href="([^"]*cetak-gelang/)"', card).group(1)
+        printed = self.client.get(href)
+        self.assertContains(printed, 'QA-V22-GELANG')
+        self.assertNotContains(printed, self.patient.no_rm)
 
     def test_special_flag_is_shown_on_card_too(self):
         self.visit.flag_khusus = 'KRITIS'
