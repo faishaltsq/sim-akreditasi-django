@@ -131,6 +131,9 @@ fieldset.pj-multi { min-inline-size: 0; }
 }
 .pj-field input[type="number"] { font-family: "IBM Plex Mono", ui-monospace, monospace; }
 .pj-field textarea { min-height: 5rem; resize: vertical; }
+/* Kotak centang tidak ikut ukuran isian teks. */
+.pj-field input[type="checkbox"],
+.pj-field input[type="radio"] { width: auto; min-height: 0; padding: 0; flex: 0 0 auto; }
 .pj-field input:focus-visible,
 .pj-field select:focus-visible,
 .pj-field textarea:focus-visible,
@@ -158,7 +161,8 @@ fieldset.pj-multi { min-inline-size: 0; }
   gap: .2rem;
   grid-template-columns: minmax(0, 1fr);
 }
-.pj-multi legend { font-size: .8rem; font-weight: 600; padding: 0 .25rem; }
+/* Bootstrap membuat legend mengambang, sehingga ia mengisi satu sel grid. */
+.pj-multi legend { grid-column: 1 / -1; font-size: .8rem; font-weight: 600; padding: 0 .25rem; }
 .pj-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
 
 /* Lapis 2 sebagai fieldset berjudul; disembunyikan saat mode Lapis 1. */
@@ -203,9 +207,54 @@ fieldset.pj-layer2 > legend {
 
 /* Formulir tindakan/diagnosis Langkah 9: deret kontrol yang membungkus,
    bukan melebar. Tanpa wrap, satu baris input mendorong halaman. */
-.poli-dx-form, .poli-gdmt-apply, .poli-toolbar { flex-wrap: wrap; max-width: 100%; }
 .poli-dx-form > *, .poli-gdmt-apply > * { min-width: 0; max-width: 100%; }
 .poli-dx-form input[type="text"], .poli-gdmt-apply input[type="text"] { flex: 1 1 12rem; }
+
+/* ── Isian Langkah 8 sampai 10 dan panel pendukung ──────────────────────── */
+.pj-main h3 { font-size: 1rem; font-weight: 600; margin: .25rem 0 .5rem; color: var(--ink-900); }
+.pj-main h4 { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
+.pj-main legend { font-size: .82rem; font-weight: 600; }
+.pj-panel h3 { font-size: .82rem; font-weight: 600; margin: .75rem 0 .25rem; color: var(--ink-900); }
+.pj-main > section > * { min-width: 0; max-width: 100%; }
+:where(.pj-main, .pj-panel) :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+  max-width: 100%;
+  padding: .4rem .55rem;
+  font-size: .875rem;
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.poli-field { display: grid; gap: .2rem; margin-bottom: .6rem; }
+.poli-field > label { font-weight: 600; font-size: .82rem; }
+.poli-field textarea { width: 100%; min-height: 5rem; }
+.poli-multi { display: flex; flex-wrap: wrap; gap: .25rem 1rem; min-inline-size: 0; padding: .5rem .6rem; margin: 0 0 .6rem; border: 1px solid var(--line-strong); border-radius: 6px; }
+.poli-multi legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
+.poli-multi[data-cppt-tte] { display: grid; justify-items: start; gap: .4rem; }
+.poli-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.poli-check input { flex: 0 0 auto; }
+.poli-hint { font-size: .8rem; color: var(--ink-500); margin: 0 0 .35rem; }
+.poli-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+.poli-status { font-size: .82rem; min-height: 1.1em; }
+.poli-toolbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; max-width: 100%; }
+.poli-toolbar__label { font-size: .82rem; font-weight: 600; }
+.poli-toolbar__btn { padding: .35rem .7rem; font-size: .82rem; text-align: left; color: var(--ink-800); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer; }
+.poli-toolbar__btn.is-active { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.poli-toolbar__btn.is-disabled { color: var(--ink-500); background: var(--subtle); cursor: not-allowed; }
+.poli-dx-form, .poli-gdmt-apply, .poli-rx-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; max-width: 100%; font-size: .85rem; }
+.poli-dx-list { padding-left: 1.1rem; font-size: .85rem; }
+/* Tabel delapan kolom bergulir di dalam wadahnya sendiri. */
+.poli-rx-table { display: block; position: relative; max-width: 100%; overflow-x: auto; margin-bottom: .75rem; border-collapse: collapse; font-size: .82rem; }
+.poli-rx-table th, .poli-rx-table td { padding: .3rem .45rem; text-align: left; border: 1px solid var(--line); }
+.poli-rx-table input[type="text"] { width: 6rem; }
+.poli-gdmt { display: grid; gap: .5rem; padding: .75rem; margin-bottom: .75rem; border: 1px solid var(--line); border-radius: 10px; }
+.poli-gdmt-group { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; min-inline-size: 0; padding: .4rem .6rem; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+.poli-gdmt-group legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
+.poli-gdmt-empty { margin: 0; padding: .25rem .5rem; font-size: .82rem; color: var(--warning-ink); background: var(--warning-bg); border-radius: 6px; }
+.poli-banner { padding: .6rem .8rem; font-size: .85rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.poli-doc-list { padding-left: 1.1rem; overflow-wrap: anywhere; }
+.poli-cppt-note { padding: .6rem .75rem; margin-bottom: .5rem; border: 1px solid var(--line); border-radius: 8px; }
+canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; touch-action: none; cursor: crosshair; }
 
 /* Bilah aksi. */
 .pj-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
@@ -437,8 +486,15 @@ fieldset.pj-layer2 > legend {
   .content-area .btn-close { width: 44px; height: 44px; padding: 0; }
   .content-area .form-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
   .content-area .form-check-label { display: flex; align-items: center; min-height: 44px; flex: 1; }
+  .content-area .btn-close { flex: 0 0 44px; }
   .pj-queue__card h3 a,
-  .pj-queue__table .pj-sticky a { display: inline-flex; align-items: center; min-height: 44px; }
+  .pj-queue__table .pj-sticky a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .pj-main input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+  .pj-main select,
+  .pj-main textarea,
+  .pj-panel select,
+  .pj-panel input[type="file"] { min-height: 44px; font-size: 1rem; }
+  .poli-rx-table input[type="radio"] { width: 44px; height: 44px; }
 }
 
 /* Header aplikasi pada halaman modul: judul + pencarian + pil pengguna tidak
@@ -447,6 +503,14 @@ fieldset.pj-layer2 > legend {
 @media (min-width: 768px) and (max-width: 1199px) {
   .top-bar { flex-wrap: wrap; row-gap: .35rem; }
   .top-bar .page-heading { flex: 1 1 100%; }
+}
+
+/* Fokus keyboard tidak boleh tertutup header identitas atau bilah aksi sticky. */
+@media (min-width: 768px) {
+  html:has(.pj-id) { scroll-padding-top: 7.5rem; }
+}
+@media (max-width: 767px) {
+  html:has(.pj-actions) { scroll-padding-bottom: 6rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -472,6 +536,10 @@ fieldset.pj-layer2 > legend {
   white-space: nowrap;
 }
 .pj-queue td { vertical-align: top; font-size: .85rem; }
+/* Containing block untuk teks .visually-hidden di tabel: tanpa ini posisinya
+   absolut terhadap dokumen dan memperlebar seluruh halaman. */
+.pj-queue__table { position: relative; }
+.pj-queue .btn-outline-info { background: var(--surface); border-color: var(--line-strong); }
 .pj-sticky {
   position: sticky;
   left: 0;

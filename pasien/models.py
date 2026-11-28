@@ -435,7 +435,7 @@ def ttv_alerts(*, sistole=None, diastole=None, nadi=None, spo2=None, skala_nyeri
     elif kategori == 'HIPOTENSI':
         alerts.append({'code': 'HIPOTENSI', 'label': f'Hipotensi (sistole {sistole} mmHg < {HIPOTENSI_SISTOLE})', 'nilai': sistole})
     if skala_nyeri is not None and skala_nyeri >= NYERI_ALERT_NRS:
-        alerts.append({'code': 'NYERI', 'label': f'Nyeri NRS {skala_nyeri} (>= {NYERI_ALERT_NRS}) — asesmen PQRST', 'nilai': skala_nyeri})
+        alerts.append({'code': 'NYERI', 'label': f'Nyeri NRS {skala_nyeri} (≥ {NYERI_ALERT_NRS}): asesmen PQRST', 'nilai': skala_nyeri})
     return alerts
 
 

@@ -1097,6 +1097,51 @@ class PoliStylesheetRuleTests(SimpleTestCase):
                     self.assertNotRegex(text, r'[\'"]#(?:[0-9a-fA-F]{3}){1,2}[\'"]')
 
 
+# ── Temuan verifikasi peramban ───────────────────────────────────────────────
+
+class BrowserFindingRuleTests(SimpleTestCase):
+    def css(self):
+        return (settings.BASE_DIR / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
+
+    def test_queue_table_contains_its_hidden_text(self):
+        """Teks ``.visually-hidden`` di tabel bergulir tidak boleh melebarkan halaman."""
+        self.assertRegex(self.css(), r'\.pj-queue__table \{[^}]*position: relative')
+
+    def test_signature_canvas_is_visible_and_fits_its_container(self):
+        rule = re.search(r'canvas\[data-cppt-canvas\] \{([^}]*)\}', self.css())
+        self.assertIsNotNone(rule)
+        self.assertIn('max-width: 100%', rule.group(1))
+        self.assertIn('border:', rule.group(1))
+
+    def test_checkboxes_do_not_inherit_text_field_sizing(self):
+        self.assertRegex(
+            self.css(),
+            r'\.pj-field input\[type="checkbox"\],\s*\.pj-field input\[type="radio"\] \{[^}]*width: auto')
+
+    def test_later_step_controls_are_styled_from_tokens(self):
+        css = self.css()
+        for selector in ('.poli-field', '.poli-multi', '.poli-hint', '.poli-rx-table',
+                         '.poli-toolbar__btn', '.poli-gdmt-group'):
+            self.assertRegex(css, re.escape(selector) + r'[^{}]*\{', selector)
+
+    def test_escape_returns_focus_to_the_step_picker(self):
+        script = (settings.BASE_DIR / 'static' / 'js' / 'poli-workflow.js').read_text(encoding='utf-8')
+        self.assertIn("picker.querySelector('summary').focus()", script)
+
+    def test_alert_labels_use_clinical_notation_without_em_dash(self):
+        from pasien.models import ttv_alerts
+        labels = [alert['label'] for alert in ttv_alerts(
+            sistole=185, diastole=125, nadi=130, spo2=85, skala_nyeri=7)]
+        self.assertIn('Nyeri NRS 7 (\u2265 4): asesmen PQRST', labels)
+        for label in labels:
+            for banned in ('\u2014', '>=', '<=', '->'):
+                self.assertNotIn(banned, label)
+
+    def test_gdmt_status_has_no_em_dash(self):
+        source = (settings.BASE_DIR / 'pasien' / 'services' / 'gdmt.py').read_text(encoding='utf-8')
+        self.assertIn('Produk belum aktif/direview, belum dapat diresepkan.', source)
+
+
 # ── Review akhir CC dan temuan kecil ─────────────────────────────────────────
 
 @override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)

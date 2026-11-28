@@ -214,7 +214,11 @@
   var picker = root.querySelector('[data-poli-step-picker]');
   if (picker) {
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && picker.open) picker.open = false;
+      if (event.key !== 'Escape' || !picker.open) return;
+      var inside = picker.contains(document.activeElement);
+      picker.open = false;
+      // Fokus tidak boleh tertinggal pada tautan yang sudah tersembunyi.
+      if (inside) picker.querySelector('summary').focus();
     });
   }
 

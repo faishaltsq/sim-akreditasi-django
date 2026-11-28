@@ -55,7 +55,7 @@ def _product_row(product):
         'unit': product.generik.dispense_unit,
         'allowed_routes': list(product.allowed_routes or []),
         'prescribable': prescribable,
-        'status': '' if prescribable else 'Produk belum aktif/direview — belum dapat diresepkan.',
+        'status': '' if prescribable else 'Produk belum aktif/direview, belum dapat diresepkan.',
     }
 
 
