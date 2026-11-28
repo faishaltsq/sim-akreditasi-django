@@ -29,7 +29,8 @@
     var target = statusNode(node);
     if (!target) return;
     target.textContent = message;
-    target.style.color = isError ? '#b91c1c' : '#166534';
+    // Warna status dari token CSS, bukan hex: tema tunggal DESIGN.md.
+    target.style.color = isError ? 'var(--danger)' : 'var(--success)';
   }
 
   function applyVersion(next) {
@@ -187,7 +188,7 @@
       trigger.addEventListener('change', sync);
       sync();
     });
-    // S4-L2-03: PQRST hanya terbuka saat NRS >= ambang. Server sudah merender
+    // S4-L2-03: PQRST hanya terbuka saat NRS mencapai ambang. Server sudah merender
     // keadaan awal; listener ini menjaga tampilan ikut berubah saat skor diubah.
     Array.prototype.forEach.call(stepForm.querySelectorAll('[data-poli-show-min]'), function (node) {
       var source = stepForm.querySelector('[name="' + node.getAttribute('data-poli-show-source') + '"]');
@@ -218,7 +219,7 @@
           return;
         }
         if (result.status === 409) {
-          setStatus(node, 'Konflik versi — muat ulang halaman sebelum menyimpan lagi.', true);
+          setStatus(node, 'Konflik versi: muat ulang halaman sebelum menyimpan lagi.', true);
           return;
         }
         var fields = result.data.fields || {};

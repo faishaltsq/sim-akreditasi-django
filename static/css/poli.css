@@ -191,7 +191,7 @@ fieldset.pj-layer2 > legend {
   border-radius: 6px;
   cursor: pointer;
 }
-.pj-toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.pj-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
 
 /* Formulir tindakan/diagnosis Langkah 9: deret kontrol yang membungkus,
    bukan melebar. Tanpa wrap, satu baris input mendorong halaman. */
@@ -339,7 +339,7 @@ fieldset.pj-layer2 > legend {
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: .75rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--surface);
   background: var(--accent);
   border: 2px solid var(--surface);
   border-radius: 50%;
@@ -460,7 +460,7 @@ fieldset.pj-layer2 > legend {
   border: 1px solid var(--line);
 }
 .pj-pill:hover { background: var(--surface-hover); color: var(--ink-900); border-color: var(--line-strong); }
-.pj-pill.is-active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pj-pill.is-active { background: var(--accent); color: var(--surface); border-color: var(--accent); }
 .pj-pill__count {
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: .7rem;
@@ -469,4 +469,4 @@ fieldset.pj-layer2 > legend {
   background: var(--subtle);
   color: var(--ink-700);
 }
-.pj-pill.is-active .pj-pill__count { background: rgba(255, 255, 255, .2); color: #fff; }
+.pj-pill.is-active .pj-pill__count { background: rgba(255, 255, 255, .2); color: var(--surface); }
