@@ -121,6 +121,26 @@
       trigger.addEventListener('change', sync);
       sync();
     });
+    // S4-L2-03: PQRST hanya terbuka saat NRS >= ambang. Server sudah merender
+    // keadaan awal; listener ini menjaga tampilan ikut berubah saat skor diubah.
+    Array.prototype.forEach.call(stepForm.querySelectorAll('[data-poli-show-min]'), function (node) {
+      var source = stepForm.querySelector('[name="' + node.getAttribute('data-poli-show-source') + '"]');
+      if (!source) return;
+      var minimum = Number(node.getAttribute('data-poli-show-min'));
+      function sync() {
+        var score = Number(source.value);
+        var open = source.value !== '' && !isNaN(score) && score >= minimum;
+        node.hidden = !open;
+        if (!open) {
+          Array.prototype.forEach.call(node.querySelectorAll('input, textarea'), function (input) {
+            input.value = '';
+          });
+        }
+      }
+      source.addEventListener('input', sync);
+      source.addEventListener('change', sync);
+      sync();
+    });
     stepForm.addEventListener('submit', function (event) {
       event.preventDefault();
       var node = stepForm.querySelector('[data-poli-status]');

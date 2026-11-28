@@ -83,6 +83,18 @@ CARA_DATANG_LABELS = {
 }
 
 #: S5-L1-01 dan S5-L1-03: kategori menggantikan skor angka sebagai isian utama.
+#: S3-L2-06: alergi obat / zat kontras. Memilih salah satu kode alergi
+#: mewajibkan nama zat + reaksi; badge merah mengikuti master pasien.
+ALERGI_STATUS_CHOICES = ('TIDAK_ADA', 'OBAT', 'KONTRAS', 'MAKANAN_LAIN')
+ALERGI_STATUS_LABELS = {
+    'TIDAK_ADA': 'Tidak Ada Alergi',
+    'OBAT': 'Alergi Obat',
+    'KONTRAS': 'Alergi Zat Kontras',
+    'MAKANAN_LAIN': 'Alergi Makanan / Lainnya',
+}
+#: Kode yang menuntut nama zat + reaksi (matriks menulis "bila memilih 'Alergi'").
+ALERGI_WAJIB_ZAT = ('OBAT', 'KONTRAS', 'MAKANAN_LAIN')
+
 RISIKO_JATUH_KATEGORI_CHOICES = ('RENDAH', 'SEDANG', 'TINGGI')
 RISIKO_JATUH_KATEGORI_LABELS = {
     'RENDAH': 'Tidak Berisiko (Rendah)',
@@ -586,6 +598,7 @@ STEP_LABELS = {
     'penjamin': PENJAMIN_LABELS,
     'jenis_kunjungan_klinis': JENIS_KUNJUNGAN_KLINIS_LABELS,
     'cara_datang': CARA_DATANG_LABELS,
+    'alergi_status': ALERGI_STATUS_LABELS,
     'risiko_jatuh_kategori': RISIKO_JATUH_KATEGORI_LABELS,
     'skrining_gizi_kategori': SKRINING_GIZI_KATEGORI_LABELS,
     'keadaan_umum_kardio': KEADAAN_UMUM_KARDIO_LABELS,
@@ -673,6 +686,10 @@ class StepField:
     #: Kode yang lolos ``clean`` tetapi tidak muncul sebagai ``<option>`` baru.
     #: Nilai tersimpan dirender sebagai "<label> (kode lama)".
     legacy_choices: tuple = ()
+    #: Ambang pembuka: field hanya tampil bila nilai ``show_source`` >= angka ini
+    #: (S4-L2-03: PQRST terbuka pada NRS >= 4). ``None`` = selalu tampil.
+    show_min: int | None = None
+    show_source: str = ''
 
     @property
     def accepted_choices(self):
@@ -809,6 +826,22 @@ def validate_disposisi_rajal(values):
     return errors
 
 
+def validate_alergi_rajal(values):
+    """Aturan wajib bersyarat S3-L2-06; fungsi murni tanpa akses basis data.
+
+    Memilih salah satu kode alergi menuntut nama zat **dan** jenis reaksi.
+    Kembalian berbentuk ``{field: [pesan]}`` seperti ``StepSpec.validate``.
+    """
+    errors = {}
+    status = values.get('alergi_status')
+    if status not in ALERGI_WAJIB_ZAT:
+        return errors
+    for name, label in (('alergi_zat', 'Nama zat'), ('alergi_reaksi', 'Jenis reaksi')):
+        if not (values.get(name) or '').strip():
+            errors[name] = [f'{label} wajib diisi bila memilih alergi.']
+    return errors
+
+
 #: Kerangka 10 langkah POLI-JANTUNG (F1.3). Kedalaman klinis kardiologi
 #: ditambahkan F2/F3/F5/F6/F7 pada langkah yang sama — F1 hanya menetapkan
 #: bentuk, nama, dan batas nilai supaya mesin dapat diuji ujung ke ujung.
@@ -848,6 +881,12 @@ RAJAL_JANTUNG_STEPS = {
         StepField('kepatuhan_obat', 'select', label='Riwayat obat rutin kardiovaskular (kepatuhan)', choices=KEPATUHAN_OBAT_CHOICES, layer=2),
         StepField('obat_rutin', 'multiselect', label='Kelompok obat rutin', choices=OBAT_RUTIN_CHOICES, layer=2),
         StepField('obat_rutin_terakhir', 'text', label='Waktu konsumsi dosis terakhir', max_length=200, layer=2),
+        # S3-L2-06: alergi wajib menyebut zat + reaksi; badge merah di header
+        # dan baris antrean mengikuti master pasien (lihat poli_allergy).
+        StepField('alergi_status', 'select', label='Riwayat alergi obat / zat kontras',
+                  choices=ALERGI_STATUS_CHOICES, layer=2),
+        StepField('alergi_zat', 'text', label='Nama zat penyebab alergi', max_length=200, layer=2),
+        StepField('alergi_reaksi', 'text', label='Jenis reaksi alergi', max_length=200, layer=2),
     )),
     4: StepSpec(4, 'Tanda-Tanda Vital', (
         _vital('ttv_sistole', 0, 350, 'Sistole'),
@@ -857,6 +896,19 @@ RAJAL_JANTUNG_STEPS = {
         _vital('ttv_suhu', 20, 45, 'Suhu'),
         _vital('ttv_spo2', 0, 100, 'SpO2'),
         _vital('ttv_skala_nyeri', 0, 10, 'Skala nyeri', layer=2),
+        # S4-L2-03: NRS >= 4 membuka asesmen nyeri komprehensif PQRST.
+        StepField('nyeri_p', 'text', label='P: pencetus / pereda nyeri', max_length=500, layer=2,
+                  show_min=4, show_source='ttv_skala_nyeri'),
+        StepField('nyeri_q', 'text', label='Q: kualitas nyeri', max_length=500, layer=2,
+                  show_min=4, show_source='ttv_skala_nyeri'),
+        StepField('nyeri_r', 'text', label='R: lokasi & penjalaran nyeri', max_length=500, layer=2,
+                  show_min=4, show_source='ttv_skala_nyeri'),
+        StepField('nyeri_s', 'text', label='S: skala & durasi nyeri', max_length=500, layer=2,
+                  show_min=4, show_source='ttv_skala_nyeri'),
+        StepField('nyeri_t', 'text', label='T: waktu timbul nyeri', max_length=500, layer=2,
+                  show_min=4, show_source='ttv_skala_nyeri'),
+        StepField('nyeri_evaluasi_ulang', 'text', label='Rencana evaluasi ulang nyeri',
+                  max_length=500, layer=2, show_min=4, show_source='ttv_skala_nyeri'),
         StepField('irama_nadi', 'select', label='Irama nadi', choices=IRAMA_NADI_CHOICES),
         _vital('berat_badan', 1, 400, 'Berat badan (kg)', layer=2),
         _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)', layer=2),

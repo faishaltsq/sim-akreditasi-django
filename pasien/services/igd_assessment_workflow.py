@@ -12,7 +12,8 @@ from pasien.forms_igd_workflow import STEPS, VITAL_FIELDS, form_for_step
 from pasien.models import IgdAssessmentWorkflow, IgdVitalObservation, KunjunganPasien
 from pasien.unit_scope import can_read_kunjungan, get_unit_scope
 from pasien.workflow_schemas import (
-    RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_STEPS, STEP_SCHEMAS, validate_disposisi_rajal,
+    RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_STEPS, STEP_SCHEMAS, validate_alergi_rajal,
+    validate_disposisi_rajal,
 )
 from .poli_rbac import authorize_step, can_write, episode_dpjp
 
@@ -297,6 +298,13 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     cleaned, errors = spec.validate(payload)
     if errors:
         raise WorkflowValidation(errors)
+    if step == 3:
+        # Wajib bersyarat S3-L2-06 diperiksa terhadap draft baru: nama zat dan
+        # reaksi boleh dikirim setelah dropdown-nya, tanpa ditolak di tengah.
+        merged_step3 = {**(((workflow.draft_payload if workflow else {}) or {}).get('3') or {}), **cleaned}
+        allergy_errors = validate_alergi_rajal(merged_step3)
+        if allergy_errors:
+            raise WorkflowValidation(allergy_errors)
     if step == 10:
         # Percabangan S10-L1-05 divalidasi memakai nilai gabungan: isian cabang
         # boleh dikirim bertahap, jadi syaratnya diperiksa terhadap draft baru.
@@ -333,6 +341,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         # nilai kosong dari ``cleaned``, sehingga memakai ``cleaned`` saja membuat
         # red flag tidak pernah bisa dicabut.
         _sync_red_flag(visit, cleaned.get('red_flag_kardio') or '')
+    if step == 3:
+        # S3-L2-06: alergi yang tercatat ikut ke master pasien supaya badge
+        # merah di header dan antrean membaca sumber yang sama.
+        from .poli_allergy import record_step3_allergy
+        record_step3_allergy(visit, draft.get('3') or {}, user)
     if step == 8 and cleaned.get('jadwal_kontrol'):
         # F5.6: menyimpan jarak kontrol menerbitkan e-SKDP dengan skema nomor
         # yang sudah dipakai dasbor rawat jalan (lihat pasien/services/skdp.py).

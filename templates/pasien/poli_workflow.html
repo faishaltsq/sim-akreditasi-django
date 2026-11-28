@@ -68,11 +68,18 @@
   </nav>
 
   <section aria-labelledby="poli-step-heading">
-    <div class="poli-identity">
+    <div class="poli-identity" data-poli-identity>
+      <span>Nama: <strong>{{ pasien.nama_lengkap }}</strong></span>
       <span>No. RM: <strong>{{ pasien.no_rm }}</strong></span>
       <span>Penjamin: <strong>{{ kunjungan.get_penjamin_display }}</strong></span>
       <span>Unit: <strong>{{ kunjungan.unit_kerja.code|default:"—" }}</strong></span>
       <span>Status: <strong>{{ kunjungan.get_status_display }}</strong></span>
+      {% if pasien.has_alergi %}
+      <span class="badge bg-danger" data-safety-badge="allergy">
+        <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i>Alergi
+        <span class="visually-hidden">tercatat pada master pasien</span>
+      </span>
+      {% endif %}
     </div>
 
     {% if is_final %}
@@ -107,7 +114,7 @@
       {% csrf_token %}
       {% for item in fields %}
       {% if not item.hidden %}
-      <div class="poli-field">
+      <div class="poli-field"{% if item.show_min is not None %} data-poli-show-min="{{ item.show_min }}" data-poli-show-source="{{ item.show_source }}"{% if item.show_hidden %} hidden{% endif %}{% endif %}>
         <label for="poli-field-{{ item.name }}">{{ item.label }}</label>
         {% if item.name == 'input_mode' %}
         <input type="hidden" id="poli-field-input_mode" name="input_mode" value="{{ input_mode_value }}">
@@ -686,6 +693,8 @@
       <dt>IMT</dt>
       <dd>{{ clinical.imt }} kg/m² — {{ clinical.imt_kategori }}</dd>
       {% endif %}
+      <dt>Selisih berat badan</dt>
+      <dd data-poli-delta-bb>{{ clinical.delta_bb_text }}</dd>
       {% if clinical.morse_grade %}
       <dt>Risiko jatuh (Morse)</dt>
       <dd>{{ clinical.morse_grade }}</dd>

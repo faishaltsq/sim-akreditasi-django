@@ -292,3 +292,97 @@ class V22RegistrationPerusahaanTests(PoliV22Fixture):
             'tanggal_lahir': '1985-03-04', 'jenis_layanan': 'IGD', 'penjamin': 'JASARAHARJA',
         })
         self.assertIsNotNone(error)
+
+@override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class V22DerivedValueTests(PoliV22Fixture):
+    """Task 4: PQRST bersyarat, delta BB, dan alergi Langkah 3."""
+
+    def save(self, step, fields, version=0, visit=None, user=None):
+        from pasien.services.igd_assessment_workflow import save_step
+        return save_step((visit or self.visit).pk, user or self.nurse, step, fields, version,
+                         service_line='RAJAL_JANTUNG')
+
+    def get_step(self, step, visit=None, user=None):
+        if user:
+            self.client.force_login(user)
+        pk = (visit or self.visit).pk
+        return self.client.get(f'/pasien/kunjungan/{pk}/asesmen-poli/?step={step}')
+
+    def test_pqrst_fields_exist_and_open_at_nrs_four(self):
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
+        names = RAJAL_JANTUNG_STEPS[4].field_names
+        for name in ('nyeri_p', 'nyeri_q', 'nyeri_r', 'nyeri_s', 'nyeri_t', 'nyeri_evaluasi_ulang'):
+            self.assertIn(name, names)
+            field = _jantung_field(4, name)
+            self.assertEqual((field.kind, field.max_length, field.layer), ('text', 500, 2))
+            self.assertEqual((field.show_min, field.show_source), (4, 'ttv_skala_nyeri'))
+        # NRS kosong: PQRST tertutup, tanpa nilai karangan.
+        empty = self.get_step(4).content.decode()
+        self.assertIn('data-poli-show-min="4"', empty)
+        self.assertIn('data-poli-show-source="ttv_skala_nyeri"', empty)
+        self.assertRegex(empty, r'data-poli-show-source="ttv_skala_nyeri" hidden')
+        # NRS 3 tetap tertutup.
+        self.save(4, {'ttv_skala_nyeri': 3})
+        low = self.get_step(4).content.decode()
+        self.assertRegex(low, r'data-poli-show-source="ttv_skala_nyeri" hidden')
+        # NRS 4 membuka PQRST.
+        self.save(4, {'ttv_skala_nyeri': 4, 'nyeri_p': 'Aktivitas'}, version=1)
+        high = self.get_step(4).content.decode()
+        self.assertNotRegex(high, r'data-poli-show-source="ttv_skala_nyeri"\s+hidden')
+        self.assertIn('name="nyeri_p"', high)
+
+    def test_delta_bb_against_last_signed_revision(self):
+        from decimal import Decimal
+        from pasien.services.igd_finalization import clinical_snapshot
+        other = self.make_visit('QA-V22-BB-A')
+        self.save(4, {'berat_badan': 58}, visit=other)
+        workflow = self.workflow_for(other)
+        workflow.status = 'FINAL'
+        workflow.save(update_fields=['status'])
+        from pasien.models import IgdAssessmentRevision
+        IgdAssessmentRevision.objects.create(
+            workflow=workflow, revision=1,
+            snapshot=clinical_snapshot(other, workflow), signed_by=self.dpjp_user,
+        )
+        self.save(4, {'berat_badan': 60.5})
+        resp = self.get_step(4)
+        self.assertEqual(resp.context['clinical']['delta_bb']['value'], Decimal('2.5'))
+        self.assertEqual(resp.context['clinical']['delta_bb']['previous'], Decimal('58'))
+        self.assertContains(resp, '+2,5 kg dibanding 58 kg')
+
+    def test_delta_bb_first_visit_states_no_comparison(self):
+        self.save(4, {'berat_badan': 60.5})
+        resp = self.get_step(4)
+        self.assertIsNone(resp.context['clinical']['delta_bb'])
+        self.assertContains(resp, 'Kunjungan jantung pertama, belum ada pembanding')
+
+    def test_allergy_requires_substance_and_reaction(self):
+        from pasien.services.igd_assessment_workflow import WorkflowValidation
+        with self.assertRaises(WorkflowValidation) as ctx:
+            self.save(3, {'alergi_status': 'OBAT'})
+        self.assertIn('alergi_zat', ctx.exception.errors)
+        self.assertIn('alergi_reaksi', ctx.exception.errors)
+        self.assertIn('Wajib diisi bila memilih alergi.',
+                      ' '.join(ctx.exception.errors['alergi_zat']).replace('wajib', 'Wajib'))
+
+    def test_allergy_written_to_patient_master_once(self):
+        payload = {'alergi_status': 'KONTRAS', 'alergi_zat': 'Iodium', 'alergi_reaksi': 'Urtikaria'}
+        first = self.save(3, payload)
+        second = self.save(3, payload, version=first.version)
+        self.assertEqual(second.version, first.version + 1)
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.alergi_obat, 'Iodium (Urtikaria)')
+        self.assertEqual(self.patient.alergi_obat.casefold().count('iodium'), 1)
+        self.assertTrue(self.patient.has_alergi)
+        # Header modul dan baris antrean membaca master yang sama.
+        self.assertContains(self.get_step(3), 'data-safety-badge="allergy"')
+        self.client.force_login(self.nurse)
+        queue = self.client.get('/pasien/rajal/')
+        self.assertContains(queue, 'data-safety-badge="allergy"')
+
+    def test_allergy_none_does_not_touch_master(self):
+        self.patient.alergi_obat = 'Penisilin (Anafilaksis)'
+        self.patient.save(update_fields=['alergi_obat'])
+        self.save(3, {'alergi_status': 'TIDAK_ADA'})
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.alergi_obat, 'Penisilin (Anafilaksis)')

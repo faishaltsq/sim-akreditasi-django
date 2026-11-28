@@ -179,6 +179,8 @@ def _field_view(item, values):
         'value': value,
         'layer': item.layer,
         'legacy': item.legacy,
+        'show_min': item.show_min,
+        'show_source': item.show_source,
     }
     if item.kind == 'select' and value and value in item.legacy_choices and value not in item.choices:
         # Kode lama yang tersimpan tetap menjadi opsi terpilih dan TIDAK
@@ -187,6 +189,15 @@ def _field_view(item, values):
         view['choices'].append({'value': value, 'label': f'{labels.get(value, value)} (kode lama)'})
     # Field warisan hanya tampil bila draf sudah memuat nilainya.
     view['hidden'] = bool(item.legacy and value in ('', None, [], {}))
+    if item.show_min is not None:
+        # S4-L2-03: ambang dibaca dari nilai sumber pada draft yang sama, jadi
+        # server dan JS memakai aturan yang sama (JS hanya mempercepat).
+        source = values.get(item.show_source)
+        try:
+            open_now = int(source) >= item.show_min
+        except (TypeError, ValueError):
+            open_now = False
+        view['show_hidden'] = not open_now
     if item.kind == 'multiselect':
         selected = value if isinstance(value, list) else []
         view['selected'] = selected
@@ -242,7 +253,11 @@ def _clinical_context(visit, values):
     workflow = getattr(visit, 'igd_workflow', None)
     step3 = ((workflow.draft_payload or {}).get('3') or {}) if workflow else {}
     kehamilan = pregnancy_status(visit)
+    from .services.poli_weight import weight_delta
+    delta_bb = weight_delta(visit, berat)
     return {
+        'delta_bb': delta_bb,
+        'delta_bb_text': _delta_bb_text(delta_bb),
         'map_value': hitung_map(sistole, diastole),
         'map_kategori': map_kategori(sistole, diastole),
         # ADR-14: ambang hipertensi berasal dari konfigurasi, jadi sumbernya
@@ -283,6 +298,23 @@ def _clinical_context(visit, values):
         ],
         'obat_rutin_terakhir': step3.get('obat_rutin_terakhir') or '',
     }
+
+
+def _delta_bb_text(delta):
+    """Teks selisih BB ber-koma desimal, atau kalimat "belum ada pembanding".
+
+    Angka tidak pernah dikarang: ``None`` menghasilkan kalimat eksplisit, bukan
+    ``0 kg`` yang akan terbaca sebagai "berat stabil".
+    """
+    if not delta:
+        return 'Kunjungan jantung pertama, belum ada pembanding'
+    value = delta['value']
+    sign = '+' if value > 0 else ''
+    teks = f'{sign}{value:.1f}'.replace('.', ',')
+    previous = f"{delta['previous']:.1f}".replace('.', ',')
+    if previous.endswith(',0'):
+        previous = previous[:-2]
+    return f'{teks} kg dibanding {previous} kg'
 
 
 def _missing(visit, workflow):
