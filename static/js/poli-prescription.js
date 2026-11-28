@@ -65,7 +65,11 @@
       var button = event.target.closest('[data-poli-mode]');
       if (!button) return;
       var mode = button.getAttribute('data-poli-mode');
-      if (modeInput) modeInput.value = mode;
+      if (modeInput) {
+        modeInput.value = mode;
+        // Nilai diubah lewat skrip: beri tahu formulir langkah ada perubahan.
+        modeInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       if (modeValue) modeValue.textContent = mode;
       toolbar.querySelectorAll('[data-poli-mode]').forEach(function (node) {
         var active = node === button;

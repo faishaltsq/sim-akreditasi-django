@@ -16,6 +16,20 @@
   // Django mengirim csrftoken sebagai cookie HttpOnly (CSRF_COOKIE_HTTPONLY=True),
   // jadi document.cookie tidak pernah memuatnya: token dibaca dari input form
   // yang dirender {% templatetag openblock %} csrf_token {% templatetag closeblock %}.
+  // Perubahan isian langkah yang belum tersimpan. Hitungan, bukan boolean:
+  // isian yang diubah saat simpan masih berjalan tetap dianggap belum tersimpan.
+  // Diagnosis, resep, dan CPPT punya alur simpan sendiri dan tidak dihitung.
+  var changes = 0;
+  var savedChanges = 0;
+
+  function pendingMarker() {
+    var box = root.querySelector('[data-poli-marker-form]');
+    var label = box && box.querySelector('[data-poli-marker-label]');
+    return Boolean(label && !box.hidden && label.value.trim());
+  }
+
+  function isDirty() { return changes !== savedChanges || pendingMarker(); }
+
   function csrfToken() {
     var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
     return input ? input.value : '';
@@ -158,6 +172,11 @@
       list.appendChild(term);
       list.appendChild(detail);
     });
+    var hint = layerRead.querySelector('[data-poli-layer2-hint]');
+    if (hint) {
+      hint.textContent = (isDirty() ? 'Ada perubahan yang belum disimpan. ' : '') +
+        'Pilih "Lapis 1 + 2" untuk menyunting isian ini.';
+    }
     return list.children.length > 0;
   }
 
@@ -233,6 +252,18 @@
     stepForm.addEventListener('input', function (event) {
       if (event.target.name) markDerivedStale(event.target.name);
     });
+    var trackChange = function (event) {
+      // Formulir penanda yang belum ditambahkan dinilai lewat pendingMarker().
+      if (event.target.closest('[data-poli-marker-form]')) return;
+      changes += 1;
+    };
+    stepForm.addEventListener('input', trackChange);
+    stepForm.addEventListener('change', trackChange);
+    window.addEventListener('beforeunload', function (event) {
+      if (!isDirty()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
     // AMBIGU-17(b): sub-field teks hanya tampil untuk satu nilai pemicu, dan
     // nilainya dikosongkan saat disembunyikan supaya teks basi tidak pernah
     // ikut terkirim bersama kode lokasi lain.
@@ -275,8 +306,10 @@
       event.preventDefault();
       var node = stepForm.querySelector('[data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
+      var sending = changes;
       post(draftUrl, { fields: collectFields(stepForm), version: version }).then(function (result) {
         if (result.ok) {
+          savedChanges = sending;
           applyVersion(result.data.version);
           applyDerived(result.data.derived);
           setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
@@ -300,6 +333,12 @@
       var operation = button.getAttribute('data-poli-action');
       var node = button.parentNode.querySelector('[data-poli-status]');
       var payload;
+      // Tanda tangan dan finalisasi memakai versi tersimpan; finalisasi memuat
+      // ulang halaman, jadi isian yang belum disimpan akan hilang.
+      if (operation !== 'addendum' && isDirty()) {
+        setStatus(node, 'Ada isian langkah yang belum disimpan. Simpan langkah lebih dulu.', true);
+        return;
+      }
       if (operation === 'sign') {
         payload = { section: 'MEDIS' };
       } else if (operation === 'addendum') {
