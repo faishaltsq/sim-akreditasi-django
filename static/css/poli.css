@@ -69,8 +69,8 @@
 .pj-steps__link {
   display: flex;
   gap: .5rem;
-  align-items: baseline;
-  padding: .45rem .55rem;
+  align-items: center;
+  padding: .35rem .45rem;
   border-radius: 6px;
   color: var(--ink-700);
   text-decoration: none;
@@ -88,7 +88,16 @@
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: .72rem;
   font-weight: 600;
-  min-width: 1.4rem;
+  /* Motif modul: nomor langkah mono dalam kotak 24px. */
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
   color: var(--ink-500);
 }
 .pj-steps__link[aria-current="step"] .pj-steps__num { color: var(--accent-ink); }
@@ -330,7 +339,11 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 }
 @media (max-width: 767px) {
   .pj-shell { gap: .75rem; }
-  .pj-id { position: static; font-size: .8rem; }
+  .pj-id { position: static; font-size: .78rem; gap: .15rem .85rem; }
+  /* Ponsel: butir identitas mengalir dalam satu baris-baris rapat, nama di
+     baris sendiri, supaya header tidak memakan layar pertama. */
+  .pj-id__row { display: contents; }
+  .pj-id__name { flex-basis: 100%; }
   .pj-steps-rail,
   .pj-steps-strip { display: none; }
   .pj-step-picker { display: block; }
@@ -640,7 +653,7 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   align-items: center;
   gap: .35rem;
   padding: .4rem .85rem;
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: .78rem;
   font-weight: 600;
   white-space: nowrap;

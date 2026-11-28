@@ -1594,3 +1594,65 @@ class ReadableClinicalTextTests(_StepPageMixin, PoliV22Fixture):
     def test_adjustment_note_has_no_em_dash(self):
         from pasien.services.gdmt import adjustment_note
         self.assertNotIn('\u2014', adjustment_note('TITRASI_NAIK', 'sesak membaik'))
+
+
+class HeartDiagramTests(SimpleTestCase):
+    """Diagram jantung: satu titik per area auskultasi, orientasi tampak depan."""
+
+    NS = '{http://www.w3.org/2000/svg}'
+
+    def tree(self):
+        from xml.etree import ElementTree
+        path = settings.BASE_DIR / 'static' / 'img' / 'poli' / 'jantung.svg'
+        return ElementTree.fromstring(path.read_text(encoding='utf-8'))
+
+    def areas(self):
+        found = {}
+        for group in self.tree().iter(f'{self.NS}g'):
+            name = group.get('data-area')
+            if not name:
+                continue
+            circle = group.find(f'{self.NS}circle')
+            texts = ' '.join((node.text or '') for node in group.findall(f'{self.NS}text'))
+            found[name] = (float(circle.get('cx')), float(circle.get('cy')), texts)
+        return found
+
+    def test_each_auscultation_area_has_its_own_point_and_label(self):
+        areas = self.areas()
+        self.assertEqual(sorted(areas), ['aorta', 'mitral', 'pulmonal', 'trikuspid'])
+        for name, word in (('aorta', 'Aorta'), ('pulmonal', 'Pulmonal'),
+                           ('trikuspid', 'Trikuspid'), ('mitral', 'Mitral')):
+            self.assertIn(word, areas[name][2])
+        self.assertEqual(len({(x, y) for x, y, _ in areas.values()}), 4)
+
+    def test_front_view_orientation(self):
+        areas = self.areas()
+        middle = 160
+        # Tampak depan: kanan pasien ada di kiri gambar.
+        self.assertLess(areas['aorta'][0], middle)
+        for name in ('pulmonal', 'trikuspid', 'mitral'):
+            self.assertGreater(areas[name][0], middle, name)
+        self.assertLess(areas['aorta'][1], areas['trikuspid'][1])
+        self.assertGreater(areas['mitral'][0], areas['trikuspid'][0])
+        words = ' '.join((node.text or '') for node in self.tree().iter(f'{self.NS}text'))
+        self.assertIn('Kanan pasien', words)
+        self.assertIn('Kiri pasien', words)
+
+    def test_chambers_are_coloured(self):
+        fills = {node.get('fill') for node in self.tree().iter(f'{self.NS}path')}
+        self.assertGreaterEqual(len(fills - {None, 'none'}), 2)
+
+
+class DesignDeviationTests(SimpleTestCase):
+    def css(self):
+        return (settings.BASE_DIR / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
+
+    def test_step_number_sits_in_a_24px_box(self):
+        self.assertRegex(self.css(), r'\.pj-steps__num \{[^}]*width: 24px;[^}]*height: 24px')
+
+    def test_filter_pills_follow_the_control_radius(self):
+        self.assertNotIn('999px', self.css())
+
+    def test_phone_identity_header_flows_inline(self):
+        block = PoliStylesheetRuleTests.media(self, self.css(), 'max-width: 767px')
+        self.assertRegex(block, r'\.pj-id__row \{ display: contents; \}')
