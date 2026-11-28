@@ -99,7 +99,7 @@ Click-through baris antrean sampai FINAL/VIEWER dijalankan sebelum dua perubahan
 
 ## 3. Cacat yang ditemukan di peramban dan sudah diperbaiki
 
-1. Antrean 768px ke atas melebar sampai 1887px: teks `.visually-hidden` di tabel bergulir memperlebar dokumen.
+1. Antrean 768px ke atas melebar sampai 1887px: teks `.visually-hidden` di tabel bergulir memperlebar dokumen (regresi dari perbaikan C1 pada putaran ini).
 2. "Cetak Gelang Identitas" mengirim pk pasien ke route yang membaca pk kunjungan: mencetak gelang kunjungan lain atau 404 (sudah ada di `master`).
 3. Header identitas tertutup bilah atas aplikasi begitu digulir (768px ke atas).
 4. Strip langkah tablet tidak pernah menggulir ke langkah aktif.
