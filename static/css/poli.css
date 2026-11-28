@@ -57,7 +57,10 @@
 .pj-shell > * { min-width: 0; }
 
 /* Strip langkah tablet: wadah yang menggulir, bukan halaman. */
-.pj-steps-strip { display: none; min-width: 0; max-width: 100%; overflow-x: auto; scroll-snap-type: x proximity; }
+/* Strip langkah: wadah scroll yang juga menjadi containing block. Tanpa
+   `position: relative`, teks `.visually-hidden` di dalam item yang di-scroll
+   keluar posisinya dan memperlebar dokumen 400px lebih. */
+.pj-steps-strip { display: none; position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-snap-type: x proximity; }
 .pj-steps-strip .pj-steps { padding-bottom: .25rem; }
 
 /* Navigasi langkah: satu sumber markup, tiga tata letak. */

@@ -125,6 +125,7 @@ def _layer2_filled(spec, values):
     Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
     sebagai teks (bukan hilang bersama fieldset yang dilipat).
     """
+    from pasien.workflow_schemas import STEP_LABELS
     out = []
     for item in spec.fields:
         if item.layer != 2:
@@ -132,14 +133,18 @@ def _layer2_filled(spec, values):
         value = values.get(item.name)
         if value in (None, '', [], {}):
             continue
+        labels = STEP_LABELS.get(item.name, {})
         if isinstance(value, dict):
-            text = '; '.join(f'{k}={v}' for k, v in value.items() if v not in (None, '', [], {}))
+            parts = [f'{labels.get(k, k)}={v}' for k, v in value.items() if v not in (None, '', [], {})]
+            text = '; '.join(parts)
         elif isinstance(value, list):
-            text = ', '.join(str(part.get('label', part)) if isinstance(part, dict) else str(part)
-                             for part in value)
+            text = ', '.join(
+                labels.get(part, part) if not isinstance(part, dict)
+                else str(part.get('label', part))
+                for part in value
+            )
         elif item.kind == 'select':
-            from pasien.workflow_schemas import STEP_LABELS
-            text = STEP_LABELS.get(item.name, {}).get(value, str(value))
+            text = labels.get(value, str(value))
         else:
             text = str(value)
         if text:

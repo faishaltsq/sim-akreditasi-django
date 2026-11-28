@@ -6,106 +6,16 @@
   "file": "antrean-375.png"
  },
  {
-  "page": "step1",
-  "width": 375,
-  "overflow_px": 0,
-  "file": "step1-375.png"
- },
- {
-  "page": "step4",
-  "width": 375,
-  "overflow_px": 0,
-  "file": "step4-375.png"
- },
- {
-  "page": "step6",
-  "width": 375,
-  "overflow_px": 0,
-  "file": "step6-375.png"
- },
- {
-  "page": "step10",
-  "width": 375,
-  "overflow_px": 0,
-  "file": "step10-375.png"
- },
- {
-  "page": "step1_lapis1",
-  "width": 375,
-  "overflow_px": 0,
-  "file": "step1_lapis1-375.png"
- },
- {
   "page": "antrean",
   "width": 768,
   "overflow_px": 0,
   "file": "antrean-768.png"
  },
  {
-  "page": "step1",
-  "width": 768,
-  "overflow_px": -10,
-  "file": "step1-768.png"
- },
- {
-  "page": "step4",
-  "width": 768,
-  "overflow_px": -10,
-  "file": "step4-768.png"
- },
- {
-  "page": "step6",
-  "width": 768,
-  "overflow_px": -10,
-  "file": "step6-768.png"
- },
- {
-  "page": "step10",
-  "width": 768,
-  "overflow_px": -10,
-  "file": "step10-768.png"
- },
- {
-  "page": "step1_lapis1",
-  "width": 768,
-  "overflow_px": -10,
-  "file": "step1_lapis1-768.png"
- },
- {
   "page": "antrean",
   "width": 1024,
   "overflow_px": 0,
   "file": "antrean-1024.png"
- },
- {
-  "page": "step1",
-  "width": 1024,
-  "overflow_px": -10,
-  "file": "step1-1024.png"
- },
- {
-  "page": "step4",
-  "width": 1024,
-  "overflow_px": -10,
-  "file": "step4-1024.png"
- },
- {
-  "page": "step6",
-  "width": 1024,
-  "overflow_px": -10,
-  "file": "step6-1024.png"
- },
- {
-  "page": "step10",
-  "width": 1024,
-  "overflow_px": -10,
-  "file": "step10-1024.png"
- },
- {
-  "page": "step1_lapis1",
-  "width": 1024,
-  "overflow_px": -10,
-  "file": "step1_lapis1-1024.png"
  },
  {
   "page": "antrean",
@@ -115,21 +25,45 @@
  },
  {
   "page": "step1",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step1-375.png"
+ },
+ {
+  "page": "step1",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step1-768.png"
+ },
+ {
+  "page": "step1",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step1-1024.png"
+ },
+ {
+  "page": "step1",
   "width": 1366,
   "overflow_px": 0,
   "file": "step1-1366.png"
  },
  {
-  "page": "step4",
-  "width": 1366,
+  "page": "step10",
+  "width": 375,
   "overflow_px": -10,
-  "file": "step4-1366.png"
+  "file": "step10-375.png"
  },
  {
-  "page": "step6",
-  "width": 1366,
+  "page": "step10",
+  "width": 768,
   "overflow_px": -10,
-  "file": "step6-1366.png"
+  "file": "step10-768.png"
+ },
+ {
+  "page": "step10",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step10-1024.png"
  },
  {
   "page": "step10",
@@ -139,8 +73,242 @@
  },
  {
   "page": "step1_lapis1",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step1_lapis1-375.png"
+ },
+ {
+  "page": "step1_lapis1",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step1_lapis1-768.png"
+ },
+ {
+  "page": "step1_lapis1",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step1_lapis1-1024.png"
+ },
+ {
+  "page": "step1_lapis1",
   "width": 1366,
   "overflow_px": 0,
   "file": "step1_lapis1-1366.png"
+ },
+ {
+  "page": "step2",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step2-375.png"
+ },
+ {
+  "page": "step2",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step2-768.png"
+ },
+ {
+  "page": "step2",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step2-1024.png"
+ },
+ {
+  "page": "step2",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step2-1366.png"
+ },
+ {
+  "page": "step3",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step3-375.png"
+ },
+ {
+  "page": "step3",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step3-768.png"
+ },
+ {
+  "page": "step3",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step3-1024.png"
+ },
+ {
+  "page": "step3",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step3-1366.png"
+ },
+ {
+  "page": "step3_lapis1",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step3_lapis1-375.png"
+ },
+ {
+  "page": "step3_lapis1",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step3_lapis1-768.png"
+ },
+ {
+  "page": "step3_lapis1",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step3_lapis1-1024.png"
+ },
+ {
+  "page": "step3_lapis1",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step3_lapis1-1366.png"
+ },
+ {
+  "page": "step4",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step4-375.png"
+ },
+ {
+  "page": "step4",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step4-768.png"
+ },
+ {
+  "page": "step4",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step4-1024.png"
+ },
+ {
+  "page": "step4",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step4-1366.png"
+ },
+ {
+  "page": "step5",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step5-375.png"
+ },
+ {
+  "page": "step5",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step5-768.png"
+ },
+ {
+  "page": "step5",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step5-1024.png"
+ },
+ {
+  "page": "step5",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step5-1366.png"
+ },
+ {
+  "page": "step6",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step6-375.png"
+ },
+ {
+  "page": "step6",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step6-768.png"
+ },
+ {
+  "page": "step6",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step6-1024.png"
+ },
+ {
+  "page": "step6",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step6-1366.png"
+ },
+ {
+  "page": "step7",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step7-375.png"
+ },
+ {
+  "page": "step7",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step7-768.png"
+ },
+ {
+  "page": "step7",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step7-1024.png"
+ },
+ {
+  "page": "step7",
+  "width": 1366,
+  "overflow_px": 0,
+  "file": "step7-1366.png"
+ },
+ {
+  "page": "step8",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step8-375.png"
+ },
+ {
+  "page": "step8",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step8-768.png"
+ },
+ {
+  "page": "step8",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step8-1024.png"
+ },
+ {
+  "page": "step8",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step8-1366.png"
+ },
+ {
+  "page": "step9",
+  "width": 375,
+  "overflow_px": -10,
+  "file": "step9-375.png"
+ },
+ {
+  "page": "step9",
+  "width": 768,
+  "overflow_px": -10,
+  "file": "step9-768.png"
+ },
+ {
+  "page": "step9",
+  "width": 1024,
+  "overflow_px": -10,
+  "file": "step9-1024.png"
+ },
+ {
+  "page": "step9",
+  "width": 1366,
+  "overflow_px": -10,
+  "file": "step9-1366.png"
  }
 ]
