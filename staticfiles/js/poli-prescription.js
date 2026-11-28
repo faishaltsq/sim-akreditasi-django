@@ -45,7 +45,8 @@
     var target = node || root.querySelector('[data-poli-status]');
     if (!target) return;
     target.textContent = message;
-    target.style.color = isError ? '#b91c1c' : '#166534';
+    // Warna status dari token CSS (DESIGN.md), bukan hex.
+    target.style.color = isError ? 'var(--danger)' : 'var(--success)';
   }
 
   function applyVersion(next) {
@@ -65,7 +66,11 @@
       var button = event.target.closest('[data-poli-mode]');
       if (!button) return;
       var mode = button.getAttribute('data-poli-mode');
-      if (modeInput) modeInput.value = mode;
+      if (modeInput) {
+        modeInput.value = mode;
+        // Nilai diubah lewat skrip: beri tahu formulir langkah ada perubahan.
+        modeInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       if (modeValue) modeValue.textContent = mode;
       toolbar.querySelectorAll('[data-poli-mode]').forEach(function (node) {
         var active = node === button;
@@ -228,11 +233,11 @@
       };
       var adjust = row.getAttribute('data-gdmt-adjust');
       if (adjust) {
-        // Catatan klinis penyesuaian ikut ke ``regimen.instructions`` — kunci
+        // Catatan klinis penyesuaian ikut ke ``regimen.instructions``: kunci
         // yang sudah diterima ``calculate_quantity`` dan ikut tersimpan di
         // snapshot resep serta audit.
         var note = row.getAttribute('data-gdmt-note') || '';
-        regimen.instructions = 'GDMT: ' + adjust + (note ? ' — ' + note : '');
+        regimen.instructions = 'GDMT: ' + adjust + (note ? '; ' + note : '');
       }
       lines.push({
         product_id: Number(row.getAttribute('data-product-id')),
