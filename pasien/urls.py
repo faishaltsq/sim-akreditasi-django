@@ -26,6 +26,7 @@ urlpatterns = [
     # F6.6/F6.7: tindakan poliklinik ber-tarif dan pembatalan beralasan.
     path('kunjungan/<int:pk>/asesmen-poli/tindakan/', poli_workflow_views.poli_tindakan_tambah, name='poli_tindakan_tambah'),
     path('kunjungan/<int:pk>/asesmen-poli/tindakan/void/', poli_workflow_views.poli_tindakan_void, name='poli_tindakan_void'),
+    path('kunjungan/<int:pk>/asesmen-poli/transfer-igd/', poli_workflow_views.poli_transfer_igd, name='poli_transfer_igd'),
     # F6.8: unggahan dokumen pendukung panel kanan (batas sama dengan IGD).
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/', poli_workflow_views.poli_lampiran_upload, name='poli_lampiran_upload'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),

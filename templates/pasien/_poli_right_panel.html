@@ -2,12 +2,12 @@
 Panel pendukung sisi kanan Langkah 9 (matriks S9-L2-03, F6.8).
 
 Empat bagian, semuanya dari sumber yang sudah ada:
-1. Regulasi — ``EvidenceFile`` dengan ``EvidenceReq.category_type='R'`` (SK,
+1. Regulasi · ``EvidenceFile`` dengan ``EvidenceReq.category_type='R'`` (SK,
    Pedoman, SPO) berstatus VALID. Tidak ada perpustakaan dokumen baru.
-2. Informed consent — identitas pasien dan jenis tindakan terisi otomatis,
+2. Informed consent · identitas pasien dan jenis tindakan terisi otomatis,
    siap cetak.
-3. Brosur edukasi — materi edukasi Langkah 8 dan halaman cetak yang sudah ada.
-4. Unggah multi-file — pola dan batas yang sama dengan lampiran IGD
+3. Brosur edukasi · materi edukasi Langkah 8 dan halaman cetak yang sudah ada.
+4. Unggah multi-file · pola dan batas yang sama dengan lampiran IGD
    (``igd_attachments.store_attachment``): 10 MB, PDF/PNG/JPEG, SHA-256 wajib.
 {% endcomment %}
 <section class="poli-panel poli-panel--support" aria-labelledby="poli-support-heading"
@@ -21,18 +21,16 @@ Empat bagian, semuanya dari sumber yang sudah ada:
     <ul class="poli-doc-list">
       {% for doc in step9.right_panel.regulations %}
       <li>
-        <a href="#" data-poli-preview
-           data-preview-title="{{ doc.requirement__title }}"
-           data-preview-file="{{ doc.file_name }}"
-           data-preview-version="v{{ doc.version }}"
-           title="{{ doc.requirement__title }} — {{ doc.file_name }} (v{{ doc.version }})">
-          {{ doc.requirement__title }}
-        </a>
-        <small class="text-muted d-block">{{ doc.requirement__standard_item__code|default:"—" }} · {{ doc.file_name }} · v{{ doc.version }}</small>
+        {% if doc.url %}
+        <a href="{{ doc.url }}" target="_blank" rel="noopener">{{ doc.requirement__title }}</a>
+        {% else %}
+        <span>{{ doc.requirement__title }}</span>
+        <small class="text-muted d-block">Berkas belum diunggah</small>
+        {% endif %}
+        <small class="text-muted d-block">{{ doc.requirement__standard_item__code|default:"·" }} · {{ doc.file_name }} · v{{ doc.version }}</small>
       </li>
       {% endfor %}
     </ul>
-    <p class="poli-hint" data-poli-preview-output role="status" aria-live="polite"></p>
     {% else %}
     <p class="poli-hint">Belum ada dokumen regulasi berstatus VALID pada perpustakaan bukti akreditasi.</p>
     {% endif %}

@@ -1,0 +1,14 @@
+{% comment %}
+Pemilih status antrean satu pasien (tabel dan kartu). Tanpa ``id`` karena
+dirender dua kali per pasien; nama aksesibel datang dari ``aria-label``.
+Param: ``k``.
+{% endcomment %}
+<form method="POST" action="{% url 'pasien:rajal_antrean_status' k.pk %}" class="pj-queue__status">
+    {% csrf_token %}
+    <select name="status_antrean" class="form-select form-select-sm pj-queue__select" aria-label="Status antrean {{ k.pasien.nama_lengkap }}" onchange="this.form.submit()">
+        <option value="MENUNGGU" {% if k.status_antrean == 'MENUNGGU' %}selected{% endif %}>⏳ Menunggu</option>
+        <option value="DIPANGGIL" {% if k.status_antrean == 'DIPANGGIL' %}selected{% endif %}>📢 Dipanggil</option>
+        <option value="SEDANG_DILAYANI" {% if k.status_antrean == 'SEDANG_DILAYANI' %}selected{% endif %}>🩺 Dilayani</option>
+        <option value="SELESAI" {% if k.status_antrean == 'SELESAI' %}selected{% endif %}>✅ Selesai</option>
+    </select>
+</form>

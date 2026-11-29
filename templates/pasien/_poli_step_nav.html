@@ -1,0 +1,44 @@
+{% comment %}
+Satu sumber markup navigasi langkah. Tiga varian dirender dari daftar yang
+sama (rail desktop, strip tablet, pemilih ponsel) supaya nomor, judul, dan
+status "terisi" tidak pernah berbeda antar tata letak.
+
+Param: ``nav_variant`` = 'rail' | 'strip' | 'picker'.
+{% endcomment %}
+{% if nav_variant == 'picker' %}
+<details class="pj-step-picker" data-poli-step-picker>
+  <summary>
+    <span class="pj-steps__num pj-mono">{{ step|stringformat:"02d" }}</span>
+    <span>{{ step_title }}</span>
+    <span class="pj-field__hint">Langkah {{ step }} dari {{ step_total }}</span>
+  </summary>
+  <div class="pj-step-picker__body">
+    <ol class="pj-steps">
+      {% for item in steps %}
+      <li>
+        <a class="pj-steps__link" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}" data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
+          <span class="pj-steps__num pj-mono">{{ item.number|stringformat:"02d" }}</span>
+          <span>{{ item.title }}</span>
+          {% if item.filled %}<span class="pj-steps__done" aria-hidden="true">&#10003;</span><span class="visually-hidden">(terisi)</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</details>
+{% else %}
+<nav class="{% if nav_variant == 'rail' %}pj-steps-rail{% else %}pj-steps-strip{% endif %}"
+     aria-label="Langkah asesmen rawat jalan jantung" data-poli-nav="{{ nav_variant }}">
+  <ol class="pj-steps">
+    {% for item in steps %}
+    <li>
+      <a class="pj-steps__link" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}" data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
+        <span class="pj-steps__num pj-mono">{{ item.number|stringformat:"02d" }}</span>
+        <span>{{ item.title }}</span>
+        {% if item.filled %}<span class="pj-steps__done" aria-hidden="true">&#10003;</span><span class="visually-hidden">(terisi)</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+</nav>
+{% endif %}

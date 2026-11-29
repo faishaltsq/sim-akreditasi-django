@@ -1,0 +1,65 @@
+{% load l10n %}
+{% comment %}
+Satu field langkah POLI-JANTUNG. Dipakai untuk Lapis 1 dan Lapis 2 supaya
+bentuk kontrol, atribut aksesibilitas, dan perilaku readonly hanya ditulis
+sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
+{% endcomment %}
+<div class="pj-field{% if item.kind == 'text' or item.kind == 'markers' or item.kind == 'group' or item.kind == 'multiselect' %} pj-field--wide{% endif %}"
+     {% if item.show_min is not None %}data-poli-show-min="{{ item.show_min }}" data-poli-show-source="{{ item.show_source }}"{% if item.show_hidden %} hidden{% endif %}{% endif %}>
+  {% if item.name == 'input_mode' %}
+  <label class="pj-field__label" for="poli-field-input_mode">Metode input</label>
+  <input type="hidden" id="poli-field-input_mode" name="input_mode" value="{{ input_mode_value }}"{% if readonly %} disabled{% endif %}>
+  <p class="pj-field__hint">Dipilih lewat toolbar di atas formulir. Nilai tersimpan:
+    <strong data-poli-mode-value>{{ input_mode_value|default:"belum dipilih" }}</strong></p>
+  {% elif item.kind == 'select' %}
+  <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
+  <select id="poli-field-{{ item.name }}" name="{{ item.name }}"{% if readonly %} disabled{% endif %}>
+    <option value="">Pilih</option>
+    {% for choice in item.choices %}
+    <option value="{{ choice.value }}"{% if item.value == choice.value %} selected{% endif %}>{{ choice.label }}</option>
+    {% endfor %}
+  </select>
+  {% elif item.kind == 'multiselect' %}
+  <fieldset class="pj-multi" id="poli-field-{{ item.name }}">
+    <legend>{{ item.label }}</legend>
+    {% for choice in item.choices %}
+    <label class="pj-check">
+      <input type="checkbox" name="{{ item.name }}" value="{{ choice.value }}"{% if choice.checked %} checked{% endif %}{% if readonly %} disabled{% endif %}>
+      {{ choice.label }}
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% elif item.kind == 'group' %}
+  <fieldset class="pj-multi" id="poli-field-{{ item.name }}">
+    <legend>{{ item.label }}</legend>
+    {% for child in item.children %}
+    <div class="pj-field{% if child.show_when %} pj-field--wide{% endif %}"{% if child.show_when %} data-poli-show-when="{{ child.show_when }}" data-poli-show-value="{{ child.show_value }}"{% if not child.visible %} hidden{% endif %}{% endif %}>
+      <label class="pj-field__label" for="poli-field-{{ child.name }}">{{ child.label }}</label>
+      {% if child.kind == 'select' %}
+      <select id="poli-field-{{ child.name }}" name="{{ child.name }}"{% if readonly %} disabled{% endif %}>
+        <option value="">Pilih</option>
+        {% for choice in child.choices %}
+        <option value="{{ choice.value }}"{% if child.value == choice.value %} selected{% endif %}>{{ choice.label }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <input type="text" id="poli-field-{{ child.name }}" name="{{ child.name }}" value="{{ child.value }}"{% if readonly %} disabled{% endif %}>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </fieldset>
+  {% elif item.kind == 'markers' %}
+  {% include "pasien/_poli_anatomy.html" with item=item readonly=readonly %}
+{% elif item.kind == 'number' %}
+  <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
+  {# Nilai input angka selalu bertitik: "60,5" dibaca peramban sebagai kosong. #}
+  <input type="number" id="poli-field-{{ item.name }}" name="{{ item.name }}"
+         value="{{ item.value|unlocalize }}"{% if item.minimum is not None %} min="{{ item.minimum|unlocalize }}"{% endif %}{% if item.maximum is not None %} max="{{ item.maximum|unlocalize }}"{% endif %}{% if item.decimal %} step="any"{% endif %}{% if readonly %} disabled{% endif %}>
+  {% else %}
+  <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
+  <textarea id="poli-field-{{ item.name }}" name="{{ item.name }}"{% if readonly %} disabled{% endif %}>{{ item.value }}</textarea>
+  {% endif %}
+  {% if item.derived %}
+  <p class="pj-derived" data-poli-derived-sources="{{ item.derived.sources }}" role="status">{{ item.derived.label }}: <span data-poli-derived="{{ item.derived.key }}">{{ item.derived.text }}</span></p>
+  {% endif %}
+</div>

@@ -38,6 +38,12 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 function getCookie(name) {
+    // Cookie csrftoken HttpOnly tidak terbaca dari JS; token CSRF diambil dari
+    // input tersembunyi yang dirender tag csrf_token di formulir.
+    if (name === 'csrftoken') {
+        const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (input) return input.value;
+    }
     let c = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
     return c ? c.pop() : '';
 }

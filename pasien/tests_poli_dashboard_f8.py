@@ -9,10 +9,12 @@ tidak ada satu pun keputusan yang hanya hidup di template.
 Tautan diuji lewat klien uji Django, yang tidak menjalankan JavaScript: tautan
 yang hanya bekerja lewat handler JS akan gagal di sini.
 """
+import re
 from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
+from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -59,13 +61,16 @@ class _DashboardFixture(PoliFixture):
         return version
 
     def href_for(self, html, label):
-        """Ambil ``href`` dari tautan berlabel tertentu pada baris antrean."""
-        index = html.find(f'>{label}')
-        self.assertNotEqual(index, -1, f'tautan {label!r} tidak ditemukan')
-        start = html.rfind('href="', 0, index)
-        self.assertNotEqual(start, -1, f'tautan {label!r} tidak punya href')
-        start += len('href="')
-        return html[start:html.find('"', start)]
+        """Ambil ``href`` dari tautan berlabel tertentu pada baris antrean.
+
+        Label boleh didahului nomor langkah dan ikon (``<span class="pj-mono">01</span>
+        Registrasi``), jadi pencocokan memakai ``href`` + teks label, bukan
+        ``>label`` yang mengharuskan label menjadi isi tag pertama.
+        """
+        pattern = re.compile(r'href="(?P<href>[^"]+)"[^>]*>(?:(?!</a>).)*?' + re.escape(label), re.S)
+        match = pattern.search(html)
+        self.assertIsNotNone(match, f'tautan {label!r} tidak ditemukan')
+        return match.group('href')
 
     def step_link(self, visit, step):
         return reverse('pasien:poli_workflow', args=[visit.pk]) + f'?step={step}'
@@ -204,9 +209,17 @@ class SafetyIndicatorTest(_DashboardFixture):
     """F8.3 — kolom identitas melekat + ikon alergi dan nilai kritis."""
 
     def test_identity_column_is_sticky(self):
+        """Task 7 memindahkan gaya sticky dari <style> inline ke static/css/poli.css.
+
+        Markup kini memakai kelas `.pj-sticky`; aturannya diuji dari berkas CSS
+        supaya keduanya tidak dapat berbeda pendapat.
+        """
         _, html = self.render()
-        self.assertIn('class="poli-ident-col', html)
-        self.assertIn('position: sticky; left: 0', html)
+        self.assertIn('class="pj-sticky', html)
+        css = (settings.BASE_DIR / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
+        self.assertIn('.pj-sticky', css)
+        self.assertIn('position: sticky', css)
+        self.assertIn('left: 0', css)
 
     def test_allergy_badge_from_structured_allergy(self):
         AlergiPasienTerstruktur.objects.create(

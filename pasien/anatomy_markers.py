@@ -25,10 +25,10 @@ REQUIRED_KEYS = frozenset({'side', 'x', 'y', 'label', 'kind'})
 ERROR_TOO_MANY = 'Maksimal 100 penanda dalam daftar.'
 ERROR_INVALID = 'Koordinat/label penanda tidak valid.'
 
-def _valid_marker(marker):
+def _valid_marker(marker, sides, kinds):
     if not isinstance(marker, dict) or set(marker) != REQUIRED_KEYS:
         return False
-    if marker.get('side') not in SIDES or marker.get('kind') not in KINDS:
+    if marker.get('side') not in sides or marker.get('kind') not in kinds:
         return False
     label = marker.get('label')
     if not isinstance(label, str) or not 0 < len(label) <= MAX_LABEL:
@@ -40,17 +40,39 @@ def _valid_marker(marker):
         for key in ('x', 'y')
     )
 
-def validate_markers(value):
+#: Sisi diagram kardiologi (S6-L1-05/S6-L2-03). Penanda lama ``FRONT``/``BACK``
+#: tetap diterima supaya draft v1 tidak gagal validasi saat disimpan ulang.
+KARDIO_SIDES = ('JANTUNG', 'EKSTREMITAS')
+KARDIO_KINDS = ('IKTUS', 'MURMUR', 'EDEMA', 'PULSASI_LEMAH', 'ISKEMIA', 'LAINNYA')
+POLI_SIDES = KARDIO_SIDES + SIDES
+POLI_KINDS = KARDIO_KINDS + KINDS
+
+#: Label tampilan setiap kode; kode mentah tidak pernah dibaca pengguna.
+KIND_LABELS = {
+    'IKTUS': 'Iktus kordis', 'MURMUR': 'Murmur', 'EDEMA': 'Edema',
+    'PULSASI_LEMAH': 'Pulsasi lemah', 'ISKEMIA': 'Iskemia', 'LAINNYA': 'Lainnya',
+    'LUKA': 'Luka', 'NYERI': 'Nyeri',
+}
+SIDE_LABELS = {
+    'JANTUNG': 'Jantung', 'EKSTREMITAS': 'Ekstremitas',
+    'FRONT': 'Tubuh depan (diagram tubuh lama)',
+    'BACK': 'Tubuh belakang (diagram tubuh lama)',
+}
+
+
+def validate_markers(value, sides=SIDES, kinds=KINDS):
     """``(cleaned, error)`` untuk satu daftar penanda; ``error`` atau ``None``.
 
     ``None`` berarti tidak ada penanda (menjadi daftar kosong). Pesan galatnya
-    sama dengan yang selama ini dipakai form IGD.
+    sama dengan yang selama ini dipakai form IGD. ``sides``/``kinds`` dapat
+    dipersempit per jalur layanan: IGD memakai default (tubuh depan/belakang),
+    POLI-JANTUNG memakai ``POLI_SIDES``/``POLI_KINDS`` yang menerima keduanya.
     """
     if value is None:
         return [], None
     if not isinstance(value, list) or len(value) > MAX_MARKERS:
         return None, ERROR_TOO_MANY
     for marker in value:
-        if not _valid_marker(marker):
+        if not _valid_marker(marker, sides, kinds):
             return None, ERROR_INVALID
     return value, None

@@ -1,0 +1,15 @@
+{% comment %}
+Indikator keselamatan satu pasien antrean (F8.3). Dipakai tabel dan kartu ponsel
+supaya warna keparahan dan teksnya selalu sama. Param: ``k``.
+{% endcomment %}
+<div class="pj-queue__badges">
+    {% if k.has_allergy %}
+    <span class="pj-chip pj-chip--danger" data-safety-badge="allergy" title="Alergi tercatat, periksa sebelum meresepkan"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i>Alergi</span>
+    {% endif %}
+    {% if k.unread_critical %}
+    <span class="pj-chip pj-chip--warning" data-safety-badge="critical-unread" title="Nilai kritis penunjang belum di-read-back"><i class="bi bi-activity" aria-hidden="true"></i>Nilai kritis belum dibaca</span>
+    {% endif %}
+    {% if k.flag_khusus != 'NORMAL' %}
+    <span class="pj-chip pj-chip--danger" data-safety-badge="flag">{{ k.get_flag_khusus_display }}</span>
+    {% endif %}
+</div>

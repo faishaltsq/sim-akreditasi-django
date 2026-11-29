@@ -6,8 +6,9 @@ from django.utils import timezone
 from .professional_cppt import FIELDS,note_snapshot,verification_state_at,VERIFICATION_LABELS
 from .professional_billing import professional_billing_summary
 from pasien.workflow_schemas import KELUHAN_CPPT_LABELS,KEPATUHAN_TERAPI_LABELS
+from pasien.anatomy_markers import KIND_LABELS,SIDE_LABELS
 
-LABELS={'subjektif':'S — Subjektif','objektif':'O — Objektif','asesmen':'A — Asesmen','plan':'P — Rencana','asesmen_gizi':'Asesmen gizi','diagnosis_gizi':'Diagnosis gizi','intervensi':'Intervensi','monitoring':'Monitoring','evaluasi':'Evaluasi','kondisi_psikospiritual':'Kondisi psikospiritual','pendampingan':'Pendampingan','respon_pasien':'Respons pasien'}
+LABELS={'subjektif':'S: Subjektif','objektif':'O: Objektif','asesmen':'A: Asesmen','plan':'P: Rencana','asesmen_gizi':'Asesmen gizi','diagnosis_gizi':'Diagnosis gizi','intervensi':'Intervensi','monitoring':'Monitoring','evaluasi':'Evaluasi','kondisi_psikospiritual':'Kondisi psikospiritual','pendampingan':'Pendampingan','respon_pasien':'Respons pasien'}
 
 
 def snapshot_professional_care(visit):
@@ -117,6 +118,8 @@ def latest_vitals(visit, workflow=None):
     return {
         'rows': rows,
         'source': source,
+        'source_label': ('Langkah 4 (Tanda-Tanda Vital)' if source == 'draft_payload.4'
+                         else 'data kunjungan'),
         'map': hitung_map(values.get('ttv_sistole'), values.get('ttv_diastole')),
         'measured_at': (workflow.updated_at.isoformat()
                         if source == 'draft_payload.4' and workflow.updated_at else None),
@@ -164,7 +167,7 @@ def cppt_objective_default(visit, workflow=None):
         lines.append('Penunjang terakhir:')
         for row in results:
             summary = (row['interpretasi'] or row['hasil_pemeriksaan'] or '').strip()
-            suffix = f' — {summary}' if summary else ' — hasil belum diinterpretasi'
+            suffix = f': {summary}' if summary else ', hasil belum diinterpretasi'
             critical = ' [NILAI KRITIS]' if row['is_critical_value'] else ''
             lvef = f' (LVEF {row["lvef"]}%)' if row['lvef'] is not None else ''
             lines.append(f'- {row["nama_pemeriksaan"]}{lvef}{suffix}{critical}')
@@ -172,9 +175,11 @@ def cppt_objective_default(visit, workflow=None):
         lines.append('Belum ada hasil penunjang selesai.')
     markers = marked_anatomy(visit)
     if markers:
+        # Kode dan koordinat tetap tersimpan di penanda; teks catatan memakai
+        # nama yang dibaca manusia.
         lines.append('Penanda anatomi: ' + '; '.join(
-            f'{marker.get("label") or marker.get("kind", "penanda")} '
-            f'({marker.get("side", "-")}, x={marker.get("x")}, y={marker.get("y")})'
+            f'{marker.get("label") or KIND_LABELS.get(marker.get("kind"), "Penanda")} '
+            f'({SIDE_LABELS.get(marker.get("side"), marker.get("side") or "-")})'
             for marker in markers
         ) + '.')
     else:
@@ -278,16 +283,22 @@ def right_panel_context(visit, workflow):
     """
     from akreditasi.models import EvidenceFile
 
-    regulations = list(
-        EvidenceFile.objects
+    regulations = [
+        {
+            'id': doc.pk,
+            'file_name': doc.file_name,
+            'version': doc.version,
+            'uploaded_at': doc.uploaded_at.isoformat() if doc.uploaded_at else None,
+            'requirement__title': doc.requirement.title,
+            'requirement__standard_item__code': doc.requirement.standard_item.code,
+            # Kosong bila berkas belum ada: lebih baik teks daripada tautan mati.
+            'url': doc.get_download_url if (doc.file_url or doc.file) else '',
+        }
+        for doc in EvidenceFile.objects
         .filter(requirement__category_type='R', status='VALID')
-        .select_related('requirement')
+        .select_related('requirement__standard_item')
         .order_by('requirement__standard_item__code', 'requirement_id', '-uploaded_at')
-        .values('id', 'file_name', 'version', 'uploaded_at',
-                'requirement__title', 'requirement__standard_item__code')
-    )
-    for row in regulations:
-        row['uploaded_at'] = row['uploaded_at'].isoformat() if row['uploaded_at'] else None
+    ]
     values = (workflow.draft_payload or {}).get('9', {}) if workflow else {}
     return {
         'regulations': regulations,

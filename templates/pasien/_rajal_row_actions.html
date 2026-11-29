@@ -1,0 +1,77 @@
+{% comment %}
+Aksi satu pasien antrean. Satu sumber untuk sel tabel (``variant="row"``) dan
+kartu ponsel (``variant="card"``) supaya ponsel tidak pernah kehilangan aksi.
+
+Episode POLI-JANTUNG mendapat tautan langkah (F8.1); baris lain mendapat tombol
+modal lama. Menu "Lainnya" berlaku untuk semua baris. Modalnya ada di
+``_rajal_row_modals.html``, dirender di luar tabel dan daftar kartu.
+Param: ``k``, ``variant``.
+{% endcomment %}
+<div class="{% if variant == 'card' %}pj-queue__card-actions{% else %}pj-queue__row-actions{% endif %}">
+    {% if k.poli_deep_link %}
+    <!-- F8.1: deep-link langkah RME, tautan biasa (tanpa JS). -->
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_workflow' k.pk %}?step=1" title="Langkah 1 · Registrasi &amp; Penjamin">{% if variant == 'card' %}01 Registrasi{% else %}<span class="pj-mono">01</span> Registrasi{% endif %}</a>
+    <!-- SOAP: Langkah 2 bila Langkah 1 sampai 6 belum lengkap, Langkah 8 bila sudah. -->
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step={{ k.soap_step }}" title="Langkah {{ k.soap_step }} · {% if k.soap_step == 8 %}diagnosis &amp; rencana{% else %}skrining awal (Langkah 1 sampai 6 belum lengkap){% endif %}">{% if variant == 'card' %}{{ k.soap_step|stringformat:"02d" }} SOAP{% else %}<span class="pj-mono">{{ k.soap_step|stringformat:"02d" }}</span> SOAP{% endif %}</a>
+    <a class="btn btn-sm btn-outline-info text-dark" href="{% url 'pasien:poli_workflow' k.pk %}?step=7" title="Langkah 7 · Pemeriksaan penunjang &amp; order 3 tingkat">{% if variant == 'card' %}07 Penunjang{% else %}<span class="pj-mono">07</span> Penunjang{% endif %}</a>
+    <a class="btn btn-sm btn-outline-success" href="{% url 'pasien:poli_workflow' k.pk %}?step=10" title="Langkah 10 · Evaluasi akhir &amp; disposisi">{% if variant == 'card' %}10 Disposisi{% else %}<span class="pj-mono">10</span> Disposisi{% endif %}</a>
+    {% endif %}
+    {% if k.legacy_actions %}
+    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalSoap{{ k.pk }}" title="Catat SOAP Medis">
+        <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>SOAP
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-info text-dark" data-bs-toggle="modal" data-bs-target="#modalOrderR{{ k.pk }}" title="Order Lab / Radiologi">
+        <i class="bi bi-radioactive me-1" aria-hidden="true"></i>Penunjang
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPulangR{{ k.pk }}" title="Selesai &amp; SKDP">
+        <i class="bi bi-check-circle me-1" aria-hidden="true"></i>Pulang
+    </button>
+    {% endif %}
+{% if variant == 'card' %}</div>
+<div class="pj-queue__card-more">{% endif %}
+    <!-- 4. MORE DROPDOWN (RANAP, KONSUL, CETAK) -->
+    <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Lainnya<span class="visually-hidden">, aksi untuk {{ k.pasien.nama_lengkap }}</span></button>
+        <ul class="dropdown-menu dropdown-menu-end shadow-sm pj-queue__menu">
+            <li>
+                <button type="button" class="dropdown-item text-primary" data-bs-toggle="modal" data-bs-target="#modalRanapR{{ k.pk }}">
+                    <i class="bi bi-hospital me-1" aria-hidden="true"></i> Admisi Rawat Inap (SPRI)
+                </button>
+            </li>
+            <li>
+                <button type="button" class="dropdown-item text-primary" data-bs-toggle="modal" data-bs-target="#modalBookingR{{ k.pk }}">
+                    <i class="bi bi-calendar-plus me-1" aria-hidden="true"></i> Pesan / Booking Kamar
+                </button>
+            </li>
+            <li>
+                <button type="button" class="dropdown-item text-primary" data-bs-toggle="modal" data-bs-target="#modalConsentR{{ k.pk }}">
+                    <i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i> General Consent Ranap
+                </button>
+            </li>
+            <li>
+                <button type="button" class="dropdown-item text-body" data-bs-toggle="modal" data-bs-target="#modalKonsulR{{ k.pk }}">
+                    <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i> Konsul Antar-Poli
+                </button>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <a class="dropdown-item text-secondary" href="{% url 'pasien:cetak_gelang' k.pk %}" target="_blank" rel="noopener">
+                    <i class="bi bi-tag me-1" aria-hidden="true"></i> Cetak Gelang Identitas
+                </a>
+            </li>
+            {% if k.penjamin == 'BPJS' %}
+            <li>
+                <a class="dropdown-item text-secondary" href="{% url 'pasien:cetak_sep' k.pk %}" target="_blank" rel="noopener">
+                    <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i> Cetak SEP BPJS
+                </a>
+            </li>
+            {% endif %}
+            <li>
+                <a class="dropdown-item text-secondary" href="{% url 'pasien:cetak_skdp' k.pk %}" target="_blank" rel="noopener">
+                    <i class="bi bi-calendar-check me-1" aria-hidden="true"></i> Cetak SKDP (Surat Kontrol)
+                </a>
+            </li>
+        </ul>
+    </div>
+    {% include "pasien/_rajal_detail_link.html" %}
+</div>

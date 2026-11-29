@@ -1,0 +1,13 @@
+{% comment %}
+Tautan rincian satu pasien: panel longitudinal untuk episode POLI-JANTUNG,
+rekam medis untuk baris lain. Param: ``k``, ``variant``.
+{% endcomment %}
+{% if k.poli_deep_link %}
+<a href="{% url 'pasien:rajal_longitudinal' k.pk %}" class="btn btn-sm btn-outline-secondary pj-queue__detail" title="Panel pratinjau longitudinal RME">
+    <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>{% if variant == 'card' %} Riwayat longitudinal{% else %}Riwayat<span class="visually-hidden"> longitudinal {{ k.pasien.nama_lengkap }}</span>{% endif %}
+</a>
+{% else %}
+<a href="{% url 'pasien:kunjungan_detail' k.pk %}" class="btn btn-sm btn-outline-secondary pj-queue__detail" title="Buka Rekam Medis">
+    <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>{% if variant == 'card' %} Buka rekam medis{% else %}Rekam medis<span class="visually-hidden"> {{ k.pasien.nama_lengkap }}</span>{% endif %}
+</a>
+{% endif %}

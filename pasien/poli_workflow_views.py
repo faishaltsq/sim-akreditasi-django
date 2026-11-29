@@ -11,10 +11,12 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 import json
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -22,7 +24,7 @@ from .services.igd_assessment_workflow import (
     RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation, get_visit, save_step,
 )
 from .services.poli_rbac import (
-    DPJP, FILL_ROLES, ROLE_LABELS, authorize_step, resolve_role,
+    DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
 from .workflow_schemas import RAJAL_JANTUNG_STEPS
 
@@ -55,6 +57,8 @@ def poli_workflow(request, pk):
     role = resolve_role(request.user, visit)
     spec = RAJAL_JANTUNG_STEPS[step]
     values = (workflow.draft_payload or {}).get(str(step), {}) if workflow else {}
+    layer_mode = _layer_mode(request, role)
+    clinical = _clinical_context(visit, workflow, values)
     can_fill = (
         role in FILL_ROLES[step]
         and (workflow is None or workflow.status != 'FINAL')
@@ -63,6 +67,8 @@ def poli_workflow(request, pk):
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
+        'dpjp_display': _dpjp_display(visit, workflow),
+        **_igd_transfer_context(request.user, visit, role),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
@@ -74,6 +80,13 @@ def poli_workflow(request, pk):
         'step': step,
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields],
+        'fields_l1': _with_derived(
+            [_field_view(item, values) for item in spec.fields if item.layer == 1], clinical),
+        'fields_l2': _with_derived(
+            [_field_view(item, values) for item in spec.fields if item.layer == 2], clinical),
+        # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
+        # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
+        'layer2_filled': _layer2_filled(spec, values),
         'can_fill': can_fill,
         'can_finalize': (
             role == DPJP
@@ -83,9 +96,14 @@ def poli_workflow(request, pk):
         'readonly': not can_fill,
         'role_label': ROLE_LABELS.get(role, 'Tanpa peran asesmen'),
         'is_final': bool(workflow and workflow.status == 'FINAL'),
-        'missing_sections': [] if workflow is None else _missing(visit, workflow),
+        'missing_sections': _missing_step_numbers(visit, workflow),
+        'layer_mode': layer_mode,
+        'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
+                        {'value': 'L12', 'label': 'Lapis 1 + 2'}],
+        'step_total': len(RAJAL_JANTUNG_STEPS),
+        'next_step': step + 1 if step + 1 in RAJAL_JANTUNG_STEPS else None,
         'rollout_enabled': settings.POLI_JANTUNG_WORKFLOW_ENABLED,
-        'clinical': _clinical_context(visit, values),
+        'clinical': clinical,
         **_step8_context(request, visit, workflow, step, values),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step),
@@ -93,6 +111,162 @@ def poli_workflow(request, pk):
             workflow and workflow.status == 'FINAL' and role == DPJP
         ),
     })
+
+def _igd_transfer_context(user, visit, role):
+    """Keadaan tombol transfer cito di banner red flag."""
+    from .services.poli_transfer import TRANSFER_ROLES, active_transfer
+
+    transfer = active_transfer(visit)
+    profile = getattr(user, 'profile', None)
+    return {
+        'igd_transfer': transfer,
+        'can_transfer_igd': (
+            transfer is None and role in TRANSFER_ROLES
+            and visit.status not in CLOSED_VISIT_STATUSES
+        ),
+        # Tautan dasbor IGD hanya untuk akun yang memang boleh membukanya.
+        'can_open_igd': bool(
+            user.is_superuser
+            or (profile and 'igd' in profile.get_allowed_patient_modules())),
+    }
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_transfer_igd(request, pk):
+    """Daftarkan pasien poli ber-red-flag ke antrean IGD, lalu kembali ke modul."""
+    require_poli_rollout()
+    from .services.poli_transfer import transfer_to_igd
+
+    back = f'{reverse("pasien:poli_workflow", args=[pk])}?step=2'
+    try:
+        igd, created = transfer_to_igd(pk, request.user)
+    except WorkflowValidation as exc:
+        messages.error(request, ' '.join(
+            message for rows in exc.errors.values() for message in rows))
+        return redirect(back)
+    if created:
+        messages.success(request, f'Pasien masuk antrean IGD nomor {igd.nomor_antrean}.')
+    else:
+        messages.info(request, f'Pasien sudah ada di antrean IGD nomor {igd.nomor_antrean}.')
+    return redirect(back)
+
+
+def _dpjp_display(visit, workflow=None):
+    """Nama DPJP episode untuk header identitas (SKP 1).
+
+    Dibaca dari penugasan, bukan string ``visit.dpjp``. Episode final menyebut
+    DPJP yang memegangnya saat difinalisasi, bukan penugasan hari ini.
+    Penugasan ganda tidak dipilih diam-diam: semuanya disebut.
+    """
+    from django.utils import timezone
+
+    from .services.poli_rbac import active_dpjp_assignments
+
+    on = None
+    if workflow and workflow.status == 'FINAL' and workflow.finalized_at:
+        on = timezone.localdate(workflow.finalized_at)
+    names = []
+    for row in active_dpjp_assignments(visit, on=on).select_related('doctor__profile'):
+        profile = getattr(row.doctor, 'profile', None)
+        names.append(
+            getattr(profile, 'full_name', '')
+            or row.doctor.get_full_name() or row.doctor.username)
+    if not names:
+        return 'Belum ditetapkan'
+    if len(names) > 1:
+        return f'{", ".join(names)} (penugasan ganda, perlu diperbaiki)'
+    return names[0]
+
+
+def _layer_mode(request, role):
+    """Mode tampilan Lapis: ``L1`` (isian cepat) atau ``L12`` (mendalam).
+
+    Default mengikuti peran menurut matriks: perawat memulai dari Lapis 1,
+    DPJP dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan
+    saat berpindah langkah.
+    """
+    raw = (request.GET.get('lapis') or '').upper()
+    if raw in ('1', 'L1'):
+        return 'L1'
+    if raw in ('12', 'L12', '2'):
+        return 'L12'
+    return 'L1' if role == PERAWAT else 'L12'
+
+
+def _layer2_filled(spec, values):
+    """``[{'label','text'}]`` nilai Lapis 2 yang sudah terisi.
+
+    Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
+    sebagai teks (bukan hilang bersama fieldset yang dilipat).
+    """
+    out = []
+    for item in spec.fields:
+        if item.layer != 2:
+            continue
+        text = _readable(item, values.get(item.name))
+        if text:
+            out.append({'label': item.label or item.name, 'text': text})
+    return out
+
+
+def _readable(item, value):
+    """Satu nilai tersimpan sebagai teks: label anak dan label pilihan, bukan kode."""
+    from pasien.workflow_schemas import STEP_LABELS
+
+    if value in (None, '', [], {}):
+        return ''
+    if item.kind == 'group' and isinstance(value, dict):
+        parts = []
+        for child in item.children:
+            text = _readable(child, value.get(child.name))
+            if text:
+                parts.append(f'{child.label}: {text}')
+        return '; '.join(parts)
+    labels = STEP_LABELS.get(item.name, {})
+    if isinstance(value, list):
+        return ', '.join(
+            str(part.get('label', '')) if isinstance(part, dict) else labels.get(part, part)
+            for part in value
+        )
+    if item.kind == 'number':
+        return _angka(value)
+    if item.kind == 'select':
+        text = labels.get(value, str(value))
+        if value in item.legacy_choices and value not in item.choices:
+            text = f'{text} (kode lama)'
+        return text
+    return str(value)
+
+
+def _missing_step_numbers(visit, workflow):
+    """``[{'number','title'}]`` untuk langkah yang belum terisi.
+
+    Kunci internal (``step_3``) tidak pernah dirender: pengguna membaca nomor
+    dan judul langkah, bukan nama variabel.
+    """
+    from .services.igd_finalization import missing_sections
+    if workflow is None:
+        # Episode tanpa draft: belum ada satu pun langkah yang terisi, dan
+        # daftar kosong akan terbaca sebagai "sudah lengkap".
+        return [{'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title}
+                for number in sorted(RAJAL_JANTUNG_STEPS)]
+    numbers = []
+    for key in missing_sections(visit, workflow):
+        _, _, raw = str(key).partition('_')
+        try:
+            numbers.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    seen, out = set(), []
+    for number in sorted(numbers):
+        if number in seen or number not in RAJAL_JANTUNG_STEPS:
+            continue
+        seen.add(number)
+        out.append({'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title})
+    return out
+
 
 def _step8_context(request, visit, workflow, step, values):
     """Data Langkah 8/9: toolbar, diagnosis, GDMT, resep draf, edukasi, SKDP.
@@ -177,7 +351,30 @@ def _field_view(item, values):
         'choices': [{'value': code, 'label': labels.get(code, code)} for code in item.choices],
         'minimum': item.minimum, 'maximum': item.maximum,
         'value': value,
+        'layer': item.layer,
+        'legacy': item.legacy,
+        'show_min': item.show_min,
+        'show_source': item.show_source,
+        'decimal': item.decimal,
     }
+    if item.kind == 'select' and value and value in item.legacy_choices and value not in item.choices:
+        # Kode lama yang tersimpan tetap menjadi opsi terpilih dan TIDAK
+        # disabled: opsi disabled tidak terkirim, sehingga menyimpan ulang
+        # akan menghapus kodenya tanpa disadari.
+        view['choices'].append({'value': value, 'label': f'{labels.get(value, value)} (kode lama)'})
+    # Field warisan hanya tampil bila draf sudah memuat nilainya.
+    view['hidden'] = bool(item.legacy and value in ('', None, [], {}))
+    if item.show_min is not None:
+        # S4-L2-03: ambang dibaca dari nilai sumber pada draft yang sama, jadi
+        # server dan JS memakai aturan yang sama (JS hanya mempercepat).
+        source = values.get(item.show_source)
+        try:
+            open_now = int(source) >= item.show_min
+        except (TypeError, ValueError):
+            open_now = False
+        # Teks yang sudah ditulis tetap terlihat: isi yang tersembunyi akan
+        # ikut tersimpan dan ditandatangani tanpa dibaca.
+        view['show_hidden'] = not open_now and not value
     if item.kind == 'multiselect':
         selected = value if isinstance(value, list) else []
         view['selected'] = selected
@@ -202,23 +399,45 @@ def _field_view(item, values):
             children.append(child_view)
         view['children'] = children
     elif item.kind == 'markers':
-        import json
-        markers = value if isinstance(value, list) else []
-        view['value'] = markers
-        view['json'] = json.dumps(markers) if markers else ''
+        view.update(_markers_view(value))
     return view
 
 
-def _clinical_context(visit, values):
+def _markers_view(value):
+    """Penanda anatomi: JSON tersimpan apa adanya plus baris berlabel."""
+    from pasien.anatomy_markers import KARDIO_KINDS, KIND_LABELS, SIDE_LABELS
+
+    markers = value if isinstance(value, list) else []
+    return {
+        'value': markers,
+        'json': json.dumps(markers) if markers else '',
+        'rows': [
+            {
+                'number': number,
+                'label': marker.get('label', ''),
+                'kind_label': KIND_LABELS.get(marker.get('kind'), marker.get('kind')),
+                'side_label': SIDE_LABELS.get(marker.get('side'), marker.get('side')),
+            }
+            for number, marker in enumerate(markers, start=1)
+        ],
+        'kind_options': [{'value': code, 'label': KIND_LABELS[code]} for code in KARDIO_KINDS],
+        'kind_labels': json.dumps(KIND_LABELS),
+        'side_labels': json.dumps(SIDE_LABELS),
+    }
+
+
+def _clinical_context(visit, workflow, values):
     """Nilai turunan yang ditampilkan bersama draft (F2.2–F2.6, ADR-6).
 
-    Dihitung dari ``draft_payload`` langkah 4/5 yang sedang dibuka, bukan dari
-    kolom model: jalur rajal tidak menyimpan TTV ke ``KunjunganPasien``.
+    TTV dan skrining dihitung dari ``draft_payload`` langkah yang sedang dibuka
+    (``values``), bukan dari kolom model: jalur rajal tidak menyimpan TTV ke
+    ``KunjunganPasien``. Berat badan (Langkah 4) dan riwayat (Langkah 3) selalu
+    dibaca dari draft langkahnya sendiri karena panel tampil di semua langkah.
     """
     from pasien.models import (
         hitung_imt, hitung_map, imt_kategori, indeks_brinkman, map_kategori, ttv_alerts,
     )
-    from pasien.clinical_thresholds import hipertensi_threshold_source
+    from pasien.clinical_thresholds import hipertensi_threshold_note
     from pasien.forms_igd_workflow import MORSE_SEDANG_MIN, MORSE_TINGGI_MIN, MST_BERISIKO_MIN
     from pasien.services.pregnancy_safety import PREGNANCY_CONTRA_CLASSES, pregnancy_status
     from pasien.workflow_schemas import STEP_LABELS
@@ -230,15 +449,17 @@ def _clinical_context(visit, values):
     mst = values.get('skrining_gizi_mst')
     # F3: nilai langkah 3 ditampilkan di panel untuk semua langkah, bukan hanya
     # saat langkah 3 dibuka — peringatan kehamilan harus terlihat saat menulis.
-    workflow = getattr(visit, 'igd_workflow', None)
     step3 = ((workflow.draft_payload or {}).get('3') or {}) if workflow else {}
     kehamilan = pregnancy_status(visit)
-    return {
+    delta_bb, delta_bb_text = _delta_bb(visit, workflow)
+    clinical = {
+        'delta_bb': delta_bb,
+        'delta_bb_text': delta_bb_text,
         'map_value': hitung_map(sistole, diastole),
         'map_kategori': map_kategori(sistole, diastole),
         # ADR-14: ambang hipertensi berasal dari konfigurasi, jadi sumbernya
         # wajib ikut tampil — bukan angka telanjang tanpa provenance.
-        'map_kategori_source': hipertensi_threshold_source(),
+        'map_kategori_source': hipertensi_threshold_note(),
         'imt': imt,
         'imt_kategori': imt_kategori(imt),
         'morse_grade': (
@@ -274,11 +495,108 @@ def _clinical_context(visit, values):
         ],
         'obat_rutin_terakhir': step3.get('obat_rutin_terakhir') or '',
     }
+    clinical['derived'] = _derived_texts(clinical)
+    return clinical
 
 
-def _missing(visit, workflow):
-    from .services.igd_finalization import missing_sections
-    return missing_sections(visit, workflow)
+BB_BELUM_DICATAT = 'Berat badan kunjungan ini belum dicatat'
+BB_KUNJUNGAN_PERTAMA = 'Kunjungan jantung pertama, belum ada pembanding'
+BB_TANPA_PEMBANDING = (
+    'Belum ada pembanding: kunjungan jantung sebelumnya belum punya berat badan '
+    'yang difinalisasi'
+)
+
+
+def _delta_bb(visit, workflow):
+    """``(delta, teks)`` selisih BB; berat selalu dari draft Langkah 4.
+
+    Tiga keadaan dibedakan: berat belum dicatat, tidak ada pembanding, dan
+    selisih beserta tanggal kunjungan pembanding. Angka tidak pernah dikarang.
+    """
+    from .services.poli_weight import has_earlier_cardiac_visit, weight_delta
+
+    step4 = ((workflow.draft_payload or {}).get('4') or {}) if workflow else {}
+    berat = step4.get('berat_badan')
+    if berat in (None, ''):
+        return None, BB_BELUM_DICATAT
+    delta = weight_delta(visit, berat)
+    if delta:
+        return delta, _delta_bb_text(delta)
+    if has_earlier_cardiac_visit(visit):
+        return None, BB_TANPA_PEMBANDING
+    return None, BB_KUNJUNGAN_PERTAMA
+
+
+def _delta_bb_text(delta):
+    """``+2,5 kg dibanding 58 kg pada 14/11/2026`` (koma desimal)."""
+    from django.utils import timezone
+
+    value = delta['value']
+    sign = '+' if value > 0 else ''
+    teks = f'{sign}{value:.1f}'.replace('.', ',')
+    previous = f"{delta['previous']:.1f}".replace('.', ',')
+    if previous.endswith(',0'):
+        previous = previous[:-2]
+    tanggal = timezone.localtime(delta['previous_visit_at']).strftime('%d/%m/%Y')
+    return f'{teks} kg dibanding {previous} kg pada {tanggal}'
+
+
+MAP_KATEGORI_LABELS = {
+    'NORMAL': 'Normal', 'HIPERTENSI': 'Hipertensi',
+    'KRISIS': 'Krisis hipertensi', 'HIPOTENSI': 'Hipotensi',
+}
+IMT_KATEGORI_LABELS = {
+    'UNDERWEIGHT': 'Berat badan kurang', 'NORMAL': 'Normal',
+    'OVERWEIGHT': 'Berat badan berlebih', 'OBESITAS_I': 'Obesitas I',
+    'OBESITAS_II': 'Obesitas II',
+}
+#: Field sumber -> (kunci nilai turunan, label, field yang memengaruhinya).
+DERIVED_UNDER = {
+    'ttv_diastole': ('map', 'MAP', 'ttv_sistole,ttv_diastole'),
+    'berat_badan': ('delta_bb', 'Selisih BB', 'berat_badan'),
+    'tinggi_badan': ('imt', 'IMT', 'berat_badan,tinggi_badan'),
+    'tahun_merokok': ('brinkman', 'Indeks Brinkman', 'batang_per_hari,tahun_merokok'),
+}
+
+
+def _angka(value):
+    """Angka berkoma desimal tanpa ``,0`` yang tidak bermakna."""
+    text = str(value).replace('.', ',')
+    return text[:-2] if text.endswith(',0') else text
+
+
+def _derived_texts(clinical):
+    """Teks nilai turunan untuk tampilan inline dan balasan simpan draft."""
+    map_value, imt, brinkman = clinical['map_value'], clinical['imt'], clinical['brinkman']
+    return {
+        'map': (
+            'belum dihitung, isi sistole dan diastole' if map_value is None
+            else f'{_angka(map_value)} mmHg, {MAP_KATEGORI_LABELS[clinical["map_kategori"]]}'
+        ),
+        'imt': (
+            'belum dihitung, isi berat dan tinggi badan' if imt is None
+            else f'{_angka(imt)} kg/m², {IMT_KATEGORI_LABELS[clinical["imt_kategori"]]}'
+        ),
+        'delta_bb': clinical['delta_bb_text'],
+        'brinkman': (
+            'belum dihitung, isi batang/hari dan lama merokok' if brinkman is None
+            else f'{_angka(brinkman)} (klasifikasi belum ditetapkan)'
+        ),
+    }
+
+
+def _with_derived(fields, clinical):
+    """Tempelkan nilai turunan tepat di bawah field sumbernya."""
+    for view in fields:
+        entry = DERIVED_UNDER.get(view['name'])
+        if entry:
+            key, label, sources = entry
+            view['derived'] = {
+                'key': key, 'label': label, 'sources': sources,
+                'text': clinical['derived'][key],
+            }
+    return fields
+
 
 
 @login_required
@@ -304,10 +622,12 @@ def poli_workflow_draft(request, pk, step):
         return JsonResponse({'success': False, 'error': str(exc), 'fields': exc.errors}, status=400)
     except (ValueError, TypeError, UnicodeDecodeError):
         return JsonResponse({'success': False, 'error': 'Payload atau nilai field tidak valid.'}, status=400)
+    saved = (workflow.draft_payload or {}).get(str(step), {})
     return JsonResponse({
         'success': True,
         'version': workflow.version,
-        'values': (workflow.draft_payload or {}).get(str(step), {}),
+        'values': saved,
+        'derived': _clinical_context(workflow.kunjungan, workflow, saved)['derived'],
         'saved_at': workflow.updated_at.isoformat(),
         'step': workflow.last_step,
     })

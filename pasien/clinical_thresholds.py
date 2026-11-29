@@ -67,6 +67,12 @@ def hipertensi_thresholds():
     return _read(SETTING_HT_SISTOLE, DEFAULT_HT_SISTOLE), _read(
         SETTING_HT_DIASTOLE, DEFAULT_HT_DIASTOLE)
 
+def hipertensi_threshold_note():
+    """Provenance untuk layar klinis: angka dan status, tanpa nama pengaturan."""
+    sistole, diastole = hipertensi_thresholds()
+    return f'Ambang hipertensi {sistole}/{diastole} ({HT_THRESHOLD_STATUS}).'
+
+
 def hipertensi_threshold_source():
     """Kalimat provenance untuk ditampilkan bersama kategori hipertensi.
 

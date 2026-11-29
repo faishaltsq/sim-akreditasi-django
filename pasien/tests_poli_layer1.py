@@ -302,7 +302,7 @@ class LayerOneHttpTest(PoliFixture):
         body = self.get_step(2).content.decode()
         self.assertIn('Red flag:', body)
         self.assertIn('Nyeri Dada Khas Angina (Suspek SKA)', body)
-        self.assertIn(reverse('pasien:igd_dashboard'), body)
+        self.assertIn(reverse('pasien:poli_transfer_igd', args=[self.visit.pk]), body)
         self.assertIn('EKG belum diorder', body)
 
     def test_door_to_ecg_badge_is_patuh_when_order_is_within_ten_minutes(self):
@@ -332,10 +332,9 @@ class LayerOneHttpTest(PoliFixture):
             'ttv_spo2': 91, 'berat_badan': 70, 'tinggi_badan': 160,
         }, 0, service_line='RAJAL_JANTUNG')
         body = self.get_step(4).content.decode()
-        self.assertIn('145,0 mmHg', body)          # (185 + 2*125)/3
-        self.assertIn('KRISIS', body)
-        self.assertIn('27,34 kg/m²', body)
-        self.assertIn('OBESITAS_I', body)
+        # Layar memakai kata, bukan kode; angka bulat tanpa ",0".
+        self.assertIn('145 mmHg, Krisis hipertensi', body)   # (185 + 2*125)/3
+        self.assertIn('27,34 kg/m², Obesitas I', body)
         self.assertIn('Takikardia', body)
         self.assertIn('Hipoksia', body)
 

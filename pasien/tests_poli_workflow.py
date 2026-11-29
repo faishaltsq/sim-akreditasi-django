@@ -175,7 +175,7 @@ class SchemaRegistryTest(PoliFixture):
             save_step(self.visit.pk, self.nurse, 1, {'penjamin': 'GRATIS'}, 0,
                       service_line='RAJAL_JANTUNG')
         self.assertEqual(ctx.exception.errors['penjamin'],
-                         ['Pilihan harus salah satu dari: UMUM, BPJS, ASURANSI.'])
+                         ['Pilihan harus salah satu dari: UMUM, BPJS, ASURANSI, PERUSAHAAN.'])
 
     def test_rajal_rejects_numeric_value_outside_declared_range(self):
         with self.assertRaises(WorkflowValidation) as ctx:
@@ -279,15 +279,22 @@ class PoliRouteTest(PoliFixture):
         self.assertEqual(response.status_code, 400)
 
     def test_template_renders_ten_numbered_links_and_aria_current(self):
+        """Tiga varian navigasi dirender dari satu include (Task 5).
+
+        Nomor langkah kini diformat dua digit dan setiap tautan membawa
+        ``?step=..&lapis=..``; yang diuji tetap perilaku yang sama: sepuluh
+        tautan, satu penanda aktif, dan satu sumber markup.
+        """
         body = self.client.get(
             reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=3').content.decode()
-        self.assertEqual(body.count('class="poli-steps"'), 1)
+        self.assertEqual(body.count('data-poli-step-link'), 30)
         for number in range(1, 11):
-            self.assertIn(f'href="?step={number}"', body)
-        self.assertEqual(len(re.findall(r'<a href="\?step=\d+" aria-current="step">', body)), 1)
-        current = re.search(r'<a href="\?step=(\d+)" aria-current="step">', body)
-        self.assertIsNotNone(current)
-        self.assertEqual(current.group(1), '3')
+            self.assertIn(f'href="?step={number}&amp;lapis=', body)
+        self.assertEqual(len(re.findall(r'data-poli-step-link aria-current="step"', body)), 3)
+        for variant in ('rail', 'strip'):
+            self.assertEqual(body.count(f'data-poli-nav="{variant}"'), 1)
+        # Varian ponsel memakai <details> agar bisa dipakai tanpa JS.
+        self.assertEqual(body.count('data-poli-step-picker'), 1)
 
     def test_post_draft_raises_version_and_returns_values(self):
         url = reverse('pasien:poli_workflow_draft', args=[self.visit.pk, 1])

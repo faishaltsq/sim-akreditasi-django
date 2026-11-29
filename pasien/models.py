@@ -247,30 +247,30 @@ POLIKLINIK_CHOICES = [
 ]
 
 DPJP_CHOICES = [
-    ('dr. Faisal, Sp.JP', 'dr. Faisal, Sp.JP — Spesialis Jantung & Pembuluh Darah'),
-    ('dr. Bambang, Sp.JP, FIHA', 'dr. Bambang, Sp.JP, FIHA — Spesialis Jantung & Pembuluh Darah'),
-    ('dr. Indah, Sp.P', 'dr. Indah, Sp.P — Spesialis Paru & Respirasi'),
-    ('dr. Gunawan, Sp.P, FAPSR', 'dr. Gunawan, Sp.P, FAPSR — Spesialis Paru'),
-    ('dr. Budi Santoso, Sp.PD', 'dr. Budi Santoso, Sp.PD — Spesialis Penyakit Dalam'),
-    ('dr. Siti Rahma, Sp.PD-KGEH', 'dr. Siti Rahma, Sp.PD-KGEH — Spesialis Penyakit Dalam'),
-    ('dr. Hendra, Sp.B', 'dr. Hendra, Sp.B — Spesialis Bedah Umum'),
-    ('dr. Ahmad, Sp.B, FICS', 'dr. Ahmad, Sp.B, FICS — Spesialis Bedah'),
-    ('dr. Nurul, Sp.A', 'dr. Nurul, Sp.A — Spesialis Anak (Pediatri)'),
-    ('dr. Maya, Sp.A, M.Biomed', 'dr. Maya, Sp.A, M.Biomed — Spesialis Anak'),
-    ('dr. Rina, Sp.OG', 'dr. Rina, Sp.OG — Spesialis Kebidanan & Kandungan'),
-    ('dr. Dewi, Sp.OG(K)', 'dr. Dewi, Sp.OG(K) — Spesialis Kebidanan & Kandungan'),
-    ('dr. Farida, Sp.M', 'dr. Farida, Sp.M — Spesialis Mata'),
-    ('dr. Eko, Sp.S', 'dr. Eko, Sp.S — Spesialis Saraf (Neurologi)'),
-    ('dr. Haryanto, Sp.THT-KL', 'dr. Haryanto, Sp.THT-KL — Spesialis THT-KL'),
-    ('drg. Amanda, Sp.KG', 'drg. Amanda, Sp.KG — Dokter Gigi Spesialis'),
-    ('drg. Rizki', 'drg. Rizki — Dokter Gigi'),
-    ('dr. Kevin, Sp.OT', 'dr. Kevin, Sp.OT — Spesialis Orthopedi & Traumatologi'),
-    ('dr. Citra, Sp.DV', 'dr. Citra, Sp.DV — Spesialis Kulit & Kelamin'),
-    ('dr. Hadi, Sp.KJ', 'dr. Hadi, Sp.KJ — Spesialis Kedokteran Jiwa'),
-    ('dr. Lina, Sp.KFR', 'dr. Lina, Sp.KFR — Spesialis Rehabilitasi Medik'),
-    ('dr. Jaga IGD', 'dr. Jaga IGD — Dokter Jaga Gawat Darurat'),
-    ('dr. Pratama', 'dr. Pratama — Dokter Umum'),
-    ('dr. Intan', 'dr. Intan — Dokter Umum'),
+    ('dr. Faisal, Sp.JP', 'dr. Faisal, Sp.JP · Spesialis Jantung & Pembuluh Darah'),
+    ('dr. Bambang, Sp.JP, FIHA', 'dr. Bambang, Sp.JP, FIHA · Spesialis Jantung & Pembuluh Darah'),
+    ('dr. Indah, Sp.P', 'dr. Indah, Sp.P · Spesialis Paru & Respirasi'),
+    ('dr. Gunawan, Sp.P, FAPSR', 'dr. Gunawan, Sp.P, FAPSR · Spesialis Paru'),
+    ('dr. Budi Santoso, Sp.PD', 'dr. Budi Santoso, Sp.PD · Spesialis Penyakit Dalam'),
+    ('dr. Siti Rahma, Sp.PD-KGEH', 'dr. Siti Rahma, Sp.PD-KGEH · Spesialis Penyakit Dalam'),
+    ('dr. Hendra, Sp.B', 'dr. Hendra, Sp.B · Spesialis Bedah Umum'),
+    ('dr. Ahmad, Sp.B, FICS', 'dr. Ahmad, Sp.B, FICS · Spesialis Bedah'),
+    ('dr. Nurul, Sp.A', 'dr. Nurul, Sp.A · Spesialis Anak (Pediatri)'),
+    ('dr. Maya, Sp.A, M.Biomed', 'dr. Maya, Sp.A, M.Biomed · Spesialis Anak'),
+    ('dr. Rina, Sp.OG', 'dr. Rina, Sp.OG · Spesialis Kebidanan & Kandungan'),
+    ('dr. Dewi, Sp.OG(K)', 'dr. Dewi, Sp.OG(K) · Spesialis Kebidanan & Kandungan'),
+    ('dr. Farida, Sp.M', 'dr. Farida, Sp.M · Spesialis Mata'),
+    ('dr. Eko, Sp.S', 'dr. Eko, Sp.S · Spesialis Saraf (Neurologi)'),
+    ('dr. Haryanto, Sp.THT-KL', 'dr. Haryanto, Sp.THT-KL · Spesialis THT-KL'),
+    ('drg. Amanda, Sp.KG', 'drg. Amanda, Sp.KG · Dokter Gigi Spesialis'),
+    ('drg. Rizki', 'drg. Rizki · Dokter Gigi'),
+    ('dr. Kevin, Sp.OT', 'dr. Kevin, Sp.OT · Spesialis Orthopedi & Traumatologi'),
+    ('dr. Citra, Sp.DV', 'dr. Citra, Sp.DV · Spesialis Kulit & Kelamin'),
+    ('dr. Hadi, Sp.KJ', 'dr. Hadi, Sp.KJ · Spesialis Kedokteran Jiwa'),
+    ('dr. Lina, Sp.KFR', 'dr. Lina, Sp.KFR · Spesialis Rehabilitasi Medik'),
+    ('dr. Jaga IGD', 'dr. Jaga IGD · Dokter Jaga Gawat Darurat'),
+    ('dr. Pratama', 'dr. Pratama · Dokter Umum'),
+    ('dr. Intan', 'dr. Intan · Dokter Umum'),
 ]
 
 # Pemetaan DPJP → Poliklinik tujuan (untuk filter dropdown dinamis dasbor pendaftaran).
@@ -435,7 +435,7 @@ def ttv_alerts(*, sistole=None, diastole=None, nadi=None, spo2=None, skala_nyeri
     elif kategori == 'HIPOTENSI':
         alerts.append({'code': 'HIPOTENSI', 'label': f'Hipotensi (sistole {sistole} mmHg < {HIPOTENSI_SISTOLE})', 'nilai': sistole})
     if skala_nyeri is not None and skala_nyeri >= NYERI_ALERT_NRS:
-        alerts.append({'code': 'NYERI', 'label': f'Nyeri NRS {skala_nyeri} (>= {NYERI_ALERT_NRS}) — asesmen PQRST', 'nilai': skala_nyeri})
+        alerts.append({'code': 'NYERI', 'label': f'Nyeri NRS {skala_nyeri} (≥ {NYERI_ALERT_NRS}): asesmen PQRST', 'nilai': skala_nyeri})
     return alerts
 
 
@@ -449,6 +449,7 @@ class KunjunganPasien(models.Model):
         ('UMUM',    'Umum / Tunai'),
         ('BPJS',    'BPJS Kesehatan'),
         ('ASURANSI','Asuransi Swasta'),
+        ('PERUSAHAAN','Perusahaan / Kerja Sama'),
     ]
     STATUS_KUNJUNGAN = [
         ('DAFTAR',    'Terdaftar'),
@@ -464,10 +465,10 @@ class KunjunganPasien(models.Model):
         ('BATAL',     'Dibatalkan'),
     ]
     TRIAGE_CHOICES = [
-        ('MERAH',  'Merah — Prioritas I (Kritis)'),
-        ('KUNING', 'Kuning — Prioritas II (Urgent)'),
-        ('HIJAU',  'Hijau — Prioritas III (Non-Urgent)'),
-        ('HITAM',  'Hitam — Prioritas IV (Expectant)'),
+        ('MERAH',  'Merah: Prioritas I (Kritis)'),
+        ('KUNING', 'Kuning: Prioritas II (Urgent)'),
+        ('HIJAU',  'Hijau: Prioritas III (Non-Urgent)'),
+        ('HITAM',  'Hitam: Prioritas IV (Expectant)'),
     ]
 
     pasien          = models.ForeignKey(Pasien, on_delete=models.CASCADE, related_name='kunjungan')
@@ -1006,6 +1007,11 @@ class KunjunganPasien(models.Model):
         elif not self.unit_kerja_id:
             if self.bed and getattr(self.bed, 'ruangan', None) and getattr(self.bed.ruangan, 'unit_kerja', None):
                 self.unit_kerja = self.bed.ruangan.unit_kerja
+            elif self.jenis_kunjungan == 'RAJAL':
+                # Mode RME poli jantung ditentukan dari unit kerja; tanpa stempel
+                # ini kunjungan kiosk hanya mendapat aksi antrean lama.
+                from akreditasi.layanan_unit import unit_poli_jantung_untuk
+                self.unit_kerja = unit_poli_jantung_untuk(self.poliklinik)
             elif self.jenis_kunjungan:
                 from akreditasi.models import UnitKerja
                 from .unit_scope import DEFAULT_UNIT_BY_JENIS

@@ -1,7 +1,7 @@
 """F0.6 — flag rilis POLI-JANTUNG terbaca terpisah dari flag IGD.
 
 ADR-8 menetapkan ``POLI_JANTUNG_WORKFLOW_ENABLED`` sebagai flag tersendiri
-(default ``false``) supaya menyalakan modul poliklinik jantung tidak ikut
+(default ``true`` sejak spec v2.2; IGD tetap ``false``) supaya menyalakan modul poliklinik jantung tidak ikut
 menyalakan — atau mematikan — alur IGD. Modul ini menguji jalur parsing yang
 sebenarnya: modul ``config.settings`` diimpor ulang di subprocess dengan
 variabel lingkungan yang dikendalikan, lalu kedua nilai dibandingkan untuk
@@ -51,8 +51,20 @@ class PoliJantungFlagTest(SimpleTestCase):
             with self.subTest(poli=poli, igd=igd):
                 self.assertEqual(baca_flag(poli, igd), diharapkan)
 
+    def test_variabel_tidak_disetel_memakai_default_rilis(self):
+        """Spec v2.2: flag poli menyala tanpa env; flag IGD tetap mati."""
+        env = os.environ.copy()
+        env.pop('POLI_JANTUNG_WORKFLOW_ENABLED', None)
+        env.pop('IGD_WORKFLOW_ENABLED', None)
+        hasil = subprocess.run(
+            [sys.executable, '-c', _READ_FLAGS],
+            cwd=str(BASE_DIR), env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(hasil.returncode, 0, hasil.stderr)
+        self.assertEqual(hasil.stdout.strip(), 'True False')
+
     def test_nilai_kosong_berarti_mati(self):
-        """Tanpa nilai yang menyalakan, kedua flag mati — default rilis."""
+        """Nilai kosong eksplisit tidak menyalakan flag mana pun."""
         self.assertEqual(baca_flag('', ''), 'False False')
 
     def test_variasi_nilai_benar_dikenali(self):

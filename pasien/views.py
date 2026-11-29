@@ -43,7 +43,9 @@ from klinis.models import (
     AturanEpAsesmen, MasterIcd9, KasusTindakan, TarifPenunjang,
     Pemetaan3S, SlkiLuaran, SikiIntervensi, SdkiDiagnosis
 )
-from klinis.services.tarif import sync_billing, _kelompok_for, resolve_detail
+from klinis.services.tarif import (
+    SUMBER_ASESMEN_KLINIS, sync_billing, _kelompok_for, resolve_detail,
+)
 from klinis.services.saran import saran_untuk
 from klinis.services.ep_tindakan import primary_for
 from klinis.services.penunjang_catalogue import item_snapshot, orderable_items, resolve_items
@@ -1363,6 +1365,30 @@ def igd_status_update(request, pk):
 
 # ── DASBOR POLI RAWAT JALAN ───────────────────────────────────────────────────
 
+#: Kode unit -> kode pilihan poliklinik; kebalikan ``POLI_UNIT_CODE``.
+_UNIT_TO_POLIKLINIK = {unit: code for code, unit in POLI_UNIT_CODE.items()}
+_POLIKLINIK_LABEL = dict(POLIKLINIK_CHOICES)
+
+
+def _queue_unit_label(visit, index=None):
+    """Label poliklinik satu baris antrean, dari unit yang benar-benar melayani.
+
+    Kolom ``poliklinik`` dapat berisi kode lama (mis. ``POLI_ANAK`` pada episode
+    jantung), sehingga membaca kolom itu saja membuat tabel dan pill berbeda
+    pendapat. Unit kerja menang; kolom dipakai hanya bila tidak ada unit.
+    """
+    code = visit_unit_code(visit, index if index is not None else alias_index())
+    if code:
+        poli_code = _UNIT_TO_POLIKLINIK.get(code)
+        if poli_code:
+            return _POLIKLINIK_LABEL.get(poli_code, poli_code)
+        unit = getattr(visit, 'unit_kerja', None)
+        if unit is not None and unit.name:
+            return unit.name
+    raw = visit.poliklinik or ''
+    return _POLIKLINIK_LABEL.get(raw, raw) or 'Poli Umum'
+
+
 @login_required
 @require_patient_module('rajal')
 def rajal_dashboard(request):
@@ -1481,12 +1507,27 @@ def rajal_dashboard(request):
         kunjungan.has_allergy = bool(
             kunjungan.pasien.has_alergi or kunjungan.pasien_id in allergy_patient_ids
         )
+        kunjungan.unit_label = _queue_unit_label(kunjungan, index)
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
         kunjungan.poli_deep_link = poli_deep_links and kunjungan.pk in poli_visit_ids
+        kunjungan.legacy_actions = not kunjungan.poli_deep_link
         if kunjungan.poli_deep_link:
             # F8.2: satu tombol SOAP, dua target, satu aturan bernama.
             kunjungan.soap_step = poli_completeness(
                 poli_workflows.get(kunjungan.pk)).soap_step
+
+    # Label filter untuk judul kartu dan pesan kosong: pengguna membaca nama
+    # poli, bukan kode unit yang datang dari query string.
+    poli_filter_label = ''
+    if poli_filter:
+        if poli_active_code:
+            poli_filter_label = _POLIKLINIK_LABEL.get(poli_active_code, '')
+        if not poli_filter_label:
+            poli_filter_label = next(
+                (label for code, label in POLIKLINIK_CHOICES
+                 if poli_filter.upper() in (code, label.upper())),
+                poli_filter,
+            )
 
     available_beds = (
         Bed.objects.filter(status='TERSEDIA')
@@ -1525,6 +1566,7 @@ def rajal_dashboard(request):
         'poli_active_code':    poli_active_code,
         'penunjang_items':     _penunjang_order_choices(),
         'available_beds':      available_beds,
+        'poli_filter_label':   poli_filter_label,
         'active_bookings':     active_bookings,
         'critical_orders':     critical_orders,
         'kondisi_choices':     DischargeRecord.KONDISI_PULANG,
@@ -3241,7 +3283,7 @@ def asesmen_rekap(request):
         .annotate(
             tarif_asesmen=Sum(
                 Round(F('billing__kuantitas') * F('billing__harga_satuan'),2),
-                filter=Q(billing__sumber__in=['ASESMEN','PROFESI'],billing__is_void=False)
+                filter=Q(billing__sumber__in=[*SUMBER_ASESMEN_KLINIS,'PROFESI'],billing__is_void=False)
             )
         )
         .order_by('-tanggal_masuk')
@@ -3306,7 +3348,7 @@ def asesmen_detail(request, pk):
     if not can_read_kunjungan(k, profile):
         raise PermissionDenied("Anda tidak memiliki akses ke kunjungan unit lain.")
 
-    billing_asesmen = k.billing.filter(sumber__in=['ASESMEN','PROFESI'],is_void=False)
+    billing_asesmen = k.billing.filter(sumber__in=[*SUMBER_ASESMEN_KLINIS,'PROFESI'],is_void=False)
     total_tarif = billing_asesmen.aggregate(
         total=Sum(Round(F('kuantitas') * F('harga_satuan'),2))
     )['total'] or 0
@@ -3327,7 +3369,7 @@ def asesmen_hapus(request, pk):
     """
     Menghapus data asesmen awal IGD dengan sistem pengamanan prompt 'HAPUS'.
     Mengosongkan field klinis di KunjunganPasien, menghapus korelasi EP, lampiran berkas,
-    dan billing tindakan bersumber ASESMEN. Record KunjunganPasien tetap dipertahankan.
+    dan billing tindakan asesmen. Record KunjunganPasien tetap dipertahankan.
     """
     k = get_object_or_404(KunjunganPasien, pk=pk)
     profile = getattr(request.user, 'profile', None)
@@ -3343,7 +3385,7 @@ def asesmen_hapus(request, pk):
         # 1. Hapus artefak asesmen
         k.korelasi_ep.all().delete()
         k.lampiran_asesmen.all().delete()
-        BillingItem.objects.filter(kunjungan=k, sumber='ASESMEN').delete()
+        BillingItem.objects.filter(kunjungan=k, sumber__in=SUMBER_ASESMEN_KLINIS).delete()
 
         # 2. Reset field klinis
         for field, nilai in ASESMEN_DELETE_NILAI.items():

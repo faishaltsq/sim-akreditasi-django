@@ -1,0 +1,23 @@
+{% comment %}
+DPJP satu pasien: nama saat ini dan, untuk episode POLI-JANTUNG yang boleh
+ditetapkan pengguna ini (F0.11), pemilih akun dokter. Tanpa ``id`` karena
+dirender di tabel dan di kartu. Param: ``k``, ``dpjp_accounts``.
+{% endcomment %}
+<div class="pj-queue__dpjp">
+    <span class="pj-queue__dpjp-name" title="{{ k.dpjp }}"><span class="pj-queue__dpjp-label">DPJP: </span>{{ k.dpjp|default:"Belum ditetapkan" }}</span>
+    {% if k.dpjp_assignable %}
+    <form method="POST" action="{% url 'pasien:rajal_dpjp_simpan' k.pk %}" class="pj-queue__dpjp-form">
+        {% csrf_token %}
+        <select name="dpjp_user" class="form-select form-select-sm pj-queue__select" aria-label="DPJP untuk {{ k.pasien.nama_lengkap }}">
+            <option value="">Tanpa DPJP</option>
+            {% for akun in dpjp_accounts %}
+            <option value="{{ akun.pk }}" {% if akun.pk == k.dpjp_doctor_id %}selected{% endif %}>{{ akun.profile.full_name|default:akun.username }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Tetapkan</button>
+    </form>
+    {% if not dpjp_accounts %}
+    <small class="text-danger d-block">Belum ada akun dokter terdaftar.</small>
+    {% endif %}
+    {% endif %}
+</div>

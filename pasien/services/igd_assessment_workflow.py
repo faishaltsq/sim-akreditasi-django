@@ -12,7 +12,8 @@ from pasien.forms_igd_workflow import STEPS, VITAL_FIELDS, form_for_step
 from pasien.models import IgdAssessmentWorkflow, IgdVitalObservation, KunjunganPasien
 from pasien.unit_scope import can_read_kunjungan, get_unit_scope
 from pasien.workflow_schemas import (
-    RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_STEPS, STEP_SCHEMAS, validate_disposisi_rajal,
+    RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_STEPS, STEP_SCHEMAS, validate_alergi_rajal,
+    validate_disposisi_rajal,
 )
 from .poli_rbac import authorize_step, can_write, episode_dpjp
 
@@ -297,11 +298,18 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     cleaned, errors = spec.validate(payload)
     if errors:
         raise WorkflowValidation(errors)
+    previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
+    new_step = spec.merge(previous_step, payload, cleaned)
+    if step == 3:
+        # Wajib bersyarat S3-L2-06 diperiksa terhadap draft baru: nama zat dan
+        # reaksi boleh dikirim setelah dropdown-nya, tanpa ditolak di tengah.
+        allergy_errors = validate_alergi_rajal(new_step)
+        if allergy_errors:
+            raise WorkflowValidation(allergy_errors)
     if step == 10:
         # Percabangan S10-L1-05 divalidasi memakai nilai gabungan: isian cabang
         # boleh dikirim bertahap, jadi syaratnya diperiksa terhadap draft baru.
-        merged_step10 = {**(((workflow.draft_payload if workflow else {}) or {}).get('10') or {}), **cleaned}
-        branch_errors = validate_disposisi_rajal(merged_step10)
+        branch_errors = validate_disposisi_rajal(new_step)
         if branch_errors:
             raise WorkflowValidation(branch_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.
@@ -321,7 +329,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             service_line=RAJAL_JANTUNG_SERVICE_LINE, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
         )
     draft = dict(workflow.draft_payload or {})
-    draft[str(step)] = {**draft.get(str(step), {}), **cleaned}
+    draft[str(step)] = new_step
     workflow.draft_payload = draft
     workflow.version += 1
     workflow.last_step = step
@@ -333,6 +341,13 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         # nilai kosong dari ``cleaned``, sehingga memakai ``cleaned`` saja membuat
         # red flag tidak pernah bisa dicabut.
         _sync_red_flag(visit, cleaned.get('red_flag_kardio') or '')
+    if step == 3:
+        # S3-L2-06: alergi yang tercatat ikut ke master pasien supaya badge
+        # merah di header dan antrean membaca sumber yang sama. Hanya saat
+        # isian alergi berubah pada penyimpanan ini.
+        from .poli_allergy import allergy_changed, record_step3_allergy
+        if allergy_changed(previous_step, draft['3']):
+            record_step3_allergy(visit, draft['3'], user)
     if step == 8 and cleaned.get('jadwal_kontrol'):
         # F5.6: menyimpan jarak kontrol menerbitkan e-SKDP dengan skema nomor
         # yang sudah dipakai dasbor rawat jalan (lihat pasien/services/skdp.py).

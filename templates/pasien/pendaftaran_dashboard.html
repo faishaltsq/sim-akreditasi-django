@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
 {% load l10n %}
-{% block title %}Dasbor Pendaftaran & Admisi — ARIMA{% endblock %}
+{% block title %}Dasbor Pendaftaran & Admisi · ARIMA{% endblock %}
 {% block page_title %}Dasbor Pendaftaran & Admisi{% endblock %}
-{% block page_subtitle %}Front Office & Pelayanan Terpadu — RS MonsisKami{% endblock %}
+{% block page_subtitle %}Front Office & Pelayanan Terpadu · RS MonsisKami{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -156,12 +156,12 @@
 
             <!-- TAB 1: PENDAFTARAN PASIEN BARU & LAMA (2-BOX LAYOUT) -->
             <div class="tab-pane fade{% if request.GET.tab != 'shift' %} show active{% endif %} p-3 p-md-4" id="pane-pasien-baru" role="tabpanel">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h5 class="fw-bold mb-1 text-dark"><i class="bi bi-layout-split me-2 text-primary"></i>Loket Pendaftaran &amp; Admisi Pasien</h5>
                         <p class="text-muted small mb-0">Pilih <strong>Kotak 1</strong> untuk pasien lama yang pernah berobat, atau isi <strong>Kotak 2</strong> untuk pasien baru.</p>
                     </div>
-                    <div class="d-none d-md-flex gap-2">
+                    <div class="d-none d-md-flex flex-wrap gap-2">
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2"><i class="bi bi-clock-history me-1"></i>Pasien Lama: Cari RM/Nama</span>
                         <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2"><i class="bi bi-person-plus me-1"></i>Pasien Baru: Lengkapi Identitas</span>
                     </div>
@@ -227,6 +227,7 @@
                                                 <option value="UMUM">Umum / Tunai</option>
                                                 <option value="BPJS">BPJS Kesehatan</option>
                                                 <option value="ASURANSI">Asuransi Lainnya</option>
+                                                <option value="PERUSAHAAN">Perusahaan / Kerja Sama</option>
                                             </select>
                                         </div>
                                         <div class="col-12" id="lamaBpjsInputWrap" style="display:none;">
@@ -273,7 +274,7 @@
                                                 <div class="col-12">
                                                     <label class="form-label small mb-1">Dokter Spesialis (DPJP):</label>
                                                     <select name="dpjp" id="dpjpSelectLama" class="form-select form-select-sm">
-                                                        <option value="">— Pilih Dokter DPJP —</option>
+                                                        <option value="">Pilih Dokter DPJP</option>
                                                         {% for val, label, polis in dpjp_choices_poli %}
                                                         <option value="{{ val }}" data-poli="{{ polis }}">{{ label }}</option>
                                                         {% endfor %}
@@ -326,12 +327,12 @@
                     <!-- ========================================================================= -->
                     <div class="col-lg-7">
                         <div class="card h-100 border-success shadow-sm d-flex flex-column" style="border-width: 2px; border-radius: .85rem; position: relative;">
-                            <div class="card-header bg-success text-white py-2.5 px-3 d-flex justify-content-between align-items-center" style="border-radius: .75rem .75rem 0 0;">
-                                <div class="d-flex align-items-center gap-2">
+                            <div class="card-header bg-success text-white py-2.5 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-radius: .75rem .75rem 0 0;">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
                                     <div class="fw-bold fs-6"><i class="bi bi-person-plus-fill me-1"></i>KOTAK 2: PASIEN BARU</div>
                                     <span class="badge bg-white text-success fw-bold" style="font-size: .72rem;">Pendaftaran Pertama Kali</span>
                                 </div>
-                                <span class="badge bg-success-subtle text-white border border-light" style="font-size: .7rem;" title="Kepatuhan STARKES SKP 1 (Identifikasi Pasien) & MRMIK (Rekam Medis)"><i class="bi bi-shield-check me-1"></i>SKP 1 &amp; MRMIK Ready</span>
+                                <span class="badge bg-white text-success border border-light" style="font-size: .7rem;" title="Kepatuhan STARKES SKP 1 (Identifikasi Pasien) & MRMIK (Rekam Medis)"><i class="bi bi-shield-check me-1"></i>SKP 1 &amp; MRMIK Ready</span>
                             </div>
                             <div class="card-body p-3 p-md-4 flex-grow-1">
                                 <form method="POST" action="{% url 'pasien:kunjungan_baru' %}" id="formPasienBaru" enctype="multipart/form-data">
@@ -517,6 +518,7 @@
                                                     <option value="UMUM">Umum / Tunai</option>
                                                     <option value="BPJS">BPJS Kesehatan</option>
                                                     <option value="ASURANSI">Asuransi Lainnya</option>
+                                                    <option value="PERUSAHAAN">Perusahaan / Kerja Sama</option>
                                                 </select>
                                             </div>
                                             <div class="col-md-8" id="bpjsBaruWrap" style="display:none;">
@@ -607,7 +609,7 @@
                                                 <div class="col-md-6">
                                                     <label class="form-label small mb-1">Dokter DPJP Spesialis:</label>
                                                     <select name="dpjp" id="dpjpSelectBaru" class="form-select form-select-sm">
-                                                        <option value="">— Pilih Dokter DPJP —</option>
+                                                        <option value="">Pilih Dokter DPJP</option>
                                                         {% for val, label, polis in dpjp_choices_poli %}
                                                         <option value="{{ val }}" data-poli="{{ polis }}">{{ label }}</option>
                                                         {% endfor %}
@@ -725,10 +727,10 @@
                         <div class="col-md-4">
                             <label class="form-label fw-bold small text-danger">Triage Awal <span class="text-danger">*</span></label>
                             <select name="triage" class="form-select border-danger text-danger fw-bold" required>
-                                <option value="MERAH" selected>🔴 Merah — P1 (Resusitasi / Kritis)</option>
-                                <option value="KUNING">🟡 Kuning — P2 (Urgent)</option>
-                                <option value="HIJAU">🟢 Hijau — P3 (Non-Urgent)</option>
-                                <option value="HITAM">⚫ Hitam — P4 (Fatal / DoA)</option>
+                                <option value="MERAH" selected>Merah: P1 (Resusitasi / Kritis)</option>
+                                <option value="KUNING">Kuning: P2 (Urgent)</option>
+                                <option value="HIJAU">Hijau: P3 (Non-Urgent)</option>
+                                <option value="HITAM">Hitam: P4 (Fatal / DoA)</option>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -745,7 +747,10 @@
                                 <option value="UMUM">UMUM / Mandiri</option>
                                 <option value="BPJS">BPJS Kesehatan</option>
                                 <option value="ASURANSI">Asuransi Swasta</option>
-                                <option value="JASARAHARJA">Jasa Raharja (KLL)</option>
+                                {% comment %}
+                                Jasa Raharja bukan kode TIPE_PENJAMIN: pendaftaran
+                                menolaknya. Opsi dihapus, bukan dikirim lalu gagal.
+                                {% endcomment %}
                             </select>
                         </div>
                         <div class="col-12">
@@ -1295,7 +1300,7 @@
                                     <form method="POST" action="{% url 'pasien:pendaftaran_ttv_simpan' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header">
-                                            <h6 class="modal-title fw-bold">RME Awal (TTV) — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold">RME Awal (TTV): {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -1349,7 +1354,7 @@
                                     <form method="POST" action="{% url 'pasien:pendaftaran_route' k.pk %}">
                                         {% csrf_token %}
                                         <div class="modal-header">
-                                            <h6 class="modal-title fw-bold">Routing Ulang — {{ k.pasien.nama_lengkap }}</h6>
+                                            <h6 class="modal-title fw-bold">Routing Ulang: {{ k.pasien.nama_lengkap }}</h6>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
@@ -1388,7 +1393,7 @@
                                             <div class="mb-3">
                                                 <label class="form-label small fw-semibold">DPJP / Dokter Jaga (akun)</label>
                                                 <select name="dpjp_user" class="form-select form-select-sm">
-                                                    <option value="">— Tanpa DPJP —</option>
+                                                    <option value="">Tanpa DPJP</option>
                                                     {% for akun_id, akun_nama in dpjp_accounts %}
                                                     <option value="{{ akun_id }}">{{ akun_nama }}</option>
                                                     {% endfor %}
@@ -1651,7 +1656,7 @@
                                     }
                                 }
                             } else {
-                                nikResult.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill"></i> NIK tidak ditemukan — daftarkan sebagai pasien baru.</span>';
+                                nikResult.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill"></i> NIK tidak ditemukan; daftarkan sebagai pasien baru.</span>';
                             }
                         })
                         .catch(() => { nikResult.innerHTML = '<span class="text-danger">Gagal koneksi API.</span>'; });

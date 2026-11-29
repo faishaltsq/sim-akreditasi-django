@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from accounts.models import UserProfile
 from akreditasi.models import UnitKerja, StandardItem
+from klinis.services.tarif import SUMBER_TINDAKAN
 from pasien.models import BillingItem, KunjunganPasien, Pasien, TindakanAsesmen
 
 
@@ -166,7 +167,7 @@ class AsesmenAwalWireframeIntegrationTest(TestCase):
         self.assertIn(t2.standard_item.sub_standard, ('SKP 2', 'PAP 2.1', 'PAP 2'))
 
         # 3. Verifikasi Sinkronisasi Billing Kasir
-        billing_items = BillingItem.objects.filter(kunjungan=self.kunjungan, sumber='ASESMEN')
+        billing_items = BillingItem.objects.filter(kunjungan=self.kunjungan, sumber=SUMBER_TINDAKAN)
         self.assertEqual(billing_items.count(), 3)
         total_billing = sum(item.subtotal for item in billing_items)
         self.assertEqual(total_billing, Decimal('150000'))  # 75.000 + 50.000 + 25.000

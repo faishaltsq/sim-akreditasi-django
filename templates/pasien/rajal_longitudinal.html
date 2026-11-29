@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 
-{% block title %}Pratinjau Longitudinal — {{ pasien.nama_lengkap }} — ARIMA{% endblock %}
+{% block title %}Pratinjau Longitudinal {{ pasien.nama_lengkap }}: ARIMA{% endblock %}
 {% block page_title %}Pratinjau Longitudinal RME{% endblock %}
-{% block page_subtitle %}Riwayat kunjungan, tren TTV/LVEF, alergi, dan obat aktif — {{ pasien.nama_lengkap }}{% endblock %}
+{% block page_subtitle %}Riwayat kunjungan, tren TTV/LVEF, alergi, dan obat aktif · {{ pasien.nama_lengkap }}{% endblock %}
 
 {% block extra_css %}
 <style>
-    .long-card { border: 1px solid var(--border); border-radius: .75rem; background: #fff; }
+    .long-card { border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
     .long-card h2 { font-size: .95rem; font-weight: 700; }
     .long-table { font-size: .82rem; margin-bottom: 0; }
     .long-table th { font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
-    .long-bar { height: .55rem; border-radius: 1rem; background: var(--surface-hover, #eef0f4); overflow: hidden; min-width: 4rem; }
-    .long-bar > span { display: block; height: 100%; background: var(--primary-deep, #232C66); }
+    .long-bar { height: .55rem; border-radius: 1rem; background: var(--surface-hover); overflow: hidden; min-width: 4rem; }
+    .long-bar > span { display: block; height: 100%; background: var(--accent-deep); }
     .long-empty { font-size: .82rem; color: var(--text-secondary); }
 </style>
 {% endblock %}
@@ -60,7 +60,7 @@
         <ul class="mb-0 mt-2 small">
             {% for alergi in panel.allergies %}
             <li>
-                <strong>{{ alergi.label }}</strong> — {{ alergi.reaction }}
+                <strong>{{ alergi.label }}</strong> · {{ alergi.reaction }}
                 <span class="text-muted">({{ alergi.source }})</span>
             </li>
             {% endfor %}
