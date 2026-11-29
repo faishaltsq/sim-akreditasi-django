@@ -11,7 +11,7 @@ yang dibaca view, dan POST dengan field template menghasilkan satu baris CPPT
 berisi kiriman operator.
 """
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -44,6 +44,16 @@ class RajalSoapSimpanTest(TestCase):
             jenis_kunjungan='RAJAL', poliklinik='POLI_JANTUNG',
             tanggal_masuk=timezone.now(), status='DAFTAR')
 
+    def test_antrean_jantung_mode_rme_tidak_menampilkan_form_soap_lama(self):
+        """Kunjungan jantung mendapat stempel unit, jadi barisnya memakai mode RME."""
+        res = self.client.get(reverse('pasien:rajal_dashboard'))
+        self.assertEqual(res.status_code, 200)
+        baris = {k.pk: k for k in res.context['pasien_rajal_list']}
+        self.assertTrue(baris[self.kunjungan.pk].poli_deep_link)
+        self.assertNotIn('name="subjektif"', res.content.decode())
+
+    # Form SOAP lama hanya tampil bila alur poli jantung dimatikan.
+    @override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=False)
     def test_template_mengirim_nama_field_yang_dibaca_view(self):
         """Form SOAP di dasbor memakai nama field yang sama dengan view."""
         res = self.client.get(reverse('pasien:rajal_dashboard'))

@@ -136,12 +136,21 @@ class RajalUnitStampTest(RoutingFixture):
     def test_unknown_poli_key_keeps_previous_behaviour(self):
         """Nilai bebas yang tidak ada di peta tetap tersimpan apa adanya."""
         visit = self.make_visit('KJ-ROUTE-05')
+        response = self.route(visit, 'Klinik Mitra Luar')
+        self.assertEqual(response.status_code, 302)
+
+        visit.refresh_from_db()
+        self.assertEqual(visit.poliklinik, 'Klinik Mitra Luar')
+        self.assertIsNone(visit.unit_kerja_id)
+
+    def test_exact_cardiac_label_stamps_unit_for_rme_mode(self):
+        """Label jantung persis bukan nilai asing: episode harus mendapat unitnya."""
+        visit = self.make_visit('KJ-ROUTE-06')
         response = self.route(visit, 'Poli Jantung & Pembuluh Darah')
         self.assertEqual(response.status_code, 302)
 
         visit.refresh_from_db()
-        self.assertEqual(visit.poliklinik, 'Poli Jantung & Pembuluh Darah')
-        self.assertIsNone(visit.unit_kerja_id)
+        self.assertEqual(visit.unit_kerja_id, self.jantung.pk)
 
 class EligibleDoctorSelectorTest(RoutingFixture):
     """Pemilih DPJP hanya berisi akun dokter yang benar-benar ada."""

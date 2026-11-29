@@ -1007,6 +1007,11 @@ class KunjunganPasien(models.Model):
         elif not self.unit_kerja_id:
             if self.bed and getattr(self.bed, 'ruangan', None) and getattr(self.bed.ruangan, 'unit_kerja', None):
                 self.unit_kerja = self.bed.ruangan.unit_kerja
+            elif self.jenis_kunjungan == 'RAJAL':
+                # Mode RME poli jantung ditentukan dari unit kerja; tanpa stempel
+                # ini kunjungan kiosk hanya mendapat aksi antrean lama.
+                from akreditasi.layanan_unit import unit_poli_jantung_untuk
+                self.unit_kerja = unit_poli_jantung_untuk(self.poliklinik)
             elif self.jenis_kunjungan:
                 from akreditasi.models import UnitKerja
                 from .unit_scope import DEFAULT_UNIT_BY_JENIS

@@ -178,6 +178,21 @@ def visit_unit_code(kunjungan, index):
     return resolve_code(kunjungan.poliklinik, ruangan_nama, index)
 
 
+def unit_poli_jantung_untuk(poliklinik):
+    """UnitKerja POLI-JANTUNG aktif bila ``poliklinik`` persis menunjuk poli jantung.
+
+    Sengaja tanpa pencocokan awalan seperti ``resolve_code``: hasilnya disimpan
+    permanen, jadi teks ambigu ('Poli') tidak boleh ditebak.
+    """
+    from .models import UnitKerja
+
+    kunci = normalize_label(poliklinik)
+    # Pemeriksaan kata dulu supaya poli lain tidak memicu query alias_index().
+    if 'jantung' not in kunci or alias_index().get(kunci) != 'POLI-JANTUNG':
+        return None
+    return UnitKerja.objects.filter(code='POLI-JANTUNG', is_active=True).first()
+
+
 def unit_codes(unit):
     """Kode unit ini + seluruh turunannya. Tidak pernah ke atas.
 
