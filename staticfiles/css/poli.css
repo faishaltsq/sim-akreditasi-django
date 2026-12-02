@@ -201,6 +201,9 @@ fieldset.pj-layer2 > legend {
 .pj-layer2-read dl { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .2rem .6rem; margin: .3rem 0; font-size: .82rem; }
 .pj-layer2-read dt { font-weight: 600; color: var(--ink-700); }
 .pj-layer2-read dd { margin: 0; overflow-wrap: anywhere; }
+.pj-registrasi { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .35rem .75rem; margin: 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.pj-registrasi dt { font-weight: 600; color: var(--ink-700); }
+.pj-registrasi dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Mode tampilan: dua tombol, aksen hanya pada yang aktif. */
 .pj-toggle { display: inline-flex; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
@@ -665,3 +668,204 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   color: var(--ink-700);
 }
 .pj-pill.is-active .pj-pill__count { background: rgba(255, 255, 255, .2); color: var(--surface); }
+
+
+
+/* Task 11: layar order penunjang jantung Lapis 1 dan Lapis 2. */
+.pj-penunjang { display: grid; gap: 12px; margin-top: 16px; }
+.pj-penunjang__title { font-size: 1rem; margin: 0; }
+.pj-penunjang__subtitle { font-size: .95rem; margin: 8px 0 0; }
+.pj-penunjang__legend { font-size: .875rem; font-weight: 600; padding: 0 4px; }
+.pj-penunjang__kartu-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pj-kartu { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.pj-kartu__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pj-kartu__title { font-size: .95rem; margin: 0; }
+.pj-kartu__status { font-size: .8rem; font-weight: 600; }
+.pj-kartu__interpretasi { font-size: .875rem; margin: 0; }
+.pj-kartu__lvef { font-size: .875rem; margin: 0; }
+.pj-penunjang__katalog { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 6px; }
+.pj-penunjang__table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.pj-penunjang__table th,
+.pj-penunjang__table td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }
+.pj-cart { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pj-cart__row { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: grid; gap: 8px; }
+.pj-cart__nama { margin: 0; font-weight: 600; }
+.pj-penunjang select,
+.pj-penunjang input,
+.pj-penunjang textarea,
+.pj-penunjang button { min-height: 44px; }
+@media (min-width: 720px) {
+  .pj-cart__row { grid-template-columns: 2fr 1fr 1fr; align-items: start; }
+}
+
+
+
+/* ── Badge nilai kritis (Task 13) ───────────────────────────────────────── */
+.pj-kritis {
+  margin-bottom: .75rem;
+}
+
+.pj-kritis__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+  font-weight: 600;
+  cursor: pointer;
+  animation: pj-kedip 1s ease-in-out infinite;
+}
+
+.pj-kritis__badge:hover,
+.pj-kritis__badge:focus-visible {
+  background: var(--danger);
+  filter: brightness(1.05);
+}
+
+@keyframes pj-kedip {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .55; }
+}
+
+.pj-kritis__list {
+  list-style: none;
+  margin: .5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.pj-kritis__list[hidden] {
+  display: none;
+}
+
+.pj-kritis__item {
+  background: var(--danger-bg, transparent);
+  border: 1px solid var(--danger);
+  border-radius: .5rem;
+  padding: .5rem .75rem;
+}
+
+.pj-kritis__line {
+  margin: 0;
+  font-size: .875rem;
+}
+
+.pj-kritis__catatan {
+  margin: .25rem 0 0;
+  font-weight: 600;
+}
+
+.pj-kritis__aksi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+.pj-kritis__tautan {
+  font-size: .875rem;
+}
+
+.pj-kritis__akui {
+  min-height: 44px;
+  padding: 0 .875rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pj-kritis__akui[disabled] {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-kritis__badge { animation: none; }
+}
+
+/* Task 15: header CPPT, penanda hasil kritis, dan batas verifikasi 24 jam. */
+.pj-cppt-header { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .5rem 1rem; margin: 0 0 .75rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.pj-cppt-header dt { font-size: .75rem; font-weight: 600; color: var(--ink-700); }
+.pj-cppt-header dd { margin: 0; overflow-wrap: anywhere; }
+.pj-cppt-penanda { list-style: none; margin: .4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+.pj-cppt-penanda li { padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 8px; font-size: .8rem; }
+.pj-cppt-penanda li.pj-cppt-kritis { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-ink); }
+.pj-cppt-lewat { background: var(--danger-bg) !important; color: var(--danger-ink) !important; }
+
+/* Task 16: judul CPPT dengan alat di sebelah kanan, panel fokus per profesi. */
+.pj-cppt-judul { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.pj-cppt-judul__alat { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pj-cppt-judul__alat .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.pj-cppt-fokus { margin: .5rem 0 1rem; overflow-x: auto; }
+.pj-cppt-fokus[hidden] { display: none; }
+.pj-cppt-fokus caption { text-align: left; font-weight: 600; padding-bottom: .35rem; }
+
+/* Task 17: editor rencana tindakan Lapis 2. */
+.pj-lapis2 { display: grid; gap: .75rem; }
+.pj-lapis2__baris { display: grid; gap: .6rem; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pj-lapis2__baris select, .pj-lapis2__baris input[type="text"], .pj-lapis2__baris textarea { min-height: 44px; width: 100%; }
+.pj-lapis2__kolom { display: grid; gap: .3rem; }
+.pj-lapis2__pilihan { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
+.pj-lapis2__pilihan label { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; }
+.pj-lapis2__aksi { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pj-lapis2__aksi button { min-height: 44px; }
+.pj-lapis2__ringkas { margin: 0; padding-left: 1.1rem; }
+@media (min-width: 720px) { .pj-lapis2__baris { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pj-lapis2__kolom--lebar { grid-column: 1 / -1; } }
+
+/* Task 18: ringkasan regulasi saat disorot atau difokus, aksi lampiran. */
+.poli-doc { position: relative; }
+.poli-doc__ringkas { display: none; position: absolute; z-index: 10; left: 0; top: 100%; max-width: 20rem; padding: .5rem .65rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); font-size: .8rem; }
+.poli-doc:hover .poli-doc__ringkas,
+.poli-doc:focus-within .poli-doc__ringkas { display: block; }
+.poli-doc__aksi { display: flex; flex-wrap: wrap; gap: .75rem; }
+.poli-doc__aksi a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* Task 19: QR pengesahan CPPT. */
+.pj-qr-grup { display: flex; flex-wrap: wrap; gap: .75rem; margin: .5rem 0; }
+.pj-qr { margin: 0; text-align: center; font-size: .75rem; }
+.pj-qr svg { display: block; width: 132px; height: 132px; border: 1px solid var(--line); border-radius: 4px; }
+.pj-qr a { display: inline-block; min-width: 44px; min-height: 44px; }
+
+/* Task 20: banyak perangkat. Sasaran sentuh minimal 48 x 48 px, satu kolom di layar tegak. */
+[data-poli-cppt-form] button,
+[data-poli-cppt-form] select,
+[data-poli-cppt-form] input[type="text"],
+[data-poli-cppt-form] textarea,
+[data-poli-support] button,
+[data-poli-support] select,
+[data-poli-support] input[type="file"],
+.pj-input-alat button { min-height: 48px; min-width: 48px; }
+[data-poli-cppt-form] input[type="checkbox"] { width: 24px; height: 24px; }
+.pj-input-alat { display: flex; flex-wrap: wrap; gap: .5rem; margin: .35rem 0 .75rem; }
+.pj-frasa { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
+.pj-frasa button { padding: 0 .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pj-tinta { display: block; width: 100%; max-width: 640px; height: 180px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); touch-action: none; }
+.pj-tinta[hidden] { display: none; }
+.pj-input-catatan { font-size: .8rem; color: var(--ink-700); margin: .25rem 0; }
+@media (max-width: 719px) {
+  [data-poli-cppt-form] .poli-field, [data-poli-cppt-form] fieldset { display: block; width: 100%; }
+  .pj-cppt-judul__alat { width: 100%; }
+}
+
+/* Task 22: dua kanvas tanda tangan bukti edukasi. */
+.pj-ttd-edukasi { margin: .75rem 0; }
+.pj-ttd-edukasi__pad { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+.pj-ttd-edukasi figure { margin: 0; }
+.pj-ttd-edukasi canvas { display: block; width: 100%; max-width: 420px; height: auto; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); touch-action: none; }
+.pj-ttd-edukasi button { min-height: 48px; }
+
+/* Task 25: bantuan AI opsional (saran untuk ditinjau). */
+.pj-ai { margin: .5rem 0; }
+.pj-ai button { min-height: 48px; }
+.pj-ai__hasil { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.pj-ai__hasil li { border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .75rem; background: var(--surface); }
+.pj-ai__hasil li button { margin-top: .35rem; }
