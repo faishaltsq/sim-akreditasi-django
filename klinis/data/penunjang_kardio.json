@@ -1,0 +1,161 @@
+{
+  "source_version": "SPEC-2026-12-01-POLI-JANTUNG",
+  "source_note": "Katalog penunjang kardiovaskular Lapis 2, spec poli jantung 1 Desember 2026.",
+  "tingkat": [
+    {
+      "kode": "kardio-lab",
+      "nama": "Laboratorium",
+      "urutan": 1,
+      "children": [
+        {
+          "kode": "kardio-lab-lis",
+          "nama": "Routing ke LIS",
+          "unit": "LAB",
+          "urutan": 1,
+          "children": [
+            {
+              "kode": "kardio-lab-biomarker",
+              "nama": "Biomarker Jantung",
+              "urutan": 1,
+              "items": [
+                {"kode": "kardio-hs-troponin", "nama": "hs-Troponin I / Troponin T", "jenis_order": "LAB", "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-ck-mb", "nama": "CK-MB", "jenis_order": "LAB", "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-natriuretic", "nama": "NT-proBNP / BNP", "jenis_order": "LAB", "preparation_schema": {"required": ["specimen"]}}
+              ]
+            },
+            {
+              "kode": "kardio-lab-hematologi",
+              "nama": "Hematologi & Koagulasi",
+              "urutan": 2,
+              "items": [
+                {"kode": "kardio-darah-lengkap", "nama": "Darah Lengkap (CBC)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-pt-inr", "nama": "PT & INR (pemantauan Warfarin)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-aptt-d-dimer", "nama": "APTT & D-Dimer", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}}
+              ]
+            },
+            {
+              "kode": "kardio-lab-lipid",
+              "nama": "Profil Lipid",
+              "urutan": 3,
+              "items": [
+                {"kode": "kardio-profil-lipid", "nama": "Kolesterol Total, LDL, HDL, Trigliserida", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-apob-lpa", "nama": "ApoB & Lipoprotein(a)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}}
+              ]
+            },
+            {
+              "kode": "kardio-lab-metabolik",
+              "nama": "Metabolik, Ginjal & Elektrolit",
+              "urutan": 4,
+              "items": [
+                {"kode": "kardio-gdp-gd2pp-hba1c-asam-urat", "nama": "GDP, GD 2 Jam PP, HbA1c, Asam Urat", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-ureum-kreatinin-egfr", "nama": "Ureum, Kreatinin (eGFR)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-elektrolit-lengkap", "nama": "Elektrolit Lengkap (Na, K, Cl, Mg, Ca)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}}
+              ]
+            },
+            {
+              "kode": "kardio-lab-hati-tiroid",
+              "nama": "Fungsi Hati, Tiroid & Inflamasi",
+              "urutan": 5,
+              "items": [
+                {"kode": "kardio-sgot-sgpt", "nama": "SGOT (AST) & SGPT (ALT)", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-tsh-ft4", "nama": "TSH & Free T4", "jenis_order": "LAB", "is_panel": true, "preparation_schema": {"required": ["specimen"]}},
+                {"kode": "kardio-hs-crp", "nama": "hs-CRP", "jenis_order": "LAB", "preparation_schema": {"required": ["specimen"]}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kode": "kardio-rad",
+      "nama": "Radiologi & Pencitraan",
+      "urutan": 2,
+      "children": [
+        {
+          "kode": "kardio-rad-ris",
+          "nama": "RIS / PACS",
+          "unit": "RAD",
+          "urutan": 1,
+          "children": [
+            {
+              "kode": "kardio-rad-konvensional",
+              "nama": "Radiologi Konvensional & CT/MRI Jantung",
+              "urutan": 1,
+              "items": [
+                {"kode": "kardio-rontgen-thorax", "nama": "Rontgen Thorax (AP/PA)", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}},
+                {"kode": "kardio-ct-calcium-score", "nama": "CT Calcium Score Koroner", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}},
+                {"kode": "kardio-ct-coronary-angiography", "nama": "CT Coronary Angiography", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}},
+                {"kode": "kardio-cmr", "nama": "Cardiac MRI (CMR)", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}}
+              ]
+            },
+            {
+              "kode": "kardio-rad-usg-vaskular",
+              "nama": "USG Vaskular",
+              "urutan": 2,
+              "items": [
+                {"kode": "kardio-usg-doppler-karotis", "nama": "USG Doppler Karotis", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}},
+                {"kode": "kardio-usg-doppler-ekstremitas", "nama": "USG Doppler Ekstremitas (Arteri/Vena)", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}},
+                {"kode": "kardio-usg-doppler-ginjal", "nama": "USG Doppler Ginjal", "jenis_order": "RADIOLOGI", "preparation_schema": {"required": []}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kode": "kardio-penunjang",
+      "nama": "Penunjang Kardiologi",
+      "urutan": 3,
+      "children": [
+        {
+          "kode": "kardio-penunjang-diagnostik",
+          "nama": "Unit Diagnostik",
+          "unit": "KARDIO",
+          "urutan": 1,
+          "children": [
+            {
+              "kode": "kardio-penunjang-ef",
+              "nama": "Elektrofisiologi & Uji Latih Non-Invasif",
+              "urutan": 1,
+              "items": [
+                {"kode": "kardio-ekg-12-lead", "nama": "EKG 12-Lead", "jenis_order": "EKG", "preparation_schema": {"required": []}},
+                {"kode": "kardio-holter", "nama": "Holter Monitoring (24–72 Jam)", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-abpm", "nama": "ABPM 24 Jam", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-tte", "nama": "Ekokardiografi Transtorakal (TTE)", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-tee", "nama": "Ekokardiografi Transesofageal (TEE)", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-treadmill", "nama": "Treadmill Test", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-stress-echo", "nama": "Stress Echo", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-abi", "nama": "ABI (Ankle Brachial Index)", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kode": "kardio-invasif",
+      "nama": "Tindakan Invasif",
+      "urutan": 4,
+      "children": [
+        {
+          "kode": "kardio-invasif-cathlab",
+          "nama": "Rujukan Cath Lab",
+          "unit": "KARDIO",
+          "urutan": 1,
+          "children": [
+            {
+              "kode": "kardio-invasif-kateterisasi",
+              "nama": "Kateterisasi & Elektrofisiologi Invasif",
+              "urutan": 1,
+              "items": [
+                {"kode": "kardio-angiografi-koroner", "nama": "Angiografi Koroner (Kateterisasi Jantung) / PCI", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-eps", "nama": "Studi Elektrofisiologi (EPS)", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}},
+                {"kode": "kardio-pacu-jantung", "nama": "Pemasangan Pacu Jantung", "jenis_order": "LAINNYA", "preparation_schema": {"required": []}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

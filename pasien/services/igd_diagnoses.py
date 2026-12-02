@@ -16,13 +16,25 @@ def invalid(message):
     raise WorkflowValidation({'changes': [message]})
 
 
-def set_diagnoses(visit, workflow, user, data):
+def _ranah_diizinkan(visit, workflow, user):
+    """Ranah diagnosis yang boleh ditulis akun ini pada episode berjalan."""
+    if getattr(workflow, 'service_line', None) == 'RAJAL_JANTUNG':
+        from .poli_rbac import ranah_diagnosis_boleh
+        allowed = {item['value'] for item in ranah_diagnosis_boleh(user, visit, workflow)}
+        if not allowed:
+            raise PermissionDenied('Akun ini tidak berwenang menulis diagnosis episode ini.')
+        return allowed
     if user.profile.profesi not in {'DOKTER_UMUM', 'DOKTER_SPESIALIS'}:
         raise PermissionDenied('Penetapan diagnosis medis memerlukan dokter.')
+    return {'MEDIS'}
+
+
+def set_diagnoses(visit, workflow, user, data):
+    allowed_ranah = _ranah_diizinkan(visit, workflow, user)
     if set(data) != {'changes'} or not isinstance(data['changes'], list) or not 1 <= len(data['changes']) <= 30:
         invalid('Kirim satu sampai 30 perubahan diagnosis.')
     rows = {row.pk: row for row in visit.diagnoses.select_for_update().all()}
-    audit_fields = ('id', 'kode', 'nama', 'mode', 'active', 'is_primary', 'provenance', 'updated_by_id')
+    audit_fields = ('id', 'kode', 'nama', 'mode', 'ranah', 'active', 'is_primary', 'provenance', 'updated_by_id')
     before = [{field: getattr(row, field) for field in audit_fields} for row in rows.values()]
     working = {pk: {'row': row, 'active': row.active, 'primary': row.is_primary} for pk, row in rows.items()}
     seen = set()
@@ -31,7 +43,9 @@ def set_diagnoses(visit, workflow, user, data):
         if not isinstance(change, dict):
             invalid('Perubahan diagnosis harus berupa objek.')
         op = change.get('op')
-        allowed = {'op', 'id'} if op == 'cancel' else {'op', 'id', 'temp_id', 'mode', 'text', 'code', 'is_primary', 'ai_ticket'}
+        allowed = {'op', 'id'} if op == 'cancel' else {
+            'op', 'id', 'temp_id', 'ranah', 'mode', 'text', 'code', 'is_primary', 'ai_ticket',
+        }
         if op not in {'upsert', 'cancel'} or set(change) - allowed:
             invalid('Operasi atau atribut diagnosis tidak dikenal.')
         pk = change.get('id')
@@ -49,6 +63,13 @@ def set_diagnoses(visit, workflow, user, data):
         if identity in seen:
             invalid('ID diagnosis berulang dalam satu permintaan.')
         seen.add(identity)
+        if row.pk and change.get('ranah', row.ranah) != row.ranah:
+            invalid('Ranah diagnosis tersimpan tidak dapat diubah.')
+        ranah = row.ranah if row.pk else change.get('ranah', 'MEDIS')
+        if ranah not in {'MEDIS', 'KEPERAWATAN', 'GIZI', 'FARMASI'}:
+            invalid('Ranah diagnosis tidak dikenal.')
+        if ranah not in allowed_ranah:
+            raise PermissionDenied('Ranah diagnosis ini bukan kewenangan akun Anda.')
         if op == 'cancel':
             working[pk]['active'] = False
             working[pk]['primary'] = False
@@ -64,7 +85,10 @@ def set_diagnoses(visit, workflow, user, data):
         if not isinstance(code, str) or len(code) > 10:
             invalid('Kode diagnosis tidak valid.')
         master = None
-        if mode != 'MANUAL':
+        if ranah != 'MEDIS':
+            if mode != 'MANUAL' or change['is_primary'] or not text.strip():
+                invalid('Diagnosis non-medis ditulis manual, berteks, dan bukan diagnosis utama.')
+        elif mode != 'MANUAL':
             master = MasterIcd10.objects.filter(kode=code).first()
             if master is None:
                 invalid('Kode ICD-10 tidak ditemukan pada master.')
@@ -90,7 +114,7 @@ def set_diagnoses(visit, workflow, user, data):
             provenance['candidate_code'] = code
         elif 'ai_ticket' in change:
             invalid('Tiket AI hanya digunakan pada mode AI.')
-        values = {'active': True, 'is_primary': change['is_primary'], 'mode': mode,
+        values = {'active': True, 'is_primary': change['is_primary'], 'mode': mode, 'ranah': ranah,
                   'icd10': master, 'kode': code, 'nama': text.strip(), 'provenance': provenance}
         working[pk if pk is not None else identity] = {'row': row, 'active': True, 'primary': change['is_primary']}
         staged.append((row, values))
@@ -112,8 +136,10 @@ def set_diagnoses(visit, workflow, user, data):
             visit.diagnoses.filter(pk=item['row'].pk).update(is_primary=True)
     primary = visit.diagnoses.filter(active=True, is_primary=True).first()
     label = (f'{primary.kode} — {primary.nama}' if primary.kode else primary.nama) if primary else ''
-    visit.diagnosa_masuk = label if len(label) <= 300 else label[:299] + '…'
-    visit.save(update_fields=['diagnosa_masuk'])
+    # Diagnosis pendamping tidak pernah mengubah diagnosis masuk kunjungan.
+    if any(row.ranah == 'MEDIS' for row, _ in staged):
+        visit.diagnosa_masuk = label if len(label) <= 300 else label[:299] + '…'
+        visit.save(update_fields=['diagnosa_masuk'])
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='DiagnosisKunjungan',
         object_repr=f'Diagnosis episode #{visit.pk}', detail=json.dumps({
             'before': before, 'after': list(visit.diagnoses.order_by('pk').values(*audit_fields)),

@@ -284,7 +284,20 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     payload = _expand_group_keys(payload)
     if set(payload) - set(spec.field_names):
         raise WorkflowValidation({'__all__': ['Field tidak dimiliki langkah ini.']})
-    authorize_step(user, visit, step, 'fill')
+    role = authorize_step(user, visit, step, 'fill')
+    # K1: isian rencana pindah ke Langkah 9, kewenangan menulisnya tetap DPJP.
+    # Matriks langkah hanya menjaga langkah, bukan field, jadi field ber-roles
+    # diperiksa di sini sebelum nilai apa pun disimpan.
+    if any(field.roles for field in spec.fields):
+        from django.core.exceptions import PermissionDenied as _PermissionDenied
+
+        for field in spec.fields:
+            if not field.roles or role in field.roles:
+                continue
+            if field.name in payload or any(
+                    child.name in payload for child in field.children):
+                raise _PermissionDenied(
+                    f'Isian {field.label or field.name} hanya dapat diubah DPJP.')
     if workflow is not None and workflow.status == 'FINAL':
         raise WorkflowConflict('Asesmen sudah final; gunakan addendum.')
     try:
@@ -348,13 +361,16 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         from .poli_allergy import allergy_changed, record_step3_allergy
         if allergy_changed(previous_step, draft['3']):
             record_step3_allergy(visit, draft['3'], user)
-    if step == 8 and cleaned.get('jadwal_kontrol'):
+    if step == 9 and cleaned.get('jadwal_kontrol'):
         # F5.6: menyimpan jarak kontrol menerbitkan e-SKDP dengan skema nomor
         # yang sudah dipakai dasbor rawat jalan (lihat pasien/services/skdp.py).
         from .skdp import apply_jadwal_kontrol
         apply_jadwal_kontrol(
             visit, cleaned['jadwal_kontrol'],
-            diagnosa=cleaned.get('diagnosa_utama') or visit.diagnosa_masuk,
+            diagnosa=(
+                (draft.get('8') or {}).get('diagnosa_utama')
+                or visit.diagnosa_masuk
+            ),
             terapi=cleaned.get('rencana_terapi') or '',
         )
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',

@@ -1,0 +1,39 @@
+{% comment %}
+Editor rencana tindakan Lapis 2 (Task 17). Nilai disimpan pada satu input
+tersembunyi berbentuk JSON daftar baris, sama seperti penanda anatomi. Skema
+(kategori, sub-jenis, kolom dinamis) dikirim sebagai json_script dan hanya
+dipakai untuk tampilan; server memvalidasi ulang seluruh isian.
+Tanpa JS, ringkasan baris yang sudah tersimpan tetap terbaca.
+{% endcomment %}
+<div class="pj-lapis2" data-poli-lapis2{% if readonly %} data-poli-lapis2-readonly{% endif %}>
+  <p class="pj-field__label" id="poli-lapis2-judul">{{ item.label }}</p>
+  <input type="hidden" name="{{ item.name }}" value="{{ item.json }}" data-poli-json="1" data-poli-lapis2-input{% if readonly %} disabled{% endif %}>
+  {{ item.schema|json_script:"poli-lapis2-skema" }}
+
+  {% if item.rows %}
+  <ul class="pj-lapis2__ringkas" data-poli-lapis2-ringkas>
+    {% for row in item.rows %}
+    <li>
+      <strong>{{ row.kategori }}</strong>, {{ row.subjenis }} ({{ row.pelaksana }})
+      {% if row.detail %}:
+      {% for label, teks in row.detail %}{{ label }} {{ teks }}{% if not forloop.last %}; {% endif %}{% endfor %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="pj-field__hint" data-poli-lapis2-kosong>Belum ada rencana tindakan.</p>
+  {% endif %}
+
+  <div data-poli-lapis2-baris aria-labelledby="poli-lapis2-judul"></div>
+
+  {% if not readonly %}
+  <div class="pj-lapis2__aksi">
+    <button type="button" class="btn btn-sm btn-outline-primary" data-poli-lapis2-tambah>Tambah tindakan</button>
+  </div>
+  <p class="pj-field__hint">
+    Tindakan invasif wajib informed consent. Obat, dosis, dan interaksi ditulis
+    pada <a href="#poli-rx-heading">komposer e-resep</a>, bukan di formulir ini.
+  </p>
+  {% endif %}
+</div>

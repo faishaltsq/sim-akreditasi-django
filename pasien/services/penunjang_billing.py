@@ -24,6 +24,7 @@ from klinis.models import TarifPenunjang
 from klinis.services.tarif import SUMBER_PENUNJANG
 from pasien.models import BillingItem, OrderPenunjang
 
+from .alokasi_tagihan import batalkan_alokasi, sinkronkan_alokasi
 from .igd_assessment_workflow import WorkflowValidation
 
 #: ``jenis_order`` katalog → ``BillingItem.KATEGORI``.
@@ -73,11 +74,12 @@ def charge_order(order, user=None, hari=None):
 
     ``None`` berarti tarif belum ditetapkan; itu bukan kegagalan order.
     """
-    nominal = nominal_order(order, hari)
+    item = order.catalogue_item
+    tarif = tarif_aktif(item, order.kunjungan.penjamin, hari) if item else None
+    nominal = tarif.nominal if tarif else None
     if nominal is None or nominal <= 0:
         return None
     kategori = KATEGORI_PER_JENIS.get(order.jenis, 'LAINNYA')
-    item = order.catalogue_item
     baris = BillingItem.objects.filter(
         pk=order.billing_item_id, kategori=kategori, sumber=SUMBER_PENUNJANG,
     ).first() if order.billing_item_id else None
@@ -100,6 +102,7 @@ def charge_order(order, user=None, hari=None):
         baris.save()
     order.billing_item = baris
     order.save(update_fields=['billing_item'])
+    sinkronkan_alokasi(order, baris, tarif)
     return baris
 
 
@@ -114,6 +117,7 @@ def charge_batch(order_ids, user=None):
 
 def release_order(order):
     """Batalkan tagihan satu order tanpa menyentuh baris milik asal lain."""
+    batalkan_alokasi(order)
     if not order.billing_item_id:
         return False
     # FK-nya PROTECT, jadi tautan dilepas lebih dulu; kalau tidak, penghapusan

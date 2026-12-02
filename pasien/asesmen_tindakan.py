@@ -196,7 +196,7 @@ def simpan_tindakan(kunjungan, rows, user=None):
 #: Pelaksana matriks S9-L2-01. ``NAKES_LAIN`` belum punya nilai pada
 #: ``TindakanAsesmen.execution_team`` (hanya MEDIS/KEPERAWATAN), jadi ia
 #: ditolak dengan sebab eksplisit alih-alih dipetakan diam-diam ke perawat.
-PELAKSANA_TEAM = {'DOKTER': 'MEDIS', 'PERAWAT': 'KEPERAWATAN'}
+PELAKSANA_TEAM = {'DOKTER': 'MEDIS', 'PERAWAT': 'KEPERAWATAN', 'NAKES_LAIN': 'LAIN'}
 PELAKSANA_MATRIX = ('DOKTER', 'PERAWAT', 'NAKES_LAIN')
 
 
@@ -255,10 +255,6 @@ def tambah_tindakan_poli(visit, actor, *, kode, pelaksana, quantity=Decimal('1')
     if detail is None:
         raise ValidationError(
             'Tarif tindakan ini belum ditetapkan untuk kelompok layanan/penjamin episode.'
-        )
-    if pelaksana == 'NAKES_LAIN':
-        raise ValidationError(
-            'Pelaksana "Nakes Lain" belum dapat dicatat; pilih Dokter atau Perawat.'
         )
     if pelaksana not in PELAKSANA_TEAM:
         raise ValidationError('Pelaksana tindakan tidak dikenal.')

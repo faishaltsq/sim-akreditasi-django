@@ -48,6 +48,12 @@
                 {% endif %}
             </td>
         </tr>
+        {% if rencana %}
+        <tr>
+            <td class="label">Rencana tindakan (Lapis 2)</td>
+            <td>{% for baris in rencana %}{{ baris.kategori }}: {{ baris.subjenis }}{% if not forloop.last %}; {% endif %}{% endfor %}</td>
+        </tr>
+        {% endif %}
         <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
     </table>
 

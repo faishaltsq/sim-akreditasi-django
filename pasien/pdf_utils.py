@@ -323,7 +323,8 @@ def generate_resume_pdf(kunjungan_pk: int) -> bytes:
     return buf.getvalue()
 
 # ── Bukti Edukasi Kardio (F5.5) ───────────────────────────────────────────────
-def generate_edukasi_kardio_pdf(kunjungan_pk: int) -> bytes:
+def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
+                                ttd_edukator: bytes = None, edukator=None) -> bytes:
     """PDF bukti edukasi terstruktur Langkah 8 (matriks S8-L2-02).
 
     Isi diambil dari ``pasien.services.edukasi_kardio.edukasi_proof`` — sumber
@@ -337,7 +338,7 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int) -> bytes:
 
     k = KunjunganPasien.objects.select_related('pasien').get(pk=kunjungan_pk)
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k).first()
-    proof = edukasi_proof(k, workflow)
+    proof = edukasi_proof(k, workflow, edukator=edukator)
     p = proof['pasien']
 
     buf = BytesIO()
@@ -423,19 +424,33 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int) -> bytes:
     story.append(SP(6))
 
     story.append(_section_header('4. TANDA TANGAN', styles))
+    from reportlab.platypus import Image as PdfImage
+
+    def _gambar_ttd(raw):
+        if not raw:
+            return Paragraph('<br/><br/><br/>', styles['footer'])
+        return PdfImage(BytesIO(raw), width=48 * mm, height=16 * mm, kind='proportional')
+
+    lengkap = bool(ttd_penerima and ttd_edukator)
     sign_data = [[
-        Paragraph(
-            f'Penerima edukasi (pasien/keluarga)<br/><br/><br/>'
-            f'<b>({proof["penerima"]})</b><br/>Dikonfirmasi pada {cap}',
-            styles['footer']
-        ),
-        Paragraph(
-            f'Edukator<br/><br/><br/>'
-            f'<b>({proof["edukator_nama"]})</b><br/>'
-            f'{proof["edukator_profesi"] or "Petugas kesehatan"}<br/>'
-            f'Dicatat pada {cap}',
-            styles['footer_r']
-        ),
+        [
+            Paragraph('Penerima edukasi (pasien/keluarga)', styles['footer']),
+            _gambar_ttd(ttd_penerima),
+            Paragraph(
+                f'<b>({proof["penerima"]})</b><br/>Dikonfirmasi pada {cap}',
+                styles['footer']
+            ),
+        ],
+        [
+            Paragraph('Edukator', styles['footer_r']),
+            _gambar_ttd(ttd_edukator),
+            Paragraph(
+                f'<b>({proof["edukator_nama"]})</b><br/>'
+                f'{proof["edukator_profesi"] or "Petugas kesehatan"}<br/>'
+                f'Dicatat pada {cap}',
+                styles['footer_r']
+            ),
+        ],
     ]]
     sign = Table(sign_data, colWidths=[82 * mm, 83 * mm])
     sign.setStyle(TableStyle([
@@ -447,11 +462,18 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int) -> bytes:
     ]))
     story.append(sign)
     story.append(SP(3))
-    story.append(Paragraph(
-        'Bukti ini sah sebagai dokumen Bukti KE: tanda tangan diwakili nama kedua pihak '
-        'dan cap waktu elektronik pencatatan sistem ARIMA.',
-        styles['footer']
-    ))
+    if lengkap:
+        story.append(Paragraph(
+            'Dokumen ini memuat tanda tangan elektronik pasien/keluarga dan edukator '
+            'beserta cap waktu pencatatan sistem ARIMA.',
+            styles['footer']
+        ))
+    else:
+        story.append(Paragraph(
+            '<b>BELUM LENGKAP:</b> tanda tangan pasien/keluarga dan edukator belum '
+            'dibubuhkan. Ekspor PDF bertanda tangan dari Langkah 9 untuk dokumen Bukti KE.',
+            styles['footer']
+        ))
     doc.build(story)
     return buf.getvalue()
 
@@ -588,5 +610,67 @@ def generate_bukti_ep_pdf(kunjungan_pk: int) -> bytes:
         styles['footer']
     ))
 
+    doc.build(story)
+    return buf.getvalue()
+
+
+def generate_contoh_cppt_pdf() -> bytes:
+    """PDF contoh pengisian CPPT format SOAP (Task 16).
+
+    Isi tabel disalin dari ``pasien.services.cppt_panduan`` (spesifikasi
+    ARIMA v2.2). Dokumen ini DATA CONTOH: setiap halaman membawa label contoh
+    dan tidak memuat data pasien sungguhan.
+    """
+    from xml.sax.saxutils import escape
+
+    from pasien.services.cppt_panduan import (
+        CATATAN_KODE_DIAGNOSIS, CONTOH_CPPT, HEADER_CONTOH, LABEL_CONTOH,
+    )
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=20 * mm, rightMargin=20 * mm,
+        topMargin=18 * mm, bottomMargin=18 * mm,
+    )
+    styles = {
+        'title': _style('c_title', fontName='Helvetica-Bold', fontSize=14,
+                        textColor=TEAL, alignment=TA_CENTER, spaceAfter=2),
+        'label': _style('c_label', fontName='Helvetica-Bold', fontSize=9, textColor=DARK),
+        'contoh': _style('c_contoh', fontName='Helvetica-Bold', fontSize=10,
+                         textColor=colors.HexColor('#b91c1c'), alignment=TA_CENTER, spaceAfter=4),
+        'value': _style('c_value', fontName='Helvetica', fontSize=8.5, textColor=DARK),
+        'footer': _style('c_footer', fontName='Helvetica', fontSize=7.5,
+                         textColor=MUTED, alignment=TA_CENTER),
+    }
+
+    def sel(teks):
+        return Paragraph(escape(teks).replace('\n', '<br/>'), styles['value'])
+
+    story = [
+        Paragraph('CONTOH PENGISIAN CPPT FORMAT SOAP', styles['title']),
+        Paragraph(LABEL_CONTOH, styles['contoh']),
+        Paragraph('Pasien kontrol rawat jalan Poliklinik Spesialis Jantung dan Pembuluh Darah '
+                  'dengan diagnosis Congestive Heart Failure (CHF).', styles['footer']),
+        HRFlowable(width='100%', thickness=1.2, color=TEAL, spaceAfter=6),
+    ]
+    baris = [[Paragraph(f'<b>{escape(HEADER_CONTOH[0])}</b>', styles['label']),
+              Paragraph(f'<b>{escape(HEADER_CONTOH[1])}</b>', styles['label'])]]
+    for komponen, isian in CONTOH_CPPT:
+        baris.append([sel(komponen), sel(isian)])
+    tabel = Table(baris, colWidths=[35 * mm, 135 * mm], repeatRows=1)
+    tabel.setStyle(TableStyle([
+        ('BOX', (0, 0), (-1, -1), 0.5, MUTED),
+        ('INNERGRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#e2e8f0')),
+        ('BACKGROUND', (0, 0), (-1, 0), LIGHT_BG),
+        ('BACKGROUND', (0, 1), (0, -1), LIGHT_BG),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    story.append(tabel)
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph(escape(CATATAN_KODE_DIAGNOSIS), styles['footer']))
+    story.append(Paragraph(LABEL_CONTOH, styles['footer']))
     doc.build(story)
     return buf.getvalue()

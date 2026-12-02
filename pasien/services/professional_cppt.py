@@ -17,7 +17,12 @@ FIELDS={'SOAP':('subjektif','objektif','asesmen','plan'),'ADIME':('asesmen_gizi'
 #: F6.3 (S9-L1-09/S9-L1-10): kunci SOAP tambahan. Bukan field wajib — ia
 #: memperkaya S (keluhan terpilih, status kepatuhan, penandaan per obat) dan
 #: disimpan di ``structured_content``, bukan kolom baru.
-SOAP_EXTRA=('keluhan_chips','kepatuhan_terapi','kepatuhan_obat')
+SOAP_EXTRA=('keluhan_chips','kepatuhan_terapi','kepatuhan_obat','goresan')
+#: Task 20: batas goresan tinta per catatan (disimpan bersama revisi untuk audit).
+GORESAN_BAGIAN=('subjektif','objektif','asesmen','plan')
+GORESAN_MAKS_GORESAN=400
+GORESAN_MAKS_TITIK=2000
+GORESAN_MAKS_BYTE=200*1024
 TTE_MAX_BYTES=512*1024
 _TTE_RE=re.compile(r'^data:image/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)$')
 VERIFICATION_LABELS={'MENUNGGU':'Menunggu verifikasi','TEPAT':'Tepat waktu','TERLAMBAT':'Terlambat'}
@@ -57,10 +62,47 @@ def _extras(format_code,payload):
                 raise ValidationError('Penandaan kepatuhan obat tidak valid.')
             clean[str(key)]={'status':row['status'],'catatan':note}
         extras['kepatuhan_obat']=clean
+    if 'goresan' in payload:
+        extras['goresan']=_goresan(payload['goresan'])
     return extras
+
+
+def _goresan(value):
+    """Goresan tinta per bagian SOAP: ``{bagian: [[[x, y], ...], ...]}``.
+
+    Hanya angka terbatas; ukuran dibatasi supaya revisi tidak membengkak.
+    Goresan kosong dibuang. Bentuk lain ditolak, bukan dibetulkan diam-diam.
+    """
+    import json
+    if not isinstance(value,dict) or set(value)-set(GORESAN_BAGIAN):
+        raise ValidationError('Goresan tinta tidak valid.')
+    clean={}
+    for bagian,strokes in value.items():
+        if not isinstance(strokes,list) or len(strokes)>GORESAN_MAKS_GORESAN:
+            raise ValidationError('Goresan tinta tidak valid.')
+        rows=[]
+        for stroke in strokes:
+            if not isinstance(stroke,list) or len(stroke)>GORESAN_MAKS_TITIK:
+                raise ValidationError('Goresan tinta tidak valid.')
+            points=[]
+            for point in stroke:
+                if (not isinstance(point,list) or len(point)!=2
+                        or any(isinstance(n,bool) or not isinstance(n,(int,float)) or not -10000<=n<=10000 for n in point)):
+                    raise ValidationError('Goresan tinta tidak valid.')
+                points.append([round(point[0],1),round(point[1],1)])
+            if points:rows.append(points)
+        if rows:clean[bagian]=rows
+    if len(json.dumps(clean,separators=(',',':')))>GORESAN_MAKS_BYTE:
+        raise ValidationError('Goresan tinta melebihi batas ukuran.')
+    return clean
 
 def _tte_hash(image):
     """SHA-256 byte gambar TTE; menolak selain PNG/JPEG kanvas (F6.4)."""
+    return ttd_decode(image)[1]
+
+
+def ttd_decode(image):
+    """``(byte, sha256)`` gambar tanda tangan kanvas; validasi sama dengan TTE CPPT."""
     match=_TTE_RE.match(image.strip()) if isinstance(image,str) else None
     if not match:
         raise ValidationError('TTE memerlukan gambar tanda tangan PNG/JPEG dari kanvas.')
@@ -72,7 +114,7 @@ def _tte_hash(image):
            else raw.startswith(b'\xff\xd8\xff'))
     if not raw or not magic or len(raw)>TTE_MAX_BYTES:
         raise ValidationError('Gambar TTE harus PNG/JPEG kanvas maksimal 512 KB.')
-    return hashlib.sha256(raw).hexdigest()
+    return raw,hashlib.sha256(raw).hexdigest()
 
 def verification_state_at(due,performed_at=None,*,now=None):
     """Bandingkan ``verifikasi_due_at`` dengan waktu verifikasi (F6.5).

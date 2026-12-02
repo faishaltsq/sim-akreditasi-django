@@ -1,0 +1,11 @@
+{% comment %}
+Bantuan AI opsional Poli Jantung (Task 25). Hasil hanya saran untuk ditinjau:
+tidak tersimpan sampai petugas menerimanya lewat jalur simpan biasa.
+Parameter: jenis = diagnosis | evaluasi | brosur.
+{% endcomment %}
+<div class="pj-ai" data-poli-ai="{{ jenis }}" data-ai-url="{% url 'pasien:poli_ai_saran' kunjungan.pk jenis %}">
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-ai-tombol>{{ label }}</button>
+  <p class="poli-hint" data-poli-ai-info>Opsional. Saran dari AI hanya untuk ditinjau petugas dan tidak tersimpan otomatis.</p>
+  <ul class="pj-ai__hasil" data-poli-ai-hasil hidden></ul>
+  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+</div>

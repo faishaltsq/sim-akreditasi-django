@@ -22,6 +22,8 @@
         </div>
     </div>
 
+    {% include "pasien/_poli_kritis_badge.html" %}
+
     {% if critical_orders %}
     <!-- CRITICAL VALUE ALERT BANNER -->
     <div class="alert border-0 shadow-sm mb-4 d-flex align-items-start gap-3" style="background:var(--danger-bg); border-radius:.75rem; border-left:5px solid var(--danger) !important;" role="alert">
@@ -299,4 +301,8 @@
     {% endfor %}
 
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/poli-kritis.js' %}"></script>
 {% endblock %}

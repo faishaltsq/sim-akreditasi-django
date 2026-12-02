@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Verifikasi Pengesahan CPPT{% endblock %}
+{% block page_title %}Verifikasi Pengesahan CPPT{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/poli.css' %}">{% endblock %}
+{% block content %}
+<div class="container-fluid p-0" data-cppt-verifikasi>
+  {% if not valid %}
+  <div class="alert alert-danger" role="alert" data-verifikasi-gagal>
+    Tautan pengesahan tidak sah, sudah diubah, atau tidak dikenal. Tidak ada data yang ditampilkan.
+  </div>
+  {% else %}
+  <div class="alert {% if digest_cocok %}alert-success{% else %}alert-danger{% endif %}" role="status" data-verifikasi-digest>
+    {% if digest_cocok %}Isi catatan cocok dengan revisi yang disahkan.{% else %}Isi catatan TIDAK cocok dengan digest revisi. Jangan dipakai sebagai bukti.{% endif %}
+  </div>
+  <dl class="pj-cppt-header">
+    <div><dt>{% if jenis == 'DPJP' %}Diverifikasi oleh DPJP{% else %}Penanda tangan{% endif %}</dt><dd>{{ penanda_tangan.nama }}</dd></div>
+    <div><dt>Profesi</dt><dd>{{ penanda_tangan.profesi|default:"Belum tercatat" }}</dd></div>
+    <div><dt>SIP</dt><dd>{{ penanda_tangan.sip }}</dd></div>
+    <div><dt>STR</dt><dd>{{ penanda_tangan.str }}</dd></div>
+    <div><dt>Waktu {% if jenis == 'DPJP' %}verifikasi{% else %}simpan{% endif %}</dt><dd>{{ waktu|date:"d/m/Y H:i" }} WIB</dd></div>
+    <div><dt>No. Kunjungan</dt><dd>{{ kunjungan.no_kunjungan }}</dd></div>
+    <div><dt>Versi catatan</dt><dd>{{ revisi.version }}</dd></div>
+    <div><dt>Digest revisi</dt><dd><code>{{ digest|slice:":16" }}</code></dd></div>
+  </dl>
+  {% endif %}
+</div>
+{% endblock %}

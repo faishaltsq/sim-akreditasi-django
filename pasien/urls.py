@@ -7,12 +7,14 @@ from . import poli_workflow_views
 from . import professional_views
 from . import pharmacy_views
 from . import ancillary_views
+from . import notifikasi_kritis_views
 
 app_name = 'pasien'
 
 urlpatterns = [
     path('penunjang/', ancillary_views.worklist, name='ancillary_worklist'),
     path('penunjang/<int:pk>/hasil/', ancillary_views.update_result, name='ancillary_result'),
+    path('penunjang/<int:pk>/lampiran/', ancillary_views.upload_lampiran, name='ancillary_attachment'),
     path('kunjungan/<int:pk>/asesmen-igd/katalog-penunjang/', pharmacy_views.ancillary_catalogue, name='igd_penunjang_catalogue'),
     path('kunjungan/<int:pk>/asesmen-igd/katalog-obat/', pharmacy_views.medication_catalogue, name='igd_medication_catalogue'),
     path('farmasi/ppra/<int:pk>/', pharmacy_views.ppra_decision, name='ppra_decision'),
@@ -21,7 +23,13 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/', poli_workflow_views.poli_workflow, name='poli_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/langkah/<int:step>/draft/', poli_workflow_views.poli_workflow_draft, name='poli_workflow_draft'),
     path('kunjungan/<int:pk>/asesmen-poli/aksi/', poli_workflow_views.poli_workflow_action, name='poli_workflow_action'),
+    # Task 11: katalog penunjang jantung untuk dropdown Lapis 2.
+    path('kunjungan/<int:pk>/asesmen-poli/katalog-penunjang/', poli_workflow_views.poli_penunjang_katalog, name='poli_penunjang_katalog'),
+    path('kunjungan/<int:pk>/asesmen-poli/cppt-contoh/pdf/', poli_workflow_views.poli_cppt_contoh_pdf, name='poli_cppt_contoh_pdf'),
+    path('pengesahan/cppt/<str:token>/', poli_workflow_views.poli_cppt_pengesahan, name='poli_cppt_pengesahan'),
+    path('kunjungan/<int:pk>/asesmen-poli/ai/<str:jenis>/', poli_workflow_views.poli_ai_saran, name='poli_ai_saran'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/pdf/', poli_workflow_views.poli_edukasi_pdf, name='poli_edukasi_pdf'),
+    path('kunjungan/<int:pk>/asesmen-poli/edukasi/ekspor/', poli_workflow_views.poli_edukasi_ekspor, name='poli_edukasi_ekspor'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/cetak/', poli_workflow_views.poli_edukasi_cetak, name='poli_edukasi_cetak'),
     # F6.6/F6.7: tindakan poliklinik ber-tarif dan pembatalan beralasan.
     path('kunjungan/<int:pk>/asesmen-poli/tindakan/', poli_workflow_views.poli_tindakan_tambah, name='poli_tindakan_tambah'),
@@ -29,6 +37,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/transfer-igd/', poli_workflow_views.poli_transfer_igd, name='poli_transfer_igd'),
     # F6.8: unggahan dokumen pendukung panel kanan (batas sama dengan IGD).
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/', poli_workflow_views.poli_lampiran_upload, name='poli_lampiran_upload'),
+    path('kunjungan/<int:pk>/asesmen-poli/lampiran/<int:lampiran_id>/pdf/', poli_workflow_views.poli_lampiran_unduh, name='poli_lampiran_unduh'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),
     # F7.6: bukti pelaksanaan EP per kunjungan (PDF + halaman cetak).
     path('kunjungan/<int:pk>/asesmen-poli/bukti-ep/pdf/', poli_workflow_views.poli_bukti_ep_pdf, name='poli_bukti_ep_pdf'),
@@ -59,6 +68,7 @@ urlpatterns = [
     path('kunjungan/<int:kunjungan_pk>/discharge-planning/', views.discharge_planning_set, name='discharge_planning_set'),
     path('kunjungan/<int:kunjungan_pk>/resume-pdf/', views.resume_pdf, name='resume_pdf'),
     path('api/icd10/', views.api_icd10, name='api_icd10'),
+    path('api/icd10-master/', views.api_icd10_master, name='api_icd10_master'),
     path('api/sdki/', views.api_sdki, name='api_sdki'),
     path('api/parse-qr/', views.api_parse_qr, name='api_parse_qr'),
     path('kunjungan/<int:kunjungan_pk>/resep/buat/', views.resep_buat, name='resep_buat'),
@@ -82,6 +92,10 @@ urlpatterns = [
     path('igd/kunjungan/<int:pk>/batal/', views.igd_kunjungan_batal, name='igd_kunjungan_batal'),
     path('igd/kunjungan/<int:pk>/status/', views.igd_status_update, name='igd_status_update'),
     path('rajal/', views.rajal_dashboard, name='rajal_dashboard'),
+    path('rajal/notifikasi-kritis/', notifikasi_kritis_views.notifikasi_kritis,
+         name='notifikasi_kritis'),
+    path('rajal/notifikasi-kritis/<int:pk>/akui/', notifikasi_kritis_views.akui,
+         name='notifikasi_kritis_akui'),
     path('rajal/kunjungan/<int:pk>/antrean/', views.rajal_antrean_status, name='rajal_antrean_status'),
     path('rajal/kunjungan/<int:pk>/dpjp/', views.rajal_dpjp_simpan, name='rajal_dpjp_simpan'),
     path('rajal/kunjungan/<int:pk>/longitudinal/', views.rajal_longitudinal, name='rajal_longitudinal'),

@@ -136,14 +136,13 @@ class KlasifikasiFungsionalTest(Langkah8Fixture):
     """F5.2 — NYHA/CCS, stratifikasi risiko, dan rencana tindak lanjut."""
 
     def test_matrix_options_are_stored_in_draft_payload(self):
-        workflow = self.save(8, {
-            'klasifikasi_fungsional': 'NYHA_III',
+        self.save(8, {'klasifikasi_fungsional': 'NYHA_III', 'input_mode': 'MANUAL'})
+        workflow = self.save(9, {
             'rencana_tindak_lanjut': 'RAJAL_KONTROL_POLI',
             'terapi_status': 'RESEP_RAJAL',
-            'input_mode': 'MANUAL',
         })
-        payload = workflow.draft_payload['8']
-        self.assertEqual(payload['klasifikasi_fungsional'], 'NYHA_III')
+        self.assertEqual(workflow.draft_payload['8']['klasifikasi_fungsional'], 'NYHA_III')
+        payload = workflow.draft_payload['9']
         self.assertEqual(payload['rencana_tindak_lanjut'], 'RAJAL_KONTROL_POLI')
         self.assertEqual(payload['terapi_status'], 'RESEP_RAJAL')
 
@@ -156,15 +155,15 @@ class KlasifikasiFungsionalTest(Langkah8Fixture):
             with self.subTest(code=code):
                 field = ('rencana_tindak_lanjut' if code in RENCANA_TINDAK_LANJUT_CHOICES
                          else 'terapi_status')
-                workflow = self.save(8, {field: code})
-                self.assertEqual(workflow.draft_payload['8'][field], code)
+                workflow = self.save(9, {field: code})
+                self.assertEqual(workflow.draft_payload['9'][field], code)
 
     def test_value_outside_matrix_is_rejected(self):
         with self.assertRaises(WorkflowValidation) as ctx:
             self.save(8, {'klasifikasi_fungsional': 'NYHA_V'})
         self.assertIn('klasifikasi_fungsional', ctx.exception.errors)
         with self.assertRaises(WorkflowValidation) as ctx:
-            self.save(8, {'rencana_tindak_lanjut': 'PULANG_SENDIRI'})
+            self.save(9, {'rencana_tindak_lanjut': 'PULANG_SENDIRI'})
         self.assertIn('rencana_tindak_lanjut', ctx.exception.errors)
 
     def test_no_new_kunjungan_columns_are_written(self):
@@ -367,7 +366,7 @@ class GdmtShortcutTest(Langkah8Fixture):
     def test_step8_renders_empty_group_state_and_no_invented_drug(self):
         self.client.force_login(self.dpjp_user)
         body = self.client.get(
-            reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=8'
+            reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=9'
         ).content.decode()
         self.assertEqual(body.count('Belum ada di formularium'), 4)
         self.assertIn('Valsartan 80 mg', body)
@@ -390,17 +389,17 @@ class EdukasiDanSkdpTest(Langkah8Fixture):
             'KEPATUHAN_GDMT_EFEK_SAMPING',
             'TANDA_BAHAYA_IGD',
         ))
-        workflow = self.save(8, {
+        workflow = self.save(9, {
             'edukasi': list(EDUKASI_KARDIO_CHOICES),
             'edukasi_penerima': 'Istri pasien',
             'input_mode': 'MASTER',
         })
-        self.assertEqual(workflow.draft_payload['8']['edukasi'], list(EDUKASI_KARDIO_CHOICES))
+        self.assertEqual(workflow.draft_payload['9']['edukasi'], list(EDUKASI_KARDIO_CHOICES))
         with self.assertRaises(WorkflowValidation):
-            self.save(8, {'edukasi': ['EDUKASI_KARANGAN']})
+            self.save(9, {'edukasi': ['EDUKASI_KARANGAN']})
 
     def test_pdf_proof_returns_application_pdf(self):
-        self.save(8, {'edukasi': ['TANDA_BAHAYA_IGD'], 'edukasi_penerima': 'Istri pasien',
+        self.save(9, {'edukasi': ['TANDA_BAHAYA_IGD'], 'edukasi_penerima': 'Istri pasien',
                       'input_mode': 'MANUAL'})
         self.client.force_login(self.dpjp_user)
         response = self.client.get(reverse('pasien:poli_edukasi_pdf', args=[self.visit.pk]))
@@ -409,7 +408,7 @@ class EdukasiDanSkdpTest(Langkah8Fixture):
         self.assertTrue(response.content.startswith(b'%PDF'))
 
     def test_print_page_carries_checklist_signatory_and_timestamp(self):
-        self.save(8, {'edukasi': ['POLA_HIDUP_MEROKOK', 'TANDA_BAHAYA_IGD'],
+        self.save(9, {'edukasi': ['POLA_HIDUP_MEROKOK', 'TANDA_BAHAYA_IGD'],
                       'edukasi_penerima': 'Istri pasien', 'input_mode': 'MANUAL'})
         self.client.force_login(self.dpjp_user)
         body = self.client.get(
@@ -422,7 +421,8 @@ class EdukasiDanSkdpTest(Langkah8Fixture):
         self.assertRegex(body, r'\d{2}/\d{2}/\d{4} \d{2}:\d{2}')
 
     def test_saving_follow_up_interval_issues_skdp_number(self):
-        workflow = self.save(8, {'jadwal_kontrol': 'H30', 'diagnosa_utama': 'Gagal jantung',
+        self.save(8, {'diagnosa_utama': 'Gagal jantung'})
+        workflow = self.save(9, {'jadwal_kontrol': 'H30',
                                  'rencana_terapi': 'GDMT lanjut', 'input_mode': 'MANUAL'})
         record = DischargeRecord.objects.get(kunjungan=self.visit)
         self.assertEqual(record.skdp_nomor, skdp_nomor(self.visit))
@@ -430,10 +430,10 @@ class EdukasiDanSkdpTest(Langkah8Fixture):
         self.assertEqual(record.jadwal_kontrol, timezone.localdate() + timezone.timedelta(days=30))
         self.assertEqual(record.skdp_diagnosa, 'Gagal jantung')
         self.assertEqual(record.skdp_terapi, 'GDMT lanjut')
-        self.assertEqual(workflow.draft_payload['8']['jadwal_kontrol'], 'H30')
+        self.assertEqual(workflow.draft_payload['9']['jadwal_kontrol'], 'H30')
 
     def test_option_without_interval_issues_number_but_no_date(self):
-        self.save(8, {'jadwal_kontrol': 'SESUAI_JADWAL_TINDAKAN'})
+        self.save(9, {'jadwal_kontrol': 'SESUAI_JADWAL_TINDAKAN'})
         record = DischargeRecord.objects.get(kunjungan=self.visit)
         self.assertTrue(record.skdp_nomor)
         self.assertIsNone(record.jadwal_kontrol)

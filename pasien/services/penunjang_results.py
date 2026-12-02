@@ -10,6 +10,7 @@ from akreditasi.models import AuditLog, UnitKerja
 from pasien.models import OrderPenunjang, KunjunganPasien, IgdAssessmentWorkflow
 from pasien.forms_igd_operations import InvestigationResultForm
 from .igd_assessment_workflow import authorize_visit, WorkflowConflict, WorkflowValidation
+from .nilai_kritis import periksa_parameter
 
 DOCTORS={'DOKTER_UMUM','DOKTER_SPESIALIS'}
 PERFORMERS=DOCTORS|{'ANALIS_LAB','RADIOGRAFER'}
@@ -63,8 +64,27 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
             raise PermissionDenied('Pencatatan hasil dari IGD memerlukan dokter.')
     elif not service_orders(actor).filter(pk=order.pk).exists():
         raise PermissionDenied('Order bukan penugasan layanan Anda.')
+    # Salinan: dict pemanggil tidak diubah dan kunci bantu (readback_confirmed,
+    # parameter_list) tidak boleh sampai ke OperationForm.
+    payload=dict(data)
+    parameter_list=None
+    if 'parameter_list' in payload:
+        try:
+            parameter_list,kritis=periksa_parameter(payload.pop('parameter_list'))
+        except ValueError as exc:
+            raise WorkflowValidation({'parameter_list':[str(exc)]})
+        if kritis:
+            payload['is_critical_value']=True
+            if not (payload.get('critical_value_catatan') or '').strip():
+                payload['critical_value_catatan']='; '.join(kritis)[:200]
+    if payload.pop('readback_confirmed',False):
+        # Checkbox read-back: jejak waktu dan verifikator diisi sistem.
+        if not payload.get('critical_readback_at'):
+            payload['critical_readback_at']=timezone.now()
+        if not payload.get('critical_readback_by'):
+            payload['critical_readback_by']=actor.pk
     # F4.3 hanya untuk episode kardiologi; jalur IGD tidak berubah.
-    form=InvestigationResultForm(data={'order_id':order_id,**data},
+    form=InvestigationResultForm(data={'order_id':order_id,**payload},
         require_interpretation=is_cardiologi_episode(visit,workflow))
     if not form.is_valid():
         raise WorkflowValidation(form.errors.get_json_data())
@@ -87,6 +107,10 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     fields=('status','hasil_pemeriksaan','interpretasi','lvef','is_critical_value','critical_value_catatan',
             'critical_found_at','critical_reported_at','critical_reported_to','critical_readback_at',
             'critical_readback_by')
+    if parameter_list is not None:
+        # Tanpa kiriman baru, nilai terstruktur lama tidak boleh terhapus.
+        fields=fields+('parameter_list',)
+        values['parameter_list']=parameter_list
     before={field:getattr(order,field) for field in fields}
     if values==before:
         return {'order_id':order.pk,'late_result':bool(workflow and workflow.status=='FINAL')}
@@ -96,6 +120,8 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     for field,value in values.items():
         setattr(order,field,value)
     order.result_recorded_by=actor;order.result_recorded_at=timezone.now();order.save()
+    from .alokasi_tagihan import catat_pelaksana
+    catat_pelaksana(order, actor)
     if manage_workflow and workflow:
         workflow.version+=1
         if workflow.status!='FINAL':

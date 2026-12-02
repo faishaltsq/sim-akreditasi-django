@@ -17,7 +17,7 @@ from pasien.workflow_schemas import (
 )
 from .igd_actions import validate, digest, require_doctor, DOCTORS, NURSES
 from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation
-from .poli_completeness import step_minimally_filled
+from .poli_completeness import data_wajib_kurang, step_hidden_only, step_minimally_filled
 from .poli_rbac import require_dpjp
 
 EXEMPTIONS = {'triage','anamnesis','primary_survey','initial_vitals','screening','physical_exam','diagnosis','nursing','investigations','care','evaluation'}
@@ -78,6 +78,12 @@ def sign(visit, workflow, user, data):
         if workflow.exemptions != exemptions:
             workflow.exemptions = exemptions
             workflow.signatures = {}
+    if _is_rajal(workflow):
+        # K5: pengecualian di atas sudah diterapkan, jadi data wajib dinilai ulang.
+        kurang = data_wajib_kurang(workflow)
+        if kurang:
+            raise WorkflowValidation({'data_wajib': [f'Langkah {number:02d}: {label}'
+                                                      for number, label in kurang]})
     signature = {'user_id':user.pk, 'name':user.get_full_name() or user.username,
                  'profession':user.profile.profesi, 'signed_at':timezone.now().isoformat(),
                  'content_digest':digest(clinical_snapshot(visit,workflow))}
@@ -102,7 +108,7 @@ def missing_rajal_sections(workflow):
         key = f'step_{number}'
         if key in exemptions:
             continue
-        if not step_minimally_filled(draft.get(str(number))):
+        if not (step_hidden_only(number) or step_minimally_filled(draft.get(str(number)))):
             missing.append(key)
     if not (draft.get('10') or {}).get('kondisi_akhir_rajal') and 'step_10' not in exemptions and 'step_10' not in missing:
         missing.append('step_10')
@@ -239,6 +245,8 @@ def _rajal_documents(disposition):
     """Dokumen per cabang disposisi — semuanya memakai pencetak yang sudah ada."""
     return {
         'PULANG': ('pasien:resume_pdf', 'pasien:cetak_skdp', 'pasien:poli_edukasi_pdf'),
+        'TINDAKAN_ELEKTIF': ('pasien:resume_pdf', 'pasien:cetak_skdp', 'pasien:poli_consent_cetak',
+                             'pasien:poli_edukasi_pdf'),
         'RAWAT_INAP': ('pasien:cetak_spri', 'pasien:cetak_general_consent'),
         'RUJUK_ANTAR_POLI': ('pasien:resume_pdf',),
         'RUJUK_KELUAR': ('pasien:resume_pdf',),
@@ -439,11 +447,23 @@ def _apply_rajal_disposition(visit, user, payload, values, kondisi, now):
     """
     disposition = payload['disposisi']
     resume = values['resume']
-    if disposition == 'PULANG':
+    if disposition in ('PULANG', 'TINDAKAN_ELEKTIF'):
+        kontrol = values['kontrol'] or _planned_kontrol(visit)
+        if disposition == 'TINDAKAN_ELEKTIF':
+            # Kunjungan ditutup sebagai pulang terjadwal: tanggal tindakan
+            # elektif menjadi jadwal kembali pasien, jenisnya masuk resume.
+            from pasien.workflow_schemas import TINDAKAN_ELEKTIF_LABELS, _tanggal_elektif
+            tanggal, _galat = _tanggal_elektif(payload.get('disposisi_tanggal'))
+            kontrol = tanggal
+            resume = (
+                f'{resume}\nTindakan elektif dijadwalkan: '
+                f'{TINDAKAN_ELEKTIF_LABELS[payload["disposisi_tindakan"]]} '
+                f'pada {tanggal:%d/%m/%Y}.'
+            )
         visit.discharge_patient(
             kondisi=kondisi, resume=resume, user=user,
             edukasi=values['edukasi'], obat=values['obat'],
-            kontrol=values['kontrol'] or _planned_kontrol(visit),
+            kontrol=kontrol,
         )
         record = visit.discharge
         record.status_clearance = 'PROSES'
@@ -515,6 +535,8 @@ def _finalize_rajal(visit, workflow, user, data):
     snapshot = clinical_snapshot(visit, workflow)
     fingerprint = digest(snapshot)
     errors = missing_rajal_sections(workflow)
+    errors.extend(f'Langkah {number:02d}: {label}'
+                  for number, label in data_wajib_kurang(workflow))
     signature = workflow.signatures.get('MEDIS', {})
     if signature.get('content_digest') != fingerprint:
         errors.append('Tanda tangan MEDIS untuk data terkini')

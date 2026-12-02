@@ -1,0 +1,7 @@
+<div class="pj-kritis" data-kritis-root data-kritis-url="{% url 'pasien:notifikasi_kritis' %}" hidden role="status" aria-live="polite">
+  <button type="button" class="pj-kritis__badge" data-kritis-toggle aria-expanded="false">
+    <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i> Nilai kritis <span data-kritis-count>0</span>
+  </button>
+  <ul class="pj-kritis__list" data-kritis-list hidden></ul>
+  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+</div>

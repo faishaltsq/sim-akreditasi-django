@@ -102,26 +102,113 @@
   var dxSection = root.querySelector('[data-poli-diagnosis]');
   if (dxSection) {
     var dxTracker = trackUnsaved(dxSection, 'Isian diagnosis');
+    var dxRanah = dxSection.querySelector('[data-poli-dx-ranah]');
+    var dxKode = dxSection.querySelector('[data-poli-dx-code]');
+    var dxTeks = dxSection.querySelector('[data-poli-dx-text]');
+    var dxOptions = dxSection.querySelector('[data-poli-dx-code-options]');
+    var dxGiziHint = dxSection.querySelector('[data-poli-dx-gizi]');
+    var dxKategori = document.getElementById('poli-field-diagnosis_utama_kategori');
+    var dxIcdUrl = dxSection.getAttribute('data-poli-icd10-url') || '';
+    var dxSdkiUrl = dxSection.getAttribute('data-poli-sdki-url') || '';
+    var dxTimer = null;
+    var dxSeq = 0;
+
+    function dxRanahValue() {
+      return dxRanah ? dxRanah.value : 'MEDIS';
+    }
+
+    function dxSaranBase() {
+      var ranah = dxRanahValue();
+      var base = ranah === 'KEPERAWATAN' ? dxSdkiUrl : dxIcdUrl;
+      if (!base) return '';
+      var kategori = ranah === 'MEDIS' && dxKategori ? (dxKategori.value || '') : '';
+      if (kategori) {
+        base += (base.indexOf('?') === -1 ? '?' : '&') + 'kategori=' + encodeURIComponent(kategori);
+      }
+      return base;
+    }
+
+    function dxIsiSaran(data) {
+      if (!dxOptions) return;
+      var rows = Array.isArray(data) ? data : ((data && data.results) || []);
+      dxOptions.innerHTML = '';
+      rows.forEach(function (row) {
+        var option = document.createElement('option');
+        option.value = row.kode || '';
+        option.label = row.nama || '';
+        dxOptions.appendChild(option);
+      });
+    }
+
+    function dxMintaSaran() {
+      var q = (dxKode && dxKode.value ? dxKode.value : '').trim();
+      var base = dxSaranBase();
+      if (!dxOptions || !base || q.length < 2) {
+        dxIsiSaran([]);
+        return;
+      }
+      var seq = ++dxSeq;
+      var url = base + (base.indexOf('?') === -1 ? '?' : '&') + 'q=' + encodeURIComponent(q);
+      // Saran hanya bantuan: galat jaringan tidak menghentikan pengisian manual.
+      fetch(url, { credentials: 'same-origin' })
+        .then(function (response) { return response.ok ? response.json() : []; })
+        .then(function (data) { if (seq === dxSeq) dxIsiSaran(data); })
+        .catch(function () { /* abaikan galat jaringan saran */ });
+    }
+
+    function dxJadwalkanSaran() {
+      if (dxTimer) window.clearTimeout(dxTimer);
+      dxTimer = window.setTimeout(dxMintaSaran, 250);
+    }
+
+    function dxSegarkanRanah() {
+      var ranah = dxRanahValue();
+      if (dxGiziHint) dxGiziHint.hidden = ranah !== 'GIZI';
+      if (dxKode) {
+        dxKode.placeholder = ranah === 'MEDIS' ? 'mis. I50.0'
+          : (ranah === 'KEPERAWATAN' ? 'mis. D.0005' : 'kode diagnosis');
+      }
+      var primaryBox = dxSection.querySelector('[data-poli-dx-primary]');
+      if (primaryBox && ranah !== 'MEDIS') primaryBox.checked = false;
+      dxJadwalkanSaran();
+    }
+
+    if (dxRanah) {
+      dxRanah.addEventListener('change', dxSegarkanRanah);
+      dxSegarkanRanah();
+    }
+    if (dxKode) dxKode.addEventListener('input', dxJadwalkanSaran);
+    if (dxKategori) dxKategori.addEventListener('change', dxJadwalkanSaran);
+
     var dxAdd = dxSection.querySelector('[data-poli-dx-add]');
     if (dxAdd) {
       dxAdd.addEventListener('click', function () {
-        var code = (dxSection.querySelector('[data-poli-dx-code]').value || '').trim();
-        var text = (dxSection.querySelector('[data-poli-dx-text]').value || '').trim();
+        var ranah = dxRanahValue();
+        var code = (dxKode.value || '').trim();
+        var text = (dxTeks.value || '').trim();
         var primaryBox = dxSection.querySelector('[data-poli-dx-primary]');
-        var primary = Boolean(primaryBox && primaryBox.checked);
+        var primary = Boolean(primaryBox && primaryBox.checked) && ranah === 'MEDIS';
         var status = dxSection.querySelector('[data-poli-status]');
         if (!code && !text) {
-          setStatus(status, 'Isi kode ICD-10 atau teks diagnosis.', true);
+          setStatus(status, 'Isi kode diagnosis atau teks diagnosis.', true);
           return;
         }
         var change = {
           op: 'upsert',
           temp_id: 'dx-' + newRequestId(),
-          mode: code ? 'MASTER' : 'MANUAL',
+          ranah: ranah,
+          // Master hanya dipakai ranah medis; ranah lain selalu teks bebas.
+          mode: ranah === 'MEDIS' && code ? 'MASTER' : 'MANUAL',
           code: code,
           text: text,
           is_primary: primary
         };
+        // Saran AI (Task 25): hanya diterima bila kode masih sama dengan yang
+        // disarankan; server memeriksa ulang tiket bertanda tangan.
+        if (dxSection.dataset.aiTicket && ranah === 'MEDIS' && code && code === dxSection.dataset.aiCode) {
+          change.mode = 'AI';
+          change.ai_ticket = dxSection.dataset.aiTicket;
+        }
         var changes = [];
         // Satu diagnosis utama aktif: mempromosikan diagnosis baru sekaligus
         // menurunkan yang lama dalam satu permintaan, karena server menolak dua

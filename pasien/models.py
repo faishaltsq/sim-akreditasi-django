@@ -1295,6 +1295,10 @@ class OrderPenunjang(models.Model):
     critical_readback_by   = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
         verbose_name='Verifikator Read-back')
+    critical_ack_at        = models.DateTimeField('Jam Diakui DPJP', null=True, blank=True)
+    critical_ack_by        = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        verbose_name='DPJP Pengakui')
     parameter_list         = models.JSONField('Daftar Parameter Pemeriksaan', default=list, blank=True)
     kondisi_sampel         = models.CharField('Kondisi Sampel', max_length=30, blank=True, help_text='Puasa / Tidak Puasa / Hamil')
     #: F4.6: tautan tagihan order. Satu order paling banyak satu baris; PROTECT
@@ -1633,6 +1637,8 @@ class LampiranAsesmen(models.Model):
         ('LAINNYA',   'Lainnya'),
     ]
     kunjungan     = models.ForeignKey(KunjunganPasien, on_delete=models.CASCADE, related_name='lampiran_asesmen')
+    order         = models.ForeignKey('OrderPenunjang', null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name='lampiran', verbose_name='Order Penunjang')
     jenis         = models.CharField('Jenis Lampiran', max_length=12, choices=JENIS, default='ASESMEN')
     file          = models.FileField('File Dokumen', upload_to='asesmen/%Y/%m/')
     nama_asli     = models.CharField('Nama Asli File', max_length=255)
@@ -1699,7 +1705,7 @@ class TindakanAsesmen(models.Model):
     billing_item  = models.OneToOneField(BillingItem, null=True, blank=True,
                                          on_delete=models.SET_NULL, related_name='tindakan_asesmen')
     execution_status = models.CharField(max_length=10, default='LEGACY', choices=[('LEGACY','Historis'),('PLANNED','Direncanakan'),('PERFORMED','Dilaksanakan'),('CANCELLED','Dibatalkan')])
-    execution_team = models.CharField(max_length=12, blank=True, choices=[('MEDIS','Medis'),('KEPERAWATAN','Keperawatan')])
+    execution_team = models.CharField(max_length=12, blank=True, choices=[('MEDIS','Medis'),('KEPERAWATAN','Keperawatan'),('LAIN','Nakes Lain')])
     tarif_penjamin = models.CharField(max_length=10, blank=True)
     quantity = models.DecimalField(max_digits=8, decimal_places=2, default=1)
     performed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
@@ -1743,6 +1749,11 @@ class DiagnosisKunjungan(models.Model):
     kode = models.CharField(max_length=10, blank=True)
     nama = models.CharField(max_length=2000)
     mode = models.CharField(max_length=6, choices=[('MANUAL', 'Manual'), ('MASTER', 'Master'), ('AI', 'AI')])
+    ranah = models.CharField(
+        max_length=12,
+        choices=[('MEDIS', 'Medis'), ('KEPERAWATAN', 'Keperawatan'), ('GIZI', 'Gizi'), ('FARMASI', 'Farmasi')],
+        default='MEDIS',
+    )
     is_primary = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
     provenance = models.JSONField(default=dict, blank=True)
@@ -2408,3 +2419,62 @@ class ThrottleCounter(models.Model):
 
     def __str__(self):
         return f'{self.scope}:{self.key} = {self.count}'
+
+
+
+
+class AlokasiTagihan(models.Model):
+    """Pembagian satu baris tagihan penunjang ke pelaksana dan sewa alat."""
+
+    JENIS_CHOICES = [
+        ('INSENTIF_PELAKSANA', 'Insentif pelaksana'),
+        ('SEWA_ALAT', 'Sewa alat'),
+    ]
+    STATUS_CHOICES = [
+        ('AKTIF', 'Aktif'),
+        ('BATAL', 'Dibatalkan'),
+    ]
+
+    order = models.ForeignKey('OrderPenunjang', on_delete=models.CASCADE, related_name='alokasi')
+    billing_item = models.ForeignKey(
+        'BillingItem', null=True, blank=True, on_delete=models.SET_NULL, related_name='alokasi')
+    jenis = models.CharField('Jenis', max_length=20, choices=JENIS_CHOICES)
+    nominal = models.DecimalField('Nominal (Rp)', max_digits=12, decimal_places=2)
+    penerima = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    status = models.CharField('Status', max_length=6, choices=STATUS_CHOICES, default='AKTIF')
+    dibuat_pada = models.DateTimeField(auto_now_add=True)
+    dibatalkan_pada = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Alokasi Tagihan'
+        ordering = ['pk']
+
+    def __str__(self):
+        return f'{self.order_id} / {self.get_jenis_display()}: {self.nominal}'
+
+
+class BuktiEdukasi(models.Model):
+    """Bukti edukasi bertanda tangan (Task 22).
+
+    Gambar tanda tangan tidak disimpan di sini: hanya hash SHA-256 keduanya.
+    Gambar ikut tertanam di PDF yang disimpan sebagai ``LampiranAsesmen``
+    (akses dibatasi pada hak baca episode karena memuat data pasien).
+    """
+    kunjungan = models.ForeignKey(KunjunganPasien, on_delete=models.CASCADE, related_name='bukti_edukasi')
+    lampiran = models.ForeignKey('LampiranAsesmen', null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name='bukti_edukasi')
+    penerima_nama = models.CharField('Nama Penerima Edukasi', max_length=150)
+    edukator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    ttd_penerima_hash = models.CharField(max_length=64)
+    ttd_edukator_hash = models.CharField(max_length=64)
+    cap_waktu = models.DateTimeField('Cap Waktu Pencatatan')
+    dibuat_pada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Bukti Edukasi Bertanda Tangan'
+        verbose_name_plural = 'Bukti Edukasi Bertanda Tangan'
+        ordering = ['-dibuat_pada']
+
+    def __str__(self):
+        return f'Bukti edukasi {self.kunjungan.no_kunjungan} ({self.cap_waktu:%d/%m/%Y %H:%M})'

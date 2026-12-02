@@ -21,6 +21,10 @@ from .poli_rbac import can_write
 
 DOCTORS = {'DOKTER_UMUM', 'DOKTER_SPESIALIS'}
 NURSES = {'PERAWAT', 'BIDAN'}
+#: Profesi yang boleh melaksanakan tindakan berpelaksana "Nakes Lain" selain
+#: dokter. Perawat dan bidan tidak termasuk: tindakan mereka memakai tim
+#: KEPERAWATAN dan dicek terpisah.
+NAKES_LAIN = {'APOTEKER', 'TTK', 'NUTRISIONIS', 'FISIOTERAPIS', 'RADIOGRAFER', 'ANALIS_LAB', 'LAINNYA'}
 
 
 def validate(form_type, data):
@@ -28,6 +32,12 @@ def validate(form_type, data):
     if not form.is_valid():
         raise WorkflowValidation(form.errors.get_json_data())
     return form.cleaned_data
+
+
+def require_nakes_lain(user):
+    profesi = user.profile.profesi
+    if profesi not in DOCTORS and profesi not in NAKES_LAIN:
+        raise PermissionDenied('Pelaksanaan oleh Nakes Lain memerlukan tenaga kesehatan yang ditugaskan.')
 
 
 def require_doctor(user):
@@ -147,6 +157,8 @@ def execute(visit, workflow, user, data):
         require_doctor(user)
     elif line.execution_team == 'KEPERAWATAN' and user.profile.profesi not in NURSES:
         raise PermissionDenied('Pelaksanaan keperawatan memerlukan perawat/bidan.')
+    elif line.execution_team == 'LAIN':
+        require_nakes_lain(user)
     if line.execution_status == 'PERFORMED':
         return {'action_id':line.pk,'cppt_id':line.execution_cppt_id,'billing_id':line.billing_item_id}
     if line.execution_status != 'PLANNED' or line.tarif_penjamin != visit.penjamin:
@@ -176,6 +188,8 @@ def cancel_action(visit, workflow, user, data):
         require_doctor(user)
     elif line.execution_team == 'KEPERAWATAN' and user.profile.profesi not in NURSES:
         raise PermissionDenied('Pembatalan rencana keperawatan memerlukan perawat/bidan.')
+    elif line.execution_team == 'LAIN':
+        require_nakes_lain(user)
     line.execution_status = 'CANCELLED'
     line.save(update_fields=['execution_status'])
     return {'action_id':line.pk}
@@ -202,6 +216,7 @@ HANDLERS = {'order_batch':order_batch, 'prescription_save':save_prescription, 'p
 def perform_action(pk, user, operation, payload, version, request_id, attachment=None, *, service_line=None):
     from django.conf import settings
     from .professional_execution import PRO_OPERATIONS, authorize_professional_operation, dispatch_professional
+    from .poli_rbac import episode_dpjp
     professional=operation in PRO_OPERATIONS
     if getattr(settings,'IGD_PROFESSIONAL_CARE_ENABLED',False) and operation in {'execute','cppt'}:
         raise WorkflowValidation({'operation':['Gunakan operasi pelaksanaan/CPPT profesional yang tervalidasi.']})
@@ -220,6 +235,18 @@ def perform_action(pk, user, operation, payload, version, request_id, attachment
         raise WorkflowValidation({'request_id':['ID permintaan atau payload tidak valid.']}) from exc
     visit, workflow = get_visit(pk, user, lock=True, service_line=service_line)
     if professional:
+        line = resolve_service_line(visit, workflow, service_line)
+        if line == RAJAL_JANTUNG_SERVICE_LINE:
+            # F6.1: jalur jantung wajib punya DPJP aktif, juga saat episode
+            # belum ber-workflow. CPPT pertama membuat workflow lebih dulu agar
+            # otorisasi melihat jalur RAJAL_JANTUNG; penolakan sesudahnya
+            # membatalkan pembuatan karena seluruh fungsi dalam transaksi.
+            episode_dpjp(visit)
+            if workflow is None and operation == 'cppt_create':
+                workflow = IgdAssessmentWorkflow.objects.create(
+                    kunjungan=visit, origin_unit=visit.unit_kerja,
+                    service_line=line, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
+                )
         authorize_professional_operation(operation,visit,workflow,user,payload)
     elif resolve_service_line(visit, workflow, service_line) == RAJAL_JANTUNG_SERVICE_LINE:
         if not can_write(visit, user):
