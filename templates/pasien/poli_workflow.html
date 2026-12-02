@@ -780,7 +780,7 @@
           <thead><tr><th scope="col">Indikator</th><th scope="col">Nilai</th><th scope="col">Status</th><th scope="col">Keterangan</th></tr></thead>
           <tbody>
             {% for baris in step10.mutu %}
-            <tr data-mutu="{{ baris.kode }}"><th scope="row">{{ baris.label }}</th><td>{{ baris.nilai }}</td><td>{{ baris.status }}</td><td>{{ baris.keterangan }}</td></tr>
+            <tr data-mutu="{{ baris.kode }}"><th scope="row">{{ baris.label }}</th><td>{{ baris.nilai }}</td><td>{{ baris.status_label }}</td><td>{{ baris.keterangan }}</td></tr>
             {% endfor %}
           </tbody>
         </table>

@@ -7,6 +7,23 @@
 (function () {
   'use strict';
 
+  // Pesan galat server: alasan per isian (fields) ikut ditampilkan, bukan hanya
+  // kalimat umum "Data langkah belum valid."
+  function pesanGalat(data) {
+    if (!data) return '';
+    var rinci = [];
+    var fields = data.fields;
+    if (fields && typeof fields === 'object') {
+      Object.keys(fields).forEach(function (kunci) {
+        [].concat(fields[kunci]).forEach(function (item) {
+          var teks = item && typeof item === 'object' ? item.message : item;
+          if (teks) rinci.push(String(teks));
+        });
+      });
+    }
+    return [data.error || ''].concat(rinci).filter(Boolean).join(' ');
+  }
+
   var root = document.querySelector('[data-poli-root]');
   if (!root) return;
 
@@ -234,7 +251,7 @@
               window.location.reload();
               return;
             }
-            setStatus(status, result.data.error || 'Diagnosis ditolak.', true);
+            setStatus(status, pesanGalat(result.data) || 'Diagnosis ditolak.', true);
           })
           .catch(function () { setStatus(status, 'Gagal menghubungi server.', true); });
       });
@@ -381,7 +398,7 @@
           setStatus(status, 'Draf resep tersimpan (versi ' + result.data.version + ').', false);
           return result.data.prescription_id;
         }
-        setStatus(status, result.data.error || 'Draf resep ditolak.', true);
+        setStatus(status, pesanGalat(result.data) || 'Draf resep ditolak.', true);
         return null;
       });
   }
@@ -409,7 +426,7 @@
             window.location.reload();
             return;
           }
-          setStatus(rxStatus, result.data.error || 'Pengiriman ditolak.', true);
+          setStatus(rxStatus, pesanGalat(result.data) || 'Pengiriman ditolak.', true);
         });
       });
     });

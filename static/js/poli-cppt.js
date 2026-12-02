@@ -8,6 +8,23 @@
 (function () {
   'use strict';
 
+  // Pesan galat server: alasan per isian (fields) ikut ditampilkan, bukan hanya
+  // kalimat umum "Data langkah belum valid."
+  function pesanGalat(data) {
+    if (!data) return '';
+    var rinci = [];
+    var fields = data.fields;
+    if (fields && typeof fields === 'object') {
+      Object.keys(fields).forEach(function (kunci) {
+        [].concat(fields[kunci]).forEach(function (item) {
+          var teks = item && typeof item === 'object' ? item.message : item;
+          if (teks) rinci.push(String(teks));
+        });
+      });
+    }
+    return [data.error || ''].concat(rinci).filter(Boolean).join(' ');
+  }
+
   var root = document.querySelector('[data-poli-root]');
   if (!root) return;
 
@@ -173,7 +190,7 @@
       request_id: newRequestId()
     }).then(function (result) {
       if (!result.ok) {
-        setStatus(statusNode, result.data.error || 'CPPT gagal dibuat.', true);
+        setStatus(statusNode, pesanGalat(result.data) || 'CPPT gagal dibuat.', true);
         ready(null);
         return;
       }
@@ -195,7 +212,7 @@
       request_id: newRequestId()
     }).then(function (result) {
       if (!result.ok) {
-        setStatus(statusNode, result.data.error || 'Draft CPPT gagal disimpan.', true);
+        setStatus(statusNode, pesanGalat(result.data) || 'Draft CPPT gagal disimpan.', true);
         ready(null);
         return;
       }
@@ -270,7 +287,7 @@
           request_id: newRequestId()
         }).then(function (result) {
           if (!result.ok) {
-            setStatus(statusNode, result.data.error || 'Tanda tangan gagal.', true);
+            setStatus(statusNode, pesanGalat(result.data) || 'Tanda tangan gagal.', true);
             return;
           }
           applyVersion(result.data.version);
@@ -448,7 +465,7 @@
         request_id: newRequestId()
       }).then(function (result) {
         if (!result.ok) {
-          setStatus(statusNode, result.data.error || 'Verifikasi ditolak.', true);
+          setStatus(statusNode, pesanGalat(result.data) || 'Verifikasi ditolak.', true);
           return;
         }
         applyVersion(result.data.version);
@@ -474,7 +491,7 @@
         formData.append('quantity', tindakanForm.querySelector('[data-tindakan-qty]').value);
         postForm(addUrl, formData).then(function (result) {
           if (!result.ok) {
-            setStatus(tindakanStatus, result.data.error || 'Tindakan gagal ditambahkan.', true);
+            setStatus(tindakanStatus, pesanGalat(result.data) || 'Tindakan gagal ditambahkan.', true);
             return;
           }
           var billed = result.data.billing_amount
@@ -496,7 +513,7 @@
         formData.append('request_id', newRequestId());
         postForm(voidUrl, formData).then(function (result) {
           if (!result.ok) {
-            setStatus(tindakanStatus, result.data.error || 'Pembatalan ditolak.', true);
+            setStatus(tindakanStatus, pesanGalat(result.data) || 'Pembatalan ditolak.', true);
             return;
           }
           setStatus(tindakanStatus, 'Tagihan dibatalkan dengan alasan tercatat; baris asli dipertahankan.', false);
@@ -556,7 +573,7 @@
               formData.append('file', file);
               return postForm(uploadUrl, formData).then(function (result) {
                 if (result.ok) berhasil += 1;
-                else setStatus(uploadStatus, file.name + ': ' + (result.data.error || 'ditolak.'), true);
+                else setStatus(uploadStatus, file.name + ': ' + (pesanGalat(result.data) || 'ditolak.'), true);
               });
             });
           }).then(function () { return unggah(indeks + 1); });

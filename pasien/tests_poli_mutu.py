@@ -70,6 +70,7 @@ class MutuResumeKlaimTest(KatalogFixture):
         self.assertEqual(mutu['selisih_bb']['status'], 'BELUM')
         self.assertEqual(mutu['verifikasi_cppt']['status'], 'BELUM')
         self.assertEqual(mutu['gdmt']['status'], 'BELUM')
+        self.assertEqual(mutu['door_to_ecg']['status_label'], 'Tidak berlaku')
 
     def test_door_to_ecg_dihitung_dari_red_flag_dan_order_ekg(self):
         sekarang = timezone.now()
