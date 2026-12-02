@@ -708,10 +708,12 @@ def poli_workflow_draft(request, pk, step):
 def poli_workflow_action(request, pk):
     require_poli_rollout()
     from .services.igd_actions import perform_action
+    operation = None
     try:
         body = json.loads(request.body)
         if not isinstance(body, dict) or set(body) - {'operation', 'fields', 'version', 'request_id'}:
             raise ValueError('body')
+        operation = body.get('operation')
         result = perform_action(
             pk, request.user, body.get('operation'), body.get('fields'), body.get('version'),
             body.get('request_id'), service_line=RAJAL_JANTUNG_SERVICE_LINE,
@@ -722,13 +724,26 @@ def poli_workflow_action(request, pk):
         return JsonResponse({'success': False, 'error': str(exc), 'fields': exc.errors}, status=400)
     except PermissionDenied as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=403)
-    except (ValueError, TypeError, UnicodeDecodeError):
-        return JsonResponse({'success': False, 'error': 'Payload aksi tidak valid.'}, status=400)
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        return JsonResponse({'success': False, 'error': _pesan_galat_aksi(operation, exc)}, status=400)
     except ValidationError as exc:
         return JsonResponse({'success': False, 'error': ' '.join(exc.messages)}, status=400)
     except ObjectDoesNotExist:
         return JsonResponse({'success': False, 'error': 'Objek tidak ditemukan pada lingkup ini.'}, status=404)
     return JsonResponse({'success': True, **result})
+
+
+#: Operasi resep memakai ``ValueError`` dengan kalimat Indonesia yang memang
+#: ditulis untuk pengguna (rute, jumlah, risiko yang perlu dikonfirmasi).
+OPERASI_PESAN_TERLIHAT = ('prescription_save', 'prescription_submit')
+
+
+def _pesan_galat_aksi(operation, exc):
+    """Alasan penolakan untuk pengguna; payload rusak tetap berpesan generik."""
+    if (operation in OPERASI_PESAN_TERLIHAT and type(exc) is ValueError
+            and exc.args and isinstance(exc.args[0], str) and exc.args[0].strip()):
+        return exc.args[0]
+    return 'Payload aksi tidak valid.'
 
 @login_required
 @require_GET
