@@ -11,6 +11,19 @@ from pasien.models import DOOR_TO_ECG_TARGET_MINUTES
 from pasien.workflow_schemas import EDUKASI_KARDIO_LABELS
 
 BELUM = 'belum tercatat'
+
+#: Label tampilan untuk kode status indikator.
+STATUS_LABEL = {
+    'TIDAK_BERLAKU': 'Tidak berlaku',
+    'BELUM': 'Belum tercatat',
+    'PATUH': 'Sesuai target',
+    'TERLAMBAT': 'Melewati target',
+    'PERINGATAN': 'Perlu perhatian',
+    'WAJAR': 'Wajar',
+    'TIDAK_ADA_PEMBANDING': 'Tanpa pembanding',
+    'MENUNGGU': 'Menunggu',
+    'ADA': 'Ada',
+}
 AMBANG_BB_NAIK = Decimal('2')
 
 
@@ -100,8 +113,11 @@ def _gdmt(visit):
 
 def ringkasan_mutu(visit, workflow):
     """Empat penanda mutu kunjungan: door-to-ECG, selisih BB, verifikasi CPPT, GDMT."""
-    return [_door_to_ecg(visit), _selisih_bb(visit, workflow),
-            _verifikasi_cppt(visit), _gdmt(visit)]
+    baris = [_door_to_ecg(visit), _selisih_bb(visit, workflow),
+             _verifikasi_cppt(visit), _gdmt(visit)]
+    for item in baris:
+        item['status_label'] = STATUS_LABEL.get(item['status'], item['status'])
+    return baris
 
 
 def _tagihan(visit):
