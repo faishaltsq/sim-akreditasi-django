@@ -414,9 +414,16 @@
       saveDraft(rxStatus).then(function (prescriptionId) {
         if (!prescriptionId) return;
         setStatus(rxStatus, 'Mengirim ke farmasi…', false);
+        // Alasan konfirmasi hanya dikirim untuk temuan yang kolomnya diisi;
+        // server yang memutuskan temuan mana yang wajib dikonfirmasi.
+        var acknowledgements = [];
+        rxSection.querySelectorAll('[data-poli-rx-ack]').forEach(function (box) {
+          var reason = (box.value || '').trim();
+          if (reason) acknowledgements.push({ code: box.getAttribute('data-poli-rx-ack'), reason: reason });
+        });
         post({
           operation: 'prescription_submit',
-          fields: { prescription_id: prescriptionId, acknowledgements: [] },
+          fields: { prescription_id: prescriptionId, acknowledgements: acknowledgements },
           version: currentVersion(),
           request_id: newRequestId()
         }).then(function (result) {
@@ -426,7 +433,14 @@
             window.location.reload();
             return;
           }
-          setStatus(rxStatus, pesanGalat(result.data) || 'Pengiriman ditolak.', true);
+          var alasan = pesanGalat(result.data) || 'Pengiriman ditolak.';
+          if (alasan.indexOf('Konfirmasi beralasan diperlukan') !== -1 && !rxSection.querySelector('[data-poli-rx-ack]')) {
+            // Draf sudah tersimpan; muat ulang supaya kolom alasan konfirmasi tampil.
+            setStatus(rxStatus, alasan + ' Halaman dimuat ulang untuk menampilkan kolom alasan konfirmasi.', true);
+            window.setTimeout(function () { window.location.reload(); }, 2500);
+            return;
+          }
+          setStatus(rxStatus, alasan, true);
         });
       });
     });

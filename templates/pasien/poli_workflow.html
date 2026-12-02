@@ -299,7 +299,12 @@
       {% if draft_findings %}
       <ul class="poli-doc-list" data-poli-rx-findings>
         {% for item in draft_findings %}
-        <li{% if item.blocking %} class="text-danger"{% endif %}>{% if item.blocking %}<strong>Menahan pengiriman:</strong> {% elif item.requires_ack %}<strong>Perlu ditinjau:</strong> {% endif %}{{ item.message }}</li>
+        <li{% if item.blocking %} class="text-danger"{% endif %}>{% if item.blocking %}<strong>Menahan pengiriman:</strong> {% elif item.requires_ack %}<strong>Perlu ditinjau:</strong> {% endif %}{{ item.message }}
+          {% if item.requires_ack and not item.blocking %}
+          <label for="poli-rx-ack-{{ forloop.counter }}">Alasan konfirmasi {{ item.code }} (minimal 5 karakter)</label>
+          <textarea id="poli-rx-ack-{{ forloop.counter }}" data-poli-rx-ack="{{ item.code }}" minlength="5" maxlength="2000" rows="2"></textarea>
+          {% endif %}
+        </li>
         {% endfor %}
       </ul>
       {% endif %}
