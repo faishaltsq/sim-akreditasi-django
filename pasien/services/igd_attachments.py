@@ -70,7 +70,7 @@ def attachment_file(record):
     return record.file.open('rb')
 
 
-def store_attachment(visit, workflow, user, data, uploaded):
+def store_attachment(visit, workflow, user, data, uploaded, order=None):
     from .igd_actions import validate
     values = validate(MetadataForm,data)
     if uploaded is None or uploaded.size != values['size'] or Path(uploaded.name).name != values['filename']:
@@ -82,7 +82,7 @@ def store_attachment(visit, workflow, user, data, uploaded):
     if not valid_magic or hashlib.sha256(content).hexdigest() != values['sha256']:
         raise WorkflowValidation({'file':['Gunakan PDF, PNG atau JPEG dengan isi/ekstensi yang sesuai.']})
     record = LampiranAsesmen(kunjungan=visit,jenis=values['jenis'],nama_asli=values['filename'],
-                              ukuran=uploaded.size,diunggah_oleh=user)
+                              ukuran=uploaded.size,diunggah_oleh=user,order=order)
     try:
         if isinstance(default_storage,SupabaseMediaStorage):
             backend = private_storage()

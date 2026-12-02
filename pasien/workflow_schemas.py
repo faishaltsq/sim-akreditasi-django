@@ -150,12 +150,24 @@ RESPONS_TERAPI_LABELS = {
 
 #: S10-L1-05. Label "Admisi Rawat Inap" mengikuti AMBIGU-12 (satu label di
 #: semua tempat), bukan kata "Rawat Inap" yang berdiri sendiri.
-DISPOSISI_RAJAL_CHOICES = ('PULANG', 'RAWAT_INAP', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR')
+DISPOSISI_RAJAL_CHOICES = (
+    'PULANG', 'RAWAT_INAP', 'TINDAKAN_ELEKTIF', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR',
+)
+#: Label mengikuti spesifikasi Langkah 10 (Task 23). Rujuk Antar-Poli tetap
+#: ada (keputusan K6) walau tidak disebut pada daftar empat disposisi spesifikasi.
 DISPOSISI_RAJAL_LABELS = {
-    'PULANG': 'Pulang (Selesai)',
-    'RAWAT_INAP': 'Admisi Rawat Inap',
+    'PULANG': 'Pulang dengan Jadwal Kontrol',
+    'RAWAT_INAP': 'Dirawat Inap (Transfer ke Bangsal / ICCU / HCU)',
+    'TINDAKAN_ELEKTIF': 'Dijadwalkan Tindakan Elektif (Cath Lab / TTE / Treadmill)',
     'RUJUK_ANTAR_POLI': 'Rujuk Antar-Poli',
-    'RUJUK_KELUAR': 'Rujuk Keluar RS',
+    'RUJUK_KELUAR': 'Dirujuk ke Fasilitas Kesehatan Tingkat Lanjut / RS Jejaring',
+}
+#: Jenis tindakan elektif; wajib bersama tanggal untuk cabang TINDAKAN_ELEKTIF.
+TINDAKAN_ELEKTIF_CHOICES = ('CATH_LAB', 'TTE', 'TREADMILL')
+TINDAKAN_ELEKTIF_LABELS = {
+    'CATH_LAB': 'Cath Lab',
+    'TTE': 'TTE (Ekokardiografi Transtorakal)',
+    'TREADMILL': 'Treadmill',
 }
 
 #: S10-L2-01. Pemetaan ke ``InsidenKeselamatan.JENIS_CHOICES`` ada di
@@ -444,6 +456,13 @@ EDEMA_LABELS = {
     'TUNGKAI_JELAS_ANASARKA': 'Edema Tungkai Jelas (+3/+4) / Anasarka',
 }
 
+#: S6-L2-03 — hepatomegali (pembesaran hati), ditambahkan pada Task 15.
+HEPATOMEGALI_CHOICES = ('TIDAK_TERABA', 'TERABA')
+HEPATOMEGALI_LABELS = {
+    'TIDAK_TERABA': 'Tidak Teraba Membesar',
+    'TERABA': 'Teraba Membesar',
+}
+
 #: S6-L2-04 — perfusi & pulsasi perifer (CRT ikut di dalam opsinya).
 PERFUSI_PERIFER_CHOICES = ('AKRAL_HANGAT_CRT_NORMAL', 'AKRAL_DINGIN_CRT_MEMANJANG')
 PERFUSI_PERIFER_LABELS = {
@@ -598,6 +617,7 @@ STEP_LABELS = {
     'penjamin': PENJAMIN_LABELS,
     'jenis_kunjungan_klinis': JENIS_KUNJUNGAN_KLINIS_LABELS,
     'cara_datang': CARA_DATANG_LABELS,
+    'hepatomegali': HEPATOMEGALI_LABELS,
     'alergi_status': ALERGI_STATUS_LABELS,
     'risiko_jatuh_kategori': RISIKO_JATUH_KATEGORI_LABELS,
     'skrining_gizi_kategori': SKRINING_GIZI_KATEGORI_LABELS,
@@ -642,6 +662,7 @@ STEP_LABELS = {
     'kondisi_akhir_rajal': KONDISI_AKHIR_RAJAL_LABELS,
     'respons_terapi': RESPONS_TERAPI_LABELS,
     'disposisi': DISPOSISI_RAJAL_LABELS,
+    'disposisi_tindakan': TINDAKAN_ELEKTIF_LABELS,
     'disposisi_poli': dict(POLIKLINIK_CHOICES),
     'insiden_keselamatan': INSIDEN_RAJAL_LABELS,
 }
@@ -662,6 +683,19 @@ class ConditionalField:
     trigger_value: str
     label: str = ''
     max_length: int = 200
+
+def _ringkas_galat_rencana(galat):
+    """Satu kalimat galat dari hasil ``validasi_rencana_tindakan``."""
+    potongan = []
+    for kunci, isi in galat.items():
+        if kunci == '__all__':
+            potongan.extend(isi)
+        elif isinstance(isi, dict):
+            potongan.extend(f'Baris {kunci + 1}, {nama}: {pesan}' for nama, pesan in isi.items())
+        else:
+            potongan.append(str(isi))
+    return ' '.join(potongan)
+
 
 @dataclass(frozen=True)
 class StepField:
@@ -693,6 +727,15 @@ class StepField:
     #: Hanya untuk ``kind='number'``: input menerima pecahan (``step="any"``).
     #: Tanpa itu peramban menolak 36,6 atau 60,5 sebelum formulir terkirim.
     decimal: bool = False
+    #: Field hanya baca turunan data pendaftaran: tidak pernah dirender dan
+    #: tidak masuk ringkasan Lapis 2, tetapi tetap diterima ``clean`` supaya
+    #: draf lama tidak rusak. Langkah yang seluruh field-nya tersembunyi
+    #: dihitung terpenuhi (lihat ``StepSpec.hidden_only``).
+    tersembunyi: bool = False
+    #: Peran yang boleh mengubah field ini. Kosong berarti mengikuti matriks
+    #: langkah (``STEP_ACCESS``); diisi hanya bila isian pindah langkah tanpa
+    #: memindahkan kewenangan menulisnya.
+    roles: frozenset = frozenset()
 
     @property
     def accepted_choices(self):
@@ -721,6 +764,26 @@ class StepField:
             if unknown:
                 return None, f'Pilihan harus salah satu dari: {", ".join(self.choices)}.'
             return value, None
+        if self.kind == 'date':
+            from datetime import date
+            if not isinstance(value, str):
+                return None, 'Tanggal harus berupa teks tahun-bulan-tanggal.'
+            teks = value.strip()
+            if not teks:
+                return '', None
+            try:
+                date.fromisoformat(teks)
+            except ValueError:
+                return None, 'Tanggal harus berformat tahun-bulan-tanggal.'
+            return teks, None
+        if self.kind == 'tindakan_plan':
+            from klinis.models import MasterIcd9
+            from .poli_tindakan_schema import validasi_rencana_tindakan
+            rows, galat = validasi_rencana_tindakan(
+                value, icd9_ada=lambda kode: MasterIcd9.objects.filter(kode=kode).exists())
+            if galat:
+                return None, _ringkas_galat_rencana(galat)
+            return rows, None
         if self.kind == 'markers':
             from .anatomy_markers import POLI_KINDS, POLI_SIDES, validate_markers
             # Jalur rajal jantung: diagram kardio + penanda lama FRONT/BACK tetap
@@ -783,6 +846,15 @@ class StepSpec:
     def field_names(self):
         return tuple(item.name for item in self.fields)
 
+    @property
+    def hidden_only(self):
+        """True bila tidak ada field yang benar-benar diisi pengguna.
+
+        Langkah seperti ini (kini Langkah 1) hanya membaca data pendaftaran,
+        jadi dihitung terpenuhi pada kelengkapan dan finalisasi.
+        """
+        return bool(self.fields) and all(item.tersembunyi for item in self.fields)
+
     def merge(self, stored, payload, cleaned):
         """Isi langkah sesudah disimpan: gabungan draft lama dan isian baru.
 
@@ -824,6 +896,23 @@ def _vital(name, minimum, maximum, label, layer=1, decimal=False):
     return StepField(name, 'number', label=label, minimum=minimum, maximum=maximum, layer=layer,
                      decimal=decimal)
 
+def _tanggal_elektif(nilai):
+    """``(date, None)`` bila sah, selain itu ``(None, pesan)``; tidak boleh lampau."""
+    from datetime import date
+
+    from django.utils import timezone
+
+    if not isinstance(nilai, str) or not nilai.strip():
+        return None, 'Tanggal tindakan elektif wajib diisi.'
+    try:
+        tanggal = date.fromisoformat(nilai.strip())
+    except ValueError:
+        return None, 'Tanggal tindakan elektif harus berformat tahun-bulan-tanggal.'
+    if tanggal < timezone.localdate():
+        return None, 'Tanggal tindakan elektif tidak boleh sebelum hari ini.'
+    return tanggal, None
+
+
 def validate_disposisi_rajal(values):
     """Aturan percabangan S10-L1-05; fungsi murni tanpa akses basis data.
 
@@ -841,6 +930,12 @@ def validate_disposisi_rajal(values):
             errors['disposisi_poli'] = ['Pilih poliklinik tujuan internal.']
         if not (values.get('disposisi_alasan') or '').strip():
             errors['disposisi_alasan'] = ['Alasan konsultasi wajib diisi.']
+    elif disposition == 'TINDAKAN_ELEKTIF':
+        if values.get('disposisi_tindakan') not in TINDAKAN_ELEKTIF_CHOICES:
+            errors['disposisi_tindakan'] = ['Pilih jenis tindakan elektif.']
+        tanggal, galat = _tanggal_elektif(values.get('disposisi_tanggal'))
+        if galat:
+            errors['disposisi_tanggal'] = [galat]
     elif disposition == 'RUJUK_KELUAR':
         if not (values.get('disposisi_rs_tujuan') or '').strip():
             errors['disposisi_rs_tujuan'] = ['RS tujuan rujukan wajib diisi.']
@@ -872,11 +967,12 @@ def validate_alergi_rajal(values):
 #: bentuk, nama, dan batas nilai supaya mesin dapat diuji ujung ke ujung.
 RAJAL_JANTUNG_STEPS = {
     1: StepSpec(1, 'Registrasi & Penjamin', (
-        StepField('penjamin', 'select', label='Penjamin', choices=PENJAMIN_CHOICES),
+        StepField('penjamin', 'select', label='Penjamin', choices=PENJAMIN_CHOICES, tersembunyi=True),
         StepField('jenis_kunjungan_klinis', 'select', label='Jenis kunjungan klinis',
-                  choices=JENIS_KUNJUNGAN_KLINIS_CHOICES, legacy_choices=JENIS_KUNJUNGAN_KLINIS_LEGACY),
-        StepField('asal_rujukan', 'select', label='Asal rujukan', choices=ASAL_RUJUKAN_CHOICES, layer=2),
-        StepField('status_rujukan', 'select', label='Status rujukan / SEP', choices=STATUS_RUJUKAN_CHOICES, layer=2),
+                  choices=JENIS_KUNJUNGAN_KLINIS_CHOICES, legacy_choices=JENIS_KUNJUNGAN_KLINIS_LEGACY,
+                  tersembunyi=True),
+        StepField('asal_rujukan', 'select', label='Asal rujukan', choices=ASAL_RUJUKAN_CHOICES, layer=2, tersembunyi=True),
+        StepField('status_rujukan', 'select', label='Status rujukan / SEP', choices=STATUS_RUJUKAN_CHOICES, layer=2, tersembunyi=True),
     )),
     2: StepSpec(2, 'Triase & Cara Datang', (
         StepField('keluhan_utama', 'text', label='Keluhan utama'),
@@ -973,6 +1069,7 @@ RAJAL_JANTUNG_STEPS = {
             StepField('murmur_lokasi_lainnya', 'text', label='Keterangan lokasi lain', max_length=200),
             StepField('jvp', 'select', label='Tekanan vena jugularis (JVP)', choices=JVP_CHOICES),
             StepField('edema_ekstremitas', 'select', label='Edema ekstremitas bawah / sakral', choices=EDEMA_CHOICES),
+            StepField('hepatomegali', 'select', label='Hepatomegali', choices=HEPATOMEGALI_CHOICES),
             StepField('perfusi_perifer', 'select', label='Perfusi & pulsasi perifer', choices=PERFUSI_PERIFER_CHOICES),
         ), conditional=(
             ConditionalField('murmur_lokasi_lainnya', 'murmur_lokasi', MURMUR_LOKASI_LAINNYA,
@@ -985,7 +1082,7 @@ RAJAL_JANTUNG_STEPS = {
     7: StepSpec(7, 'Pemeriksaan Penunjang', (
         StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
     )),
-    8: StepSpec(8, 'Penetapan Diagnosis & Rencana', (
+    8: StepSpec(8, 'Penetapan Diagnosis', (
         # S8-L1-01: toolbar Manual/Master/AI direkam sebagai nilai langkah,
         # sehingga provenance tiap isian dapat dibedakan tanpa kolom baru.
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
@@ -995,24 +1092,28 @@ RAJAL_JANTUNG_STEPS = {
         # S8-L1-04: satu dropdown memuat NYHA, CCS, dan stratifikasi risiko.
         StepField('klasifikasi_fungsional', 'select', label='Klasifikasi fungsional / stratifikasi risiko',
                   choices=KLASIFIKASI_FUNGSIONAL_CHOICES),
+    )),
+    9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
+        StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
+        StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
+        # K1: rencana pindah dari Langkah 8; yang boleh mengubahnya tetap DPJP.
         StepField('rencana_tindak_lanjut', 'select', label='Rencana tindak lanjut utama',
-                  choices=RENCANA_TINDAK_LANJUT_CHOICES),
+                  choices=RENCANA_TINDAK_LANJUT_CHOICES, roles=frozenset({'DPJP'})),
+        StepField('rencana_terapi', 'text', label='Rencana terapi', roles=frozenset({'DPJP'})),
         StepField('terapi_status', 'select', label='Status terapi farmakologis / e-resep',
-                  choices=TERAPI_STATUS_CHOICES, layer=2),
+                  choices=TERAPI_STATUS_CHOICES, layer=2, roles=frozenset({'DPJP'})),
         StepField('edukasi', 'multiselect', label='Edukasi pasien & keluarga',
-                  choices=EDUKASI_KARDIO_CHOICES, layer=2),
+                  choices=EDUKASI_KARDIO_CHOICES, layer=2, roles=frozenset({'DPJP'})),
         # S8-L2-02 menuntut bukti bertanda tangan pasien/keluarga; nama
         # penerima edukasi karena itu ikut tercatat, bukan dikarang dari data
         # pasien saat PDF dibuat.
         StepField('edukasi_penerima', 'text', label='Nama pasien/keluarga penerima edukasi',
-                  max_length=150, layer=2),
+                  max_length=150, layer=2, roles=frozenset({'DPJP'})),
         StepField('jadwal_kontrol', 'select', label='Jadwal kontrol berikutnya',
-                  choices=JADWAL_KONTROL_CHOICES, layer=2),
-        StepField('rencana_terapi', 'text', label='Rencana terapi'),
-    )),
-    9: StepSpec(9, 'Pelaksanaan Asuhan: CPPT & Billing', (
-        StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
-        StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
+                  choices=JADWAL_KONTROL_CHOICES, layer=2, roles=frozenset({'DPJP'})),
+        # Task 17: rencana tindakan Lapis 2 (kategori, sub-jenis, kolom dinamis).
+        StepField('rencana_tindakan', 'tindakan_plan', label='Rencana tindakan poliklinik',
+                  layer=2, roles=frozenset({'DPJP'})),
     )),
     10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
         # S10-L1-02/03 — kondisi akhir dan respons terapi, keduanya dropdown.
@@ -1031,6 +1132,9 @@ RAJAL_JANTUNG_STEPS = {
         # S10-L1-05 — percabangan disposisi beserta isian per cabang.
         StepField('disposisi', 'select', label='Disposisi pasien',
                   choices=DISPOSISI_RAJAL_CHOICES),
+        StepField('disposisi_tindakan', 'select', label='Jenis tindakan elektif',
+                  choices=TINDAKAN_ELEKTIF_CHOICES),
+        StepField('disposisi_tanggal', 'date', label='Tanggal tindakan elektif'),
         StepField('disposisi_poli', 'select', label='Poliklinik tujuan (rujuk antar-poli)',
                   choices=POLI_TUJUAN_CHOICES),
         StepField('disposisi_alasan', 'text', label='Alasan konsultasi / rujukan',

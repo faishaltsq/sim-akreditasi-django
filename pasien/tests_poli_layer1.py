@@ -291,10 +291,17 @@ class LayerOneHttpTest(PoliFixture):
             reverse('pasien:poli_workflow', args=[self.visit.pk]) + f'?step={step}')
 
     def test_select_options_render_labels_not_codes(self):
-        body = self.get_step(1).content.decode()
-        self.assertIn('value="FKTP"', body)
-        self.assertIn('FKTP / Puskesmas', body)
-        self.assertIn('value="AKTIF_TERVERIFIKASI"', body)
+        # Langkah 01 tidak lagi punya dropdown, jadi contohnya diambil dari Langkah 02.
+        from django.utils.html import escape
+
+        from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS, STEP_LABELS
+
+        body = self.get_step(2).content.decode()
+        field = next(item for item in RAJAL_JANTUNG_STEPS[2].fields
+                     if item.name == 'mobilitas_datang')
+        for code in field.choices:
+            self.assertIn(f'value="{code}"', body)
+            self.assertIn(escape(STEP_LABELS[field.name][code]), body)
 
     def test_red_flag_renders_banner_and_transfer_button(self):
         save_step(self.visit.pk, self.nurse, 2, {'red_flag_kardio': 'ANGINA'}, 0,

@@ -177,15 +177,21 @@ class V22FieldAlignmentTests(PoliV22Fixture):
         self.assertEqual(field.clean('KONTROL'), ('KONTROL', None))
         self.assertIsNone(field.clean('NGAWUR')[0])
         self.save(1, {'jenis_kunjungan_klinis': 'LAMA'})
-        resp = self.get_step(1)
+        # Langkah 01 tidak lagi dirender sebagai isian; tampilan kode lama
+        # diperiksa pada field warisan Langkah 02.
+        lama = _jantung_field(2, 'cara_datang')
+        dipakai = set(_jantung_field(2, 'mobilitas_datang').choices)
+        kode = next(item for item in lama.legacy_choices if item not in dipakai)
+        self.save(2, {'cara_datang': kode}, self.workflow_for(self.visit).version)
+        resp = self.get_step(2)
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode()
         # Opsi kode lama tetap terpilih dan TIDAK disabled (disabled tidak terkirim).
-        self.assertRegex(html, r'<option value="LAMA"[^>]*\bselected\b[^>]*>[^<]*\(kode lama\)')
-        self.assertNotRegex(html, r'<option value="LAMA"[^>]*\bdisabled\b')
+        self.assertRegex(html, rf'<option value="{kode}"[^>]*\bselected\b[^>]*>[^<]*\(kode lama\)')
+        self.assertNotRegex(html, rf'<option value="{kode}"[^>]*\bdisabled\b')
         # Draf tanpa nilai itu tidak pernah menawarkan kode lama.
-        fresh = self.get_step(1, self.make_visit('QA-V22-FRESH'))
-        self.assertNotContains(fresh, 'value="LAMA"')
+        fresh = self.get_step(2, self.make_visit('QA-V22-FRESH'))
+        self.assertNotContains(fresh, f'value="{kode}"')
         self.assertNotContains(fresh, '(kode lama)')
         # Menyimpan ulang langkah yang sama tetap lolos validasi.
         version = self.workflow_for(self.visit).version
@@ -555,7 +561,8 @@ class PoliShellMarkupTests(PoliV22Fixture):
     def test_layer_toggle_collapses_layer_two(self):
         from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
         step_with_l2 = next(number for number in sorted(RAJAL_JANTUNG_STEPS)
-                            if any(item.layer == 2 for item in RAJAL_JANTUNG_STEPS[number].fields))
+                            if any(item.layer == 2 and not item.tersembunyi
+                                   for item in RAJAL_JANTUNG_STEPS[number].fields))
         l1_only = self.get_step(step_with_l2, '&lapis=1')
         self.assertEqual(l1_only.context['layer_mode'], 'L1')
         self.assertRegex(l1_only.content.decode(), r'data-poli-layer="2" hidden')
@@ -591,7 +598,8 @@ class PoliShellMarkupTests(PoliV22Fixture):
         """Mode Lapis 1 melipat fieldset, bukan menyembunyikan data yang ada."""
         from pasien.workflow_schemas import RAJAL_JANTUNG_STEPS
         step_with_l2 = next(number for number in sorted(RAJAL_JANTUNG_STEPS)
-                            if any(item.layer == 2 for item in RAJAL_JANTUNG_STEPS[number].fields))
+                            if any(item.layer == 2 and not item.tersembunyi
+                                   for item in RAJAL_JANTUNG_STEPS[number].fields))
         layer2_name = next(item.name for item in RAJAL_JANTUNG_STEPS[step_with_l2].fields
                            if item.layer == 2 and item.kind == 'select')
         self.save(step_with_l2, {layer2_name: _jantung_field(step_with_l2, layer2_name).choices[0]})
@@ -605,16 +613,16 @@ class PoliShellMarkupTests(PoliV22Fixture):
         self.assertRegex(body, r'data-poli-layer="2" hidden')
 
     def test_readonly_final_keeps_layer_toggle(self):
-        workflow = self.save(1, {'penjamin': 'UMUM'}, user=self.dpjp_user)
+        workflow = self.save(2, {'keluhan_utama': 'Nyeri dada'}, user=self.dpjp_user)
         workflow.status = 'FINAL'
         workflow.save(update_fields=['status'])
         self.visit.status = 'PULANG'
         self.visit.save(update_fields=['status'])
-        resp = self.get_step(1, '&lapis=12', user=self.dpjp_user)
+        resp = self.get_step(2, '&lapis=12', user=self.dpjp_user)
         body = resp.content.decode()
         self.assertIn('data-poli-layer-toggle', body)
         self.assertIn('disabled', body)
-        self.assertNotIn('Simpan langkah 1', body)
+        self.assertNotIn('Simpan langkah 2', body)
 
 @override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
 class AnatomyWidgetTests(PoliV22Fixture):

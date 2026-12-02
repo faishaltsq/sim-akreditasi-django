@@ -61,14 +61,19 @@ STEPS_IGD_SNAPSHOT = {
 
 FULL_RAJAL_DRAFT = {
     '1': {'penjamin': 'UMUM', 'jenis_kunjungan_klinis': 'KONTROL'},
-    '2': {'keluhan_utama': 'Nyeri dada kiri menjalar', 'cara_datang': 'SENDIRI'},
-    '3': {'anamnesis_rps': 'Nyeri sejak 2 hari, memberat saat aktivitas.'},
+    '2': {'keluhan_utama': 'Nyeri dada kiri menjalar', 'cara_datang': 'SENDIRI',
+          'alur_awal': 'LANJUT_POLI'},
+    '3': {'anamnesis_rps': 'Nyeri sejak 2 hari, memberat saat aktivitas.',
+          'alergi_status': 'TIDAK_ADA'},
     '4': {'ttv_sistole': 128, 'ttv_diastole': 82, 'ttv_nadi': 88, 'ttv_rr': 18,
           'ttv_suhu': 36.6, 'ttv_spo2': 98, 'ttv_skala_nyeri': 3},
-    '5': {'skrining_gizi_mst': 1, 'skrining_jatuh_skor': 15},
-    '6': {'keadaan_umum': 'Compos mentis, tampak nyeri ringan', 'fisik_lokalis': 'Kor S1-S2 normal.'},
+    '5': {'skrining_gizi_mst': 1, 'skrining_jatuh_skor': 15,
+          'risiko_jatuh_kategori': 'RENDAH', 'skrining_gizi_kategori': 'TIDAK_BERISIKO'},
+    '6': {'keadaan_umum': 'Compos mentis, tampak nyeri ringan', 'fisik_lokalis': 'Kor S1-S2 normal.',
+          'keadaan_umum_kardio': 'CM_BAIK', 'bunyi_jantung': 'REGULER_TANPA_TAMBAHAN',
+          'bunyi_napas': 'VESIKULER'},
     '7': {'penunjang_catatan': 'EKG 12-lead, TTE.'},
-    '8': {'diagnosa_utama': 'I20.0 Angina tidak stabil', 'rencana_terapi': 'DAPT + evaluasi TTE.'},
+    '8': {'diagnosa_utama': 'I20.0 Angina tidak stabil'},
     '9': {'cppt_ringkas': 'Edukasi diet rendah garam.'},
     # F7.1/F7.2: opsi kondisi akhir dan respons terapi mengikuti matriks
     # S10-L1-02/03 verbatim; cabang disposisi wajib ada untuk finalisasi.
@@ -160,7 +165,7 @@ class SchemaRegistryTest(PoliFixture):
                 # dict bersarang, dan daftar penanda tervalidasi.
                 self.assertIn(
                     item.kind,
-                    {'text', 'select', 'number', 'boolean', 'multiselect', 'group', 'markers'},
+                    {'text', 'select', 'number', 'boolean', 'multiselect', 'group', 'markers', 'tindakan_plan', 'date'},
                 )
 
     def test_rajal_rejects_unknown_key(self):
@@ -324,7 +329,7 @@ class PoliRouteTest(PoliFixture):
         self.assertEqual(response.status_code, 400)
 
     def test_final_workflow_renders_read_only_and_hides_finalize_controls(self):
-        workflow = save_step(self.visit.pk, self.dpjp_user, 1, {'penjamin': 'UMUM'}, 0,
+        workflow = save_step(self.visit.pk, self.dpjp_user, 2, {'keluhan_utama': 'Nyeri dada'}, 0,
                              service_line='RAJAL_JANTUNG')
         workflow.status = 'FINAL'
         workflow.save(update_fields=['status'])
@@ -333,11 +338,11 @@ class PoliRouteTest(PoliFixture):
 
         self.client.force_login(self.dpjp_user)
         body = self.client.get(
-            reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=1').content.decode()
+            reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=2').content.decode()
         self.assertIn('Asesmen sudah final', body)
-        self.assertIn('id="poli-field-penjamin" name="penjamin" disabled', body)
+        self.assertIn('id="poli-field-keluhan_utama" name="keluhan_utama" disabled', body)
         self.assertNotIn('data-poli-action="finalize"', body)
-        self.assertNotIn('Simpan langkah 1', body)
+        self.assertNotIn('Simpan langkah 2', body)
 
 
 @override_settings(POLI_JANTUNG_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
@@ -501,12 +506,16 @@ class LegacyWriterGateTest(PoliFixture):
 
 
 class IdempotentActionTest(PoliFixture):
+    #: Episode uji kosong: tanda tangan menuntut data wajib atau alasan (K5).
+    SIGN = {'section': 'MEDIS',
+            'exemptions': {f'step_{n}': 'Tidak dapat dinilai' for n in range(2, 8)}}
+
     def test_replayed_request_id_returns_identical_result_with_one_row(self):
         from pasien.services.igd_actions import perform_action
         request_id = str(uuid.uuid4())
-        first = perform_action(self.visit.pk, self.dpjp_user, 'sign', {'section': 'MEDIS'}, 0,
+        first = perform_action(self.visit.pk, self.dpjp_user, 'sign', self.SIGN, 0,
                                request_id, service_line='RAJAL_JANTUNG')
-        second = perform_action(self.visit.pk, self.dpjp_user, 'sign', {'section': 'MEDIS'}, 0,
+        second = perform_action(self.visit.pk, self.dpjp_user, 'sign', self.SIGN, 0,
                                 request_id, service_line='RAJAL_JANTUNG')
         self.assertFalse(first['replayed'])
         self.assertTrue(second['replayed'])
@@ -518,7 +527,7 @@ class IdempotentActionTest(PoliFixture):
     def test_same_request_id_with_different_payload_is_conflict(self):
         from pasien.services.igd_actions import perform_action
         request_id = str(uuid.uuid4())
-        perform_action(self.visit.pk, self.dpjp_user, 'sign', {'section': 'MEDIS'}, 0,
+        perform_action(self.visit.pk, self.dpjp_user, 'sign', self.SIGN, 0,
                        request_id, service_line='RAJAL_JANTUNG')
         with self.assertRaises(WorkflowConflict):
             perform_action(self.visit.pk, self.dpjp_user, 'sign',

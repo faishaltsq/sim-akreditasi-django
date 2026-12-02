@@ -97,13 +97,17 @@ class KatalogFixture(PoliFixture):
         """Isi langkah 1–10 dengan payload minimal yang sah untuk kontrak F7."""
         payloads = {
             1: {'penjamin': 'UMUM', 'jenis_kunjungan_klinis': 'KONTROL'},
-            2: {'keluhan_utama': 'Nyeri dada kiri', 'cara_datang': 'SENDIRI'},
-            3: {'anamnesis_rps': 'Nyeri sejak 2 hari.'},
-            4: {'ttv_sistole': 130, 'ttv_diastole': 84, 'ttv_nadi': 88},
-            5: {'skrining_gizi_mst': 1, 'skrining_jatuh_skor': 15},
-            6: {'keadaan_umum': 'Compos mentis', 'fisik_lokalis': 'Kor S1-S2 normal.'},
+            2: {'keluhan_utama': 'Nyeri dada kiri', 'cara_datang': 'SENDIRI', 'alur_awal': 'LANJUT_POLI'},
+            3: {'anamnesis_rps': 'Nyeri sejak 2 hari.', 'alergi_status': 'TIDAK_ADA'},
+            4: {'ttv_sistole': 130, 'ttv_diastole': 84, 'ttv_nadi': 88, 'ttv_rr': 18,
+                'ttv_suhu': 36.6, 'ttv_spo2': 98},
+            5: {'skrining_gizi_mst': 1, 'skrining_jatuh_skor': 15,
+                'risiko_jatuh_kategori': 'RENDAH', 'skrining_gizi_kategori': 'TIDAK_BERISIKO'},
+            6: {'keadaan_umum': 'Compos mentis', 'fisik_lokalis': 'Kor S1-S2 normal.',
+                'keadaan_umum_kardio': 'CM_BAIK', 'bunyi_jantung': 'REGULER_TANPA_TAMBAHAN',
+                'bunyi_napas': 'VESIKULER'},
             7: {'penunjang_catatan': 'EKG 12-lead.'},
-            8: {'diagnosa_utama': 'I20.0 Angina tidak stabil', 'rencana_terapi': 'DAPT.'},
+            8: {'diagnosa_utama': 'I20.0 Angina tidak stabil'},
             9: {'cppt_ringkas': 'Edukasi diet.'},
             10: dict(STEP10 if step10 is None else step10),
         }
@@ -123,8 +127,9 @@ class Step10SchemaTest(KatalogFixture):
         self.assertEqual(KONDISI_AKHIR_RAJAL_CHOICES,
                          ('STABIL_MEMBAIK', 'TETAP_PEMANTAUAN', 'MEMBURUK_IGD'))
         self.assertEqual(RESPONS_TERAPI_CHOICES, ('BAIK', 'CUKUP_BAIK', 'KURANG_OPTIMAL'))
+        # Task 23 menambah TINDAKAN_ELEKTIF; empat cabang lama tetap ada.
         self.assertEqual(DISPOSISI_RAJAL_CHOICES,
-                         ('PULANG', 'RAWAT_INAP', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR'))
+                         ('PULANG', 'RAWAT_INAP', 'TINDAKAN_ELEKTIF', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR'))
         self.assertEqual(INSIDEN_RAJAL_CHOICES,
                          ('TIDAK_ADA', 'KNC', 'KTD_SENTINEL', 'RISIKO_KEPATUHAN'))
         names = RAJAL_JANTUNG_STEPS[10].field_names

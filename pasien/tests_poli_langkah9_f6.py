@@ -9,8 +9,8 @@ tidak ada satu pun yang dikarang di berkas ini.
 Dua hal yang sengaja diuji justru karena **tidak** ada:
 * formularium belum aktif, sehingga daftar obat aktif kosong dan panel harus
   menyebut sebabnya alih-alih menampilkan obat karangan;
-* ``TindakanAsesmen.execution_team`` hanya punya MEDIS/KEPERAWATAN, sehingga
-  pelaksana "Nakes Lain" ditolak dengan sebab eksplisit (AMBIGU-20).
+* ``TindakanAsesmen.execution_team`` kini punya MEDIS/KEPERAWATAN/LAIN
+  (Task 17), sehingga pelaksana "Nakes Lain" dapat dipilih.
 """
 import hashlib
 import uuid
@@ -612,11 +612,22 @@ class TindakanPoliTest(Langkah9Fixture):
             tambah_tindakan_poli(self.visit, self.doctor, kode='99.9999', pelaksana='DOKTER')
         self.assertFalse(TindakanAsesmen.objects.filter(kunjungan=self.visit).exists())
 
-    def test_nakes_lain_is_refused_with_explicit_reason(self):
+    def test_nakes_lain_dapat_dipilih(self):
+        # Task 17: AMBIGU-20 selesai; "Nakes Lain" kini punya nilai LAIN.
         from pasien.asesmen_tindakan import tambah_tindakan_poli
-        with self.assertRaises(ValidationError) as ctx:
-            tambah_tindakan_poli(self.visit, self.doctor, kode='89.52', pelaksana='NAKES_LAIN')
-        self.assertIn('Nakes Lain', str(ctx.exception))
+        line = tambah_tindakan_poli(self.visit, self.doctor, kode='89.52', pelaksana='NAKES_LAIN')
+        self.assertEqual(line.execution_team, 'LAIN')
+        self.assertEqual(line.get_execution_team_display(), 'Nakes Lain')
+
+    def test_pelaksanaan_nakes_lain_menolak_perawat(self):
+        from types import SimpleNamespace
+        from django.core.exceptions import PermissionDenied
+        from pasien.services.igd_actions import require_nakes_lain
+        akun = lambda profesi: SimpleNamespace(profile=SimpleNamespace(profesi=profesi))
+        require_nakes_lain(akun('FISIOTERAPIS'))
+        require_nakes_lain(akun('DOKTER_SPESIALIS'))
+        with self.assertRaises(PermissionDenied):
+            require_nakes_lain(akun('PERAWAT'))
 
     def test_adding_same_code_twice_keeps_one_line(self):
         from pasien.asesmen_tindakan import tambah_tindakan_poli

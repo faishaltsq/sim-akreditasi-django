@@ -1,0 +1,115 @@
+<section class="pj-penunjang" data-poli-layer-penunjang
+         data-poli-can-order="{% if penunjang.can_order %}1{% else %}0{% endif %}"
+         data-poli-katalog-url="{% url 'pasien:poli_penunjang_katalog' kunjungan.pk %}"
+         data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}">
+  <h3 class="pj-penunjang__title">Order penunjang jantung</h3>
+  <p class="pj-field__hint">Lapis 1 memilih kategori. Lapis 2 memilih pemeriksaan bertingkat.</p>
+
+  {% if not penunjang.kartu.ekg.item_id and not penunjang.kartu.tte.item_id %}
+  <p class="pj-field__hint">Katalog penunjang jantung belum dimuat.</p>
+  {% endif %}
+
+  <div class="pj-penunjang__kartu-grid">
+    <article class="pj-kartu" data-poli-kartu="ekg"
+             data-item-id="{{ penunjang.kartu.ekg.item_id|default_if_none:'' }}"
+             data-item-nama="EKG 12-Sadapan"
+             data-item-specimen="0">
+      <header class="pj-kartu__head">
+        <h4 class="pj-kartu__title">EKG 12-Sadapan</h4>
+        <span class="pj-kartu__status">{{ penunjang.kartu.ekg.status }}</span>
+      </header>
+      <p class="pj-kartu__interpretasi">Interpretasi:
+        {% if penunjang.kartu.ekg.interpretasi %}{{ penunjang.kartu.ekg.interpretasi }}{% else %}Belum tercatat{% endif %}
+      </p>
+      {% if penunjang.can_order and penunjang.kartu.ekg.item_id %}
+      <button type="button" class="btn btn-outline-secondary pj-kartu__pilih" data-poli-kartu-pilih>Pilih untuk order</button>
+      {% endif %}
+    </article>
+
+    <article class="pj-kartu" data-poli-kartu="tte"
+             data-item-id="{{ penunjang.kartu.tte.item_id|default_if_none:'' }}"
+             data-item-nama="Ekokardiografi TTE"
+             data-item-specimen="0">
+      <header class="pj-kartu__head">
+        <h4 class="pj-kartu__title">Ekokardiografi TTE</h4>
+        <span class="pj-kartu__status">{{ penunjang.kartu.tte.status }}</span>
+      </header>
+      <p class="pj-kartu__interpretasi">Interpretasi:
+        {% if penunjang.kartu.tte.interpretasi %}{{ penunjang.kartu.tte.interpretasi }}{% else %}Belum tercatat{% endif %}
+      </p>
+      {% if penunjang.kartu.tte.lvef %}
+      <p class="pj-kartu__lvef">LVEF {{ penunjang.kartu.tte.lvef }}%</p>
+      {% endif %}
+      {% if penunjang.can_order and penunjang.kartu.tte.item_id %}
+      <button type="button" class="btn btn-outline-secondary pj-kartu__pilih" data-poli-kartu-pilih>Pilih untuk order</button>
+      {% endif %}
+    </article>
+  </div>
+
+  {% if penunjang.can_order %}
+  <div class="pj-penunjang__lapis1">
+    <label class="pj-field__label" for="poli-penunjang-kategori">Kategori penunjang</label>
+    <select class="form-select" id="poli-penunjang-kategori" data-poli-kategori>
+      <option value="">Pilih kategori</option>
+      {% for kode, label in penunjang.kategori %}
+      <option value="{{ kode }}">{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <fieldset class="pj-penunjang__katalog" data-poli-katalog hidden>
+    <legend class="pj-penunjang__legend">Pilih pemeriksaan</legend>
+    <label class="pj-field__label" for="poli-penunjang-kelompok">Kelompok</label>
+    <select class="form-select" id="poli-penunjang-kelompok" data-poli-katalog-kelompok disabled>
+      <option value="">Pilih kelompok</option>
+    </select>
+    <label class="pj-field__label" for="poli-penunjang-sub">Subkelompok</label>
+    <select class="form-select" id="poli-penunjang-sub" data-poli-katalog-sub disabled>
+      <option value="">Pilih subkelompok</option>
+    </select>
+    <label class="pj-field__label" for="poli-penunjang-item">Pemeriksaan</label>
+    <select class="form-select" id="poli-penunjang-item" data-poli-katalog-item disabled>
+      <option value="">Pilih pemeriksaan</option>
+    </select>
+    <p class="pj-field__hint" data-poli-katalog-status role="status" aria-live="polite"></p>
+  </fieldset>
+
+  <div class="pj-penunjang__keranjang" data-poli-cart hidden>
+    <h4 class="pj-penunjang__subtitle">Keranjang order</h4>
+    <ul class="pj-cart" data-poli-cart-list></ul>
+    <div class="pj-actions">
+      <button type="button" class="btn btn-primary" data-poli-order-submit>Kirim order</button>
+      <span class="pj-status" data-poli-order-status role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  {% else %}
+  <p class="pj-field__hint">Order penunjang dikirim oleh dokter.</p>
+  {% endif %}
+
+  <h4 class="pj-penunjang__subtitle">Order penunjang kunjungan ini</h4>
+  <table class="pj-penunjang__table">
+    <thead>
+      <tr><th>Pemeriksaan</th><th>Prioritas</th><th>Status</th><th>Tagihan</th><th>Tarif per penjamin</th><th>Komponen</th></tr>
+    </thead>
+    <tbody>
+      {% for order in penunjang.orders %}
+      <tr>
+        <td>{{ order.nama }}</td>
+        <td>{{ order.prioritas }}</td>
+        <td>{{ order.status }}</td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% else %}belum ditagih{% endif %}</td>
+        <td>
+          {% for baris in order.tarif_per_penjamin %}
+          <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0" }}</div>
+          {% empty %}
+          tarif belum ditetapkan
+          {% endfor %}
+        </td>
+        <td>{{ order.komponen }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6">Belum ada order penunjang.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>

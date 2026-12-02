@@ -1,3 +1,5 @@
+import hashlib
+from pathlib import Path
 from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -9,6 +11,8 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from pasien.models import OrderPenunjang
+from .services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
+from .services.igd_attachments import store_attachment
 from .services.penunjang_results import service_orders,record_result
 
 
@@ -39,6 +43,15 @@ def worklist(request,kind=None):
         'status_filter':status})
 
 
+def _error_texts(errors,nama=None):
+    """Ratakan galat WorkflowValidation (field -> daftar {'message'}) jadi teks."""
+    errors=errors or {}
+    isi=errors.get(nama) if nama else None
+    if not isi:
+        isi=[galat for daftar in errors.values() for galat in daftar]
+    return [str(galat.get('message') if isinstance(galat,dict) else galat) for galat in isi]
+
+
 @login_required
 @require_POST
 @never_cache
@@ -48,11 +61,51 @@ def update_result(request,pk,kind=None):
         return HttpResponseBadRequest('Jenis order tidak sesuai endpoint.')
     data={key:request.POST.get(key,'') for key in ('status','hasil_pemeriksaan','interpretasi','lvef','critical_value_catatan')}
     data['is_critical_value']=request.POST.get('is_critical_value')=='1'
+    data['readback_confirmed']=request.POST.get('readback_confirmed')=='1'
+    for key in ('critical_found_at','critical_reported_at','critical_reported_to','critical_readback_at','critical_readback_by'):
+        nilai=request.POST.get(key,'').strip()
+        if nilai:
+            data[key]=nilai
+    parameter_list=[]
+    for kode,satuan in (('KALIUM','mmol/L'),('INR','')):
+        nilai=request.POST.get(f'param_{kode.lower()}','').strip()
+        if nilai:
+            parameter_list.append({'parameter':kode,'nilai':nilai,'satuan':satuan})
+    if parameter_list:
+        data['parameter_list']=parameter_list
     try:
         record_result(order.pk,request.user,data,expected_state=request.POST.get('expected_state') or None,
             correction_reason=request.POST.get('correction_reason',''))
+    except WorkflowConflict as exc:
+        messages.error(request,str(exc))
+    except WorkflowValidation as exc:
+        messages.error(request,' '.join(_error_texts(getattr(exc,'errors',None))))
     except (ValueError,TypeError) as exc:
         messages.error(request,str(exc))
     else:
         messages.success(request,f'Hasil order #{order.pk} tercatat.')
+    return redirect(reverse('pasien:ancillary_worklist')+'?'+urlencode({'jenis':order.jenis}))
+
+
+
+
+@login_required
+@require_POST
+@never_cache
+def upload_lampiran(request,pk):
+    order=get_object_or_404(service_orders(request.user),pk=pk)
+    berkas=request.FILES.get('file')
+    if berkas is None:
+        messages.error(request,'Berkas bukti hasil belum dipilih.')
+    else:
+        isi=berkas.read()
+        berkas.seek(0)
+        metadata={'jenis':'PENUNJANG','filename':Path(berkas.name).name,'size':berkas.size,
+                  'sha256':hashlib.sha256(isi).hexdigest()}
+        try:
+            store_attachment(order.kunjungan,None,request.user,metadata,berkas,order=order)
+        except WorkflowValidation as exc:
+            messages.error(request,' '.join(_error_texts(getattr(exc,'errors',None),'file')))
+        else:
+            messages.success(request,f'Bukti hasil order #{order.pk} diunggah.')
     return redirect(reverse('pasien:ancillary_worklist')+'?'+urlencode({'jenis':order.jenis}))

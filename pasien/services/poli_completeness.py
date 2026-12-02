@@ -19,7 +19,7 @@ tidak lagi dituntut.
 """
 from dataclasses import dataclass
 
-from pasien.workflow_schemas import RAJAL_JANTUNG_STEP_NUMBERS
+from pasien.workflow_schemas import RAJAL_JANTUNG_STEP_NUMBERS, RAJAL_JANTUNG_STEPS
 
 #: Langkah "asesmen awal perawat" yang menentukan target tombol SOAP.
 EARLY_STEP_NUMBERS = tuple(number for number in RAJAL_JANTUNG_STEP_NUMBERS if number <= 6)
@@ -30,6 +30,47 @@ SOAP_ENTRY_STEP = 2
 SOAP_CLINICAL_STEP = 8
 
 _EMPTY = (None, '', [], {})
+
+#: K5: isian wajib per langkah sebelum diagnosis dikunci.
+DATA_WAJIB_PER_LANGKAH = {
+    2: ('keluhan_utama', 'alur_awal'),
+    3: ('anamnesis_rps', 'alergi_status'),
+    4: ('ttv_sistole', 'ttv_diastole', 'ttv_nadi', 'ttv_rr', 'ttv_suhu', 'ttv_spo2'),
+    5: ('risiko_jatuh_kategori', 'skrining_gizi_kategori'),
+    6: ('keadaan_umum_kardio', 'bunyi_jantung', 'bunyi_napas'),
+}
+
+#: Langkah penunjang: cukup satu order aktif atau catatan penunjang.
+PENUNJANG_STEP = 7
+PENUNJANG_LABEL = 'Order penunjang atau catatan penunjang'
+
+#: Label cadangan bila skema langkah tidak menyediakan label isian.
+FIELD_LABELS = {
+    'keluhan_utama': 'Keluhan utama',
+    'alur_awal': 'Alur awal kedatangan',
+    'anamnesis_rps': 'Riwayat penyakit sekarang',
+    'alergi_status': 'Status alergi',
+    'ttv_sistole': 'Tekanan darah sistole',
+    'ttv_diastole': 'Tekanan darah diastole',
+    'ttv_nadi': 'Nadi',
+    'ttv_rr': 'Laju napas',
+    'ttv_suhu': 'Suhu',
+    'ttv_spo2': 'Saturasi oksigen',
+    'risiko_jatuh_kategori': 'Kategori risiko jatuh',
+    'skrining_gizi_kategori': 'Kategori skrining gizi',
+    'keadaan_umum_kardio': 'Keadaan umum',
+    'bunyi_jantung': 'Bunyi jantung',
+    'bunyi_napas': 'Bunyi napas',
+}
+
+def step_hidden_only(number):
+    """True bila semua field langkah ini hanya baca data pendaftaran.
+
+    Sifatnya diturunkan dari skema, bukan nomor langkah yang ditulis khusus.
+    """
+    spec = RAJAL_JANTUNG_STEPS.get(number)
+    return bool(spec and spec.hidden_only)
+
 
 def step_minimally_filled(values):
     """True bila satu nilai pada langkah ini tidak kosong.
@@ -64,8 +105,54 @@ def poli_completeness(workflow):
     exemptions = (workflow.exemptions or {}) if workflow is not None else {}
     filled, missing = [], []
     for number in EARLY_STEP_NUMBERS:
-        if f'step_{number}' in exemptions or step_minimally_filled(draft.get(str(number))):
+        if (f'step_{number}' in exemptions or step_hidden_only(number)
+                or step_minimally_filled(draft.get(str(number)))):
             filled.append(number)
         else:
             missing.append(number)
     return PoliCompleteness(tuple(filled), tuple(missing))
+
+
+
+
+def _field_label(number, name):
+    """Label isian dari skema langkah, dengan peta label lokal sebagai cadangan."""
+    spec = RAJAL_JANTUNG_STEPS.get(number)
+    for field in getattr(spec, 'fields', ()) or ():
+        if getattr(field, 'name', None) == name:
+            label = getattr(field, 'label', '')
+            if label:
+                return str(label)
+    return FIELD_LABELS.get(name, name)
+
+
+def data_wajib_kurang(workflow):
+    """Daftar ``(nomor_langkah, label_isian)`` yang masih kurang (K5).
+
+    Dipakai penjaga tanda tangan/finalisasi dan blok peringatan Langkah 8.
+    Langkah yang tercatat di ``workflow.exemptions`` tidak dituntut lagi.
+    ``workflow`` kosong berarti semua isian wajib dianggap kurang.
+    """
+    draft = (workflow.draft_payload or {}) if workflow is not None else {}
+    exemptions = (workflow.exemptions or {}) if workflow is not None else {}
+    missing = []
+    for number in sorted(DATA_WAJIB_PER_LANGKAH):
+        if f'step_{number}' in exemptions:
+            continue
+        values = draft.get(str(number))
+        if not isinstance(values, dict):
+            values = {}
+        for name in DATA_WAJIB_PER_LANGKAH[number]:
+            if values.get(name) in _EMPTY:
+                missing.append((number, _field_label(number, name)))
+    if f'step_{PENUNJANG_STEP}' not in exemptions:
+        values = draft.get(str(PENUNJANG_STEP))
+        if not isinstance(values, dict):
+            values = {}
+        ada_order = (
+            workflow is not None
+            and workflow.kunjungan.order_penunjang.exclude(status='BATAL').exists()
+        )
+        if values.get('penunjang_catatan') in _EMPTY and not ada_order:
+            missing.append((PENUNJANG_STEP, PENUNJANG_LABEL))
+    return missing

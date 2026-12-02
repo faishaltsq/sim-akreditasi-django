@@ -30,6 +30,7 @@ def snapshot_professional_care(visit):
 def professional_panel_context(visit,workflow,actor,revision=None):
     from pasien.models import PenugasanDpjpEpisode
     from sdm.services.professional_care import has_grant
+    from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, resolve_service_line
     from .professional_execution import _professional_rollout
     from .professional_cppt import verification_state,VERIFICATION_LABELS
     enabled=_professional_rollout(visit,workflow)
@@ -43,8 +44,11 @@ def professional_panel_context(visit,workflow,actor,revision=None):
     show=historical or enabled or bool(data.get('actions') and any(row.get('professional_service_id') for row in data['actions'])) or any(note.get('status')!='LEGACY' for note in data.get('notes',[]))
     # F6.1: jalur RAJAL_JANTUNG ikut dapat menulis CPPT profesional. Episode
     # rawat jalan lain tetap tertutup karena ``_writable`` menolaknya.
-    rajal_line=bool(workflow and workflow.service_line=='RAJAL_JANTUNG')
-    writable_visit=visit.jenis_kunjungan=='IGD' or (visit.jenis_kunjungan=='RAJAL' and rajal_line)
+    # F6.1: ``resolve_service_line`` sudah mengenali unit POLI-JANTUNG tanpa
+    # workflow, sehingga episode baru tetap dihitung jalur jantung di sini.
+    rajal_line=(visit.jenis_kunjungan=='RAJAL'
+                and resolve_service_line(visit,workflow)==RAJAL_JANTUNG_SERVICE_LINE)
+    writable_visit=visit.jenis_kunjungan=='IGD' or rajal_line
     editable=enabled and writable_visit and visit.status not in {'PULANG','RUJUK','MENINGGAL','BATAL'} and not historical and actor.profile.role!='ASESOR'
     today=timezone.localdate()
     dpjp=editable and PenugasanDpjpEpisode.objects.filter(visit=visit,doctor=actor,unit_id=visit.unit_kerja_id,is_active=True,valid_from__lte=today,valid_until__gte=today).exists()
@@ -222,23 +226,31 @@ def step9_context(visit, workflow, actor, revision=None):
         KELUHAN_CPPT_CHOICES, KELUHAN_CPPT_LABELS,
         KEPATUHAN_TERAPI_CHOICES, KEPATUHAN_TERAPI_LABELS,
     )
-    from .poli_rbac import DPJP, authorize_step, resolve_role
+    from .cppt_isian_awal import header_cppt, isian_awal
+    from .cppt_panduan import fokus_per_profesi
+    from pasien.poli_frasa import FRASA_CEPAT
+    from .poli_rbac import DPJP, alasan_hanya_baca, resolve_role
 
     panel = professional_panel_context(visit, workflow, actor, revision)
     role = resolve_role(actor, visit)
     drugs = active_drugs(visit)
-    can_fill = False
-    try:
-        authorize_step(actor, visit, 9, 'fill')
-        can_fill = True
-    except PermissionDenied:
-        can_fill = False
+    # Sejalan dengan banner dan tombol Langkah 9 pada poli_workflow: satu fungsi
+    # yang sama memutuskan boleh isi dan menjelaskan sebabnya.
+    can_fill = not alasan_hanya_baca(actor, visit, 9, workflow)
+    services = [
+        {**row, 'profesi': profesi_cppt(row, actor)} for row in actor_services(actor, visit)
+    ]
     return {
         **panel,
         'cppt_vitals': latest_vitals(visit, workflow),
         'cppt_objective_default': cppt_objective_default(visit, workflow),
         'cppt_investigations': recent_investigations(visit),
         'cppt_markers': marked_anatomy(visit),
+        'cppt_header': header_cppt(actor, visit),
+        'cppt_fokus_profesi': fokus_per_profesi(),
+        'frasa_cepat': FRASA_CEPAT,
+        'dikte_aktif': bool(getattr(settings, 'POLI_DIKTE_ENABLED', False)),
+        'cppt_isian': isian_awal(visit, workflow),
         'keluhan_choices': [
             {'code': code, 'label': KELUHAN_CPPT_LABELS[code]}
             for code in KELUHAN_CPPT_CHOICES
@@ -261,14 +273,16 @@ def step9_context(visit, workflow, actor, revision=None):
         'pelaksana_choices': [
             {'code': 'DOKTER', 'label': 'Dokter'},
             {'code': 'PERAWAT', 'label': 'Perawat'},
+            {'code': 'NAKES_LAIN', 'label': 'Nakes Lain'},
         ],
-        'pelaksana_unavailable': [
-            {'code': 'NAKES_LAIN', 'label': 'Nakes Lain',
-             'reason': 'Belum punya nilai pada TindakanAsesmen.execution_team.'},
-        ],
+        'pelaksana_unavailable': [],
         'can_fill_step9': can_fill,
         'can_verify_step9': role == DPJP,
-        'cppt_services': actor_services(actor, visit),
+        'cppt_services': services,
+        'cppt_profesi_options': [
+            {'code': code, 'label': label} for code, label in PROFESI_CPPT
+            if any(row['profesi'] == code for row in services)
+        ],
         'right_panel': right_panel_context(visit, workflow),
     }
 
@@ -299,8 +313,17 @@ def right_panel_context(visit, workflow):
         .select_related('requirement__standard_item')
         .order_by('requirement__standard_item__code', 'requirement_id', '-uploaded_at')
     ]
-    values = (workflow.draft_payload or {}).get('9', {}) if workflow else {}
+    from .poli_rencana import nilai_rencana
+
+    from pasien.poli_tindakan_schema import ringkas_rencana
+
+    values = nilai_rencana(workflow.draft_payload) if workflow else {}
+    rencana = ringkas_rencana(values.get('rencana_tindakan') or [])
     return {
+        'rencana_tindakan': rencana,
+        'perlu_consent': any(
+            row.get('kategori') == 'INVASIF' for row in (values.get('rencana_tindakan') or [])
+            if isinstance(row, dict)),
         'regulations': regulations,
         'consent_actions': list(
             visit.tindakan_asesmen.order_by('pk').values('id', 'kode', 'nama')
@@ -321,6 +344,32 @@ def right_panel_context(visit, workflow):
         'upload_limits': {'max_bytes': 10 * 1024 * 1024,
                           'extensions': ['.pdf', '.png', '.jpg', '.jpeg']},
     }
+
+
+#: Enam pilihan profesi pada formulir CPPT (Task 15). Dokter dan perawat
+#: diturunkan dari ``LayananProfesional.group``; PPA lain dari format catatan
+#: dan profesi akun, karena layanan tidak menyimpan profesinya sendiri.
+PROFESI_CPPT = (
+    ('DOKTER', 'Dokter (DPJP / Dokter Ruangan)'),
+    ('PERAWAT', 'Perawat / Ners'),
+    ('APOTEKER', 'Apoteker'),
+    ('NUTRISIONIS', 'Nutrisionis / Dietisien'),
+    ('FISIOTERAPIS', 'Fisioterapis'),
+    ('NAKES_LAIN', 'Nakes Lain sesuai SPK/RKK'),
+)
+
+
+def profesi_cppt(service, actor):
+    """Kode salah satu dari enam profesi CPPT untuk satu layanan."""
+    group = service.get('group')
+    if group == 'MEDICAL':
+        return 'DOKTER'
+    if group == 'NURSING':
+        return 'PERAWAT'
+    if service.get('note_format') == 'ADIME':
+        return 'NUTRISIONIS'
+    profesi = getattr(getattr(actor, 'profile', None), 'profesi', '') or ''
+    return profesi if profesi in ('APOTEKER', 'NUTRISIONIS', 'FISIOTERAPIS') else 'NAKES_LAIN'
 
 
 def actor_services(actor, visit):

@@ -18,12 +18,14 @@ from django.utils import timezone
 from pasien.workflow_schemas import EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS
 
 
-def edukasi_proof(visit, workflow, *, timestamp=None):
+def edukasi_proof(visit, workflow, *, timestamp=None, edukator=None):
     """Data bukti edukasi untuk satu episode; murni baca, tanpa tulisan DB."""
-    draft = (workflow.draft_payload or {}).get('8') if workflow is not None else {}
-    draft = draft or {}
+    from .poli_rencana import nilai_rencana
+
+    draft = nilai_rencana(workflow.draft_payload) if workflow is not None else {}
     selected = [code for code in (draft.get('edukasi') or []) if code in EDUKASI_KARDIO_CHOICES]
-    edukator = getattr(workflow, 'updated_by', None)
+    # Ekspor bertanda tangan menamai akun yang menandatangani sebagai edukator.
+    edukator = edukator or getattr(workflow, 'updated_by', None)
     dpjp_text = visit.dpjp or ''
     return {
         'pasien': visit.pasien,
@@ -44,3 +46,53 @@ def edukasi_proof(visit, workflow, *, timestamp=None):
         'cap_waktu': timestamp or timezone.now(),
         'catatan': draft.get('rencana_terapi') or '',
     }
+
+
+def ekspor_bukti_bertanda_tangan(visit, workflow, actor, ttd_penerima, ttd_edukator):
+    """Buat PDF bukti edukasi bertanda tangan dan simpan sebagai lampiran terbatas.
+
+    Kedua gambar divalidasi sama dengan TTE CPPT (PNG/JPEG kanvas, maks 512 KB).
+    PDF disimpan lewat jalur ``store_attachment`` (hash, magic bytes, penyimpanan
+    privat) sehingga hanya akun dengan hak baca episode yang dapat mengunduhnya.
+    Bila ada baris ``KorelasiEpAsesmen`` kategori KE untuk episode ini, catatannya
+    ditambah rujukan lampiran; status EP tidak diubah (itu verifikasi manusia).
+    """
+    import hashlib
+
+    from django.core.exceptions import ValidationError
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from akreditasi.models import AuditLog
+    from pasien.models import BuktiEdukasi
+    from pasien.pdf_utils import generate_edukasi_kardio_pdf
+    from .igd_attachments import store_attachment
+    from .professional_cppt import ttd_decode
+
+    raw_penerima, hash_penerima = ttd_decode(ttd_penerima)
+    raw_edukator, hash_edukator = ttd_decode(ttd_edukator)
+    proof = edukasi_proof(visit, workflow, edukator=actor)
+    if not proof['edukasi']:
+        raise ValidationError('Pilih materi edukasi pada Langkah 9 sebelum mengekspor bukti.')
+    pdf = generate_edukasi_kardio_pdf(
+        visit.pk, ttd_penerima=raw_penerima, ttd_edukator=raw_edukator, edukator=actor)
+    nama = f'Bukti_Edukasi_{visit.no_kunjungan}.pdf'
+    berkas = SimpleUploadedFile(nama, pdf, content_type='application/pdf')
+    hasil = store_attachment(visit, workflow, actor, {
+        'jenis': 'LAINNYA', 'filename': nama, 'size': len(pdf),
+        'sha256': hashlib.sha256(pdf).hexdigest(),
+    }, berkas)
+    from pasien.models import LampiranAsesmen
+    lampiran = LampiranAsesmen.objects.get(pk=hasil['attachment_id'])
+    bukti = BuktiEdukasi.objects.create(
+        kunjungan=visit, lampiran=lampiran, penerima_nama=proof['penerima'][:150],
+        edukator=actor, ttd_penerima_hash=hash_penerima, ttd_edukator_hash=hash_edukator,
+        cap_waktu=proof['cap_waktu'],
+    )
+    rujukan = f'Bukti edukasi bertanda tangan: lampiran #{lampiran.pk} ({proof["cap_waktu"]:%d/%m/%Y %H:%M}).'
+    for baris in visit.korelasi_ep.filter(standard_item__category__code='KE'):
+        baris.catatan = (baris.catatan + '\n' if baris.catatan else '') + rujukan
+        baris.save(update_fields=['catatan'])
+    AuditLog.objects.create(user=actor, aksi='CREATE', model_name='BuktiEdukasi',
+                            object_repr=f'Bukti edukasi #{bukti.pk}',
+                            detail=f'lampiran={lampiran.pk}; ttd_penerima={hash_penerima[:12]}; ttd_edukator={hash_edukator[:12]}')
+    return {'bukti_id': bukti.pk, 'lampiran_id': lampiran.pk}

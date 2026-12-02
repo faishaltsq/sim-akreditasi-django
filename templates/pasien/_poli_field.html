@@ -50,6 +50,11 @@ sekali. Param: ``item`` (dari ``_field_view``), ``readonly``.
   </fieldset>
   {% elif item.kind == 'markers' %}
   {% include "pasien/_poli_anatomy.html" with item=item readonly=readonly %}
+  {% elif item.kind == 'date' %}
+  <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
+  <input type="date" id="poli-field-{{ item.name }}" name="{{ item.name }}" value="{{ item.value }}"{% if readonly %} disabled{% endif %}>
+  {% elif item.kind == 'tindakan_plan' %}
+  {% include "pasien/_poli_lapis2.html" with item=item readonly=readonly %}
 {% elif item.kind == 'number' %}
   <label class="pj-field__label" for="poli-field-{{ item.name }}">{{ item.label }}</label>
   {# Nilai input angka selalu bertitik: "60,5" dibaca peramban sebagai kosong. #}

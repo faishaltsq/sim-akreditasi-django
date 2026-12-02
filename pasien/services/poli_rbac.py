@@ -175,3 +175,98 @@ def require_dpjp(user, visit):
     if role != DPJP:
         raise PermissionDenied('Finalisasi dan tanda tangan klinis hanya untuk DPJP episode.')
     return episode_dpjp(visit)
+
+
+
+#: Status kunjungan yang menutup penulisan. Cermin dari ``CLOSED_VISIT_STATUSES``
+#: di ``poli_workflow_views``; dipertahankan di sini supaya lapisan layanan tidak
+#: perlu mengimpor view.
+CLOSED_VISIT_STATUSES = frozenset({'PULANG', 'RUJUK', 'MENINGGAL', 'BATAL'})
+
+#: Pesan mode baca. Satu sumber kalimat: view dan template tidak menyusun
+#: penolakan sendiri, sehingga alasan yang tampil selalu sama dengan yang
+#: ditegakkan ``authorize_step``/``episode_dpjp``.
+READONLY_VIEWER = 'Akun ini hanya dapat membaca modul (administrator atau asesor).'
+READONLY_TANPA_DPJP = (
+    'DPJP belum ditetapkan untuk kunjungan ini. '
+    'Tetapkan DPJP di antrean rawat jalan.'
+)
+READONLY_BUKAN_DPJP = 'Anda bukan DPJP kunjungan ini.'
+READONLY_FINAL = 'Asesmen sudah final. Semua isian dikunci; koreksi hanya lewat addendum.'
+READONLY_DITUTUP = 'Episode yang sudah ditutup hanya dapat dibaca.'
+READONLY_DPJP_GANDA = 'Penugasan DPJP ambigu; selesaikan penugasan sebelum mengisi asesmen.'
+
+_ROLE_ORDER = {role: index for index, role in enumerate(
+    (DPJP, PERAWAT, FARMASI, GIZI, FISIOTERAPI, KASIR))}
+
+
+def fill_role_labels(step):
+    """Label peran yang berwenang mengisi langkah, urut seperti matriks."""
+    roles = FILL_ROLES.get(step) or frozenset()
+    if not roles:
+        return 'peran yang berwenang'
+    return ', '.join(
+        ROLE_LABELS[role]
+        for role in sorted(roles, key=lambda item: _ROLE_ORDER.get(item, len(_ROLE_ORDER)))
+    )
+
+
+def alasan_hanya_baca(user, visit, step, workflow):
+    """Sebab akun ini hanya dapat membaca Langkah ``step``; kosong berarti boleh isi.
+
+    Satu-satunya sumber mode baca: dipakai untuk ``can_fill``, ``can_finalize``,
+    ``can_fill_step9``, dan banner. Urutannya disengaja. Penonton dan dokter
+    non-DPJP diperiksa lebih dulu supaya mereka membaca sebab tentang dirinya
+    sendiri, bukan kalimat matriks langkah yang berlaku untuk semua orang.
+    """
+    if workflow is not None and workflow.status == 'FINAL':
+        return READONLY_FINAL
+    if visit.status in CLOSED_VISIT_STATUSES:
+        return READONLY_DITUTUP
+    role = resolve_role(user, visit)
+    if role == VIEWER:
+        return READONLY_VIEWER
+    # ADR-11 butir 4: tanpa DPJP aktif seluruh penulisan ditolak, termasuk
+    # langkah administratif yang perannya sudah cocok. Diperiksa sebelum peran
+    # supaya dokter pun diarahkan menetapkan DPJP lebih dulu.
+    rows = list(active_dpjp_assignments(visit)[:2])
+    if not rows:
+        return READONLY_TANPA_DPJP
+    if len(rows) > 1:
+        return READONLY_DPJP_GANDA
+    if role == DOKTER_NON_DPJP:
+        return READONLY_BUKAN_DPJP
+    if role not in FILL_ROLES.get(step, frozenset()):
+        return f'Langkah {step} diisi oleh {fill_role_labels(step)}.'
+    return ''
+
+
+
+
+# Ranah diagnosis Langkah 8: DPJP menulis ranah medis, profesi lain hanya
+# ranahnya sendiri supaya catatan tiap profesi tidak saling menimpa.
+RANAH_DIAGNOSIS_LABELS = {
+    'MEDIS': 'Medis',
+    'KEPERAWATAN': 'Keperawatan',
+    'GIZI': 'Gizi',
+    'FARMASI': 'Farmasi',
+}
+RANAH_DIAGNOSIS_BY_ROLE = {
+    DPJP: ('MEDIS',),
+    PERAWAT: ('KEPERAWATAN',),
+    GIZI: ('GIZI',),
+    FARMASI: ('FARMASI',),
+}
+
+
+def ranah_diagnosis_boleh(user, visit, workflow=None):
+    """Daftar ranah diagnosis yang boleh ditulis akun ini pada episode ini."""
+    if workflow is not None and getattr(workflow, 'status', '') == 'FINAL':
+        return []
+    if visit.status in CLOSED_VISIT_STATUSES:
+        return []
+    # ADR-11 butir 4: tanpa tepat satu DPJP aktif semua penulisan ditolak.
+    if len(active_dpjp_assignments(visit)[:2]) != 1:
+        return []
+    allowed = RANAH_DIAGNOSIS_BY_ROLE.get(resolve_role(user, visit), ())
+    return [{'value': value, 'label': RANAH_DIAGNOSIS_LABELS[value]} for value in allowed]

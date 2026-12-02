@@ -671,6 +671,34 @@ def discharge_planning_set(request, kunjungan_pk):
 
 
 @login_required
+def api_icd10_master(request):
+    """Saran ICD-10 dari master untuk kolom kode diagnosis Langkah 8."""
+    from django.db.models import Q
+
+    from klinis.models import MasterIcd10
+
+    awalan_kategori = {
+        'I10': ('I10',),
+        'I20_I25': ('I20', 'I25'),
+        'I50': ('I50',),
+        'I48_I49': ('I48', 'I49'),
+        'I34_I38': ('I34', 'I35', 'I36', 'I37', 'I38'),
+    }
+    q = request.GET.get('q', '').strip()
+    if len(q) < 2:
+        return JsonResponse([], safe=False)
+    awalan = awalan_kategori.get(request.GET.get('kategori', '').strip(), ())
+    rows = MasterIcd10.objects.filter(Q(kode__icontains=q) | Q(nama__icontains=q))
+    if awalan:
+        kode_q = Q()
+        for prefix in awalan:
+            kode_q |= Q(kode__istartswith=prefix)
+        rows = rows.filter(kode_q)
+    hasil = [{'kode': row.kode, 'nama': row.nama} for row in rows.order_by('kode')[:10]]
+    return JsonResponse(hasil, safe=False)
+
+
+@login_required
 def api_icd10(request):
     """GAP 3: AJAX ICD-10 quick picker — returns max 10 matches as JSON."""
     q = request.GET.get('q', '').strip().lower()

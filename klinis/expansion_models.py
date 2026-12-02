@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import F, Q
 
 #: Lima kelompok obat kontraindikasi kehamilan dari matriks §9a (ADR-15).
 #: Ini satu-satunya daftar kanonik: ``pasien.services.pregnancy_safety``
@@ -83,6 +84,8 @@ class TarifPenunjang(models.Model):
     nominal = models.DecimalField('Nominal (Rp)', max_digits=12, decimal_places=2)
     valid_from = models.DateField('Berlaku Sejak')
     valid_to = models.DateField('Berlaku Sampai', null=True, blank=True)
+    jasa_tindakan = models.DecimalField('Jasa Tindakan (Rp)', max_digits=12, decimal_places=2, null=True, blank=True)
+    biaya_alat = models.DecimalField('Biaya Alat (Rp)', max_digits=12, decimal_places=2, null=True, blank=True)
 
     class Meta:
         verbose_name = 'Tarif Penunjang'
@@ -92,6 +95,14 @@ class TarifPenunjang(models.Model):
             models.UniqueConstraint(
                 fields=['item', 'penjamin', 'valid_from'],
                 name='unique_tarif_penunjang_periode',
+            ),
+            models.CheckConstraint(
+                condition=Q(jasa_tindakan__isnull=True, biaya_alat__isnull=True) | Q(
+                    jasa_tindakan__isnull=False,
+                    biaya_alat__isnull=False,
+                    nominal=F('jasa_tindakan') + F('biaya_alat'),
+                ),
+                name='tarif_penunjang_komponen_sama_nominal',
             ),
         ]
 
@@ -104,6 +115,13 @@ class TarifPenunjang(models.Model):
             raise ValidationError('Nominal tarif penunjang harus lebih besar dari 0.')
         if self.valid_from and self.valid_to and self.valid_to < self.valid_from:
             raise ValidationError('valid_to tidak boleh sebelum valid_from.')
+        if (self.jasa_tindakan is None) != (self.biaya_alat is None):
+            raise ValidationError('Jasa tindakan dan biaya alat diisi bersamaan.')
+        if self.jasa_tindakan is not None:
+            if self.jasa_tindakan < 0 or self.biaya_alat < 0:
+                raise ValidationError('Komponen tarif tidak boleh bernilai negatif.')
+            if self.nominal is not None and self.jasa_tindakan + self.biaya_alat != self.nominal:
+                raise ValidationError('Jumlah komponen harus sama dengan nominal tarif.')
 
 class KelasTerapiObat(models.Model):
     kode = models.CharField(max_length=80, unique=True)
