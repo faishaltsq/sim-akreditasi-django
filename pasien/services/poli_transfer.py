@@ -86,3 +86,25 @@ def transfer_to_igd(pk, user):
         object_repr=f'Kunjungan #{igd.pk}',
         detail=f'Transfer cito ke IGD dari kunjungan poli {visit.no_kunjungan}.')
     return igd, True
+
+
+def episode_dialihkan(queryset):
+    """Episode poli yang dilepas dari antrean karena transfer ke IGD, tanpa disposisi akhir.
+
+    Mengembalikan kunjungan poli (terbaru dulu) dengan ``igd_transfer`` pada tiap
+    baris. Episode yang workflow-nya sudah FINAL tidak ditampilkan.
+    """
+    from pasien.models import IgdAssessmentWorkflow
+
+    kandidat = list(
+        queryset.filter(jenis_kunjungan='RAJAL', status='DISPOSISI')
+        .exclude(pk__in=IgdAssessmentWorkflow.objects.filter(
+            service_line=RAJAL_JANTUNG_SERVICE_LINE, status='FINAL').values('kunjungan_id'))
+        .select_related('pasien').order_by('-tanggal_masuk')[:50]
+    )
+    rows = []
+    for row in kandidat:
+        row.igd_transfer = active_transfer(row)
+        if row.igd_transfer is not None:
+            rows.append(row)
+    return rows

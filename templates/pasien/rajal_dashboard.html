@@ -295,6 +295,29 @@
         </div>
     </div>
 
+    {% if dialihkan_igd %}
+    <div class="card border-0 shadow-sm mt-3" style="border-radius: .75rem;" data-poli-dialihkan>
+        <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h3 class="mb-0 fw-semibold" style="font-size: 1rem;">Dialihkan ke IGD, disposisi akhir belum diisi</h3>
+            <span class="pj-chip">{{ dialihkan_igd|length }} pasien</span>
+        </div>
+        <ul class="list-group list-group-flush">
+            {% for k in dialihkan_igd %}
+            <li class="list-group-item d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div>
+                    <strong>{{ k.pasien.nama_lengkap }}</strong>
+                    <span class="small text-muted">RM {{ k.pasien.no_rm }} &middot; <span class="font-monospace">{{ k.no_kunjungan }}</span></span>
+                    <div class="small text-muted">Antrean IGD <strong class="font-monospace">{{ k.igd_transfer.nomor_antrean }}</strong>. Tidak lagi menunggu di poli.</div>
+                </div>
+                {% if poli_deep_links %}
+                <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_workflow' k.pk %}?step=10">Isi disposisi akhir</a>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
     <!-- Modal per pasien: di luar .pj-queue__table dan .pj-queue__card-list. -->
     {% for k in pasien_rajal_list %}
     {% include "pasien/_rajal_row_modals.html" %}
