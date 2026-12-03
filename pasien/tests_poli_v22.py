@@ -1444,6 +1444,28 @@ class TransferIgdTests(_StepPageMixin, PoliV22Fixture):
         self.transfer(self.dpjp_user)
         self.assertEqual(self.igd_visits().count(), 1)
 
+    def test_transferred_visit_leaves_the_poli_queue(self):
+        """Pasien yang sudah di antrean IGD tidak boleh tetap menunggu di poli."""
+        self.red_flag()
+        self.assertContains(self.client.get(reverse('pasien:rajal_dashboard')),
+                            self.visit.no_kunjungan)
+        self.transfer()
+        self.visit.refresh_from_db()
+        self.assertEqual((self.visit.status, self.visit.status_antrean), ('DISPOSISI', 'SELESAI'))
+        self.client.force_login(self.nurse)
+        self.assertNotContains(self.client.get(reverse('pasien:rajal_dashboard')),
+                               self.visit.no_kunjungan)
+
+    def test_transferred_episode_stays_open_for_the_dpjp_disposition(self):
+        """Episode keluar dari antrean, bukan ditutup: Langkah 10 tetap bisa dibuka."""
+        self.red_flag()
+        self.transfer()
+        self.client.force_login(self.dpjp_user)
+        response = self.client.get(
+            reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=10')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Sudah di antrean IGD')
+
     def test_transfer_without_red_flag_is_refused(self):
         response = self.transfer()
         self.assertFalse(self.igd_visits().exists())

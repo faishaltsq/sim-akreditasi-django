@@ -6,6 +6,8 @@ atas nama pasien yang sama dan muncul di antrean IGD dengan triase merah. Hak
 akses siapa pun tidak diperluas.
 
 Episode poli tidak ditutup di sini: disposisinya tetap diisi DPJP di Langkah 10.
+Tetapi antreannya dilepas (status ``DISPOSISI``, antrean ``SELESAI``) supaya pasien
+tidak tampil menunggu di poli sekaligus di IGD.
 """
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -73,6 +75,12 @@ def transfer_to_igd(pk, user):
         catatan_admisi=f'{_tag(visit)} Red flag: {red_flag}.',
         created_by=user,
     )
+    # Pasien kini dilayani IGD: antrean poli dilepas supaya tidak tampil menunggu
+    # di dua tempat. Status DISPOSISI sama dengan yang dipakai rujuk antar-poli;
+    # episode tetap terbuka dan DPJP menutupnya di Langkah 10.
+    visit.status = 'DISPOSISI'
+    visit.status_antrean = 'SELESAI'
+    visit.save(update_fields=['status', 'status_antrean'])
     AuditLog.objects.create(
         user=user, aksi='CREATE', model_name='KunjunganPasien',
         object_repr=f'Kunjungan #{igd.pk}',
