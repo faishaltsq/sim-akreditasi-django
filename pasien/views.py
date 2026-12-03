@@ -1521,7 +1521,17 @@ def rajal_dashboard(request):
             is_critical_value=True, critical_readback_at__isnull=True,
         ).values_list('kunjungan_id', flat=True)
     )
+    # Episode POLI-JANTUNG yang dilepas dari antrean karena transfer cito ke
+    # IGD tetap perlu disposisi akhir DPJP: dicantumkan terpisah dari antrean.
+    from .services.poli_transfer import episode_dialihkan
+    dialihkan_igd = []
+    if poli_active_code in ('', 'POLI_JANTUNG'):
+        dialihkan_igd = episode_dialihkan(scope_kunjungan_qs(
+            KunjunganPasien.objects.filter(unit_kerja__code=POLI_JANTUNG_UNIT_CODE), profile))
+
     role_visit = next((k for k in rows if k.pk in poli_visit_ids), None)
+    if role_visit is None and dialihkan_igd:
+        role_visit = dialihkan_igd[0]
     poli_deep_links = bool(
         getattr(settings, 'POLI_JANTUNG_WORKFLOW_ENABLED', False)
         and role_visit is not None
@@ -1587,6 +1597,7 @@ def rajal_dashboard(request):
         critical_orders = []
 
     ctx = {
+        'dialihkan_igd':       dialihkan_igd,
         'pasien_rajal_list':   qs,
         'poli_filter':         poli_filter,
         'poliklinik_choices':  POLIKLINIK_CHOICES,

@@ -16,7 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.layanan_unit import alias_index, resolve_code
-from pasien.models import POLIKLINIK_CHOICES, KunjunganPasien, OrderPenunjang, Pasien
+from pasien.models import (
+    POLIKLINIK_CHOICES, IgdAssessmentWorkflow, KunjunganPasien, OrderPenunjang, Pasien,
+)
 from pasien.services.poli_completeness import poli_completeness
 
 from .tests_poli_workflow import TEST_STORAGES, PoliFixture
@@ -1453,8 +1455,32 @@ class TransferIgdTests(_StepPageMixin, PoliV22Fixture):
         self.visit.refresh_from_db()
         self.assertEqual((self.visit.status, self.visit.status_antrean), ('DISPOSISI', 'SELESAI'))
         self.client.force_login(self.nurse)
-        self.assertNotContains(self.client.get(reverse('pasien:rajal_dashboard')),
-                               self.visit.no_kunjungan)
+        antrean = self.client.get(reverse('pasien:rajal_dashboard')).context['pasien_rajal_list']
+        self.assertNotIn(self.visit.pk, [k.pk for k in antrean])
+
+    def _dasbor(self, user):
+        self.client.force_login(user)
+        return self.client.get(reverse('pasien:rajal_dashboard') + '?poli=POLI_JANTUNG')
+
+    def test_released_episode_is_listed_apart_with_a_step_10_link(self):
+        """DPJP tetap menemukan episode yang dilepas, di daftar terpisah dari antrean."""
+        self.red_flag()
+        self.assertNotContains(self._dasbor(self.dpjp_user), 'data-poli-dialihkan')
+        self.transfer()
+        igd = self.igd_visits().get()
+        response = self._dasbor(self.dpjp_user)
+        self.assertContains(response, 'data-poli-dialihkan')
+        self.assertContains(response, 'Dialihkan ke IGD')
+        self.assertContains(response, igd.nomor_antrean)
+        self.assertContains(
+            response, reverse('pasien:poli_workflow', args=[self.visit.pk]) + '?step=10')
+        self.assertEqual(list(response.context['pasien_rajal_list']), [])
+
+    def test_released_episode_disappears_once_the_poli_episode_is_final(self):
+        self.red_flag()
+        self.transfer()
+        IgdAssessmentWorkflow.objects.filter(kunjungan=self.visit).update(status='FINAL')
+        self.assertNotContains(self._dasbor(self.dpjp_user), 'data-poli-dialihkan')
 
     def test_transferred_episode_stays_open_for_the_dpjp_disposition(self):
         """Episode keluar dari antrean, bukan ditutup: Langkah 10 tetap bisa dibuka."""
