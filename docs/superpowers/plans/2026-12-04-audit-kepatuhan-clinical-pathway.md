@@ -224,7 +224,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 
 **Files:**
 - Modify: `akreditasi/cp_audit_services.py`
-- Test: `akreditasi/tests_cp_audit_final.py`
+- Test: `akreditasi/tests_cp_audit_final.py` (hasil, finalisasi, jawaban, buka kembali) dan `akreditasi/tests_cp_audit_inm08.py` (sinkron INM-08 dan rekap); pabrik bersama di `akreditasi/tests_cp_audit_helpers.py`
 
 **Interfaces:**
 - Consumes: Task 1, 2, 4.
@@ -232,7 +232,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
   - `class AuditTidakLengkap(ValueError)` dengan `masalah: list[str]`.
   - `butir_sampel(sampel) -> list[Butir]`: dari jawaban `penilai=sampel.auditor` atas sub-kriteria K1-K4 aktif yang berlaku (generik atau jalur sampel), ditambah satu butir K5 (LOS): `NA` bila `kategori_variansi_los=='PASIEN'` dan LOS > target; selain itu `nilai_los`; bila `TIDAK`, `kategori=kategori_variansi_los`, `dijelaskan=bool(penjelasan_los.strip())`.
   - `hasil_audit(sampel) -> dict`: `ringkas_kasus(butir_sampel(sampel))` ditambah `los`, `arah_los`, `biaya_persen`, `arah_biaya`, `k6` (`nilai_biaya` dengan toleransi jalur; `NA` bila `kategori_variansi_biaya=='PASIEN'` dan biaya melebihi). K6 tidak masuk butir INM-08.
-  - `finalkan(sampel, user) -> AuditKepatuhanCP`: memeriksa semua sub-kriteria yang berlaku terjawab, setiap `TIDAK` berkategori, tanggal masuk dan keluar valid, `jalur.target_los_hari` terisi, `tarif_acuan` dan `biaya_riil` terisi dan tarif > 0, `auditor` ada. Gagal memunculkan `AuditTidakLengkap`. Sukses: `status='FINAL'`, `finalisasi_pada`, `AuditLog`.
+  - `finalkan(sampel, user) -> AuditKepatuhanCP`: memeriksa semua sub-kriteria yang berlaku terjawab, setiap `TIDAK` berkategori, LOS yang melebihi target dan biaya yang melebihi tarif (dengan toleransi) berkategori variansi, tanggal masuk dan keluar valid, `jalur.target_los_hari` terisi, `tarif_acuan` dan `biaya_riil` terisi dan tarif > 0, `auditor` ada. Gagal memunculkan `AuditTidakLengkap`. Sukses: `status='FINAL'`, `finalisasi_pada`, `AuditLog`.
   - `buka_kembali(sampel, user, alasan: str)`: hanya `_is_manager(user)` (selain itu `PermissionDenied`), alasan minimal 5 karakter, status `DRAFT`, `AuditLog`.
   - `simpan_jawaban(sampel, penilai, data: list[dict])`: `data` berisi `sub_kriteria_id`, `nilai`, `kategori_variansi`, `penjelasan`. Ditolak `ValidationError` bila `sampel.status == 'FINAL'`.
   - `STATUS_DIKECUALIKAN = ('APS','MENINGGAL')`.

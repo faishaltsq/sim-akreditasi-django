@@ -119,6 +119,11 @@ class CpAuditModelTests(TestCase):
             "SMP-023", tanggal_masuk=date(2026, 12, 1), tanggal_keluar=date(2026, 12, 6))
         self.assertEqual(lima.los_hari, 5)
 
+    def test_los_hari_none_bila_tanggal_keluar_sebelum_masuk(self):
+        sampel = self._sampel(
+            "SMP-024", tanggal_masuk=date(2026, 12, 5), tanggal_keluar=date(2026, 12, 1))
+        self.assertIsNone(sampel.los_hari)
+
     def test_jalur_toleransi_biaya_default_nol_dan_belum_ditinjau(self):
         jalur = JalurKlinis.objects.create(
             kode="CP-STROKE",

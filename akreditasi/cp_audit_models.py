@@ -196,9 +196,12 @@ class AuditKepatuhanCP(models.Model):
     def los_hari(self):
         """LOS hari kalender, minimal 1 (``cp_audit_scoring.hitung_los``).
 
-        ``None`` bila tanggal keluar belum diisi.
+        ``None`` bila tanggal keluar belum diisi atau lebih awal dari tanggal
+        masuk (data tidak valid ditolak saat finalisasi, bukan di tampilan).
         """
         if self.tanggal_masuk is None or self.tanggal_keluar is None:
+            return None
+        if self.tanggal_keluar < self.tanggal_masuk:
             return None
         return hitung_los(self.tanggal_masuk, self.tanggal_keluar)
 
