@@ -398,7 +398,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 
 ## Catatan eksekusi (2026-12-04)
 
-Semua task selesai di branch `feat/audit-cp-instrumen`. Kode ditulis Hermes (`mv/deepseek-v4-1-flash-1017`, model tanpa alat, blok SEARCH/REPLACE), lalu diterapkan, diperiksa, dan diuji di sesi ini. Hasil akhir: 269 tes hijau (suite audit CP 97 tes ditambah sidebar, indikator, keamanan, RBAC risiko), `manage.py check` dan `makemigrations --check` bersih.
+Semua task selesai di branch `feat/audit-cp-instrumen`. Kode ditulis Hermes (`mv/deepseek-v4-1-flash-1017`, model tanpa alat, blok SEARCH/REPLACE), lalu diterapkan, diperiksa, dan diuji di sesi ini. Hasil akhir: 269 tes hijau (suite audit CP 94 tes ditambah sidebar, indikator, keamanan, RBAC risiko), `manage.py check` dan `makemigrations --check` bersih.
 
 Penyimpangan dari plan:
 - Task 2: `los_hari` pada model mengembalikan `None` untuk tanggal keluar lebih awal dari tanggal masuk, supaya tampilan tidak crash. Penolakan tetap terjadi saat finalisasi.
