@@ -10,8 +10,8 @@
     <div class="small text-muted">{{ page_obj.paginator.count }} sampel</div>
     {% if boleh_kelola %}
     <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-sm btn-outline-primary" href="{% url 'akreditasi:cp_audit_tarik' %}">Tarik sampel acak</a>
-      <a class="btn btn-sm btn-primary" href="{% url 'akreditasi:cp_audit_baru' %}">Sampel baru</a>
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'akreditasi:cp_audit_tarik' %}" style="min-height:44px">Tarik sampel acak</a>
+      <a class="btn btn-sm btn-primary" href="{% url 'akreditasi:cp_audit_baru' %}" style="min-height:44px">Sampel baru</a>
     </div>
     {% endif %}
   </div>
@@ -60,8 +60,8 @@
           </select>
         </div>
         <div class="col-12 col-md-3 d-flex gap-2">
-          <button class="btn btn-sm btn-primary" type="submit">Terapkan</button>
-          <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:cp_audit_daftar' %}">Reset</a>
+          <button class="btn btn-sm btn-primary" type="submit" style="min-height:44px">Terapkan</button>
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:cp_audit_daftar' %}" style="min-height:44px">Reset</a>
         </div>
       </form>
     </div>

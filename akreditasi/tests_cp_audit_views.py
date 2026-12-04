@@ -193,10 +193,28 @@ class CpAuditViewsTest(TestCase):
             set(AuditJawaban.objects.filter(sampel=sampel).values_list(
                 'penilai_id', flat=True)),
             {self.manajer.pk})
-        isi = self.client.get(url).content.decode().lower()
+        resp_get = self.client.get(url)
+        self.assertEqual(resp_get.context['butir_total'], jumlah)
+        self.assertEqual(resp_get.context['butir_terjawab'], jumlah)
+        self.assertContains(resp_get, '%d dari %d butir sudah dijawab' % (jumlah, jumlah))
+        isi = resp_get.content.decode().lower()
         self.assertIn('kepatuhan layanan', isi)
         self.assertIn('kesesuaian pengisian', isi)
         self.assertIn('100', isi)
+
+    def test_lembar_draf_menyembunyikan_angka_sampai_semua_butir_dijawab(self):
+        buat_sub_kriteria()
+        sampel = buat_sampel(self.jalur, self.manajer)
+        self.client.force_login(self.manajer)
+        url = reverse('akreditasi:cp_audit_lembar', args=[sampel.pk])
+        resp = self.client.get(url)
+        self.assertContains(resp, 'belum lengkap')
+        self.assertContains(resp, '0 dari 4 butir sudah dijawab')
+        self.assertContains(resp, 'muncul setelah semua butir dijawab')
+        self.client.post(url, self._data_jawaban(self.jalur, 'SESUAI'))
+        resp = self.client.get(url)
+        self.assertNotContains(resp, 'belum lengkap')
+        self.assertNotContains(resp, 'muncul setelah semua butir dijawab')
 
     def test_post_tidak_tanpa_kategori_ditolak_400(self):
         buat_sub_kriteria()

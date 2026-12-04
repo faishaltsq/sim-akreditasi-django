@@ -73,9 +73,9 @@
         <div class="card-body">
           <div class="text-muted small">Kepatuhan layanan</div>
           <div class="fs-3 fw-semibold">
-            {% if hasil.persen_kepatuhan is not None %}{{ hasil.persen_kepatuhan|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
+            {% if not terkunci and butir_terjawab != butir_total %}<span class="fs-6 text-muted">belum lengkap</span>{% elif hasil.persen_kepatuhan is not None %}{{ hasil.persen_kepatuhan|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
           </div>
-          <div class="small text-muted">{{ hasil.sesuai }} sesuai dari {{ hasil.berlaku }} butir berlaku</div>
+          <div class="small text-muted">{% if terkunci or butir_terjawab == butir_total %}{{ hasil.sesuai }} sesuai dari {{ hasil.berlaku }} butir berlaku{% else %}Menunggu semua butir dijawab{% endif %}</div>
         </div>
       </div>
     </div>
@@ -84,13 +84,17 @@
         <div class="card-body">
           <div class="text-muted small">Kesesuaian pengisian</div>
           <div class="fs-3 fw-semibold">
-            {% if hasil.persen_pengisian is not None %}{{ hasil.persen_pengisian|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
+            {% if not terkunci and butir_terjawab != butir_total %}<span class="fs-6 text-muted">belum lengkap</span>{% elif hasil.persen_pengisian is not None %}{{ hasil.persen_pengisian|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
           </div>
           <div class="small text-muted">Butir sesuai ditambah butir Tidak yang dijelaskan, dari butir berlaku (Kepdirjen 2025)</div>
         </div>
       </div>
     </div>
   </div>
+
+  {% if not terkunci %}
+  <div class="alert alert-info py-2 small">{{ butir_terjawab }} dari {{ butir_total }} butir sudah dijawab.{% if butir_terjawab != butir_total %} Angka kepatuhan dan kesesuaian pengisian muncul setelah semua butir dijawab.{% endif %}</div>
+  {% endif %}
 
   <form method="post" action="{% url 'akreditasi:cp_audit_lembar' sampel.pk %}">
     {% csrf_token %}
@@ -232,7 +236,7 @@
 
     {% if boleh_edit %}
     <div class="d-flex flex-wrap gap-2 mb-3">
-      <button type="submit" class="btn btn-sm btn-primary">Simpan jawaban</button>
+      <button type="submit" class="btn btn-sm btn-primary" style="min-height:44px">Simpan jawaban</button>
     </div>
     {% endif %}
   </form>
@@ -241,11 +245,11 @@
     {% if boleh_kelola and not terkunci %}
     <form method="post" action="{% url 'akreditasi:cp_audit_final' sampel.pk %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-sm btn-success">Finalisasi</button>
+      <button type="submit" class="btn btn-sm btn-success" style="min-height:44px">Finalisasi</button>
     </form>
     <span class="small text-muted">Finalisasi mengunci lembar ini.</span>
     {% endif %}
-    <a href="{% url 'akreditasi:cp_audit_daftar' %}" class="btn btn-sm btn-outline-secondary">Kembali ke daftar</a>
+    <a href="{% url 'akreditasi:cp_audit_daftar' %}" class="btn btn-sm btn-outline-secondary" style="min-height:44px">Kembali ke daftar</a>
   </div>
 
   {% if boleh_kelola and terkunci %}
@@ -255,7 +259,7 @@
         {% csrf_token %}
         <label class="form-label small mb-1" for="alasan-buka">Alasan membuka kembali</label>
         <textarea class="form-control form-control-sm" id="alasan-buka" name="alasan" rows="2" required></textarea>
-        <button type="submit" class="btn btn-sm btn-warning mt-2">Buka kembali</button>
+        <button type="submit" class="btn btn-sm btn-warning mt-2" style="min-height:44px">Buka kembali</button>
       </form>
     </div>
   </div>

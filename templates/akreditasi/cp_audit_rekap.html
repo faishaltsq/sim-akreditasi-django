@@ -22,7 +22,7 @@
       </select>
     </div>
     <div class="col-auto">
-      <button type="submit" class="btn btn-primary">Tampilkan</button>
+      <button type="submit" class="btn btn-primary" style="min-height:44px">Tampilkan</button>
     </div>
   </form>
 
@@ -117,18 +117,18 @@
         <thead>
           <tr>
             <th>Jalur</th>
-            <th class="text-end">{{ label_komponen.K1 }}</th>
-            <th class="text-end">{{ label_komponen.K2 }}</th>
-            <th class="text-end">{{ label_komponen.K3 }}</th>
-            <th class="text-end">{{ label_komponen.K4 }}</th>
-            <th class="text-end">{{ label_komponen.K5 }}</th>
-            <th class="text-end">K6 (sesuai/berlaku, kendali biaya, tidak masuk INM-08)</th>
+            <th class="text-end" title="{{ label_komponen.K1 }}">K1</th>
+            <th class="text-end" title="{{ label_komponen.K2 }}">K2</th>
+            <th class="text-end" title="{{ label_komponen.K3 }}">K3</th>
+            <th class="text-end" title="{{ label_komponen.K4 }}">K4</th>
+            <th class="text-end" title="{{ label_komponen.K5 }}">K5</th>
+            <th class="text-end" title="Kendali biaya, tidak masuk INM-08">K6 sesuai/berlaku</th>
           </tr>
         </thead>
         <tbody>
           {% for jalur in hasil.jalur %}
           <tr>
-            <td>{{ jalur.kode }} {{ jalur.nama }}</td>
+            <td title="{{ jalur.nama }}">{{ jalur.kode }}</td>
             <td class="text-end">
               {% if jalur.komponen.K1 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K1 }}%{% endif %}
             </td>
@@ -153,6 +153,9 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+    <div class="card-footer small text-muted bg-transparent">
+      K1 {{ label_komponen.K1 }}; K2 {{ label_komponen.K2 }}; K3 {{ label_komponen.K3 }}; K4 {{ label_komponen.K4 }}; K5 {{ label_komponen.K5 }}. K6 {{ label_komponen.K6 }} dilaporkan terpisah sebagai kendali biaya dan tidak masuk INM-08.
     </div>
   </div>
 
@@ -201,7 +204,7 @@
         {% csrf_token %}
         <input type="hidden" name="tahun" value="{{ tahun }}">
         <input type="hidden" name="bulan" value="{{ bulan }}">
-        <button type="submit" class="btn btn-primary">Sinkron ke INM-08</button>
+        <button type="submit" class="btn btn-primary" style="min-height:44px">Sinkron ke INM-08</button>
       </form>
       {% else %}
       <p class="mb-0 text-muted">Pilih bulan untuk sinkron ke INM-08</p>
@@ -211,7 +214,7 @@
   {% endif %}
 
   <div class="mb-3">
-    <a class="btn btn-outline-secondary" href="{% url 'akreditasi:cp_audit_csv' %}?tahun={{ tahun }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}">Unduh CSV</a>
+    <a class="btn btn-outline-secondary" href="{% url 'akreditasi:cp_audit_csv' %}?tahun={{ tahun }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}" style="min-height:44px">Unduh CSV</a>
   </div>
 
 </div>

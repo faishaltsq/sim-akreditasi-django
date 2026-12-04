@@ -440,9 +440,12 @@ def cp_audit_lembar(request, pk):
                 messages.success(request, 'Jawaban tersimpan.')
                 return redirect('akreditasi:cp_audit_lembar', pk=sampel.pk)
 
+    kelompok = _kelompok_lembar(sampel, penilai)
     konteks = {
         'sampel': sampel,
-        'kelompok': _kelompok_lembar(sampel, penilai),
+        'kelompok': kelompok,
+        'butir_total': sum(len(g['butir']) for g in kelompok),
+        'butir_terjawab': sum(1 for g in kelompok for b in g['butir'] if b['nilai']),
         'hasil': hasil_audit(sampel),
         'kategori_pilihan': KATEGORI_VARIANSI_CHOICES,
         'boleh_kelola': boleh_kelola,

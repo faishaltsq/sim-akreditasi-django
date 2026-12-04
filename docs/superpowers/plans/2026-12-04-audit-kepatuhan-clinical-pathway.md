@@ -395,3 +395,18 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 - **Konsistensi nama:** `Butir`, `efektif`, `hitung_kepatuhan`, `hitung_pengisian`, `ringkas_kasus`, `nilai_los`, `nilai_biaya`, `besar_sampel`, `kappa_cohen`, `interpretasi_kappa` (Task 1) dipakai sama di Task 5. `butir_sampel`, `hasil_audit`, `finalkan`, `buka_kembali`, `simpan_jawaban`, `sinkron_inm08`, `rekap`, `STATUS_DIKECUALIKAN` (Task 5) dipakai sama di Task 6-7. `kerangka_sampel`, `rancang_sampel`, `tarik_acak`, `isi_awal` (Task 4) dipakai sama di Task 6. Field `tarif_acuan`, `kode_cbg`, `cp_digunakan`, `kategori_variansi*`, `penjelasan*` (Task 2) dipakai sama di Task 5-7.
 - **Proporsi:** tiap task memuat tanda tangan, nama tes, dan nilai spec. Tubuh fungsi sengaja tidak ditulis.
 - **Dibiarkan terbuka (spec bagian 9):** galat Slovin 5% sebagai asumsi, perlakuan rujuk, penetapan target LOS final (terutama DM tipe 2), tarif acuan, butir DBD anak, dan apakah INM-08 lokal 80% atau 85%.
+
+## Catatan eksekusi (2026-12-04)
+
+Semua task selesai di branch `feat/audit-cp-instrumen`. Kode ditulis Hermes (`mv/deepseek-v4-1-flash-1017`, model tanpa alat, blok SEARCH/REPLACE), lalu diterapkan, diperiksa, dan diuji di sesi ini. Hasil akhir: 269 tes hijau (suite audit CP 97 tes ditambah sidebar, indikator, keamanan, RBAC risiko), `manage.py check` dan `makemigrations --check` bersih.
+
+Penyimpangan dari plan:
+- Task 2: `los_hari` pada model mengembalikan `None` untuk tanggal keluar lebih awal dari tanggal masuk, supaya tampilan tidak crash. Penolakan tetap terjadi saat finalisasi.
+- Task 5: finalisasi juga menolak LOS dan biaya yang melebihi acuan tanpa kategori variansi. Berkas tes dipecah dua (`tests_cp_audit_final.py`, `tests_cp_audit_inm08.py`) dengan pabrik bersama di `tests_cp_audit_helpers.py`.
+- Task 6: tanpa `cp_audit_forms.py` (view membaca `request.POST`), dengan tambahan `cp_audit_tarik.html`. Lembar draf menyembunyikan angka kepatuhan sampai semua butir dijawab. Judul kolom rekap diringkas K1 sampai K6 dengan legenda.
+- Semua tombol memakai tinggi minimum 44px.
+
+Cacat dari keluaran Hermes yang ditemukan lewat review dan diperbaiki sebelum commit: perhitungan LOS `+1` (Task 2), pembulatan biaya yang menelan selisih Rp1 (Task 1), `persen_pengisian` dan `butir.kategori_variansi` yang tidak ada (Task 5), nama model, field `AuditLog`, signature `query_int`, dan format data `simpan_jawaban` (Task 6), `kode=` pada `IndikatorMutu`, nama model sampel, iterasi kunci dict, dan `?tahun=` tidak valid (Task 7).
+
+Verifikasi peramban lokal (data uji, basis data lokal dikembalikan ke semula): sampel stroke LOS 9 hari, satu butir Tidak, satu N/A, biaya +20%; kepatuhan layanan 17 dari 19 (89,47%), kesesuaian pengisian 100%, sinkron menulis INM-08 3/2026 17 dari 19. Enam halaman diperiksa di lebar 390px tanpa guliran horizontal.
+
