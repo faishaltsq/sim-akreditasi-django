@@ -1,0 +1,218 @@
+{% extends 'base.html' %}
+
+{% block title %}Rekap Audit Clinical Pathway{% endblock %}
+{% block page_title %}Rekap Audit Clinical Pathway{% endblock %}
+{% block page_subtitle %}Kepatuhan layanan, kesesuaian pengisian, dan pemanfaatan CP per jalur.{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+
+  <form method="get" action="{% url 'akreditasi:cp_audit_rekap' %}" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+      <label for="id_tahun" class="form-label">Tahun</label>
+      <input type="number" class="form-control" id="id_tahun" name="tahun" value="{{ tahun }}" min="2000" max="2100">
+    </div>
+    <div class="col-auto">
+      <label for="id_bulan" class="form-label">Bulan</label>
+      <select class="form-select" id="id_bulan" name="bulan">
+        <option value="">Semua bulan</option>
+        {% for b in daftar_bulan %}
+          <option value="{{ b.0 }}"{% if bulan == b.0 %} selected{% endif %}>{{ b.1 }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary">Tampilkan</button>
+    </div>
+  </form>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-muted small">Target INM-08 (basis data)</div>
+          <div class="fs-4">
+            {% if target_inm08 is not None %}{{ target_inm08 }}%{% else %}belum ada indikator INM-08{% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-muted small">Standar kesesuaian pengisian: {{ standar.pengisian }}%</div>
+          <div class="fs-4">{{ standar.pengisian }}%</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="text-muted small">Standar pemanfaatan CP: {{ standar.pemanfaatan }}%</div>
+          <div class="fs-4">{{ standar.pemanfaatan }}%</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header">Rekap per jalur</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped mb-0">
+        <thead>
+          <tr>
+            <th>Kode</th>
+            <th>Jalur</th>
+            <th class="text-end">Kasus</th>
+            <th class="text-end">Kepatuhan layanan</th>
+            <th class="text-end">Rerata kesesuaian pengisian</th>
+            <th class="text-end">Pemanfaatan CP</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for jalur in hasil.jalur %}
+          <tr>
+            <td>{{ jalur.kode }}</td>
+            <td>{{ jalur.nama }}</td>
+            <td class="text-end">{{ jalur.kasus }}</td>
+            <td class="text-end">
+              {% if jalur.persen_kepatuhan is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.persen_kepatuhan }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.rerata_pengisian is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.rerata_pengisian }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.pemanfaatan_cp is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.pemanfaatan_cp }}%{% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" class="text-muted">Belum ada sampel final pada periode ini.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="fw-semibold">
+            <td colspan="2">Total</td>
+            <td class="text-end">{{ hasil.total.kasus }}</td>
+            <td class="text-end">
+              {% if hasil.total.persen_kepatuhan is None %}<span class="text-muted">belum ada data</span>{% else %}{{ hasil.total.persen_kepatuhan }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if hasil.total.rerata_pengisian is None %}<span class="text-muted">belum ada data</span>{% else %}{{ hasil.total.rerata_pengisian }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if hasil.total.pemanfaatan_cp is None %}<span class="text-muted">belum ada data</span>{% else %}{{ hasil.total.pemanfaatan_cp }}%{% endif %}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header">Persen per komponen</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped mb-0">
+        <thead>
+          <tr>
+            <th>Jalur</th>
+            <th class="text-end">{{ label_komponen.K1 }}</th>
+            <th class="text-end">{{ label_komponen.K2 }}</th>
+            <th class="text-end">{{ label_komponen.K3 }}</th>
+            <th class="text-end">{{ label_komponen.K4 }}</th>
+            <th class="text-end">{{ label_komponen.K5 }}</th>
+            <th class="text-end">K6 (sesuai/berlaku, kendali biaya, tidak masuk INM-08)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for jalur in hasil.jalur %}
+          <tr>
+            <td>{{ jalur.kode }} {{ jalur.nama }}</td>
+            <td class="text-end">
+              {% if jalur.komponen.K1 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K1 }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.komponen.K2 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K2 }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.komponen.K3 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K3 }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.komponen.K4 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K4 }}%{% endif %}
+            </td>
+            <td class="text-end">
+              {% if jalur.komponen.K5 is None %}<span class="text-muted">belum ada data</span>{% else %}{{ jalur.komponen.K5 }}%{% endif %}
+            </td>
+            <td class="text-end">{{ jalur.k6.sesuai }} / {{ jalur.k6.berlaku }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="7" class="text-muted">Belum ada sampel final pada periode ini.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header">Pareto variansi</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped mb-0">
+        <thead>
+          <tr>
+            <th>Komponen</th>
+            <th>Kategori</th>
+            <th class="text-end">Jumlah</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in pareto_tampil %}
+          <tr>
+            <td>{{ p.komponen }} {{ p.label_komponen }}</td>
+            <td>{{ p.label_kategori }}</td>
+            <td class="text-end">{{ p.jumlah }}</td>
+            <td><a href="{{ link_risiko }}">Usulkan risiko operasional</a></td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="4" class="text-muted">Belum ada variansi pada periode ini.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <span class="text-muted">Kappa antar auditor:</span>
+      {% if hasil.kappa is not None %}{{ hasil.kappa|floatformat:2 }} ({{ hasil.interpretasi_kappa }}){% else %}belum dapat dihitung{% endif %}
+    </div>
+  </div>
+
+  {% if boleh_kelola %}
+  <div class="card mb-3">
+    <div class="card-body">
+      {% if bulan %}
+      <form method="post" action="{% url 'akreditasi:cp_audit_sinkron' %}" class="d-flex align-items-center gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="tahun" value="{{ tahun }}">
+        <input type="hidden" name="bulan" value="{{ bulan }}">
+        <button type="submit" class="btn btn-primary">Sinkron ke INM-08</button>
+      </form>
+      {% else %}
+      <p class="mb-0 text-muted">Pilih bulan untuk sinkron ke INM-08</p>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="mb-3">
+    <a class="btn btn-outline-secondary" href="{% url 'akreditasi:cp_audit_csv' %}?tahun={{ tahun }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}">Unduh CSV</a>
+  </div>
+
+</div>
+{% endblock %}

@@ -488,3 +488,207 @@ def cp_audit_buka(request, pk):
     else:
         messages.success(request, 'Audit dibuka kembali.')
     return redirect('akreditasi:cp_audit_lembar', pk=sampel.pk)
+
+
+
+
+import csv
+
+from django.http import HttpResponse
+from django.urls import reverse
+
+from akreditasi.cp_audit_services import (
+    butir_per_komponen,
+    butir_sampel,
+    hasil_audit,
+    rekap as hitung_rekap,
+    sinkron_inm08,
+)
+from akreditasi.risiko_models import IndikatorMutu
+
+
+LABEL_KOMPONEN_REKAP = {
+    'K1': 'Asesmen awal dan kriteria masuk',
+    'K2': 'Pemeriksaan penunjang',
+    'K3': 'Obat: jenis, dosis, formularium',
+    'K4': 'Asuhan keperawatan dan SKP',
+    'K5': 'Lama hari rawat (LOS)',
+    'K6': 'Variansi biaya',
+}
+
+LABEL_KATEGORI = {
+    'PASIEN': 'Kondisi atau komorbid pasien',
+    'TENAGA': 'Tenaga klinis',
+    'SISTEM': 'Sistem atau fasilitas RS',
+    'ADMIN': 'Administratif atau penjamin',
+    'LAIN': 'Lain-lain',
+}
+
+DAFTAR_BULAN = [
+    (1, 'Januari'), (2, 'Februari'), (3, 'Maret'), (4, 'April'),
+    (5, 'Mei'), (6, 'Juni'), (7, 'Juli'), (8, 'Agustus'),
+    (9, 'September'), (10, 'Oktober'), (11, 'November'), (12, 'Desember'),
+]
+
+STANDAR_CP = {'pengisian': 80, 'pemanfaatan': 100}
+
+
+def _aman_csv(nilai):
+    """Netralkan sel yang berawalan rumus agar tidak dieksekusi pengolah angka."""
+    if nilai is None:
+        return ''
+    teks = nilai if isinstance(nilai, str) else str(nilai)
+    if teks[:1] in ('=', '+', '-', '@'):
+        return "'" + teks
+    return teks
+
+
+def _bulan_valid(bulan):
+    if bulan is None:
+        return None
+    if 1 <= bulan <= 12:
+        return bulan
+    return None
+
+
+@login_required
+def cp_audit_rekap(request):
+    tahun = query_int(request, 'tahun') or timezone.localdate().year
+    bulan = _bulan_valid(query_int(request, 'bulan', None))
+
+    hasil = hitung_rekap(tahun, bulan)
+
+    inm08 = IndikatorMutu.objects.filter(
+        kode_indikator='INM-08', inm_induk__isnull=True).first()
+    target_inm08 = inm08.target_nilai if inm08 is not None else None
+
+    link_risiko = reverse('akreditasi:risiko_input')
+    if inm08 is not None:
+        if bulan is None:
+            link_risiko = '%s?indikator=%s&tahun=%s' % (link_risiko, inm08.pk, tahun)
+        else:
+            link_risiko = '%s?indikator=%s&bulan=%s&tahun=%s' % (
+                link_risiko, inm08.pk, bulan, tahun)
+
+    pareto_tampil = []
+    for baris in hasil.get('pareto') or []:
+        kode_komponen = baris.get('komponen')
+        kode_kategori = baris.get('kategori')
+        pareto_tampil.append({
+            'komponen': kode_komponen,
+            'label_komponen': LABEL_KOMPONEN_REKAP.get(kode_komponen, kode_komponen),
+            'kategori': kode_kategori,
+            'label_kategori': LABEL_KATEGORI.get(kode_kategori, kode_kategori),
+            'jumlah': baris.get('jumlah'),
+        })
+
+    konteks = {
+        'hasil': hasil,
+        'tahun': tahun,
+        'bulan': bulan,
+        'inm08': inm08,
+        'target_inm08': target_inm08,
+        'boleh_kelola': _is_manager(request.user),
+        'link_risiko': link_risiko,
+        'label_komponen': LABEL_KOMPONEN_REKAP,
+        'label_kategori': LABEL_KATEGORI,
+        'pareto_tampil': pareto_tampil,
+        'daftar_bulan': DAFTAR_BULAN,
+        'standar': STANDAR_CP,
+    }
+    return render(request, 'akreditasi/cp_audit_rekap.html', konteks)
+
+
+@login_required
+@require_POST
+def cp_audit_sinkron(request):
+    if not _is_manager(request.user):
+        raise PermissionDenied
+
+    try:
+        tahun = int(request.POST.get('tahun', ''))
+        bulan = int(request.POST.get('bulan', ''))
+    except (TypeError, ValueError):
+        messages.error(request, 'Tahun dan bulan tidak valid.')
+        return redirect(reverse('akreditasi:cp_audit_rekap'))
+
+    if not 1 <= bulan <= 12:
+        messages.error(request, 'Tahun dan bulan tidak valid.')
+        return redirect(reverse('akreditasi:cp_audit_rekap'))
+
+    try:
+        catatan = sinkron_inm08(bulan, tahun, request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        if catatan is None:
+            messages.warning(
+                request,
+                'Tidak ada kasus layak pada periode ini; catatan INM-08 tidak diubah.')
+        else:
+            messages.success(
+                request,
+                'INM-08 %s/%s: %s dari %s butir.' % (
+                    bulan, tahun,
+                    int(catatan.nilai_numerator),
+                    int(catatan.nilai_denominator)))
+
+    tujuan = '%s?tahun=%s&bulan=%s' % (
+        reverse('akreditasi:cp_audit_rekap'), tahun, bulan)
+    return redirect(tujuan)
+
+
+@login_required
+def cp_audit_csv(request):
+    tahun = query_int(request, 'tahun') or timezone.localdate().year
+    bulan = _bulan_valid(query_int(request, 'bulan', None))
+
+    sampel_qs = AuditKepatuhanCP.objects.filter(
+        status='FINAL', tanggal_keluar__year=tahun)
+    if bulan is not None:
+        sampel_qs = sampel_qs.filter(tanggal_keluar__month=bulan)
+    sampel_qs = sampel_qs.select_related('jalur').order_by('kode_sampel')
+
+    nama_berkas = 'audit_cp_%s' % tahun
+    if bulan is not None:
+        nama_berkas += '_%02d' % bulan
+    nama_berkas += '.csv'
+
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="%s"' % nama_berkas
+    response.write('\ufeff')
+
+    penulis = csv.writer(response)
+    penulis.writerow([
+        'kode_sampel', 'jalur', 'tanggal_masuk', 'tanggal_keluar',
+        'status_keluar', 'los', 'sesuai', 'berlaku', 'persen_kepatuhan',
+        'persen_pengisian', 'k6', 'kategori_variansi',
+    ])
+
+    for sampel in sampel_qs:
+        hasil = hasil_audit(sampel)
+
+        kategori = set()
+        for butir in butir_sampel(sampel):
+            if butir.nilai == 'TIDAK' and butir.kategori:
+                kategori.add(butir.kategori)
+        if hasil.get('k6') == 'TIDAK' and sampel.kategori_variansi_biaya:
+            kategori.add(sampel.kategori_variansi_biaya)
+
+        baris = [
+            sampel.kode_sampel,
+            sampel.jalur.kode if sampel.jalur_id else '',
+            sampel.tanggal_masuk.isoformat() if sampel.tanggal_masuk else '',
+            sampel.tanggal_keluar.isoformat() if sampel.tanggal_keluar else '',
+            sampel.status_keluar,
+            hasil.get('los'),
+            hasil.get('sesuai'),
+            hasil.get('berlaku'),
+            hasil.get('persen_kepatuhan'),
+            hasil.get('persen_pengisian'),
+            hasil.get('k6'),
+            ';'.join(sorted(kategori)),
+        ]
+        penulis.writerow([_aman_csv(sel) for sel in baris])
+
+    return response
