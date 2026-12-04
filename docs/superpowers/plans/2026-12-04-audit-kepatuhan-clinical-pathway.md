@@ -45,7 +45,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 | `akreditasi/migrations/0064_cp_audit.py`, `0065_rls_cp_audit.py` (baru) | Skema dan penguncian RLS. |
 | `akreditasi/management/commands/seed_cp_audit.py`, `_data_cp_audit.py` (baru) | Seed 5 jalur dan sub-kriteria bersumber. |
 | `akreditasi/cp_audit_services.py` (baru) | Isi awal dari kunjungan, kerangka dan rancangan sampel, hasil, finalisasi, sinkron INM-08, rekap. |
-| `akreditasi/cp_audit_forms.py`, `cp_audit_views.py`, `cp_audit_urls.py` (baru) | Tampilan. |
+| `akreditasi/cp_audit_views.py`, `cp_audit_urls.py` (baru) | Tampilan (tanpa berkas form terpisah). |
 | `templates/akreditasi/cp_audit_*.html` (baru) | Daftar, form header, lembar, rekap. |
 | `akreditasi/urls.py`, `templates/includes/sidebar.html` (ubah) | Rute dan menu. |
 | `akreditasi/tests_cp_audit_*.py` (baru) | Tes per task. |
@@ -277,7 +277,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 ### Task 6: Tampilan kelola (daftar, header, lembar, finalisasi)
 
 **Files:**
-- Create: `akreditasi/cp_audit_forms.py`, `akreditasi/cp_audit_views.py`, `akreditasi/cp_audit_urls.py`, `templates/akreditasi/cp_audit_daftar.html`, `cp_audit_form.html`, `cp_audit_lembar.html`
+- Create: `akreditasi/cp_audit_views.py`, `akreditasi/cp_audit_urls.py`, `templates/akreditasi/cp_audit_daftar.html`, `cp_audit_form.html`, `cp_audit_tarik.html`, `cp_audit_lembar.html` (tanpa `cp_audit_forms.py`: view membaca `request.POST` langsung)
 - Modify: `akreditasi/urls.py`
 - Test: `akreditasi/tests_cp_audit_views.py`
 
@@ -314,7 +314,7 @@ Masukan dan kondisi yang tidak disebut spec tetapi paling mungkin merusak hasil.
 
 - [ ] **Step 5: Commit.**
   ```bash
-  git add akreditasi/cp_audit_forms.py akreditasi/cp_audit_views.py akreditasi/cp_audit_urls.py akreditasi/urls.py templates/akreditasi/cp_audit_daftar.html templates/akreditasi/cp_audit_form.html templates/akreditasi/cp_audit_lembar.html akreditasi/tests_cp_audit_views.py
+  git add akreditasi/cp_audit_views.py akreditasi/cp_audit_urls.py akreditasi/urls.py templates/akreditasi/cp_audit_daftar.html templates/akreditasi/cp_audit_form.html templates/akreditasi/cp_audit_tarik.html templates/akreditasi/cp_audit_lembar.html akreditasi/tests_cp_audit_views.py
   git commit -m "feat(mutu): tampilan kelola audit kepatuhan clinical pathway"
   ```
 

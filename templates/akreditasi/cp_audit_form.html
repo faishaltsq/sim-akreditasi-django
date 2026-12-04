@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% load l10n %}
+
+{% block title %}Sampel audit baru{% endblock %}
+{% block page_title %}Sampel audit baru{% endblock %}
+{% block page_subtitle %}Isi data sampel audit kepatuhan jalur klinis{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="row justify-content-center">
+    <div class="col-12 col-xl-10">
+      {% for g in galat %}
+      <div class="alert alert-danger py-2 small mb-2">{{ g }}</div>
+      {% endfor %}
+
+      <form method="post" action="{% url 'akreditasi:cp_audit_baru' %}">
+        {% csrf_token %}
+        <input type="hidden" name="kunjungan_id" value="{{ awal.kunjungan_id|default:kunjungan_id|default_if_none:'' }}">
+
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-header bg-white"><strong class="small">Jalur dan auditor</strong></div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-12 col-md-6">
+                <label class="form-label small mb-1" for="form-jalur">Jalur klinis <span class="text-danger">*</span></label>
+                <select class="form-select form-select-sm" id="form-jalur" name="jalur" required>
+                  <option value="">Pilih jalur</option>
+                  {% for jalur in jalur_pilihan %}
+                  <option value="{{ jalur.pk }}" {% if awal.jalur|stringformat:'s' == jalur.pk|stringformat:'s' %}selected{% endif %}>{{ jalur.nama|default:jalur.kode }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-6">
+                <label class="form-label small mb-1" for="form-auditor">Auditor kedua</label>
+                <select class="form-select form-select-sm" id="form-auditor" name="auditor_kedua">
+                  <option value="">Tidak ada</option>
+                  {% for u in user_pilihan %}
+                  <option value="{{ u.pk }}" {% if awal.auditor_kedua|stringformat:'s' == u.pk|stringformat:'s' %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>
+                  {% endfor %}
+                </select>
+                <div class="form-text small">Auditor kedua boleh mengisi jawaban, tidak boleh finalisasi.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-header bg-white"><strong class="small">Data kunjungan</strong></div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="form-no-rm">No. RM</label>
+                <input type="text" class="form-control form-control-sm" id="form-no-rm" name="no_rm" value="{{ awal.no_rm|default_if_none:'' }}">
+              </div>
+              <div class="col-6 col-md-4">
+                <label class="form-label small mb-1" for="form-ruang">Ruang</label>
+                <input type="text" class="form-control form-control-sm" id="form-ruang" name="ruang" value="{{ awal.ruang|default_if_none:'' }}">
+              </div>
+              <div class="col-6 col-md-4">
+                <label class="form-label small mb-1" for="form-penjamin">Penjamin</label>
+                <input type="text" class="form-control form-control-sm" id="form-penjamin" name="penjamin" value="{{ awal.penjamin|default_if_none:'' }}">
+              </div>
+              <div class="col-12 col-md-6">
+                <label class="form-label small mb-1" for="form-dpjp">DPJP</label>
+                <input type="text" class="form-control form-control-sm" id="form-dpjp" name="dpjp" value="{{ awal.dpjp|default_if_none:'' }}">
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small mb-1" for="form-masuk">Tanggal masuk <span class="text-danger">*</span></label>
+                <input type="date" class="form-control form-control-sm" id="form-masuk" name="tanggal_masuk" required value="{% if awal.tanggal_masuk %}{{ awal.tanggal_masuk|date:'Y-m-d'|default:awal.tanggal_masuk }}{% endif %}">
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small mb-1" for="form-keluar">Tanggal keluar</label>
+                <input type="date" class="form-control form-control-sm" id="form-keluar" name="tanggal_keluar" value="{% if awal.tanggal_keluar %}{{ awal.tanggal_keluar|date:'Y-m-d'|default:awal.tanggal_keluar }}{% endif %}">
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label small mb-1" for="form-status-keluar">Status keluar</label>
+                <select class="form-select form-select-sm" id="form-status-keluar" name="status_keluar">
+                  <option value="">Pilih status</option>
+                  {% for nilai, label in status_keluar_pilihan %}
+                  <option value="{{ nilai }}" {% if awal.status_keluar == nilai %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-6 col-md-3 d-flex align-items-end">
+                <div class="form-check mb-2">
+                  <input class="form-check-input" type="checkbox" id="form-cp-digunakan" name="cp_digunakan" value="1" {% if not galat or awal.cp_digunakan %}checked{% endif %}>
+                  <label class="form-check-label small" for="form-cp-digunakan">CP digunakan</label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-header bg-white"><strong class="small">Pembiayaan</strong></div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="form-biaya-riil">Biaya riil (Rp)</label>
+                {% localize off %}
+                <input type="number" step="0.01" class="form-control form-control-sm" id="form-biaya-riil" name="biaya_riil" value="{{ awal.biaya_riil|default_if_none:'' }}">
+                {% endlocalize %}
+              </div>
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="form-kode-cbg">Kode CBG</label>
+                <input type="text" class="form-control form-control-sm" id="form-kode-cbg" name="kode_cbg" value="{{ awal.kode_cbg|default_if_none:'' }}">
+              </div>
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="form-tarif-acuan">Tarif acuan (Rp)</label>
+                {% localize off %}
+                <input type="number" step="0.01" class="form-control form-control-sm" id="form-tarif-acuan" name="tarif_acuan" value="{{ awal.tarif_acuan|default_if_none:'' }}">
+                {% endlocalize %}
+                <div class="form-text small">Diisi manual, tidak dihitung otomatis.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-header bg-white"><strong class="small">Catatan auditor</strong></div>
+          <div class="card-body">
+            <label class="form-label small mb-1" for="form-catatan">Catatan</label>
+            <textarea class="form-control form-control-sm" id="form-catatan" name="catatan" rows="3">{{ awal.catatan|default_if_none:'' }}</textarea>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-end gap-2">
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:cp_audit_daftar' %}">Batal</a>
+          <button class="btn btn-sm btn-primary" type="submit">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
