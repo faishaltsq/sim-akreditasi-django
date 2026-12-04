@@ -1,0 +1,672 @@
+"""Layanan penyusunan sampel audit kepatuhan clinical pathway.
+
+Modul ini menyiapkan kerangka populasi, rancangan besar sampel, tarikan acak
+deterministik, dan isi awal formulir audit dari data RME. Seluruh fungsi hanya
+membaca data, tidak ada penulisan di sini.
+"""
+
+from __future__ import annotations
+
+import random
+from datetime import date
+from decimal import Decimal
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from akreditasi.cp_audit_models import JalurKlinis
+from akreditasi.cp_audit_scoring import besar_sampel
+from pasien.models import KunjunganPasien
+
+GALAT_BAKU = Decimal("0.05")
+KONDISI_DIKELUARKAN = ["APS", "MENINGGAL"]
+
+
+def kerangka_sampel(jalur: JalurKlinis, dari: date, sampai: date) -> QuerySet:
+    """Populasi kunjungan rawat inap yang layak diaudit untuk satu jalur."""
+    prefiks = _prefiks_jalur(jalur)
+    if not prefiks:
+        return KunjunganPasien.objects.none()
+
+    cocok_primer = Q()
+    cocok_diagnosa_keluar = Q()
+    for satu_prefiks in prefiks:
+        cocok_primer |= Q(
+            diagnoses__is_primary=True,
+            diagnoses__active=True,
+            diagnoses__kode__istartswith=satu_prefiks,
+        )
+        cocok_diagnosa_keluar |= Q(diagnosa_keluar__istartswith=satu_prefiks)
+
+    tanpa_diagnosis_primer = ~Q(diagnoses__is_primary=True, diagnoses__active=True)
+
+    return (
+        KunjunganPasien.objects.filter(
+            jenis_kunjungan="RANAP",
+            tanggal_keluar__date__gte=dari,
+            tanggal_keluar__date__lte=sampai,
+        )
+        .exclude(status="MENINGGAL")
+        .exclude(discharge__kondisi_pulang__in=KONDISI_DIKELUARKAN)
+        .exclude(audit_kepatuhan_cp__isnull=False)
+        .filter(cocok_primer | (tanpa_diagnosis_primer & cocok_diagnosa_keluar))
+        .distinct()
+    )
+
+
+def rancang_sampel(
+    dari: date, sampai: date, galat: Decimal = GALAT_BAKU
+) -> list[dict]:
+    """Rancangan besar sampel tiap jalur aktif pada rentang tanggal keluar."""
+    hasil = []
+    for jalur in JalurKlinis.objects.filter(aktif=True).order_by("kode"):
+        populasi = kerangka_sampel(jalur, dari, sampai).count()
+        n = 0 if populasi == 0 else besar_sampel(populasi, galat)
+        hasil.append({"jalur": jalur, "populasi": populasi, "n": n})
+    return hasil
+
+
+def tarik_acak(kerangka, n: int, benih: int) -> list[int]:
+    """Pilih n PK acak deterministik, hasil urut naik."""
+    if hasattr(kerangka, "values_list"):
+        daftar_pk = list(kerangka.values_list("pk", flat=True))
+    else:
+        daftar_pk = list(kerangka)
+
+    pk_terurut = sorted({int(pk) for pk in daftar_pk})
+    if n <= 0:
+        return []
+    if n >= len(pk_terurut):
+        return pk_terurut
+    return sorted(random.Random(benih).sample(pk_terurut, n))
+
+
+def isi_awal(kunjungan: KunjunganPasien) -> dict:
+    """Isi awal formulir audit dari data RME, tanpa menyimpan apa pun."""
+    return {
+        "no_rm": kunjungan.pasien.no_rm,
+        "ruang": _nama_ruang(kunjungan),
+        "penjamin": kunjungan.penjamin,
+        "dpjp": kunjungan.dpjp,
+        "tanggal_masuk": _tanggal_lokal(kunjungan.tanggal_masuk),
+        "tanggal_keluar": _tanggal_lokal(kunjungan.tanggal_keluar),
+        "status_keluar": _status_keluar(kunjungan),
+        "biaya_riil": _biaya_riil(kunjungan),
+    }
+
+
+def _prefiks_jalur(jalur: JalurKlinis) -> list[str]:
+    mentah = jalur.icd10_prefix or []
+    if isinstance(mentah, str):
+        mentah = mentah.split(",")
+    return [str(nilai).strip() for nilai in mentah if str(nilai).strip()]
+
+
+def _nama_ruang(kunjungan: KunjunganPasien) -> str:
+    bed = kunjungan.bed
+    if bed is not None and bed.ruangan is not None:
+        return bed.ruangan.nama
+    unit_kerja = kunjungan.unit_kerja
+    if unit_kerja is not None:
+        return unit_kerja.name
+    return ""
+
+
+def _tanggal_lokal(nilai):
+    if nilai is None:
+        return None
+    if timezone.is_aware(nilai):
+        return timezone.localtime(nilai).date()
+    return nilai.date()
+
+
+def _status_keluar(kunjungan: KunjunganPasien) -> str:
+    try:
+        kondisi_pulang = kunjungan.discharge.kondisi_pulang
+    except ObjectDoesNotExist:
+        kondisi_pulang = None
+
+    if kunjungan.status == "MENINGGAL" or kondisi_pulang == "MENINGGAL":
+        return "MENINGGAL"
+    if kunjungan.status == "RUJUK" or kondisi_pulang == "RUJUK":
+        return "RUJUK"
+    if kondisi_pulang == "APS":
+        return "APS"
+    return "PULANG"
+
+
+def _biaya_riil(kunjungan: KunjunganPasien) -> Decimal:
+    total = Decimal("0")
+    for item in kunjungan.billing.filter(is_void=False):
+        total += Decimal(str(item.subtotal))
+    return total
+
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+
+from akreditasi.cp_audit_models import (
+    AuditJawaban,
+    AuditKepatuhanCP,
+    KATEGORI_VARIANSI_CHOICES,
+    SubKriteria,
+)
+from akreditasi.cp_audit_scoring import (
+    Butir,
+    arah_variansi,
+    nilai_biaya,
+    nilai_los,
+    ringkas_kasus,
+    variansi_biaya_persen,
+)
+from akreditasi.indikator_views import _is_manager
+from akreditasi.models import AuditLog
+
+
+class AuditTidakLengkap(ValueError):
+    """Finalisasi audit gagal karena berkas belum lengkap."""
+
+    def __init__(self, masalah: list[str]):
+        self.masalah = list(masalah)
+        super().__init__(" ".join(self.masalah))
+
+
+def _kategori_variansi_sah() -> set[str]:
+    return {str(pilihan[0]) for pilihan in KATEGORI_VARIANSI_CHOICES}
+
+
+def _sub_kriteria_berlaku(sampel) -> list[SubKriteria]:
+    """Sub-kriteria aktif yang berlaku untuk sampel, generik atau sejalur."""
+    kunci = Q(jalur__isnull=True)
+    if sampel.jalur_id is not None:
+        kunci |= Q(jalur_id=sampel.jalur_id)
+    return list(
+        SubKriteria.objects.filter(aktif=True)
+        .filter(kunci)
+        .order_by("komponen", "kode")
+    )
+
+
+def _jawaban_auditor(sampel, penilai=None) -> dict:
+    """Jawaban milik penilai, bawaan auditor utama, per id sub-kriteria."""
+    if penilai is None:
+        penilai = sampel.auditor
+    return {
+        jawaban.sub_kriteria_id: jawaban
+        for jawaban in AuditJawaban.objects.filter(sampel=sampel, penilai=penilai)
+    }
+
+
+def _butir_los(sampel) -> list[Butir]:
+    """Butir K5 dari perbandingan LOS dengan target jalur klinis."""
+    if sampel.jalur_id is None:
+        return []
+    los = sampel.los_hari
+    target = sampel.jalur.target_los_hari
+    if los is None or target is None:
+        return []
+
+    nilai = nilai_los(los, target)
+    if nilai != "TIDAK":
+        return [Butir(nilai)]
+    if sampel.kategori_variansi_los == "PASIEN":
+        return [Butir("NA")]
+    return [
+        Butir(
+            "TIDAK",
+            sampel.kategori_variansi_los or "LAIN",
+            dijelaskan=bool((sampel.penjelasan_los or "").strip()),
+        )
+    ]
+
+
+def butir_per_komponen(sampel) -> dict[str, list[Butir]]:
+    """Butir penilaian satu sampel dikelompokkan per komponen K1 sampai K5."""
+    daftar = {f"K{n}": [] for n in range(1, 6)}
+    jawaban = _jawaban_auditor(sampel)
+
+    for sub in _sub_kriteria_berlaku(sampel):
+        if sub.komponen not in ("K1", "K2", "K3", "K4"):
+            continue
+        satu_jawaban = jawaban.get(sub.pk)
+        if satu_jawaban is None:
+            continue
+        kategori = (satu_jawaban.kategori_variansi or "").strip()
+        if satu_jawaban.nilai == "TIDAK" and not kategori:
+            kategori = "LAIN"
+        daftar[sub.komponen].append(
+            Butir(
+                satu_jawaban.nilai,
+                kategori,
+                dijelaskan=bool((satu_jawaban.penjelasan or "").strip()),
+            )
+        )
+
+    daftar["K5"].extend(_butir_los(sampel))
+    return daftar
+
+
+def butir_sampel(sampel) -> list[Butir]:
+    """Seluruh butir penilaian satu sampel dari K1 sampai K5."""
+    hasil = []
+    for satu_daftar in butir_per_komponen(sampel).values():
+        hasil.extend(satu_daftar)
+    return hasil
+
+
+def hasil_audit(sampel) -> dict:
+    """Ringkasan skor satu sampel ditambah LOS, biaya, dan nilai K6."""
+    hasil = dict(ringkas_kasus(butir_sampel(sampel)))
+    jalur = sampel.jalur if sampel.jalur_id is not None else None
+    target = jalur.target_los_hari if jalur is not None else None
+    toleransi = jalur.toleransi_biaya_persen if jalur is not None else None
+
+    los = sampel.los_hari
+    hasil["los"] = los
+    hasil["arah_los"] = (
+        arah_variansi(los, target) if los is not None and target is not None else None
+    )
+
+    biaya = sampel.biaya_riil
+    tarif = sampel.tarif_acuan
+    biaya_persen = None
+    if biaya is not None and tarif is not None and tarif > 0:
+        biaya_persen = variansi_biaya_persen(biaya, tarif)
+    hasil["biaya_persen"] = biaya_persen
+    hasil["arah_biaya"] = (
+        arah_variansi(biaya, tarif)
+        if biaya is not None and tarif is not None
+        else None
+    )
+
+    k6 = None
+    if biaya is not None and tarif is not None and tarif > 0:
+        k6 = nilai_biaya(biaya, tarif, toleransi)
+        if (
+            k6 == "TIDAK"
+            and biaya_persen is not None
+            and sampel.kategori_variansi_biaya == "PASIEN"
+        ):
+            k6 = "NA"
+    hasil["k6"] = k6
+    return hasil
+
+
+def finalkan(sampel, user) -> AuditKepatuhanCP:
+    """Kunci sampel menjadi FINAL bila seluruh syarat kelengkapan terpenuhi."""
+    if sampel.status == "FINAL":
+        raise AuditTidakLengkap(["Audit sudah final."])
+
+    masalah: list[str] = []
+    jawaban = _jawaban_auditor(sampel)
+    for sub in _sub_kriteria_berlaku(sampel):
+        satu_jawaban = jawaban.get(sub.pk)
+        if satu_jawaban is None:
+            masalah.append(f"Butir {sub.kode} belum dijawab.")
+            continue
+        if satu_jawaban.nilai == "TIDAK" and not (
+            satu_jawaban.kategori_variansi or ""
+        ).strip():
+            masalah.append(
+                f"Butir {sub.kode} bernilai Tidak wajib berkategori variansi."
+            )
+
+    if sampel.tanggal_keluar is None:
+        masalah.append("Tanggal keluar belum diisi.")
+    elif (
+        sampel.tanggal_masuk is not None
+        and sampel.tanggal_keluar < sampel.tanggal_masuk
+    ):
+        masalah.append("Tanggal keluar lebih awal dari tanggal masuk.")
+
+    jalur = sampel.jalur if sampel.jalur_id is not None else None
+    target = jalur.target_los_hari if jalur is not None else None
+    if target is None:
+        masalah.append("Target LOS jalur klinis belum diisi.")
+    elif (
+        sampel.los_hari is not None
+        and sampel.los_hari > target
+        and not (sampel.kategori_variansi_los or "").strip()
+    ):
+        masalah.append("LOS melebihi target wajib berkategori variansi.")
+
+    biaya = sampel.biaya_riil
+    tarif = sampel.tarif_acuan
+    if biaya is None or tarif is None or tarif <= 0:
+        masalah.append(
+            "Biaya riil dan tarif acuan wajib diisi; tarif acuan harus lebih dari 0."
+        )
+    else:
+        toleransi = jalur.toleransi_biaya_persen if jalur is not None else None
+        if (
+            nilai_biaya(biaya, tarif, toleransi) == "TIDAK"
+            and not (sampel.kategori_variansi_biaya or "").strip()
+        ):
+            masalah.append("Biaya melebihi tarif acuan wajib berkategori variansi.")
+
+    if sampel.auditor_id is None:
+        masalah.append("Auditor belum ditetapkan.")
+
+    if masalah:
+        raise AuditTidakLengkap(masalah)
+
+    with transaction.atomic():
+        terkunci = AuditKepatuhanCP.objects.select_for_update().get(pk=sampel.pk)
+        if terkunci.status == "FINAL":
+            raise AuditTidakLengkap(["Audit sudah final."])
+        terkunci.status = "FINAL"
+        terkunci.finalisasi_pada = timezone.now()
+        terkunci.save(update_fields=["status", "finalisasi_pada"])
+        AuditLog.objects.create(
+            user=user,
+            aksi="UPDATE",
+            model_name="AuditKepatuhanCP",
+            object_repr=terkunci.kode_sampel,
+            detail="Finalisasi audit CP.",
+        )
+
+    sampel.status = terkunci.status
+    sampel.finalisasi_pada = terkunci.finalisasi_pada
+    return terkunci
+
+
+def buka_kembali(sampel, user, alasan: str) -> AuditKepatuhanCP:
+    """Kembalikan sampel FINAL ke DRAFT. Hanya manajer dan wajib beralasan."""
+    if not _is_manager(user):
+        raise PermissionDenied("Hanya manajer yang boleh membuka kembali audit.")
+
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise ValueError("Alasan buka kembali minimal 5 karakter.")
+
+    with transaction.atomic():
+        terkunci = AuditKepatuhanCP.objects.select_for_update().get(pk=sampel.pk)
+        if terkunci.status != "FINAL":
+            raise ValueError("Audit belum berstatus final.")
+        terkunci.status = "DRAFT"
+        terkunci.finalisasi_pada = None
+        terkunci.save(update_fields=["status", "finalisasi_pada"])
+        AuditLog.objects.create(
+            user=user,
+            aksi="UPDATE",
+            model_name="AuditKepatuhanCP",
+            object_repr=terkunci.kode_sampel,
+            detail=f"Buka kembali audit CP. Alasan: {alasan}",
+        )
+
+    sampel.status = terkunci.status
+    sampel.finalisasi_pada = terkunci.finalisasi_pada
+    return terkunci
+
+
+def simpan_jawaban(sampel, penilai, data: list[dict]) -> list[AuditJawaban]:
+    """Simpan jawaban formulir audit setelah seluruh baris divalidasi."""
+    if sampel.status == "FINAL":
+        raise ValidationError("Audit sudah final dan tidak dapat diubah.")
+
+    kategori_sah = _kategori_variansi_sah()
+    berlaku = {sub.pk for sub in _sub_kriteria_berlaku(sampel)}
+
+    siap = []
+    for baris in data:
+        mentah_id = baris.get("sub_kriteria_id")
+        try:
+            sub_kriteria_id = int(mentah_id)
+        except (TypeError, ValueError):
+            raise ValidationError("Sub-kriteria tidak berlaku untuk sampel ini.")
+
+        nilai = baris.get("nilai")
+        kategori = (baris.get("kategori_variansi") or "").strip()
+        penjelasan = baris.get("penjelasan") or ""
+
+        if sub_kriteria_id not in berlaku:
+            raise ValidationError("Sub-kriteria tidak berlaku untuk sampel ini.")
+        if nilai not in ("SESUAI", "TIDAK", "NA"):
+            raise ValidationError("Nilai jawaban harus Sesuai, Tidak, atau NA.")
+        if nilai == "TIDAK" and not kategori:
+            raise ValidationError("Jawaban Tidak wajib berkategori variansi.")
+        if kategori and kategori not in kategori_sah:
+            raise ValidationError("Kategori variansi tidak dikenal.")
+
+        siap.append((sub_kriteria_id, nilai, kategori, penjelasan))
+
+    disimpan = []
+    with transaction.atomic():
+        for sub_kriteria_id, nilai, kategori, penjelasan in siap:
+            jawaban, _ = AuditJawaban.objects.update_or_create(
+                sampel=sampel,
+                sub_kriteria_id=sub_kriteria_id,
+                penilai=penilai,
+                defaults={
+                    "nilai": nilai,
+                    "kategori_variansi": kategori,
+                    "penjelasan": penjelasan,
+                },
+            )
+            disimpan.append(jawaban)
+    return disimpan
+
+
+
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.db import transaction
+from django.db.models import QuerySet
+
+from akreditasi.cp_audit_models import AuditJawaban, AuditKepatuhanCP, JalurKlinis
+from akreditasi.cp_audit_scoring import interpretasi_kappa, kappa_cohen, persen
+from akreditasi.models import AuditLog
+from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu
+
+STATUS_DIKECUALIKAN = ("APS", "MENINGGAL")
+
+KOMPONEN_REKAP = ("K1", "K2", "K3", "K4", "K5")
+
+
+def _kasus_layak_rekap(tahun: int, bulan: int | None = None) -> QuerySet:
+    """Kasus FINAL yang tanggal keluarnya jatuh pada periode rekap."""
+    kasus = AuditKepatuhanCP.objects.filter(
+        status="FINAL", tanggal_keluar__year=tahun
+    ).exclude(status_keluar__in=STATUS_DIKECUALIKAN)
+    if bulan is not None:
+        kasus = kasus.filter(tanggal_keluar__month=bulan)
+    return kasus.select_related("jalur").order_by("tanggal_keluar", "pk")
+
+
+def _rerata_pengisian_rekap(daftar: list[Decimal]) -> Decimal | None:
+    if not daftar:
+        return None
+    rata = sum(daftar) / Decimal(len(daftar))
+    return rata.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _baris_rekap(jalur: JalurKlinis | None, kasus: list[AuditKepatuhanCP]) -> dict:
+    sesuai = 0
+    berlaku = 0
+    cp_digunakan = 0
+    pengisian: list[Decimal] = []
+    sesuai_komponen = {kode: 0 for kode in KOMPONEN_REKAP}
+    berlaku_komponen = {kode: 0 for kode in KOMPONEN_REKAP}
+    k6_sesuai = 0
+    k6_berlaku = 0
+
+    for sampel in kasus:
+        hasil = hasil_audit(sampel)
+        sesuai += int(hasil["sesuai"])
+        berlaku += int(hasil["berlaku"])
+        if sampel.cp_digunakan:
+            cp_digunakan += 1
+
+        nilai_pengisian = hasil["persen_pengisian"]
+        if nilai_pengisian is not None:
+            pengisian.append(Decimal(str(nilai_pengisian)))
+
+        butir_komponen = butir_per_komponen(sampel)
+        for kode in KOMPONEN_REKAP:
+            for butir in butir_komponen.get(kode, []):
+                if butir.nilai == "NA":
+                    continue
+                berlaku_komponen[kode] += 1
+                if butir.nilai == "SESUAI":
+                    sesuai_komponen[kode] += 1
+
+        if hasil["k6"] == "SESUAI":
+            k6_sesuai += 1
+            k6_berlaku += 1
+        elif hasil["k6"] == "TIDAK":
+            k6_berlaku += 1
+
+    baris = {
+        "kasus": len(kasus),
+        "sesuai": sesuai,
+        "berlaku": berlaku,
+        "persen_kepatuhan": persen(sesuai, berlaku),
+        "rerata_pengisian": _rerata_pengisian_rekap(pengisian),
+        "pemanfaatan_cp": persen(cp_digunakan, len(kasus)),
+        "komponen": {
+            kode: persen(sesuai_komponen[kode], berlaku_komponen[kode])
+            for kode in KOMPONEN_REKAP
+        },
+        "k6": {"sesuai": k6_sesuai, "berlaku": k6_berlaku},
+    }
+    if jalur is None:
+        return baris
+    return {"kode": jalur.kode, "nama": jalur.nama, **baris}
+
+
+def _pareto_rekap(kasus: list[AuditKepatuhanCP]) -> list[dict]:
+    cacah: dict[tuple[str, str], int] = {}
+
+    def tambah(komponen: str, kategori: str) -> None:
+        if kategori == "PASIEN":
+            return
+        kunci = (komponen, kategori)
+        cacah[kunci] = cacah.get(kunci, 0) + 1
+
+    for sampel in kasus:
+        for kode, daftar_butir in butir_per_komponen(sampel).items():
+            for butir in daftar_butir:
+                if butir.nilai != "TIDAK":
+                    continue
+                tambah(kode, butir.kategori or "LAIN")
+
+        hasil = hasil_audit(sampel)
+        if hasil["k6"] == "TIDAK":
+            tambah("K6", sampel.kategori_variansi_biaya or "LAIN")
+
+    pareto = [
+        {"komponen": komponen, "kategori": kategori, "jumlah": jumlah}
+        for (komponen, kategori), jumlah in cacah.items()
+    ]
+    pareto.sort(key=lambda baris: (-baris["jumlah"], baris["komponen"], baris["kategori"]))
+    return pareto
+
+
+def _pasangan_kappa_rekap(kasus: list[AuditKepatuhanCP]) -> tuple[Decimal | None, str]:
+    nilai_auditor: list[str] = []
+    nilai_kedua: list[str] = []
+
+    for sampel in kasus:
+        if sampel.auditor_kedua_id is None:
+            continue
+
+        per_penilai: dict[int, dict[int, str]] = {}
+        jawaban = AuditJawaban.objects.filter(
+            sampel=sampel,
+            penilai_id__in=[sampel.auditor_id, sampel.auditor_kedua_id],
+        )
+        for satu in jawaban:
+            per_penilai.setdefault(satu.penilai_id, {})[satu.sub_kriteria_id] = satu.nilai
+
+        utama = per_penilai.get(sampel.auditor_id, {})
+        kedua = per_penilai.get(sampel.auditor_kedua_id, {})
+        for sub_kriteria_id, nilai in utama.items():
+            if sub_kriteria_id in kedua:
+                nilai_auditor.append(nilai)
+                nilai_kedua.append(kedua[sub_kriteria_id])
+
+    if not nilai_auditor:
+        return None, "Belum dapat dihitung"
+
+    kappa = kappa_cohen(nilai_auditor, nilai_kedua)
+    if kappa is None:
+        return None, "Belum dapat dihitung"
+    return kappa, interpretasi_kappa(kappa)
+
+
+def sinkron_inm08(bulan: int, tahun: int, user) -> CatatanIndikator | None:
+    """Sinkronkan butir audit CP satu bulan ke catatan indikator INM-08."""
+    indikator = IndikatorMutu.objects.filter(
+        kode_indikator="INM-08", inm_induk__isnull=True
+    ).first()
+    if indikator is None:
+        raise ValueError("Indikator INM-08 belum ada.")
+
+    kasus = list(_kasus_layak_rekap(tahun, bulan))
+
+    pembilang = 0
+    penyebut = 0
+    cacah_jalur: dict[str, int] = {}
+    for sampel in kasus:
+        hasil = hasil_audit(sampel)
+        pembilang += int(hasil["sesuai"])
+        penyebut += int(hasil["berlaku"])
+        kode = sampel.jalur.kode
+        cacah_jalur[kode] = cacah_jalur.get(kode, 0) + 1
+
+    if penyebut == 0:
+        return None
+
+    rincian = ", ".join(
+        f"{kode}={cacah_jalur[kode]} kasus" for kode in sorted(cacah_jalur)
+    )
+    isi_catatan = f"Audit CP otomatis: {len(kasus)} kasus."
+    if rincian:
+        isi_catatan = f"{isi_catatan} {rincian}"
+
+    with transaction.atomic():
+        catatan_indikator, _ = CatatanIndikator.objects.update_or_create(
+            indikator=indikator,
+            bulan=bulan,
+            tahun=tahun,
+            defaults={
+                "nilai_numerator": pembilang,
+                "nilai_denominator": penyebut,
+                "catatan": isi_catatan,
+            },
+        )
+        AuditLog.objects.create(
+            user=user,
+            aksi="UPDATE",
+            model_name="CatatanIndikator",
+            object_repr=f"INM-08 {bulan}/{tahun}",
+            detail=f"Sinkron audit CP: {pembilang}/{penyebut}.",
+        )
+    return catatan_indikator
+
+
+def rekap(tahun: int, bulan: int | None = None) -> dict:
+    """Rekap kepatuhan clinical pathway per jalur dan total."""
+    kasus = list(_kasus_layak_rekap(tahun, bulan))
+
+    per_jalur: dict[int, list[AuditKepatuhanCP]] = {}
+    for sampel in kasus:
+        per_jalur.setdefault(sampel.jalur_id, []).append(sampel)
+
+    baris_jalur = [
+        _baris_rekap(jalur, per_jalur.get(jalur.pk, []))
+        for jalur in JalurKlinis.objects.filter(aktif=True).order_by("kode")
+    ]
+
+    kappa, interpretasi = _pasangan_kappa_rekap(kasus)
+
+    return {
+        "tahun": tahun,
+        "bulan": bulan,
+        "jalur": baris_jalur,
+        "total": _baris_rekap(None, kasus),
+        "pareto": _pareto_rekap(kasus),
+        "kappa": kappa,
+        "interpretasi_kappa": interpretasi,
+    }

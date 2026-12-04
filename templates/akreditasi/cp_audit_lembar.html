@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+
+{% block title %}Lembar audit {{ sampel.kode_sampel }}{% endblock %}
+{% block page_title %}Lembar Audit Clinical Pathway{% endblock %}
+{% block page_subtitle %}{{ sampel.kode_sampel }} pada {{ sampel.jalur.nama }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+
+  {% for pesan in galat %}
+  <div class="alert alert-danger py-2">{{ pesan }}</div>
+  {% endfor %}
+
+  {% if terkunci %}
+  <div class="alert alert-warning py-2">Lembar sudah final dan terkunci. Buka kembali bila perlu diperbaiki.</div>
+  {% endif %}
+
+  <div class="card border-0 shadow-sm mb-3">
+    <div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+          <div class="text-muted small">Kode sampel</div>
+          <div class="fs-5 fw-semibold">{{ sampel.kode_sampel }}</div>
+          <div class="small text-muted">{{ sampel.jalur.kode }}: {{ sampel.jalur.nama }}</div>
+        </div>
+        <div class="text-end">
+          <div class="text-muted small">Status</div>
+          {% if terkunci %}
+          <span class="badge bg-success">Final</span>
+          {% else %}
+          <span class="badge bg-secondary">Draf</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="row g-3 mt-1 small">
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Tanggal masuk</div>
+          <div>{{ sampel.tanggal_masuk|date:"d/m/Y" }}</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Tanggal keluar</div>
+          <div>{% if sampel.tanggal_keluar %}{{ sampel.tanggal_keluar|date:"d/m/Y" }}{% else %}-{% endif %}</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Status keluar</div>
+          <div>{{ sampel.get_status_keluar_display }}</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Ruang</div>
+          <div>{{ sampel.ruang|default:"-" }}</div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Auditor</div>
+          <div>{{ sampel.auditor.get_full_name|default:sampel.auditor.username }}</div>
+        </div>
+        {% if sampel.auditor_kedua %}
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Auditor kedua</div>
+          <div>{{ sampel.auditor_kedua.get_full_name|default:sampel.auditor_kedua.username }}</div>
+        </div>
+        {% endif %}
+        <div class="col-6 col-md-3">
+          <div class="text-muted">Lembar diisi oleh</div>
+          <div>{{ penilai_nama }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-6">
+      <div class="card border-0 shadow-sm h-100">
+        <div class="card-body">
+          <div class="text-muted small">Kepatuhan layanan</div>
+          <div class="fs-3 fw-semibold">
+            {% if not terkunci and butir_terjawab != butir_total %}<span class="fs-6 text-muted">belum lengkap</span>{% elif hasil.persen_kepatuhan is not None %}{{ hasil.persen_kepatuhan|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
+          </div>
+          <div class="small text-muted">{% if terkunci or butir_terjawab == butir_total %}{{ hasil.sesuai }} sesuai dari {{ hasil.berlaku }} butir berlaku{% else %}Menunggu semua butir dijawab{% endif %}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="card border-0 shadow-sm h-100">
+        <div class="card-body">
+          <div class="text-muted small">Kesesuaian pengisian</div>
+          <div class="fs-3 fw-semibold">
+            {% if not terkunci and butir_terjawab != butir_total %}<span class="fs-6 text-muted">belum lengkap</span>{% elif hasil.persen_pengisian is not None %}{{ hasil.persen_pengisian|floatformat:1 }}%{% else %}<span class="fs-6 text-muted">belum ada data</span>{% endif %}
+          </div>
+          <div class="small text-muted">Butir sesuai ditambah butir Tidak yang dijelaskan, dari butir berlaku (Kepdirjen 2025)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% if not terkunci %}
+  <div class="alert alert-info py-2 small">{{ butir_terjawab }} dari {{ butir_total }} butir sudah dijawab.{% if butir_terjawab != butir_total %} Angka kepatuhan dan kesesuaian pengisian muncul setelah semua butir dijawab.{% endif %}</div>
+  {% endif %}
+
+  <form method="post" action="{% url 'akreditasi:cp_audit_lembar' sampel.pk %}">
+    {% csrf_token %}
+
+    {% for grup in kelompok %}
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">{{ grup.komponen }}: {{ grup.label }}</h2>
+        {% for butir in grup.butir %}
+        <div class="border rounded p-3 mb-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div class="pe-md-3">
+              <div class="fw-semibold"><span class="badge bg-light text-dark me-1">{{ butir.sub.kode }}</span>{{ butir.sub.uraian }}</div>
+              {% if butir.sub.acuan %}
+              <div class="small text-muted mt-1">Acuan: {{ butir.sub.acuan }}</div>
+              {% endif %}
+            </div>
+            <div class="btn-group" role="group" aria-label="Nilai butir {{ butir.sub.kode }}">
+              <input type="radio" class="btn-check" id="n{{ butir.sub.pk }}-s" name="nilai_{{ butir.sub.pk }}" value="SESUAI" autocomplete="off"{% if butir.nilai == 'SESUAI' %} checked{% endif %}{% if not boleh_edit %} disabled{% endif %}>
+              <label class="btn btn-outline-success btn-sm" for="n{{ butir.sub.pk }}-s" style="min-height:44px">Sesuai</label>
+              <input type="radio" class="btn-check" id="n{{ butir.sub.pk }}-t" name="nilai_{{ butir.sub.pk }}" value="TIDAK" autocomplete="off"{% if butir.nilai == 'TIDAK' %} checked{% endif %}{% if not boleh_edit %} disabled{% endif %}>
+              <label class="btn btn-outline-danger btn-sm" for="n{{ butir.sub.pk }}-t" style="min-height:44px">Tidak</label>
+              <input type="radio" class="btn-check" id="n{{ butir.sub.pk }}-n" name="nilai_{{ butir.sub.pk }}" value="NA" autocomplete="off"{% if butir.nilai == 'NA' %} checked{% endif %}{% if not boleh_edit %} disabled{% endif %}>
+              <label class="btn btn-outline-secondary btn-sm" for="n{{ butir.sub.pk }}-n" style="min-height:44px">Tidak Berlaku</label>
+            </div>
+          </div>
+          <div class="row g-2 mt-1">
+            <div class="col-md-4">
+              <label class="form-label small mb-1" for="kategori-{{ butir.sub.pk }}">Kategori variansi</label>
+              <select class="form-select form-select-sm" id="kategori-{{ butir.sub.pk }}" name="kategori_{{ butir.sub.pk }}"{% if not boleh_edit %} disabled{% endif %}>
+                <option value="">Pilih kategori</option>
+                {% for kode, label in kategori_pilihan %}
+                <option value="{{ kode }}"{% if butir.kategori == kode %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small mb-1" for="penjelasan-{{ butir.sub.pk }}">Penjelasan</label>
+              <textarea class="form-control form-control-sm" id="penjelasan-{{ butir.sub.pk }}" name="penjelasan_{{ butir.sub.pk }}" rows="2"{% if not boleh_edit %} disabled{% endif %}>{{ butir.penjelasan }}</textarea>
+            </div>
+            <div class="col-12">
+              <div class="form-text">Wajib diisi bila Tidak.</div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">K5: Variansi lama rawat</h2>
+        <div class="row g-3">
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Lama rawat</div>
+            <div>{% if hasil.los is not None %}{{ hasil.los }} hari{% else %}belum ada data{% endif %}</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Target LOS</div>
+            <div>{% if sampel.jalur.target_los_hari is not None %}{{ sampel.jalur.target_los_hari }} hari{% else %}belum ditetapkan{% endif %}</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Arah variansi</div>
+            <div>{% if hasil.arah_los %}{{ hasil.arah_los|lower|capfirst }}{% else %}belum ada data{% endif %}</div>
+          </div>
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-4">
+            <label class="form-label small mb-1" for="kategori-los">Kategori variansi</label>
+            <select class="form-select form-select-sm" id="kategori-los" name="kategori_variansi_los"{% if not boleh_header %} disabled{% endif %}>
+              <option value="">Pilih kategori</option>
+              {% for kode, label in kategori_pilihan %}
+              <option value="{{ kode }}"{% if sampel.kategori_variansi_los == kode %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-8">
+            <label class="form-label small mb-1" for="penjelasan-los">Penjelasan</label>
+            <textarea class="form-control form-control-sm" id="penjelasan-los" name="penjelasan_los" rows="2"{% if not boleh_header %} disabled{% endif %}>{{ sampel.penjelasan_los }}</textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">K6: Variansi biaya</h2>
+        <div class="row g-3">
+          <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="biaya-riil">Biaya riil</label>
+            <input type="number" step="0.01" min="0" class="form-control form-control-sm" id="biaya-riil" name="biaya_riil" value="{{ sampel.biaya_riil|default_if_none:''|stringformat:'s' }}"{% if not boleh_header %} disabled{% endif %}>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="tarif-acuan">Tarif acuan</label>
+            <input type="number" step="0.01" min="0" class="form-control form-control-sm" id="tarif-acuan" name="tarif_acuan" value="{{ sampel.tarif_acuan|default_if_none:''|stringformat:'s' }}"{% if not boleh_header %} disabled{% endif %}>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="kode-cbg">Kode CBG</label>
+            <input type="text" class="form-control form-control-sm" id="kode-cbg" name="kode_cbg" value="{{ sampel.kode_cbg|default_if_none:'' }}"{% if not boleh_header %} disabled{% endif %}>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Penilaian K6 (tidak masuk INM-08)</div>
+            <div>{% if hasil.k6 is not None %}{{ hasil.k6|lower|capfirst }}{% else %}belum ada data{% endif %}</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Persen variansi</div>
+            <div>{% if hasil.biaya_persen is not None %}{{ hasil.biaya_persen|floatformat:1 }}%{% else %}belum ada data{% endif %}</div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-muted small">Arah variansi</div>
+            <div>{% if hasil.arah_biaya %}{{ hasil.arah_biaya|lower|capfirst }}{% else %}belum ada data{% endif %}</div>
+          </div>
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-4">
+            <label class="form-label small mb-1" for="kategori-biaya">Kategori variansi</label>
+            <select class="form-select form-select-sm" id="kategori-biaya" name="kategori_variansi_biaya"{% if not boleh_header %} disabled{% endif %}>
+              <option value="">Pilih kategori</option>
+              {% for kode, label in kategori_pilihan %}
+              <option value="{{ kode }}"{% if sampel.kategori_variansi_biaya == kode %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-8">
+            <label class="form-label small mb-1" for="penjelasan-biaya">Penjelasan</label>
+            <textarea class="form-control form-control-sm" id="penjelasan-biaya" name="penjelasan_biaya" rows="2"{% if not boleh_header %} disabled{% endif %}>{{ sampel.penjelasan_biaya }}</textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-body">
+        <label class="form-label small mb-1" for="catatan">Catatan audit</label>
+        <textarea class="form-control form-control-sm" id="catatan" name="catatan" rows="2"{% if not boleh_header %} disabled{% endif %}>{{ sampel.catatan }}</textarea>
+      </div>
+    </div>
+
+    {% if boleh_edit %}
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      <button type="submit" class="btn btn-sm btn-primary" style="min-height:44px">Simpan jawaban</button>
+    </div>
+    {% endif %}
+  </form>
+
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% if boleh_kelola and not terkunci %}
+    <form method="post" action="{% url 'akreditasi:cp_audit_final' sampel.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-success" style="min-height:44px">Finalisasi</button>
+    </form>
+    <span class="small text-muted">Finalisasi mengunci lembar ini.</span>
+    {% endif %}
+    <a href="{% url 'akreditasi:cp_audit_daftar' %}" class="btn btn-sm btn-outline-secondary" style="min-height:44px">Kembali ke daftar</a>
+  </div>
+
+  {% if boleh_kelola and terkunci %}
+  <div class="card border-0 shadow-sm mb-3">
+    <div class="card-body">
+      <form method="post" action="{% url 'akreditasi:cp_audit_buka' sampel.pk %}">
+        {% csrf_token %}
+        <label class="form-label small mb-1" for="alasan-buka">Alasan membuka kembali</label>
+        <textarea class="form-control form-control-sm" id="alasan-buka" name="alasan" rows="2" required></textarea>
+        <button type="submit" class="btn btn-sm btn-warning mt-2" style="min-height:44px">Buka kembali</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}
