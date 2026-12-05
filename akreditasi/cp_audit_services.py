@@ -670,3 +670,13 @@ def rekap(tahun: int, bulan: int | None = None) -> dict:
         "kappa": kappa,
         "interpretasi_kappa": interpretasi,
     }
+
+
+def boleh_baca_semua_audit_cp(user) -> bool:
+    """Manajer dan asesor membaca seluruh audit CP; staf lain hanya sampel miliknya."""
+    if not getattr(user, 'is_authenticated', False):
+        return False
+    if _is_manager(user):
+        return True
+    profil = getattr(user, 'profile', None)
+    return bool(profil and profil.role == 'ASESOR')
