@@ -133,6 +133,13 @@
 - **Konsistensi nama:** `ubah_jalur`, `JalurTidakValid`, `ringkas_formulir`, `KOMPONEN_FORMULIR`, rute `cp_audit_jalur`, `cp_audit_jalur_ubah`, `cp_audit_cetak`, `cp_audit_cetak_kosong` dipakai sama di semua task.
 - **Review Focus:** tujuh baris, masing-masing punya tes (final+ubah, batas target, batas toleransi, sampel kosong, PASIEN dan NA, escape script, 403 staf).
 
-## Catatan eksekusi
+## Catatan eksekusi (2026-12-05)
 
-(Diisi setelah eksekusi.)
+- Dikerjakan lewat Hermes (deepseek `mv/deepseek-v4-1-flash-1017`, tanpa alat, satu berkas per permintaan); jawaban diterapkan dan diuji oleh Claude. Tidak ada jawaban yang menggantung kali ini; tiga prompt paralel berjalan baik.
+- TDD: tiap kelompok tes ditulis lebih dulu dan terbukti gagal (ImportError atau NoReverseMatch) sebelum kodenya diterapkan. Uji mutasi: mematikan penjaga sampel final membuat tes `test_jalur_dengan_sampel_final_menolak_ubah_target_dan_toleransi` gagal.
+- Teks enam komponen `KOMPONEN_FORMULIR` dicocokkan otomatis dengan `instrumen audit.docx` (cocok persis semuanya).
+- Penyimpangan kecil dari plan: tes `test_tidak_berkategori_pasien_tidak_menurunkan_baris` dipertegas menjadi `NA` (hanya satu butir K3 di fixture, dan butir PASIEN keluar dari penyebut); tes formulir kosong dipecah menjadi tiga tes terpisah (jalur, jalur tidak ada, tanpa jalur).
+- Hasil uji: 6 tes layanan jalur, 4 tes tampilan jalur, 6 tes `ringkas_formulir`, 11 tes tampilan cetak, 2 tes smoke baru. Regresi dalam tiga kelompok: audit CP 127 tes OK, RBAC risiko dan keamanan 36 tes OK, sidebar 30 tes OK. Regresi gabungan sekali jalan pernah dihentikan sistem karena memori kritis, lalu diulang per kelompok.
+- Verifikasi peramban lokal: cetak A4 (mode cetak 794 px) sesuai formulir kertas, teks berisi HTML ter-escape, tanpa guliran horizontal pada 390 px, kontrol minimal 44 px, pengaturan jalur menyimpan target dan penanda Komite Medik. Basis data lokal dicadangkan dan dipulihkan; akun uji dihapus.
+- Keterbatasan yang diketahui: pada lebar ponsel kotak isian header formulir kosong menyempit (halaman ini dimaksudkan untuk dicetak di kertas A4). Berkas .docx per sampel tidak dibuat; cetak peramban menghasilkan PDF.
+- Cabang ini bertumpuk di atas PR #10 (pembatasan akses baca); merge #10 lebih dulu.
