@@ -21,6 +21,7 @@ from akreditasi.cp_audit_models import (
     AuditKepatuhanCP, JalurKlinis, SubKriteria,
 )
 from akreditasi.cp_audit_services import (
+    boleh_baca_semua_audit_cp,
     AuditTidakLengkap, buka_kembali, finalkan, hasil_audit, isi_awal,
     kerangka_sampel, rancang_sampel, simpan_jawaban, tarik_acak,
 )
@@ -204,6 +205,10 @@ def cp_audit_daftar(request):
 
     qs = AuditKepatuhanCP.objects.select_related('jalur').order_by(
         '-tanggal_audit', 'kode_sampel')
+    if not boleh_baca_semua_audit_cp(request.user):
+        qs = qs.filter(Q(auditor=request.user) | Q(auditor_kedua=request.user))
+        if not qs.exists():
+            raise PermissionDenied
     if f_jalur:
         qs = qs.filter(jalur__kode=f_jalur)
     if f_status in ('DRAFT', 'FINAL'):
@@ -423,6 +428,9 @@ def cp_audit_lembar(request, pk):
         AuditKepatuhanCP.objects.select_related('jalur', 'auditor', 'auditor_kedua'), pk=pk)
     boleh_kelola = _is_manager(request.user)
     auditor_kedua = request.user.pk == sampel.auditor_kedua_id
+    if not (boleh_baca_semua_audit_cp(request.user)
+            or request.user.pk in (sampel.auditor_id, sampel.auditor_kedua_id)):
+        raise PermissionDenied
     penilai = request.user if auditor_kedua else sampel.auditor
     terkunci = sampel.status == 'FINAL'
     boleh_edit = (not terkunci) and (boleh_kelola or auditor_kedua)
@@ -556,6 +564,8 @@ def _bulan_valid(bulan):
 
 @login_required
 def cp_audit_rekap(request):
+    if not boleh_baca_semua_audit_cp(request.user):
+        raise PermissionDenied
     tahun = query_int(request, 'tahun') or timezone.localdate().year
     bulan = _bulan_valid(query_int(request, 'bulan', None))
 
@@ -643,6 +653,8 @@ def cp_audit_sinkron(request):
 
 @login_required
 def cp_audit_csv(request):
+    if not boleh_baca_semua_audit_cp(request.user):
+        raise PermissionDenied
     tahun = query_int(request, 'tahun') or timezone.localdate().year
     bulan = _bulan_valid(query_int(request, 'bulan', None))
 
