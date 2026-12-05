@@ -22,6 +22,7 @@ from akreditasi.cp_audit_models import (
 )
 from akreditasi.cp_audit_services import (
     boleh_baca_semua_audit_cp,
+    KOMPONEN_FORMULIR, ringkas_formulir,
     AuditTidakLengkap, buka_kembali, finalkan, hasil_audit, isi_awal,
     JalurTidakValid, ubah_jalur,
     kerangka_sampel, rancang_sampel, simpan_jawaban, tarik_acak,
@@ -780,3 +781,73 @@ def cp_audit_jalur_ubah(request, pk):
         'jumlah_final': jumlah_final,
         'boleh_kelola': True,
     })
+
+
+
+
+@login_required
+def cp_audit_cetak(request, pk):
+    """Halaman cetak lembar audit satu sampel, tanpa nama pasien."""
+    sampel = get_object_or_404(
+        AuditKepatuhanCP.objects.select_related('jalur', 'auditor', 'auditor_kedua'),
+        pk=pk,
+    )
+    if not (
+        boleh_baca_semua_audit_cp(request.user)
+        or request.user.pk in (sampel.auditor_id, sampel.auditor_kedua_id)
+    ):
+        raise PermissionDenied()
+
+    lampiran = _kelompok_lembar(sampel, sampel.auditor)
+    label_kategori = dict(KATEGORI_VARIANSI_CHOICES)
+    for kelompok in lampiran:
+        for butir in kelompok['butir']:
+            butir['kategori_label'] = label_kategori.get(butir['kategori'], '')
+
+    konteks = {
+        'sampel': sampel,
+        'baris': ringkas_formulir(sampel),
+        'hasil': hasil_audit(sampel),
+        'lampiran': lampiran,
+        'nama_auditor': _nama_penilai(sampel.auditor),
+    }
+    return render(request, 'akreditasi/cp_audit_cetak.html', konteks)
+
+
+@login_required
+def cp_audit_cetak_kosong(request):
+    """Formulir audit CP kosong tanpa data pasien, siap dicetak manual."""
+    kode = request.GET.get('jalur', '').strip()
+    jalur = get_object_or_404(JalurKlinis, kode=kode) if kode else None
+
+    kunci = Q(jalur__isnull=True)
+    if jalur is not None:
+        kunci |= Q(jalur=jalur)
+    daftar_butir = SubKriteria.objects.filter(aktif=True).filter(kunci).filter(
+        komponen__in=KOMPONEN_LEMBAR
+    ).order_by('komponen', 'urutan', 'kode')
+
+    per_komponen = {komponen: [] for komponen in KOMPONEN_LEMBAR}
+    for sub in daftar_butir:
+        if sub.komponen in per_komponen:
+            per_komponen[sub.komponen].append(sub)
+    kelompok = [
+        {
+            'komponen': komponen,
+            'label': LABEL_KOMPONEN[komponen],
+            'butir': per_komponen[komponen],
+        }
+        for komponen in KOMPONEN_LEMBAR
+    ]
+
+    konteks = {
+        'jalur': jalur,
+        'komponen': [
+            {'no': no, 'kode': kode_komponen, 'teks': teks}
+            for no, (kode_komponen, teks) in enumerate(KOMPONEN_FORMULIR, start=1)
+        ],
+        'kelompok': kelompok,
+        'kategori_pilihan': KATEGORI_VARIANSI_CHOICES,
+        'jalur_pilihan': JalurKlinis.objects.filter(aktif=True).order_by('nama'),
+    }
+    return render(request, 'akreditasi/cp_audit_cetak_kosong.html', konteks)

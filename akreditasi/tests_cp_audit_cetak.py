@@ -3,8 +3,11 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
+from urllib.parse import urlparse
 
 from akreditasi.cp_audit_services import KOMPONEN_FORMULIR, ringkas_formulir
+from akreditasi.cp_audit_models import SubKriteria
 from akreditasi.tests_cp_audit_helpers import (
     buat_jalur,
     buat_sampel,
@@ -81,3 +84,128 @@ class CpAuditRingkasFormulirTest(TestCase):
             self.jalur, self.manajer, kode='CPA-CTK-3', keluar=date(2026, 3, 10))
         baris_lama = self._baris(lama)
         self.assertEqual(baris_lama['K5']['nilai'], 'TIDAK')
+
+
+
+
+class CpAuditCetakViewsTest(TestCase):
+    """Uji halaman cetak lembar audit CP dan formulir kosong."""
+
+    def setUp(self):
+        buat_sub_kriteria()
+        self.jalur = buat_jalur(kode='CP-CTK', target_los=5)
+        self.manajer = buat_user('manajer-cv', role='ADMIN_RS')
+        self.staf = buat_user('staf-cv', role='STAF_NAKES')
+        self.asesor = buat_user('asesor-cv', role='ASESOR')
+        self.sampel = buat_sampel(
+            self.jalur, self.manajer,
+            kode='CPA-CV-1', no_rm='RM-CETAK-1', dpjp='dr. Cetak',
+        )
+        self.url_cetak = reverse('akreditasi:cp_audit_cetak', args=[self.sampel.pk])
+        self.url_kosong = reverse('akreditasi:cp_audit_cetak_kosong')
+
+    def test_cetak_manajer_200_memuat_header_dan_enam_baris_dan_tanpa_sidebar(self):
+        jawab(self.sampel, self.manajer)
+        self.client.force_login(self.manajer)
+        resp = self.client.get(self.url_cetak)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'RM-CETAK-1')
+        self.assertContains(resp, 'Kode Sampel Audit')
+        self.assertContains(resp, 'Catatan Variansi')
+        for potongan in (
+            'Kriteria Masuk',
+            'Pemeriksaan Penunjang',
+            'formularium',
+            'Sasaran Keselamatan Pasien',
+            'Length of Stay',
+            'Cost Variance',
+        ):
+            self.assertContains(resp, potongan)
+        self.assertNotContains(resp, 'sidebar')
+
+    def test_cetak_meng_escape_penjelasan_berisi_script(self):
+        jawab(self.sampel, self.manajer, hanya=['K2.1', 'K3.1', 'K4.1'])
+        jawab_peta(
+            self.sampel, self.manajer,
+            {'K1.1': ('TIDAK', 'LAIN', '<script>alert(1)</script>')},
+        )
+        self.client.force_login(self.manajer)
+        resp = self.client.get(self.url_cetak)
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, '<script>alert(1)</script>')
+        self.assertContains(resp, '&lt;script&gt;')
+
+    def test_cetak_staf_tanpa_penugasan_403_tanpa_no_rm(self):
+        self.client.force_login(self.staf)
+        resp = self.client.get(self.url_cetak)
+        self.assertEqual(resp.status_code, 403)
+        self.assertNotContains(resp, 'RM-CETAK-1', status_code=403)
+
+    def test_cetak_auditor_kedua_staf_200(self):
+        sampel2 = buat_sampel(
+            self.jalur, self.manajer,
+            kode='CPA-CV-2', auditor_kedua=self.staf,
+        )
+        self.client.force_login(self.staf)
+        resp = self.client.get(
+            reverse('akreditasi:cp_audit_cetak', args=[sampel2.pk])
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_cetak_asesor_200(self):
+        self.client.force_login(self.asesor)
+        resp = self.client.get(self.url_cetak)
+        self.assertEqual(resp.status_code, 200)
+
+    def test_cetak_anonim_302(self):
+        resp = self.client.get(self.url_cetak)
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(
+            urlparse(resp['Location']).path.startswith(reverse('accounts:login'))
+        )
+
+    def test_formulir_kosong_login_saja_memuat_kotak_kosong(self):
+        self.client.force_login(self.staf)
+        resp = self.client.get(self.url_kosong)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Kode Sampel Audit')
+        for kode, teks in KOMPONEN_FORMULIR:
+            self.assertContains(resp, teks)
+        self.assertContains(resp, '&#9744;')
+        self.assertNotContains(resp, 'RM-CETAK-1')
+
+    def test_formulir_kosong_dengan_jalur_memuat_butir_generik_dan_khusus_saja(self):
+        SubKriteria.objects.create(
+            kode='K1.CTK', komponen='K1', jalur=self.jalur,
+            uraian='Butir khusus CTK', acuan='uji', urutan=9,
+        )
+        lain = buat_jalur(kode='CP-LAIN')
+        SubKriteria.objects.create(
+            kode='K1.LAIN', komponen='K1', jalur=lain,
+            uraian='Butir khusus jalur lain', acuan='uji', urutan=9,
+        )
+        self.client.force_login(self.staf)
+        resp = self.client.get(self.url_kosong + '?jalur=CP-CTK')
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Jalur uji CP-CTK')
+        self.assertContains(resp, 'Butir K1.1')
+        self.assertContains(resp, 'Butir khusus CTK')
+        self.assertNotContains(resp, 'Butir khusus jalur lain')
+
+    def test_formulir_kosong_jalur_tidak_ada_404(self):
+        self.client.force_login(self.staf)
+        resp = self.client.get(self.url_kosong + '?jalur=tidak-ada')
+        self.assertEqual(resp.status_code, 404)
+
+    def test_formulir_kosong_tanpa_jalur_meminta_pilih_jalur(self):
+        self.client.force_login(self.staf)
+        resp = self.client.get(self.url_kosong)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Pilih jalur untuk memuat butir khusus')
+
+    def test_formulir_kosong_anonim_302(self):
+        resp = self.client.get(self.url_kosong)
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(
+            urlparse(resp['Location']).path.startswith(reverse('accounts:login'))
+        )
