@@ -12,6 +12,7 @@ from akreditasi.tests_cp_audit_helpers import (
 TEMPLATE_CP = (
     'cp_audit_daftar.html', 'cp_audit_form.html', 'cp_audit_tarik.html',
     'cp_audit_lembar.html', 'cp_audit_rekap.html',
+    'cp_audit_jalur.html', 'cp_audit_jalur_form.html', 'cp_audit_cetak.html', 'cp_audit_cetak_kosong.html',
 )
 
 
@@ -56,3 +57,20 @@ class SmokeAuditCPTests(TestCase):
         for nama in TEMPLATE_CP:
             isi = (akar / nama).read_text(encoding='utf-8')
             self.assertNotIn('\u2014', isi, nama)
+
+
+    def test_lembar_memuat_tautan_cetak(self):
+        self.client.force_login(self.manajer)
+        resp = self.client.get(
+            reverse('akreditasi:cp_audit_lembar', args=[self.sampel.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(
+            resp, reverse('akreditasi:cp_audit_cetak', args=[self.sampel.pk]))
+
+    def test_daftar_memuat_tautan_formulir_kosong(self):
+        for user in (self.manajer, self.asesor):
+            self.client.force_login(user)
+            resp = self.client.get(reverse('akreditasi:cp_audit_daftar'))
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(
+                resp, reverse('akreditasi:cp_audit_cetak_kosong'))
