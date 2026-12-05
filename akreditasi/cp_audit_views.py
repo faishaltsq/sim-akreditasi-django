@@ -23,6 +23,7 @@ from akreditasi.cp_audit_models import (
 from akreditasi.cp_audit_services import (
     boleh_baca_semua_audit_cp,
     AuditTidakLengkap, buka_kembali, finalkan, hasil_audit, isi_awal,
+    JalurTidakValid, ubah_jalur,
     kerangka_sampel, rancang_sampel, simpan_jawaban, tarik_acak,
 )
 from akreditasi.indikator_views import _is_manager
@@ -707,3 +708,75 @@ def cp_audit_csv(request):
         penulis.writerow([_aman_csv(sel) for sel in baris])
 
     return response
+
+
+
+
+@login_required
+def cp_audit_jalur(request):
+    """Daftar jalur klinis beserta jumlah sampel draf dan final."""
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    daftar = []
+    for jalur in JalurKlinis.objects.order_by('kode'):
+        daftar.append({
+            'jalur': jalur,
+            'jumlah_draft': AuditKepatuhanCP.objects.filter(
+                jalur=jalur, status='DRAFT').count(),
+            'jumlah_final': AuditKepatuhanCP.objects.filter(
+                jalur=jalur, status='FINAL').count(),
+        })
+    return render(request, 'akreditasi/cp_audit_jalur.html', {
+        'daftar': daftar,
+        'boleh_kelola': True,
+    })
+
+
+@login_required
+def cp_audit_jalur_ubah(request, pk):
+    """Ubah target LOS, toleransi biaya, dan acuan satu jalur klinis."""
+    if not _is_manager(request.user):
+        raise PermissionDenied
+    jalur = get_object_or_404(JalurKlinis, pk=pk)
+    jumlah_final = AuditKepatuhanCP.objects.filter(
+        jalur=jalur, status='FINAL').count()
+    if request.method == 'POST':
+        data = {
+            'versi_cp': request.POST.get('versi_cp', ''),
+            'target_los_hari': request.POST.get('target_los_hari', ''),
+            'kode_tarif_acuan': request.POST.get('kode_tarif_acuan', ''),
+            'toleransi_biaya_persen': request.POST.get(
+                'toleransi_biaya_persen', ''),
+            'sumber_acuan': request.POST.get('sumber_acuan', ''),
+            'aktif': request.POST.get('aktif') is not None,
+            'ditinjau': request.POST.get('ditinjau') is not None,
+        }
+        try:
+            ubah_jalur(jalur, request.user, data)
+        except JalurTidakValid as exc:
+            return render(request, 'akreditasi/cp_audit_jalur_form.html', {
+                'jalur': jalur,
+                'isian': data,
+                'galat': exc.galat,
+                'jumlah_final': jumlah_final,
+                'boleh_kelola': True,
+            }, status=400)
+        messages.success(request, 'Pengaturan jalur tersimpan.')
+        return redirect('akreditasi:cp_audit_jalur')
+    isian = {
+        'versi_cp': jalur.versi_cp or '',
+        'target_los_hari': (
+            '' if jalur.target_los_hari is None else str(jalur.target_los_hari)),
+        'kode_tarif_acuan': jalur.kode_tarif_acuan or '',
+        'toleransi_biaya_persen': str(jalur.toleransi_biaya_persen),
+        'sumber_acuan': jalur.sumber_acuan or '',
+        'aktif': bool(jalur.aktif),
+        'ditinjau': jalur.ditinjau_oleh_id is not None,
+    }
+    return render(request, 'akreditasi/cp_audit_jalur_form.html', {
+        'jalur': jalur,
+        'isian': isian,
+        'galat': [],
+        'jumlah_final': jumlah_final,
+        'boleh_kelola': True,
+    })

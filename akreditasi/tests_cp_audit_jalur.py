@@ -5,6 +5,7 @@ Hanya memuat tes ``ubah_jalur``; tes tampilan halaman jalur ditulis terpisah.
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.cp_audit_services import JalurTidakValid, ubah_jalur
@@ -121,3 +122,62 @@ class CpAuditJalurTest(TestCase):
         self.jalur.refresh_from_db()
         self.assertIsNone(self.jalur.ditinjau_oleh_id)
         self.assertIsNone(self.jalur.ditinjau_pada)
+
+
+
+
+class CpAuditJalurViewsTest(TestCase):
+    """Tes tampilan pengaturan jalur: hak akses, galat 400, dan penanda target."""
+
+    def setUp(self):
+        self.manajer = buat_user('manajer-jv', role='ADMIN_RS')
+        self.staf = buat_user('staf-jv', role='STAF_NAKES')
+        self.asesor = buat_user('asesor-jv', role='ASESOR')
+        self.jalur = buat_jalur(kode='CP-JV', target_los=None)
+        self.url_daftar = reverse('akreditasi:cp_audit_jalur')
+        self.url_ubah = reverse(
+            'akreditasi:cp_audit_jalur_ubah', args=[self.jalur.pk])
+
+    def _isian_sah(self, **extra):
+        """Data POST jalur yang sah; ``extra`` menimpa kunci tertentu."""
+        data = {
+            'versi_cp': 'v1',
+            'target_los_hari': '7',
+            'kode_tarif_acuan': '',
+            'toleransi_biaya_persen': '10',
+            'sumber_acuan': 'uji',
+            'aktif': 'on',
+        }
+        data.update(extra)
+        return data
+
+    def test_halaman_daftar_jalur_manajer_200_staf_dan_asesor_403(self):
+        for user, status in (
+                (self.manajer, 200), (self.staf, 403), (self.asesor, 403)):
+            self.client.force_login(user)
+            with self.subTest(pengguna=user.username):
+                self.assertEqual(
+                    self.client.get(self.url_daftar).status_code, status)
+                self.assertEqual(
+                    self.client.get(self.url_ubah).status_code, status)
+
+    def test_post_ubah_oleh_staf_403_dan_nilai_tidak_berubah(self):
+        self.client.force_login(self.staf)
+        respons = self.client.post(
+            self.url_ubah, self._isian_sah(target_los_hari='7'))
+        self.assertEqual(respons.status_code, 403)
+        self.jalur.refresh_from_db()
+        self.assertIsNone(self.jalur.target_los_hari)
+
+    def test_post_tidak_valid_menampilkan_400_dengan_pesan(self):
+        self.client.force_login(self.manajer)
+        respons = self.client.post(
+            self.url_ubah, self._isian_sah(target_los_hari='999'))
+        self.assertEqual(respons.status_code, 400)
+        self.assertContains(respons, '365', status_code=400)
+
+    def test_daftar_jalur_menandai_target_kosong(self):
+        self.client.force_login(self.manajer)
+        respons = self.client.get(self.url_daftar)
+        self.assertEqual(respons.status_code, 200)
+        self.assertContains(respons, 'Target LOS belum ditetapkan')
