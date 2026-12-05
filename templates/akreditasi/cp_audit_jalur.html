@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Pengaturan Jalur Klinis{% endblock %}
+{% block page_title %}Pengaturan Jalur Klinis{% endblock %}
+{% block page_subtitle %}Target LOS dan toleransi biaya per jalur klinis untuk audit kepatuhan CP{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="small text-muted">{{ daftar|length }} jalur klinis</div>
+    <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center" href="{% url 'akreditasi:cp_audit_daftar' %}" style="min-height:44px">Kembali ke daftar sampel</a>
+  </div>
+
+  {% if daftar %}
+  <div class="row g-3">
+    {% for baris in daftar %}
+    <div class="col-12">
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div class="flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <h2 class="h6 mb-0">{{ baris.jalur.nama|default:baris.jalur.kode }}</h2>
+                <span class="badge text-bg-light border">{{ baris.jalur.kode }}</span>
+                {% if not baris.jalur.aktif %}
+                <span class="badge text-bg-secondary">Nonaktif</span>
+                {% endif %}
+              </div>
+              <div class="small text-muted mb-2">Versi CP: {{ baris.jalur.versi_cp|default:"Belum diisi" }}</div>
+              <div class="row g-2 small">
+                <div class="col-12 col-md-4">
+                  <div class="text-muted">Target LOS</div>
+                  {% if baris.jalur.target_los_hari is not None %}
+                  <div class="fw-semibold">{{ baris.jalur.target_los_hari }} hari</div>
+                  {% else %}
+                  <div class="fw-semibold">Target LOS belum ditetapkan</div>
+                  <div class="text-muted">Audit jalur ini belum bisa difinalkan.</div>
+                  {% endif %}
+                </div>
+                <div class="col-6 col-md-2">
+                  <div class="text-muted">Toleransi biaya</div>
+                  {% if baris.jalur.toleransi_biaya_persen is not None %}
+                  <div class="fw-semibold">{{ baris.jalur.toleransi_biaya_persen|floatformat:"-2" }}%</div>
+                  {% else %}
+                  <div class="fw-semibold">Belum ditetapkan</div>
+                  {% endif %}
+                </div>
+                {% if baris.jalur.kode_tarif_acuan %}
+                <div class="col-6 col-md-2">
+                  <div class="text-muted">Kode tarif acuan</div>
+                  <div class="fw-semibold">{{ baris.jalur.kode_tarif_acuan }}</div>
+                </div>
+                {% endif %}
+                <div class="col-6 col-md-2">
+                  <div class="text-muted">Sampel draf</div>
+                  <div class="fw-semibold">{{ baris.jumlah_draft }}</div>
+                </div>
+                <div class="col-6 col-md-2">
+                  <div class="text-muted">Sampel final</div>
+                  <div class="fw-semibold">{{ baris.jumlah_final }}</div>
+                </div>
+              </div>
+              <div class="small mt-2">
+                {% if baris.jalur.ditinjau_oleh and baris.jalur.ditinjau_pada %}
+                <span>Ditetapkan Komite Medik oleh {{ baris.jalur.ditinjau_oleh.get_username }} pada {{ baris.jalur.ditinjau_pada|date:"d/m/Y" }}</span>
+                {% else %}
+                <span class="text-muted">Belum ditinjau</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="d-flex flex-column gap-2">
+              <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center justify-content-center" href="{% url 'akreditasi:cp_audit_jalur_ubah' baris.jalur.pk %}" style="min-height:44px">Ubah</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card border-0 shadow-sm">
+    <div class="card-body text-center py-4">
+      <div class="text-muted">Belum ada jalur klinis yang terdaftar.</div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
