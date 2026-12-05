@@ -851,3 +851,139 @@ def ubah_jalur(jalur, user, data):
         detail='\n'.join(baris) or 'tidak ada perubahan nilai',
     )
     return jalur
+
+
+
+from akreditasi.cp_audit_scoring import efektif
+
+KOMPONEN_FORMULIR = (
+    (
+        "K1",
+        "Asesmen Awal dan Kriteria Masuk: Kesesuaian penegakan diagnosis utama dan "
+        "pemenuhan kriteria inklusi pasien masuk ke dalam alur Clinical Pathway.",
+    ),
+    (
+        "K2",
+        "Kelengkapan Pemeriksaan Penunjang: Pelaksanaan pemeriksaan laboratorium dan "
+        "radiologi/diagnostik sesuai jadwal tahapan hari rawat pada Clinical Pathway.",
+    ),
+    (
+        "K3",
+        "Kepatuhan Jenis dan Dosis Terapi Obat: Kesesuaian pemberian obat-obatan dengan "
+        "formularium rumah sakit dan protokol terapi pada Clinical Pathway.",
+    ),
+    (
+        "K4",
+        "Integritas Asuhan Keperawatan dan Sasaran Keselamatan Pasien: Dokumentasi intervensi "
+        "keperawatan, edukasi terintegrasi, dan penerapan SKP (identifikasi, risiko jatuh, "
+        "double check obat).",
+    ),
+    (
+        "K5",
+        "Kesesuaian Lama Hari Rawat Inap (Length of Stay / LOS): Pasien dipulangkan sesuai "
+        "target jumlah hari rawat yang ditetapkan pada Clinical Pathway tanpa penundaan "
+        "non-klinis.",
+    ),
+    (
+        "K6",
+        "Pengendalian Variansi Biaya (Cost Variance): Total biaya riil perawatan sesuai dengan "
+        "paket/estimasi standar biaya Clinical Pathway tanpa pembengkakan variasi yang tidak "
+        "terjustifikasi.",
+    ),
+)
+
+
+def _label_variansi(kategori) -> str:
+    """Label kategori variansi dari pilihan model."""
+    return dict(KATEGORI_VARIANSI_CHOICES).get(kategori or "", "")
+
+
+def _segmen_catatan(kategori, penjelasan, judul="") -> str:
+    """Satu segmen catatan variansi: ``judul: label - penjelasan``."""
+    teks = _label_variansi(kategori or "LAIN")
+    if judul:
+        teks = "%s: %s" % (judul, teks)
+    penjelasan = (penjelasan or "").strip()
+    if penjelasan:
+        teks = "%s - %s" % (teks, penjelasan)
+    return teks
+
+
+def _butir_formulir(jawaban) -> Butir:
+    """Butir penilaian dari satu jawaban; kategori kosong pada TIDAK menjadi LAIN."""
+    kategori = (jawaban.kategori_variansi or "").strip()
+    if jawaban.nilai == "TIDAK" and not kategori:
+        kategori = "LAIN"
+    return Butir(jawaban.nilai, kategori)
+
+
+def _nilai_baris(daftar) -> str:
+    """Nilai baris ringkas: TIDAK menang, lalu SESUAI, lalu NA, kosong tanpa butir."""
+    if not daftar:
+        return ""
+    nilai = [efektif(butir) for butir in daftar]
+    if "TIDAK" in nilai:
+        return "TIDAK"
+    if "SESUAI" in nilai:
+        return "SESUAI"
+    return "NA"
+
+
+def ringkas_formulir(sampel) -> list[dict]:
+    """Enam baris ringkas formulir audit K1 sampai K6 untuk satu sampel."""
+    jawaban = _jawaban_auditor(sampel)
+    butir_komponen = {kode: [] for kode in ("K1", "K2", "K3", "K4")}
+    catatan_komponen = {kode: [] for kode in ("K1", "K2", "K3", "K4")}
+
+    for sub in _sub_kriteria_berlaku(sampel):
+        if sub.komponen not in butir_komponen:
+            continue
+        satu_jawaban = jawaban.get(sub.pk)
+        if satu_jawaban is None:
+            continue
+        butir_komponen[sub.komponen].append(_butir_formulir(satu_jawaban))
+        if satu_jawaban.nilai == "TIDAK":
+            catatan_komponen[sub.komponen].append(
+                _segmen_catatan(
+                    (satu_jawaban.kategori_variansi or "").strip(),
+                    satu_jawaban.penjelasan,
+                    judul=sub.kode,
+                )
+            )
+
+    nilai_komponen = {
+        kode: _nilai_baris(daftar) for kode, daftar in butir_komponen.items()
+    }
+
+    butir_los = _butir_los(sampel)
+    nilai_k5 = efektif(butir_los[0]) if butir_los else ""
+    catatan_k5 = ""
+    if nilai_k5 in ("TIDAK", "NA"):
+        catatan_k5 = _segmen_catatan(
+            sampel.kategori_variansi_los, sampel.penjelasan_los)
+
+    nilai_k6 = hasil_audit(sampel)["k6"] or ""
+    catatan_k6 = ""
+    if nilai_k6 == "TIDAK":
+        catatan_k6 = _segmen_catatan(
+            sampel.kategori_variansi_biaya, sampel.penjelasan_biaya)
+
+    baris = []
+    for nomor, (kode, teks) in enumerate(KOMPONEN_FORMULIR, start=1):
+        if kode == "K5":
+            nilai, catatan = nilai_k5, catatan_k5
+        elif kode == "K6":
+            nilai, catatan = nilai_k6, catatan_k6
+        else:
+            nilai = nilai_komponen[kode]
+            catatan = "; ".join(catatan_komponen[kode])
+        baris.append(
+            {
+                "kode": kode,
+                "no": nomor,
+                "teks": teks,
+                "nilai": nilai,
+                "catatan": catatan,
+            }
+        )
+    return baris
