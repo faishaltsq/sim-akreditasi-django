@@ -3,6 +3,8 @@ import requests
 from django.conf import settings
 from django.core.files.storage import default_storage
 
+from akreditasi.supabase_auth import kunci_tulis_storage
+
 
 def upload_to_supabase_storage(file_obj, filename, folder="bukti"):
     supabase_url = getattr(settings, 'SUPABASE_URL', '')
@@ -12,15 +14,11 @@ def upload_to_supabase_storage(file_obj, filename, folder="bukti"):
     clean_name = os.path.basename(filename).replace(' ', '_')
     storage_path = f"{folder}/{clean_name}"
 
-    if supabase_url and supabase_key:
+    auth_token = kunci_tulis_storage(supabase_key) if (supabase_url and supabase_key) else ''
+    if supabase_url and supabase_key and not auth_token:
+        print('[Supabase Upload Error]: kunci penulisan Storage tidak diatur')
+    if supabase_url and supabase_key and auth_token:
         try:
-            auth_token = supabase_key
-            if not auth_token or auth_token.startswith('sb_publishable_') or not auth_token.startswith('eyJ'):
-                auth_token = (
-                    getattr(settings, 'SUPABASE_ANON_KEY', '')
-                    or os.environ.get('SUPABASE_ANON_KEY', '')
-                    or 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd3YWV1emJiZGF3YmVrcm1ydmZkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwODE4OTYsImV4cCI6MjEwNDY1Nzg5Nn0.5XJVOJif2MGjIpQSvk49erTmdCBk621MzAjtXw9b6RU'
-                )
             endpoint = f"{supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{storage_path}"
             headers = {
                 "Authorization": f"Bearer {auth_token}",

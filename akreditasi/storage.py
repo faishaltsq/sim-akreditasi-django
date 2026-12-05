@@ -11,6 +11,8 @@ from django.core.files.base import ContentFile
 from django.conf import settings
 from django.utils.deconstruct import deconstructible
 
+from akreditasi.supabase_auth import kunci_tulis_storage
+
 
 @deconstructible
 class SupabaseMediaStorage(Storage):
@@ -22,14 +24,13 @@ class SupabaseMediaStorage(Storage):
         self.supabase_key = getattr(settings, 'SUPABASE_KEY', '')
 
     def _get_headers(self, content_type='application/octet-stream'):
-        auth_token = self.supabase_key
-        # Supabase Storage requires a Compact JWS (JWT) in Authorization: Bearer.
-        # sb_publishable_* keys will cause 'Invalid Compact JWS'.
-        if not auth_token or auth_token.startswith('sb_publishable_') or not auth_token.startswith('eyJ'):
-            auth_token = (
-                getattr(settings, 'SUPABASE_ANON_KEY', '')
-                or os.environ.get('SUPABASE_ANON_KEY', '')
-                or 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd3YWV1emJiZGF3YmVrcm1ydmZkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwODE4OTYsImV4cCI6MjEwNDY1Nzg5Nn0.5XJVOJif2MGjIpQSvk49erTmdCBk621MzAjtXw9b6RU'
+        # Storage meminta JWT pada Authorization; tidak ada kunci bawaan di kode.
+        auth_token = kunci_tulis_storage(self.supabase_key)
+        if not auth_token:
+            import logging
+            logging.getLogger(__name__).error(
+                'Kunci penulisan Supabase Storage tidak diatur '
+                '(SUPABASE_STORAGE_SERVICE_KEY atau HC_PRIVATE_STORAGE_SERVICE_KEY).'
             )
         return {
             "Authorization": f"Bearer {auth_token}",
