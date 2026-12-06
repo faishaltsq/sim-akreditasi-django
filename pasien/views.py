@@ -749,24 +749,23 @@ def resep_buat(request, kunjungan_pk):
     pengalihannya yang bercabang — tidak ada peresepan lewat payload bebas di
     kedua jalur.
     """
-    from .services.igd_assessment_workflow import (
-        POLI_JANTUNG_UNIT_CODE, RAJAL_JANTUNG_SERVICE_LINE, get_visit,
-    )
+    from . import poli_registry
+    from .services.igd_assessment_workflow import get_visit
     from .services.prescriptions import require_prescriber
     from .models import IgdAssessmentWorkflow
     require_prescriber(request.user)
     target = get_object_or_404(KunjunganPasien, pk=kunjungan_pk)
     existing = IgdAssessmentWorkflow.objects.filter(kunjungan=target).first()
-    rajal = (
-        existing is not None and existing.service_line == RAJAL_JANTUNG_SERVICE_LINE
-    ) or (
-        existing is None and target.jenis_kunjungan == 'RAJAL'
-        and target.unit_kerja_id
-        and target.unit_kerja.code == POLI_JANTUNG_UNIT_CODE
-    )
+    if existing is not None:
+        poli = poli_registry.by_service_line(existing.service_line)
+    elif target.jenis_kunjungan == 'RAJAL' and target.unit_kerja_id:
+        poli = poli_registry.by_unit_code(target.unit_kerja.code)
+    else:
+        poli = None
+    rajal = poli is not None
     visit, _workflow = get_visit(
         kunjungan_pk, request.user, write=request.method == 'POST',
-        service_line=RAJAL_JANTUNG_SERVICE_LINE if rajal else None,
+        service_line=poli.service_line if rajal else None,
     )
     if request.method == 'POST':
         return HttpResponseBadRequest('Gunakan komposer resep terstruktur pada langkah 8; resep tidak dikirim melalui payload nama/harga bebas.')
@@ -1473,17 +1472,16 @@ def rajal_dashboard(request):
     # F0.11: penetapan DPJP episode POLI-JANTUNG langsung dari antrean. Hanya
     # episode ber-unit POLI-JANTUNG dan pengguna berwenang administrasi yang
     # mendapat pemilih; akun dokter diambil dari ORM, bukan DPJP_CHOICES.
-    from .services.igd_assessment_workflow import (
-        POLI_JANTUNG_UNIT_CODE, RAJAL_JANTUNG_SERVICE_LINE,
-    )
+    from . import poli_registry
     from .services.poli_completeness import poli_completeness
     from .services.poli_dpjp import can_assign_dpjp, eligible_dpjp_accounts
     from .services.poli_rbac import resolve_role
 
     rows = list(qs)
+    # Seluruh poli terdaftar (registri), bukan hanya Jantung.
     poli_visit_ids = {
         k.pk for k in rows
-        if k.unit_kerja_id and k.unit_kerja.code == POLI_JANTUNG_UNIT_CODE
+        if k.unit_kerja_id and k.unit_kerja.code in poli_registry.rajal_unit_codes()
     }
     active_dpjp_doctor = {}
     if poli_visit_ids:
@@ -1503,7 +1501,8 @@ def rajal_dashboard(request):
     poli_workflows = {
         workflow.kunjungan_id: workflow
         for workflow in IgdAssessmentWorkflow.objects.filter(
-            kunjungan_id__in=poli_visit_ids, service_line=RAJAL_JANTUNG_SERVICE_LINE,
+            kunjungan_id__in=poli_visit_ids,
+            service_line__in=poli_registry.rajal_service_lines(),
         )
     } if poli_visit_ids else {}
     # Alergi: baris terstruktur aktif (F3) atau kolom teks lama — keduanya
@@ -1525,18 +1524,26 @@ def rajal_dashboard(request):
     # IGD tetap perlu disposisi akhir DPJP: dicantumkan terpisah dari antrean.
     from .services.poli_transfer import episode_dialihkan
     dialihkan_igd = []
-    if poli_active_code in ('', 'POLI_JANTUNG'):
+    unit_dialihkan = [
+        spec.unit_code for spec in poli_registry._REGISTRY
+        if poli_active_code in ('', spec.poli_code)
+    ]
+    if unit_dialihkan:
         dialihkan_igd = episode_dialihkan(scope_kunjungan_qs(
-            KunjunganPasien.objects.filter(unit_kerja__code=POLI_JANTUNG_UNIT_CODE), profile))
+            KunjunganPasien.objects.filter(unit_kerja__code__in=unit_dialihkan), profile))
 
-    role_visit = next((k for k in rows if k.pk in poli_visit_ids), None)
-    if role_visit is None and dialihkan_igd:
-        role_visit = dialihkan_igd[0]
-    poli_deep_links = bool(
-        getattr(settings, 'POLI_JANTUNG_WORKFLOW_ENABLED', False)
-        and role_visit is not None
-        and resolve_role(request.user, role_visit) is not None
-    )
+    # Tautan langkah muncul per unit: flag poli itu aktif dan akun ini punya
+    # peran asesmen di salah satu episodenya (peran dinilai sekali per unit).
+    deep_link_unit = {}
+    for kandidat in [k for k in rows if k.pk in poli_visit_ids] + list(dialihkan_igd):
+        kode_unit = kandidat.unit_kerja.code if kandidat.unit_kerja_id else None
+        if kode_unit in deep_link_unit:
+            continue
+        spec = poli_registry.by_unit_code(kode_unit)
+        deep_link_unit[kode_unit] = bool(
+            spec is not None and spec.enabled()
+            and resolve_role(request.user, kandidat) is not None)
+    poli_deep_links = any(deep_link_unit.values())
     # Tempelkan penanda ke baris yang sudah dievaluasi di atas, supaya template
     # tidak butuh lookup dict bersarang (dan tidak menambah query per baris).
     for kunjungan in rows:
@@ -1547,7 +1554,9 @@ def rajal_dashboard(request):
         )
         kunjungan.unit_label = _queue_unit_label(kunjungan, index)
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
-        kunjungan.poli_deep_link = poli_deep_links and kunjungan.pk in poli_visit_ids
+        kunjungan.poli_deep_link = bool(
+            kunjungan.pk in poli_visit_ids
+            and deep_link_unit.get(kunjungan.unit_kerja.code if kunjungan.unit_kerja_id else None))
         kunjungan.legacy_actions = not kunjungan.poli_deep_link
         if kunjungan.poli_deep_link:
             # F8.2: satu tombol SOAP, dua target, satu aturan bernama.
@@ -1672,11 +1681,15 @@ def rajal_dpjp_simpan(request, pk):
     tanpa Django admin. Penugasan lama dinonaktifkan, tidak dihapus; string
     ``visit.dpjp`` diturunkan dari akun yang dipilih (ADR-12).
     """
-    from .services.igd_assessment_workflow import require_rajal_jantung_episode
+    from . import poli_registry
+    from .services.igd_assessment_workflow import require_rajal_poli_episode
     from .services.poli_dpjp import assign_dpjp, clear_dpjp, eligible_dpjp_accounts
 
     k = get_object_or_404(KunjunganPasien, pk=pk)
-    require_rajal_jantung_episode(k)
+    poli = poli_registry.by_unit_code(k.unit_kerja.code if k.unit_kerja_id else None)
+    if poli is None:
+        raise PermissionDenied('Episode bukan pada poli rawat jalan yang terdaftar.')
+    require_rajal_poli_episode(k, poli.service_line)
     raw = (request.POST.get('dpjp_user') or '').strip()
     try:
         if raw:
