@@ -16,6 +16,7 @@ from pasien.workflow_schemas import (
     validate_disposisi_rajal,
 )
 from .poli_rbac import authorize_step, can_write, episode_dpjp
+from .. import poli_registry
 
 CLINICAL_PROFESSIONS = {'DOKTER_UMUM', 'DOKTER_SPESIALIS', 'PERAWAT', 'BIDAN'}
 
@@ -58,17 +59,24 @@ def resolve_service_line(visit, workflow, service_line=None):
         return service_line
     if workflow is not None:
         return workflow.service_line
-    if (visit is not None and visit.jenis_kunjungan == 'RAJAL'
-            and visit.unit_kerja_id and visit.unit_kerja.code == POLI_JANTUNG_UNIT_CODE):
-        return RAJAL_JANTUNG_SERVICE_LINE
+    if visit is not None and visit.jenis_kunjungan == 'RAJAL' and visit.unit_kerja_id:
+        spec = poli_registry.by_unit_code(visit.unit_kerja.code)
+        if spec is not None:
+            return spec.service_line
     return IGD_SERVICE_LINE
+
+def require_rajal_poli_episode(visit, service_line):
+    """Episode harus rawat jalan pada unit poli milik ``service_line`` (lihat poli_registry)."""
+    spec = poli_registry.by_service_line(service_line)
+    if visit.jenis_kunjungan != 'RAJAL':
+        raise PermissionDenied(f'Asesmen {spec.unit_code} hanya untuk episode rawat jalan.')
+    if not visit.unit_kerja_id or visit.unit_kerja.code != spec.unit_code:
+        raise PermissionDenied(f'Episode bukan pada unit {spec.unit_code}.')
+
 
 def require_rajal_jantung_episode(visit):
     """Episode harus rawat jalan pada unit POLI-JANTUNG."""
-    if visit.jenis_kunjungan != 'RAJAL':
-        raise PermissionDenied('Asesmen POLI-JANTUNG hanya untuk episode rawat jalan.')
-    if not visit.unit_kerja_id or visit.unit_kerja.code != POLI_JANTUNG_UNIT_CODE:
-        raise PermissionDenied('Episode bukan pada unit POLI-JANTUNG.')
+    require_rajal_poli_episode(visit, RAJAL_JANTUNG_SERVICE_LINE)
 
 def _authorize_rajal_visit(visit, user, *, write, workflow):
     profile = getattr(user, 'profile', None)
@@ -106,7 +114,7 @@ def _authorize_rajal_visit(visit, user, *, write, workflow):
 
 def authorize_visit(visit, user, *, write=False, workflow=None, service_line=None):
     line = resolve_service_line(visit, workflow, service_line)
-    if line == RAJAL_JANTUNG_SERVICE_LINE:
+    if line in poli_registry.rajal_service_lines():
         return _authorize_rajal_visit(visit, user, write=write, workflow=workflow)
     profile = getattr(user, 'profile', None)
     if not user.is_authenticated or profile is None:
@@ -134,8 +142,8 @@ def get_visit(pk, user, *, write=False, lock=False, service_line=None):
     visit = get_object_or_404(qs, pk=pk)
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
     line = resolve_service_line(visit, workflow, service_line)
-    if line == RAJAL_JANTUNG_SERVICE_LINE:
-        require_rajal_jantung_episode(visit)
+    if line in poli_registry.rajal_service_lines():
+        require_rajal_poli_episode(visit, line)
     elif visit.jenis_kunjungan != 'IGD' and workflow is None:
         raise PermissionDenied('Alur ini hanya untuk episode IGD.')
     authorize_visit(visit, user, write=write, workflow=workflow, service_line=line)
@@ -145,7 +153,7 @@ def get_visit(pk, user, *, write=False, lock=False, service_line=None):
 @transaction.atomic
 def save_step(pk, user, step, payload, version, *, service_line=None):
     visit, workflow = get_visit(pk, user, write=True, lock=True, service_line=service_line)
-    if resolve_service_line(visit, workflow, service_line) == RAJAL_JANTUNG_SERVICE_LINE:
+    if resolve_service_line(visit, workflow, service_line) in poli_registry.rajal_service_lines():
         return _save_rajal_step(visit, workflow, user, step, payload, version)
     if step not in STEPS or set(payload) - set(STEPS[step][1]) - ({'ai_ticket', 'component_modes', 'component_tickets'} if step == 8 else set()) - {'observed_at','corrects_id'}:
         raise WorkflowValidation({'__all__': ['Field tidak dimiliki langkah ini.']})
@@ -276,7 +284,8 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     antrean dan untuk agregat door-to-ECG, sehingga tidak dapat tinggal di JSON.
     Nilai langkah lain tidak menyentuh kolom model.
     """
-    spec = RAJAL_JANTUNG_STEPS.get(step)
+    poli = poli_registry.by_unit_code(visit.unit_kerja.code)
+    spec = poli.steps.get(step)
     if spec is None:
         raise WorkflowValidation({'__all__': ['Langkah tidak valid.']})
     if not isinstance(payload, dict):
@@ -339,7 +348,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     if workflow is None:
         workflow = IgdAssessmentWorkflow.objects.create(
             kunjungan=visit, origin_unit=visit.unit_kerja,
-            service_line=RAJAL_JANTUNG_SERVICE_LINE, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
+            service_line=poli.service_line, schema_key=poli.schema_key,
         )
     draft = dict(workflow.draft_payload or {})
     draft[str(step)] = new_step
@@ -428,7 +437,7 @@ def legacy_workflow_guard(view):
                 # profesional tersedia untuk RAJAL_JANTUNG, penulis lama
                 # (`cppt_tambah`, `rajal_soap_simpan`) ditutup 409 agar catatan
                 # rajal tidak bercabang antara status LEGACY dan SIGNED.
-                if workflow.service_line == RAJAL_JANTUNG_SERVICE_LINE and visit.jenis_kunjungan == 'RAJAL':
+                if workflow.service_line in poli_registry.rajal_service_lines() and visit.jenis_kunjungan == 'RAJAL':
                     authorize_visit(visit, request.user, workflow=workflow)
                     if view.__name__ in ('cppt_tambah', 'rajal_soap_simpan'):
                         return JsonResponse({'success': False, 'error': 'CPPT POLI-JANTUNG wajib melalui jalur CPPT profesional (create/save/sign) yang tervalidasi.'}, status=409)
