@@ -1291,6 +1291,9 @@ class OrderPenunjang(models.Model):
     critical_found_at      = models.DateTimeField('Jam Temuan Nilai Kritis', null=True, blank=True)
     critical_reported_at   = models.DateTimeField('Jam Lapor ke DPJP', null=True, blank=True)
     critical_reported_to   = models.CharField('Penerima Laporan', max_length=150, blank=True)
+    #: Log SKP 2 Poli Bedah (dokumen v2.3 Langkah 7): nama pelapor dan instruksi DPJP.
+    critical_reporter      = models.CharField('Nama Pelapor (Unit)', max_length=150, blank=True)
+    critical_instruction   = models.TextField('Instruksi Tindak Lanjut DPJP', blank=True)
     critical_readback_at   = models.DateTimeField('Jam Read-back', null=True, blank=True)
     critical_readback_by   = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.PROTECT, related_name='+',

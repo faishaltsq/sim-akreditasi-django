@@ -116,6 +116,9 @@ class InvestigationResultForm(OperationForm):
     critical_found_at = forms.DateTimeField(required=False)
     critical_reported_at = forms.DateTimeField(required=False)
     critical_reported_to = forms.CharField(required=False,max_length=150)
+    #: Log SKP 2 Poli Bedah: pelapor dan instruksi DPJP (wajib hanya pada episode Bedah).
+    critical_reporter = forms.CharField(required=False,max_length=150)
+    critical_instruction = forms.CharField(required=False,max_length=2000,widget=forms.Textarea)
     critical_readback_at = forms.DateTimeField(required=False)
     critical_readback_by = forms.IntegerField(required=False,min_value=1)
 
@@ -123,6 +126,7 @@ class InvestigationResultForm(OperationForm):
         #: F4.3 hanya berlaku untuk episode kardiologi (S7-L1-02/04). Jalur IGD
         #: tetap persis seperti sebelumnya: hasil cukup, interpretasi opsional.
         self.require_interpretation = kwargs.pop('require_interpretation', False)
+        self.require_log_bedah = kwargs.pop('require_log_bedah', False)
         super().__init__(*args, **kwargs)
 
     def clean(self):
@@ -149,6 +153,11 @@ class InvestigationResultForm(OperationForm):
             ):
                 if not values.get(name):
                     self.add_error(name, f'{label} wajib untuk nilai kritis.')
+            if self.require_log_bedah:
+                for name, label in (('critical_reporter', 'Nama pelapor (unit)'),
+                                    ('critical_instruction', 'Instruksi tindak lanjut DPJP')):
+                    if not (values.get(name) or '').strip():
+                        self.add_error(name, f'{label} wajib untuk nilai kritis Poli Bedah.')
             found, reported = values.get('critical_found_at'), values.get('critical_reported_at')
             if found and reported and reported < found:
                 self.add_error('critical_reported_at','Jam lapor tidak boleh sebelum jam temuan.')
