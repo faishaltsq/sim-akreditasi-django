@@ -17,11 +17,37 @@ class PoliSpec:
     schema_key: str
     flag_name: str
     label: str
+    #: Nama field Langkah 2 yang menyimpan red flag (ikut ke kolom ``red_flag_kardio``).
+    red_flag_field: str = 'red_flag_kardio'
+    #: Penanda asal transfer cito di ``catatan_admisi`` ("Transfer cito dari <ini>").
+    transfer_label: str = 'Poli Jantung'
+    #: Alamat ``modul:fungsi`` aturan lintas-field per langkah (opsional).
+    rules: str = ''
 
     @property
     def steps(self):
         from .workflow_schemas import STEP_SCHEMAS
         return STEP_SCHEMAS[self.service_line]
+
+    def red_flag_labels(self):
+        from .workflow_schemas import STEP_LABELS
+        return STEP_LABELS[self.red_flag_field]
+
+    def red_flag_pemicu(self):
+        """Kode red flag yang mencatat stempel waktu skrining (``red_flag_at``)."""
+        if self.service_line == 'RAJAL_BEDAH':
+            from .schemas_bedah import RED_FLAG_BERAT
+            return RED_FLAG_BERAT
+        from .workflow_schemas import RED_FLAG_DOOR_TO_ECG
+        return RED_FLAG_DOOR_TO_ECG
+
+    def validate_step(self, step, values):
+        """Aturan lintas-field langkah ini: ``{field: [pesan]}``, kosong bila sah."""
+        if not self.rules:
+            return {}
+        from importlib import import_module
+        modul, fungsi = self.rules.split(':')
+        return getattr(import_module(modul), fungsi)(step, values)
 
     def enabled(self) -> bool:
         return bool(getattr(settings, self.flag_name, False))
@@ -31,7 +57,12 @@ _REGISTRY = (
     PoliSpec(
         poli_code='POLI_JANTUNG', unit_code='POLI-JANTUNG', service_line='RAJAL_JANTUNG',
         schema_key='RAJAL_JANTUNG_V1', flag_name='POLI_JANTUNG_WORKFLOW_ENABLED',
-        label='Poli Spesialis Jantung'),
+        label='Poli Spesialis Jantung', rules='pasien.workflow_schemas:validate_jantung_rules'),
+    PoliSpec(
+        poli_code='POLI_BEDAH', unit_code='POLI-BEDAH', service_line='RAJAL_BEDAH',
+        schema_key='RAJAL_BEDAH_V1', flag_name='POLI_BEDAH_WORKFLOW_ENABLED',
+        label='Poli Spesialis Bedah', red_flag_field='red_flag_bedah', transfer_label='Poli Bedah',
+        rules='pasien.workflow_schemas:validate_bedah_rules'),
 )
 
 

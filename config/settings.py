@@ -50,6 +50,7 @@ IGD_PROFESSIONAL_CARE_ENABLED = os.environ.get('IGD_PROFESSIONAL_CARE_ENABLED', 
 # View POLI-JANTUNG wajib memeriksa nilai ini secara eksplisit; jangan lewat
 # require_rollout() yang hanya membaca IGD_WORKFLOW_ENABLED.
 POLI_JANTUNG_WORKFLOW_ENABLED = os.environ.get('POLI_JANTUNG_WORKFLOW_ENABLED', 'true').lower() in ('true', '1')
+POLI_BEDAH_WORKFLOW_ENABLED = os.environ.get('POLI_BEDAH_WORKFLOW_ENABLED', 'true').lower() in ('true', '1')
 # Dikte suara CPPT (Task 20): bawaan mati. Suara diproses penyedia peramban,
 # jadi hanya dihidupkan setelah ada keputusan privasi tertulis.
 POLI_DIKTE_ENABLED = os.environ.get('POLI_DIKTE_ENABLED', 'false').lower() in ('true', '1')

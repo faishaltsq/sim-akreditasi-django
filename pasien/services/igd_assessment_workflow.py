@@ -3,7 +3,7 @@ from functools import wraps
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -72,6 +72,23 @@ def require_rajal_poli_episode(visit, service_line):
         raise PermissionDenied(f'Asesmen {spec.unit_code} hanya untuk episode rawat jalan.')
     if not visit.unit_kerja_id or visit.unit_kerja.code != spec.unit_code:
         raise PermissionDenied(f'Episode bukan pada unit {spec.unit_code}.')
+
+
+def poli_for_pk(pk):
+    """``PoliSpec`` poli rawat jalan milik kunjungan ``pk``.
+
+    404 bila kunjungan tidak ada; 403 bila kunjungan bukan rawat jalan di poli
+    terdaftar. Tidak pernah jatuh ke poli lain: kunjungan Bedah tidak boleh
+    dibaca lewat jalur Jantung dan sebaliknya.
+    """
+    baris = (KunjunganPasien.objects.filter(pk=pk)
+             .values_list('jenis_kunjungan', 'unit_kerja__code').first())
+    if baris is None:
+        raise Http404('Kunjungan tidak ditemukan.')
+    spec = poli_registry.by_unit_code(baris[1]) if baris[0] == 'RAJAL' else None
+    if spec is None:
+        raise PermissionDenied('Episode bukan pada poli rawat jalan yang terdaftar.')
+    return spec
 
 
 def require_rajal_jantung_episode(visit):
@@ -322,18 +339,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowValidation(errors)
     previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
     new_step = spec.merge(previous_step, payload, cleaned)
-    if step == 3:
-        # Wajib bersyarat S3-L2-06 diperiksa terhadap draft baru: nama zat dan
-        # reaksi boleh dikirim setelah dropdown-nya, tanpa ditolak di tengah.
-        allergy_errors = validate_alergi_rajal(new_step)
-        if allergy_errors:
-            raise WorkflowValidation(allergy_errors)
-    if step == 10:
-        # Percabangan S10-L1-05 divalidasi memakai nilai gabungan: isian cabang
-        # boleh dikirim bertahap, jadi syaratnya diperiksa terhadap draft baru.
-        branch_errors = validate_disposisi_rajal(new_step)
-        if branch_errors:
-            raise WorkflowValidation(branch_errors)
+    # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
+    # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
+    rule_errors = poli.validate_step(step, new_step)
+    if rule_errors:
+        raise WorkflowValidation(rule_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.
     # Menerima nilai AI lalu menyimpannya diam-diam akan membuat provenance
     # berbohong, jadi ditolak dengan sebab yang eksplisit.
@@ -358,11 +368,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     workflow.updated_by = user
     workflow.signatures = {}
     workflow.save(update_fields=['draft_payload', 'version', 'last_step', 'updated_by', 'updated_at', 'signatures'])
-    if step == 2 and 'red_flag_kardio' in payload:
+    if step == 2 and poli.red_flag_field in payload:
         # Kunci dikirim walau nilainya dikosongkan: ``StepField.clean`` membuang
         # nilai kosong dari ``cleaned``, sehingga memakai ``cleaned`` saja membuat
         # red flag tidak pernah bisa dicabut.
-        _sync_red_flag(visit, cleaned.get('red_flag_kardio') or '')
+        _sync_red_flag(visit, cleaned.get(poli.red_flag_field) or '', poli)
     if step == 3:
         # S3-L2-06: alergi yang tercatat ikut ke master pasien supaya badge
         # merah di header dan antrean membaca sumber yang sama. Hanya saat
@@ -387,7 +397,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
                             detail=f'Draft rajal langkah {step}; versi {workflow.version}; field: {", ".join(sorted(cleaned))}')
     return workflow
 
-def _sync_red_flag(visit, code):
+def _sync_red_flag(visit, code, poli=None):
     """Turunkan kolom ``red_flag_*`` dari langkah 2.
 
     ``red_flag_at`` hanya diisi saat red flag pemicu door-to-ECG dipilih
@@ -396,13 +406,12 @@ def _sync_red_flag(visit, code):
     bukan penyuntingan terakhir. Mengganti ke red flag non-pemicu menghapus
     stempel, karena tidak ada lagi indikator yang harus dihitung.
     """
-    from pasien.workflow_schemas import RED_FLAG_DOOR_TO_ECG
-
+    poli = poli or poli_registry.by_unit_code(visit.unit_kerja.code)
     changed = []
     if visit.red_flag_kardio != code:
         visit.red_flag_kardio = code
         changed.append('red_flag_kardio')
-    if code in RED_FLAG_DOOR_TO_ECG:
+    if code in poli.red_flag_pemicu():
         if visit.red_flag_at is None:
             visit.red_flag_at = timezone.now()
             changed.append('red_flag_at')

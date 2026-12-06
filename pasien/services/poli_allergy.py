@@ -11,10 +11,14 @@ menggandakan teks. Format entri ``"<zat> (<reaksi>)"`` dipisah ``"; "``.
 SEPARATOR = '; '
 
 #: Isian Langkah 3 yang bersama-sama membentuk satu entri alergi.
-ALLERGY_FIELDS = ('alergi_status', 'alergi_zat', 'alergi_reaksi')
+ALLERGY_FIELDS = ('alergi_status', 'alergi_status_bedah', 'alergi_zat', 'alergi_reaksi')
 
 #: ``alergi_status`` -> kolom master pasien yang menerima entri.
-TARGET_FIELD = {'OBAT': 'alergi_obat', 'KONTRAS': 'alergi_obat', 'MAKANAN_LAIN': 'alergi_lain'}
+TARGET_FIELD = {
+    'OBAT': 'alergi_obat', 'KONTRAS': 'alergi_obat', 'MAKANAN_LAIN': 'alergi_lain',
+    # Poli Bedah: plester/antiseptik/lateks bukan obat sistemik, masuk alergi lain.
+    'PLESTER_ANTISEPTIK': 'alergi_lain',
+}
 
 
 def allergy_entry(zat, reaksi):
@@ -42,7 +46,7 @@ def record_step3_allergy(visit, values, user):
     ``alergi_status='TIDAK_ADA'`` tidak menyentuh master sama sekali: menghapus
     alergi yang sudah tercatat bukan wewenang modul ini.
     """
-    status = (values or {}).get('alergi_status')
+    status = (values or {}).get('alergi_status') or (values or {}).get('alergi_status_bedah')
     field_name = TARGET_FIELD.get(status)
     if field_name is None:
         return False
