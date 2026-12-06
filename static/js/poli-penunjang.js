@@ -8,6 +8,7 @@
   var katalogUrl = panel.getAttribute('data-poli-katalog-url') || '';
   var actionUrl = panel.getAttribute('data-action-url') || root.getAttribute('data-action-url') || '';
   var canOrder = panel.getAttribute('data-poli-can-order') === '1';
+  var prefix = panel.getAttribute('data-poli-prefix') || 'kardio-';
 
   var kategori = panel.querySelector('[data-poli-kategori]');
   var katalogBox = panel.querySelector('[data-poli-katalog]');
@@ -27,7 +28,9 @@
     LABORATORIUM: 'laboratorium',
     RADIOLOGI: 'radiologi',
     KARDIOLOGI: 'kardiologi',
-    INVASIF: 'invasif'
+    INVASIF: 'invasif',
+    PA: 'patologi',
+    PRAANESTESI: 'anestesi'
   };
 
   function csrfToken() {
@@ -281,10 +284,10 @@
     if (!katalogUrl || !kategori) return;
     getKatalog(null).then(function (data) {
       branches = (data.results || []).filter(function (row) {
-        return String(row.kode || '').indexOf('kardio-') === 0;
+        return String(row.kode || '').indexOf(prefix) === 0;
       });
       if (!branches.length) {
-        setStatus(katalogStatus, 'Katalog penunjang jantung belum dimuat.', true);
+        setStatus(katalogStatus, 'Katalog penunjang poli ini belum dimuat.', true);
       }
     }).catch(function (error) {
       setStatus(katalogStatus, error.message, true);
@@ -354,6 +357,24 @@
     tombol.addEventListener('click', function () {
       var kartu = tombol.closest('[data-poli-kartu]');
       if (kartu) addCard(kartu);
+    });
+  });
+
+  Array.prototype.forEach.call(panel.querySelectorAll('[data-poli-bundle]'), function (tombol) {
+    tombol.addEventListener('click', function () {
+      var daftar = [];
+      try { daftar = JSON.parse(tombol.getAttribute('data-bundle-items') || '[]'); } catch (error) { daftar = []; }
+      var ditambah = 0;
+      daftar.forEach(function (row) {
+        if (findCart(Number(row.id))) return;
+        addItem({
+          id: row.id,
+          nama: row.nama,
+          preparation_schema: row.specimen ? { required: ['specimen'] } : {}
+        });
+        ditambah += 1;
+      });
+      setStatus(orderStatus, ditambah + ' pemeriksaan paket ditambahkan ke keranjang.', false);
     });
   });
 

@@ -1,14 +1,38 @@
 <section class="pj-penunjang" data-poli-layer-penunjang
          data-poli-can-order="{% if penunjang.can_order %}1{% else %}0{% endif %}"
+         data-poli-prefix="{{ penunjang.poli.katalog_prefix }}"
          data-poli-katalog-url="{% url 'pasien:poli_penunjang_katalog' kunjungan.pk %}"
          data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}">
-  <h3 class="pj-penunjang__title">Order penunjang jantung</h3>
+  <h3 class="pj-penunjang__title">Order penunjang {{ penunjang.poli.noun }}</h3>
   <p class="pj-field__hint">Lapis 1 memilih kategori. Lapis 2 memilih pemeriksaan bertingkat.</p>
 
-  {% if not penunjang.kartu.ekg.item_id and not penunjang.kartu.tte.item_id %}
+  {% if penunjang.poli.service_line == 'RAJAL_JANTUNG' and not penunjang.kartu.ekg.item_id and not penunjang.kartu.tte.item_id %}
   <p class="pj-field__hint">Katalog penunjang jantung belum dimuat.</p>
   {% endif %}
 
+  {% if penunjang.poli.service_line == 'RAJAL_BEDAH' %}
+  <div class="pj-penunjang__bundel" data-poli-bundel-box>
+    <h4 class="pj-penunjang__subtitle">Order cepat (paket)</h4>
+    {% for b in penunjang.bundel %}
+    {% if forloop.first and not b.item and b.tidak_tersedia %}
+    <p class="pj-field__hint">Katalog penunjang bedah belum dimuat.</p>
+    {% endif %}
+    {% endfor %}
+    <div class="pj-actions">
+      {% for b in penunjang.bundel %}
+      <button type="button" class="btn btn-outline-secondary" data-poli-bundle
+              data-bundle-items="{{ b.item_json }}"
+              {% if not penunjang.can_order or not b.item %}disabled{% endif %}
+              {% if b.tidak_tersedia %}title="Ada {{ b.tidak_tersedia|length }} pemeriksaan paket yang belum tersedia di katalog."{% endif %}>
+        {{ b.nama }}
+      </button>
+      {% endfor %}
+    </div>
+    <p class="pj-field__hint">Paket mengisi keranjang. Indikasi klinis tetap wajib diisi per pemeriksaan, dan item yang tidak perlu dapat dihapus.</p>
+  </div>
+  {% endif %}
+
+  {% if penunjang.kartu %}
   <div class="pj-penunjang__kartu-grid">
     <article class="pj-kartu" data-poli-kartu="ekg"
              data-item-id="{{ penunjang.kartu.ekg.item_id|default_if_none:'' }}"
@@ -45,6 +69,7 @@
       {% endif %}
     </article>
   </div>
+  {% endif %}
 
   {% if penunjang.can_order %}
   <div class="pj-penunjang__lapis1">

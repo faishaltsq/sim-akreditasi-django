@@ -7,6 +7,7 @@ Level 3 item. Model katalog membutuhkan satu tingkat instalasi di antaranya
 Hanya pemeriksaan yang disebut dokumen yang dibuat. Tidak ada tarif di sini:
 tarif tetap berasal dari master tarif; item tanpa tarif berarti belum ditetapkan.
 """
+import json
 from collections import OrderedDict
 
 SOURCE_VERSION = 'SPEC-2026-12-06-POLI-BEDAH-V2.3'
@@ -177,13 +178,15 @@ def bundel_bedah():
     for kunci, bundel in BUNDEL.items():
         kode_list = kode_item_bundel(kunci)
         ada = {i.kode: i for i in ItemPenunjang.objects.filter(kode__in=kode_list, active=True)}
+        item = [{'id': ada[k].pk, 'kode': k, 'nama': ada[k].nama,
+                 'specimen': 'specimen' in (ada[k].preparation_schema or {}).get('required', [])}
+                for k in kode_list if k in ada]
         hasil.append({
             'kunci': kunci,
             'nama': bundel['nama'],
             'catatan': bundel['catatan'],
-            'item': [{'id': ada[k].pk, 'kode': k, 'nama': ada[k].nama,
-                      'specimen': 'specimen' in (ada[k].preparation_schema or {}).get('required', [])}
-                     for k in kode_list if k in ada],
+            'item': item,
+            'item_json': json.dumps(item),
             'tidak_tersedia': [k for k in kode_list if k not in ada],
         })
     return hasil

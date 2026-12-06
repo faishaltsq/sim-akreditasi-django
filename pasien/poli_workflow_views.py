@@ -1085,24 +1085,32 @@ def _data_wajib_kurang_context(workflow):
 
 def _konteks_penunjang(user, visit, can_fill):
     """Konteks layar order penunjang Langkah 7, dihitung hanya saat step == 7."""
-    from .services.poli_penunjang import KATEGORI_LAPIS1, daftar_order, kartu_penunjang
+    from .services.poli_penunjang import daftar_order, kartu_penunjang, kategori_lapis1
 
+    poli = poli_for_pk(visit.pk)
     profile = getattr(user, 'profile', None)
     profesi = getattr(profile, 'profesi', None)
-    return {
-        'kartu': kartu_penunjang(visit),
+    konteks = {
+        'poli': poli,
+        'kartu': kartu_penunjang(visit, poli),
         'orders': daftar_order(visit),
-        'kategori': KATEGORI_LAPIS1,
+        'kategori': kategori_lapis1(poli),
+        'bundel': [],
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
+    if poli.service_line == 'RAJAL_BEDAH':
+        from klinis.services.poli_bedah_seed import bundel_bedah
+        konteks['bundel'] = bundel_bedah()
+    return konteks
 
 
 @login_required
 @require_GET
 @never_cache
 def poli_penunjang_katalog(request, pk):
-    """Katalog penunjang jantung untuk dropdown Lapis 2 (Task 11)."""
+    """Katalog penunjang poli untuk dropdown Lapis 2 (Task 11)."""
     require_poli_rollout(pk)
+    prefix = poli_for_pk(pk).katalog_prefix
     from klinis.models import KategoriPenunjang
     from klinis.services.penunjang_catalogue import list_choices
 
@@ -1118,8 +1126,8 @@ def poli_penunjang_katalog(request, pk):
         if parent_id is None or parent_id < 1:
             return JsonResponse({'errors': {'parent': ['Induk pemeriksaan tidak valid.']}}, status=400)
         induk = KategoriPenunjang.objects.filter(pk=parent_id).first()
-        if induk is None or not induk.kode.startswith('kardio-'):
-            return JsonResponse({'errors': {'parent': ['Induk pemeriksaan di luar katalog jantung.']}}, status=400)
+        if induk is None or not induk.kode.startswith(prefix):
+            return JsonResponse({'errors': {'parent': ['Induk pemeriksaan di luar katalog poli ini.']}}, status=400)
     try:
         data = list_choices(request.user, parent_id=parent_id, page=1)
     except ValueError as exc:
@@ -1127,7 +1135,7 @@ def poli_penunjang_katalog(request, pk):
     if parent_id is None:
         data['results'] = [
             row for row in data['results']
-            if str(row.get('kode', '')).startswith('kardio-')
+            if str(row.get('kode', '')).startswith(prefix)
         ]
     return JsonResponse(data)
 
