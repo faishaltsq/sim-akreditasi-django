@@ -616,6 +616,13 @@ BB_TANPA_PEMBANDING = (
 )
 
 
+def _pesan_bb(teks, visit):
+    """Kata "jantung" pada pesan pembanding BB mengikuti poli kunjungan."""
+    from .services.poli_weight import _poli_visit
+
+    return teks.replace('jantung', _poli_visit(visit).noun)
+
+
 def _delta_bb(visit, workflow):
     """``(delta, teks)`` selisih BB; berat selalu dari draft Langkah 4.
 
@@ -632,8 +639,8 @@ def _delta_bb(visit, workflow):
     if delta:
         return delta, _delta_bb_text(delta)
     if has_earlier_cardiac_visit(visit):
-        return None, BB_TANPA_PEMBANDING
-    return None, BB_KUNJUNGAN_PERTAMA
+        return None, _pesan_bb(BB_TANPA_PEMBANDING, visit)
+    return None, _pesan_bb(BB_KUNJUNGAN_PERTAMA, visit)
 
 
 def _delta_bb_text(delta):

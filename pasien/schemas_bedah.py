@@ -163,8 +163,8 @@ _DAFTAR = {
         ('TIDAK_ADA', 'Tidak Ada Kebutuhan Khusus'), ('ADA', 'Ada Kebutuhan Khusus'),
     ],
     'keadaan_umum_bedah': [
-        ('CM_BAIK', 'Compos Mentis — Tampak Baik'),
-        ('CM_SAKIT_RINGAN', 'Compos Mentis — Tampak Sakit Ringan'),
+        ('CM_BAIK', 'Compos Mentis: Tampak Baik'),
+        ('CM_SAKIT_RINGAN', 'Compos Mentis: Tampak Sakit Ringan'),
         ('SAKIT_SEDANG', 'Tampak Sakit Sedang'), ('SAKIT_BERAT', 'Tampak Sakit Berat'),
     ],
     'generalis_bedah': [
@@ -188,7 +188,7 @@ _DAFTAR = {
         ('TIDAK_ADA', 'Tidak Ada Luka'), ('BERSIH', 'Luka Bersih (Clean)'),
         ('BERSIH_TERKONTAMINASI', 'Luka Bersih Terkontaminasi'),
         ('KOTOR_INFEKSI', 'Luka Terkontaminasi / Kotor (Infeksi)'),
-        ('LUKA_BAKAR', 'Luka Bakar (Derajat I / II / III — input % TBSA)'),
+        ('LUKA_BAKAR', 'Luka Bakar (Derajat I / II / III, input % TBSA)'),
     ],
     'pemeriksaan_khusus': [
         ('TIDAK_DILAKUKAN', 'Tidak Dilakukan'),

@@ -63,7 +63,6 @@ KIND_LABELS = {
     'IKTUS': 'Iktus kordis', 'MURMUR': 'Murmur', 'EDEMA': 'Edema',
     'PULSASI_LEMAH': 'Pulsasi lemah', 'ISKEMIA': 'Iskemia', 'LAINNYA': 'Lainnya',
     'LUKA': 'Luka', 'NYERI': 'Nyeri',
-    'LESI': 'Lesi', 'BENJOLAN': 'Benjolan', 'SITE_MARKING': 'Site marking',
 }
 SIDE_LABELS = {
     'JANTUNG': 'Jantung', 'EKSTREMITAS': 'Ekstremitas',

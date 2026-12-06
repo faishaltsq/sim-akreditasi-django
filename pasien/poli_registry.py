@@ -23,6 +23,8 @@ class PoliSpec:
     transfer_label: str = 'Poli Jantung'
     #: Alamat ``modul:fungsi`` aturan lintas-field per langkah (opsional).
     rules: str = ''
+    #: Kata benda dalam kalimat klinis ("kunjungan jantung pertama").
+    noun: str = 'jantung'
 
     @property
     def steps(self):
@@ -62,6 +64,7 @@ _REGISTRY = (
         poli_code='POLI_BEDAH', unit_code='POLI-BEDAH', service_line='RAJAL_BEDAH',
         schema_key='RAJAL_BEDAH_V1', flag_name='POLI_BEDAH_WORKFLOW_ENABLED',
         label='Poli Spesialis Bedah', red_flag_field='red_flag_bedah', transfer_label='Poli Bedah',
+        noun='bedah',
         rules='pasien.workflow_schemas:validate_bedah_rules'),
 )
 

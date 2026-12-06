@@ -259,3 +259,56 @@ class BedahTampilanTurunanTest(BedahFixture):
         for step in range(1, 7):
             with self.subTest(step):
                 self.assertEqual(self.buka(step).status_code, 200)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class BedahDeltaBeratBadanTest(BedahFixture):
+    """Pembanding berat badan adalah kunjungan poli yang sama, bukan poli lain."""
+
+    def buka(self, step=4):
+        self.client.force_login(self.nurse_b)
+        return self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': step})
+
+    def tandatangani(self, visit, user, berat, service_line, hari_lalu=14):
+        from django.utils import timezone
+
+        from pasien.models import IgdAssessmentRevision, KunjunganPasien
+        from pasien.services.igd_finalization import clinical_snapshot
+
+        KunjunganPasien.objects.filter(pk=visit.pk).update(
+            tanggal_masuk=timezone.now() - timezone.timedelta(days=hari_lalu))
+        visit.refresh_from_db()
+        save_step(visit.pk, user, 4, {'berat_badan': berat}, 0, service_line=service_line)
+        workflow = visit.igd_workflow
+        workflow.status = 'FINAL'
+        workflow.save(update_fields=['status'])
+        IgdAssessmentRevision.objects.create(
+            workflow=workflow, revision=1, snapshot=clinical_snapshot(visit, workflow),
+            signed_by=self.dpjp_b)
+
+    def test_kunjungan_bedah_pertama_menyebut_bedah_bukan_jantung(self):
+        save_step(self.visit_b.pk, self.nurse_b, 4, {'berat_badan': 70}, 0, service_line=BEDAH)
+        resp = self.buka()
+        self.assertContains(resp, 'Kunjungan bedah pertama, belum ada pembanding')
+        self.assertNotContains(resp, 'Kunjungan jantung pertama')
+
+    def test_selisih_dibandingkan_dengan_kunjungan_bedah_sebelumnya(self):
+        lama = self.visit_bedah('QA-BDH-LAMA')
+        self.tandatangani(lama, self.nurse_b, 58, BEDAH)
+        save_step(self.visit_b.pk, self.nurse_b, 4, {'berat_badan': 60.5}, 0, service_line=BEDAH)
+        resp = self.buka()
+        self.assertContains(resp, '+2,5 kg dibanding 58 kg')
+
+    def test_revisi_jantung_pasien_yang_sama_bukan_pembanding_bedah(self):
+        from pasien.models import KunjunganPasien
+
+        jantung = KunjunganPasien.objects.create(
+            pasien=self.patient_b, no_kunjungan='QA-JTG-LAMA', jenis_kunjungan='RAJAL',
+            tanggal_masuk=self.visit_b.tanggal_masuk, unit_kerja=self.unit,
+            poliklinik='POLI-JANTUNG')
+        self._assign_dpjp(jantung, self.dpjp_user)
+        self.tandatangani(jantung, self.nurse, 58, 'RAJAL_JANTUNG')
+        save_step(self.visit_b.pk, self.nurse_b, 4, {'berat_badan': 60.5}, 0, service_line=BEDAH)
+        resp = self.buka()
+        self.assertIsNone(resp.context['clinical']['delta_bb'])
+        self.assertContains(resp, 'Kunjungan bedah pertama')
