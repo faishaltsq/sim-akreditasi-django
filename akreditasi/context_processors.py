@@ -208,16 +208,7 @@ def sidebar_context(request):
         except Exception:
             sidebar_poli_active = ''
 
-    sidebar_audit_cp = False
-    if request.user.is_authenticated:
-        try:
-            from .cp_audit_services import boleh_baca_semua_audit_cp
-            sidebar_audit_cp = boleh_baca_semua_audit_cp(request.user)
-        except Exception:
-            sidebar_audit_cp = False
-
     return {
-        'sidebar_audit_cp': sidebar_audit_cp,
         'sidebar_poli_active': sidebar_poli_active,
         'sidebar_framework': framework,
         'sidebar_categories': categories,

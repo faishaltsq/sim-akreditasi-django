@@ -122,7 +122,6 @@ urlpatterns = [
     path('indikator-mutu/<int:indikator_id>/capaian/', indikator_views.indikator_input_capaian, name='indikator_input_capaian'),
     path('indikator-mutu/api/tren/<int:indikator_id>/', indikator_views.api_indikator_tren, name='api_indikator_tren'),
     path('indikator-mutu/api/komparasi-unit/', indikator_views.api_indikator_komparasi_unit, name='api_indikator_komparasi_unit'),
-    path('audit-cp/', include('akreditasi.cp_audit_urls')),
 
     # Modul Laporan Capaian Indikator Mutu (bulanan / semester / tahunan)
     path('laporan-mutu/', mutu_laporan.laporan_mutu_daftar, name='laporan_mutu_daftar'),
