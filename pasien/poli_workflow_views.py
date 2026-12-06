@@ -466,7 +466,7 @@ def _field_view(item, values):
             children.append(child_view)
         view['children'] = children
     elif item.kind == 'markers':
-        view.update(_markers_view(value))
+        view.update(_markers_view(value, item.anatomy_profile))
     elif item.kind == 'tindakan_plan':
         from .poli_tindakan_schema import ringkas_rencana, skema_ui
         rows = value if isinstance(value, list) else []
@@ -478,26 +478,33 @@ def _field_view(item, values):
     return view
 
 
-def _markers_view(value):
+def _markers_view(value, profil=''):
     """Penanda anatomi: JSON tersimpan apa adanya plus baris berlabel."""
-    from pasien.anatomy_markers import KARDIO_KINDS, KIND_LABELS, SIDE_LABELS
+    from pasien.anatomy_markers import (
+        BEDAH_KIND_LABELS, BEDAH_KINDS, BEDAH_SIDE_LABELS, KARDIO_KINDS, KIND_LABELS, SIDE_LABELS,
+    )
 
     markers = value if isinstance(value, list) else []
+    if profil == 'BEDAH':
+        kind_labels, side_labels, kinds = BEDAH_KIND_LABELS, BEDAH_SIDE_LABELS, BEDAH_KINDS
+    else:
+        kind_labels, side_labels, kinds = KIND_LABELS, SIDE_LABELS, KARDIO_KINDS
     return {
+        'profil': profil,
         'value': markers,
         'json': json.dumps(markers) if markers else '',
         'rows': [
             {
                 'number': number,
                 'label': marker.get('label', ''),
-                'kind_label': KIND_LABELS.get(marker.get('kind'), marker.get('kind')),
-                'side_label': SIDE_LABELS.get(marker.get('side'), marker.get('side')),
+                'kind_label': kind_labels.get(marker.get('kind'), marker.get('kind')),
+                'side_label': side_labels.get(marker.get('side'), marker.get('side')),
             }
             for number, marker in enumerate(markers, start=1)
         ],
-        'kind_options': [{'value': code, 'label': KIND_LABELS[code]} for code in KARDIO_KINDS],
-        'kind_labels': json.dumps(KIND_LABELS),
-        'side_labels': json.dumps(SIDE_LABELS),
+        'kind_options': [{'value': code, 'label': kind_labels[code]} for code in kinds],
+        'kind_labels': json.dumps(kind_labels),
+        'side_labels': json.dumps(side_labels),
     }
 
 
@@ -517,11 +524,17 @@ def _clinical_context(visit, workflow, values):
     from pasien.services.pregnancy_safety import PREGNANCY_CONTRA_CLASSES, pregnancy_status
     from pasien.workflow_schemas import STEP_LABELS
 
+    from .services import bedah_klinis
+
+    poli = poli_registry.by_unit_code(visit.unit_kerja.code if visit.unit_kerja_id else None)
+    poli = poli or poli_registry.by_poli('POLI_JANTUNG')
+    bedah = poli.service_line == 'RAJAL_BEDAH'
     sistole, diastole = values.get('ttv_sistole'), values.get('ttv_diastole')
     berat, tinggi = values.get('berat_badan'), values.get('tinggi_badan')
     imt = hitung_imt(berat, tinggi)
     morse = values.get('skrining_jatuh_skor')
     mst = values.get('skrining_gizi_mst')
+    step5 = ((workflow.draft_payload or {}).get('5') or {}) if workflow else {}
     # F3: nilai langkah 3 ditampilkan di panel untuk semua langkah, bukan hanya
     # saat langkah 3 dibuka — peringatan kehamilan harus terlihat saat menulis.
     step3 = ((workflow.draft_payload or {}).get('3') or {}) if workflow else {}
@@ -544,12 +557,14 @@ def _clinical_context(visit, workflow, values):
         ),
         'mst_score': mst,
         'mst_berisiko': None if mst is None else mst >= MST_BERISIKO_MIN,
-        'alerts': ttv_alerts(
+        'alerts': bedah_klinis.alert_ttv(values) if bedah else ttv_alerts(
             sistole=sistole, diastole=diastole, nadi=values.get('ttv_nadi'),
             spo2=values.get('ttv_spo2'), skala_nyeri=values.get('ttv_skala_nyeri'),
         ),
-        'red_flag_label': STEP_LABELS['red_flag_kardio'].get(visit.red_flag_kardio, ''),
-        'door_to_ecg': visit.door_to_ecg_indicator(),
+        'poli_label': poli.label,
+        'red_flag_label': poli.red_flag_labels().get(visit.red_flag_kardio, ''),
+        # Door-to-ECG adalah indikator kardio; Bedah tidak punya padanannya.
+        'door_to_ecg': None if bedah else visit.door_to_ecg_indicator(),
         # F3.2: indeks Brinkman sebagai angka mentah; klasifikasi masih
         # AMBIGU-03 sehingga tidak ada band yang ditampilkan.
         'brinkman': indeks_brinkman(
@@ -559,8 +574,11 @@ def _clinical_context(visit, workflow, values):
             step3.get('batang_per_hari'), step3.get('tahun_merokok'),
         ),
         # F3.3: peringatan kontraindikasi — kelompoknya disebut apa adanya.
-        'kehamilan_label': STEP_LABELS['status_kehamilan_menyusui'].get(kehamilan, ''),
-        'kehamilan_kontraindikasi': list(PREGNANCY_CONTRA_CLASSES) if kehamilan else [],
+        'kehamilan_label': STEP_LABELS[
+            'kehamilan_bedah' if bedah else 'status_kehamilan_menyusui'].get(kehamilan, ''),
+        'kehamilan_kontraindikasi': (
+            [] if bedah else list(PREGNANCY_CONTRA_CLASSES) if kehamilan else []),
+        'kehamilan_peringatan': bedah_klinis.peringatan_kehamilan(kehamilan) if bedah else '',
         'kehamilan_status': kehamilan,
         # F3.4: rekonsiliasi obat rutin tampil di panel kanan.
         'kepatuhan_obat_label': STEP_LABELS['kepatuhan_obat'].get(step3.get('kepatuhan_obat') or '', ''),
@@ -570,6 +588,22 @@ def _clinical_context(visit, workflow, values):
         ],
         'obat_rutin_terakhir': step3.get('obat_rutin_terakhir') or '',
     }
+    if bedah:
+        # Penanda keselamatan khas bedah: antikoagulan/antiplatelet dan risiko jatuh.
+        aktif = step3.get('antikoagulan_status') in ('ADA_PATUH', 'ADA_TIDAK_PATUH')
+        clinical.update({
+            'bedah': True,
+            'imt_labels': STEP_LABELS['kategori_imt'],
+            'antikoagulan_aktif': aktif,
+            'antikoagulan_status_label': STEP_LABELS['antikoagulan_status'].get(
+                step3.get('antikoagulan_status') or '', ''),
+            'antikoagulan_labels': [
+                STEP_LABELS['obat_pengencer'].get(code, code)
+                for code in (step3.get('obat_pengencer') or [])],
+            'obat_pengencer_terakhir': step3.get('obat_pengencer_terakhir') or '',
+            'jatuh_instruksi': bedah_klinis.instruksi_jatuh(step5.get('risiko_jatuh_bedah')),
+            'kategori_nyeri': bedah_klinis.kategori_nyeri(values.get('ttv_skala_nyeri')),
+        })
     clinical['derived'] = _derived_texts(clinical)
     return clinical
 
@@ -650,7 +684,8 @@ def _derived_texts(clinical):
         ),
         'imt': (
             'belum dihitung, isi berat dan tinggi badan' if imt is None
-            else f'{_angka(imt)} kg/m², {IMT_KATEGORI_LABELS[clinical["imt_kategori"]]}'
+            else f'{_angka(imt)} kg/m², '
+                 f'{clinical.get("imt_labels", IMT_KATEGORI_LABELS)[clinical["imt_kategori"]]}'
         ),
         'delta_bb': clinical['delta_bb_text'],
         'brinkman': (

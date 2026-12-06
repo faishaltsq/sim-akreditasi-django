@@ -15,8 +15,13 @@ tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
 <div class="pj-anatomy" data-poli-anatomy
      data-kind-labels="{{ item.kind_labels }}" data-side-labels="{{ item.side_labels }}">
   <div class="pj-anatomy__tabs" role="tablist" aria-label="Pilih diagram">
+    {% if item.profil == 'BEDAH' %}
+    <button type="button" role="tab" aria-selected="true" data-poli-anatomy-tab="FRONT">Tubuh depan</button>
+    <button type="button" role="tab" aria-selected="false" data-poli-anatomy-tab="BACK">Tubuh belakang</button>
+    {% else %}
     <button type="button" role="tab" aria-selected="true" data-poli-anatomy-tab="JANTUNG">Jantung</button>
     <button type="button" role="tab" aria-selected="false" data-poli-anatomy-tab="EKSTREMITAS">Ekstremitas kanan-kiri</button>
+    {% endif %}
   </div>
 
   <div class="pj-anatomy__tools" role="group" aria-label="Perbesaran diagram">
@@ -28,6 +33,16 @@ tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
 
   <div class="pj-anatomy__stage" data-poli-anatomy-stage>
     <div class="pj-anatomy__zoom" data-poli-anatomy-zoom>
+      {% if item.profil == 'BEDAH' %}
+      <img src="{% static 'img/poli/tubuh-depan.svg' %}" width="320" height="480"
+           alt="Diagram skematik tubuh tampak depan untuk menaruh penanda"
+           aria-describedby="pj-anatomy-help"
+           data-poli-anatomy-image="FRONT"{% if not readonly %} tabindex="0"{% endif %}>
+      <img src="{% static 'img/poli/tubuh-belakang.svg' %}" width="320" height="480"
+           alt="Diagram skematik tubuh tampak belakang untuk menaruh penanda"
+           aria-describedby="pj-anatomy-help"
+           data-poli-anatomy-image="BACK"{% if not readonly %} tabindex="0"{% endif %} hidden>
+      {% else %}
       <img src="{% static 'img/poli/jantung.svg' %}" width="320" height="320"
            alt="Diagram skematik jantung untuk menaruh penanda"
            aria-describedby="pj-anatomy-help"
@@ -36,6 +51,7 @@ tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
            alt="Diagram skematik ekstremitas kanan dan kiri untuk menaruh penanda"
            aria-describedby="pj-anatomy-help"
            data-poli-anatomy-image="EKSTREMITAS"{% if not readonly %} tabindex="0"{% endif %} hidden>
+      {% endif %}
       <span class="pj-anatomy__cursor" data-poli-cursor aria-hidden="true" hidden></span>
     </div>
   </div>
@@ -59,7 +75,7 @@ tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
       </select>
     </label>
     <label>Label
-      <input type="text" data-poli-marker-label maxlength="200" placeholder="mis. Murmur sistolik apeks">
+      <input type="text" data-poli-marker-label maxlength="200" placeholder="{% if item.profil == 'BEDAH' %}mis. Benjolan inguinal kanan, 3 × 2 cm{% else %}mis. Murmur sistolik apeks{% endif %}">
     </label>
     <button type="button" data-poli-marker-save>Tambahkan</button>
     <button type="button" data-poli-marker-cancel>Batal</button>
@@ -87,6 +103,6 @@ tampil di daftar: koordinatnya milik gambar tubuh, bukan diagram jantung.
   <details class="pj-anatomy__raw">
     <summary class="pj-field__hint">Sunting JSON penanda</summary>
     <textarea data-poli-marker-raw rows="3" aria-label="JSON penanda anatomi"{% if readonly %} disabled{% endif %}>{{ item.json }}</textarea>
-    <small class="pj-field__hint">Maksimal 100 penanda, koordinat x/y 0-1, side JANTUNG/EKSTREMITAS/FRONT/BACK.</small>
+    <small class="pj-field__hint">Maksimal 100 penanda, koordinat x/y 0-1, {% if item.profil == 'BEDAH' %}side FRONT/BACK{% else %}side JANTUNG/EKSTREMITAS/FRONT/BACK{% endif %}.</small>
   </details>
 </div>

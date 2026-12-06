@@ -47,11 +47,23 @@ KARDIO_KINDS = ('IKTUS', 'MURMUR', 'EDEMA', 'PULSASI_LEMAH', 'ISKEMIA', 'LAINNYA
 POLI_SIDES = KARDIO_SIDES + SIDES
 POLI_KINDS = KARDIO_KINDS + KINDS
 
+#: Diagram tubuh utuh Poli Bedah (dokumen v2.3, Langkah 6): sisi depan/belakang
+#: yang sama dengan jalur IGD, jenis penanda khas bedah. Sengaja TIDAK masuk
+#: ``POLI_KINDS``: Jantung tidak boleh menerima jenis bedah dan sebaliknya.
+BEDAH_SIDES = SIDES
+BEDAH_KINDS = ('LESI', 'BENJOLAN', 'LUKA', 'SITE_MARKING', 'LAINNYA')
+BEDAH_KIND_LABELS = {
+    'LESI': 'Lesi', 'BENJOLAN': 'Benjolan', 'LUKA': 'Luka',
+    'SITE_MARKING': 'Site marking', 'LAINNYA': 'Lainnya',
+}
+BEDAH_SIDE_LABELS = {'FRONT': 'Tubuh depan', 'BACK': 'Tubuh belakang'}
+
 #: Label tampilan setiap kode; kode mentah tidak pernah dibaca pengguna.
 KIND_LABELS = {
     'IKTUS': 'Iktus kordis', 'MURMUR': 'Murmur', 'EDEMA': 'Edema',
     'PULSASI_LEMAH': 'Pulsasi lemah', 'ISKEMIA': 'Iskemia', 'LAINNYA': 'Lainnya',
     'LUKA': 'Luka', 'NYERI': 'Nyeri',
+    'LESI': 'Lesi', 'BENJOLAN': 'Benjolan', 'SITE_MARKING': 'Site marking',
 }
 SIDE_LABELS = {
     'JANTUNG': 'Jantung', 'EKSTREMITAS': 'Ekstremitas',

@@ -736,6 +736,9 @@ class StepField:
     #: draf lama tidak rusak. Langkah yang seluruh field-nya tersembunyi
     #: dihitung terpenuhi (lihat ``StepSpec.hidden_only``).
     tersembunyi: bool = False
+    #: Hanya untuk ``kind='markers'``: ``'BEDAH'`` memakai diagram tubuh utuh;
+    #: kosong memakai diagram kardio (perilaku Jantung).
+    anatomy_profile: str = ''
     #: Peran yang boleh mengubah field ini. Kosong berarti mengikuti matriks
     #: langkah (``STEP_ACCESS``); diisi hanya bila isian pindah langkah tanpa
     #: memindahkan kewenangan menulisnya.
@@ -789,10 +792,15 @@ class StepField:
                 return None, _ringkas_galat_rencana(galat)
             return rows, None
         if self.kind == 'markers':
-            from .anatomy_markers import POLI_KINDS, POLI_SIDES, validate_markers
+            from .anatomy_markers import (
+                BEDAH_KINDS, BEDAH_SIDES, POLI_KINDS, POLI_SIDES, validate_markers,
+            )
             # Jalur rajal jantung: diagram kardio + penanda lama FRONT/BACK tetap
             # diterima. IGD tetap memakai default validate_markers (tidak berubah).
-            markers, error = validate_markers(value, sides=POLI_SIDES, kinds=POLI_KINDS)
+            if self.anatomy_profile == 'BEDAH':
+                markers, error = validate_markers(value, sides=BEDAH_SIDES, kinds=BEDAH_KINDS)
+            else:
+                markers, error = validate_markers(value, sides=POLI_SIDES, kinds=POLI_KINDS)
             return (None, error) if error else (markers, None)
         if self.kind == 'group':
             if not isinstance(value, dict):
@@ -1318,7 +1326,8 @@ RAJAL_BEDAH_STEPS = {
         _cm('lesi_kedalaman_cm', 'Kedalaman lesi (cm)'),
         StepField('lokalis_feel_move', 'select', label='Status lokalis: palpasi (Feel) & gerak (Move)',
                   choices=_sb.CHOICES['lokalis_feel_move']),
-        StepField('penanda_anatomi', 'markers', label='Diagram anatomi & site marking awal'),
+        StepField('penanda_anatomi', 'markers', label='Diagram anatomi & site marking awal',
+                  anatomy_profile='BEDAH'),
         StepField('klasifikasi_luka', 'select', label='Klasifikasi luka / penyembuhan pasca-operasi',
                   choices=_sb.CHOICES['klasifikasi_luka'], layer=2),
         StepField('luka_bakar_tbsa', 'number', label='Luka bakar: % TBSA', minimum=0, maximum=100,
