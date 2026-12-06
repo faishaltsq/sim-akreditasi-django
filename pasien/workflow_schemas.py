@@ -1215,6 +1215,19 @@ def validate_bedah_rules(step, values):
             errors['luka_bakar_tbsa'] = ['Persen TBSA hanya untuk luka bakar.']
         if values.get('pemeriksaan_khusus') == 'KGB_REGIONAL' and kosong('pemeriksaan_khusus_detail'):
             errors['pemeriksaan_khusus_detail'] = ['Detail KGB regional wajib diisi.']
+    if step == 7:
+        for status, interpretasi, label in (
+                ('status_radiologi_bedah', 'interpretasi_radiologi_bedah', 'radiologi'),
+                ('status_pa_bedah', 'interpretasi_pa_bedah', 'patologi anatomi')):
+            if not kosong(interpretasi) and values.get(status) != _sb.STATUS_HASIL_TERBACA:
+                errors[interpretasi] = [
+                    f'Interpretasi {label} hanya dapat diisi setelah status {label} Selesai Terbaca.']
+        pa_aktif = values.get('status_pa_bedah') not in (None, '', _sb.STATUS_BELUM_DIORDER)
+        if pa_aktif:
+            for nama, label in (('nomor_sediaan_pa', 'Nomor sediaan PA'),
+                                ('lokasi_pengambilan_pa', 'Lokasi pengambilan jaringan')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi bila pemeriksaan PA sudah diorder.']
     return errors
 
 
@@ -1341,6 +1354,17 @@ RAJAL_BEDAH_STEPS = {
         _catatan(),
     )),
     7: StepSpec(7, 'Pemeriksaan Penunjang', (
+        StepField('status_radiologi_bedah', 'select', label='Status pemeriksaan radiologi',
+                  choices=_sb.CHOICES['status_radiologi_bedah']),
+        StepField('interpretasi_radiologi_bedah', 'select', label='Interpretasi klinis radiologi',
+                  choices=_sb.CHOICES['interpretasi_radiologi_bedah']),
+        StepField('status_pa_bedah', 'select', label='Status pemeriksaan patologi anatomi',
+                  choices=_sb.CHOICES['status_pa_bedah']),
+        StepField('interpretasi_pa_bedah', 'select', label='Interpretasi klinis patologi anatomi',
+                  choices=_sb.CHOICES['interpretasi_pa_bedah']),
+        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60),
+        StepField('lokasi_pengambilan_pa', 'text', label='Lokasi pengambilan jaringan',
+                  max_length=200),
         StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
     )),
     8: StepSpec(8, 'Penetapan Diagnosis', (

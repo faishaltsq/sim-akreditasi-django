@@ -182,6 +182,27 @@ HARAPAN = {
         ('BAIK', 'Akral Hangat, CRT < 2 detik, Pulsasi Arteri Teraba Kuat'),
         ('BURUK', 'Akral Dingin / CRT ≥ 3 detik / Pulsasi Melemah'),
     ],
+    'status_radiologi_bedah': [
+        ('BELUM_DIORDER', 'Belum Diorder'), ('DIORDER_MENUNGGU', 'Diorder / Menunggu'),
+        ('SEDANG_DIPERIKSA', 'Sedang Diperiksa'), ('SELESAI_TERBACA', 'Selesai Terbaca'),
+        ('DIBATALKAN', 'Dibatalkan'),
+    ],
+    'interpretasi_radiologi_bedah': [
+        ('NORMAL', 'Normal / Tidak Ada Kelainan Bedah'),
+        ('MASSA', 'Massa / Tumor Padat atau Kistik'),
+        ('INFLAMASI_AKUT', 'Inflamasi Akut (Apendisitis / Kolesistitis / Abses)'),
+        ('ILEUS_PNEUMOPERITONEUM', 'Ileus Obstruktif / Pneumoperitoneum'),
+        ('FRAKTUR_MUSKULOSKELETAL', 'Fraktur / Kelainan Muskuloskeletal'),
+        ('LAINNYA', 'Kelainan Lainnya'),
+    ],
+    'status_pa_bedah': [
+        ('BELUM_DIORDER', 'Belum Diorder'), ('SAMPEL_DIKIRIM', 'Sampel Dikirim / Diproses'),
+        ('SELESAI_TERBACA', 'Selesai Terbaca'), ('SAMPEL_TIDAK_LAYAK', 'Sampel Tidak Layak / Ulang'),
+    ],
+    'interpretasi_pa_bedah': [
+        ('JINAK', 'Jinak (Benign)'), ('ATIPIK', 'Atipik / Mencurigakan (Suspicious)'),
+        ('GANAS', 'Ganas (Malignant)'), ('INFLAMASI', 'Inflamasi Spesifik / Non-Spesifik'),
+    ],
 }
 
 
