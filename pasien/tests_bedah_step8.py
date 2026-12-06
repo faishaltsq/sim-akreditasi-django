@@ -4,6 +4,7 @@ from io import StringIO
 
 from django.core.management import call_command
 from django.test import override_settings
+from django.urls import reverse
 
 from klinis.models import MasterIcd10
 from pasien.models import IgdAssessmentWorkflow
@@ -208,3 +209,32 @@ class DiagnosisEpisodeBedahTest(Langkah8Bedah):
                                      'text': 'Angina stabil', 'code': '', 'is_primary': True}]},
                        0, str(uuid.uuid4()), service_line='RAJAL_JANTUNG')
         self.assertEqual(self.visit.diagnoses.get(is_primary=True).nama, 'Angina stabil')
+
+
+@override_settings(POLI_BEDAH_WORKFLOW_ENABLED=True)
+class HalamanDiagnosisBedahTest(Langkah8Bedah):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        MasterIcd10.objects.create(kode='K40.9', nama='Hernia inguinalis uji')
+
+    def buka(self, user, kunjungan=None, step=8):
+        self.client.force_login(user)
+        pk = (kunjungan or self.visit_b).pk
+        res = self.client.get(reverse('pasien:poli_workflow', args=[pk]) + f'?step={step}')
+        self.assertEqual(res.status_code, 200)
+        return res.content.decode()
+
+    def test_halaman_menampilkan_pintasan_dari_master_dan_melaporkan_yang_hilang(self):
+        body = self.buka(self.dpjp_b)
+        self.assertIn('data-poli-dx-pintasan="K40.9"', body)
+        self.assertIn('data-poli-pintasan-hilang', body)
+        self.assertIn('KOLELITIASIS: K80, K81', body)
+
+    def test_pintasan_tidak_membuat_baris_master(self):
+        sebelum = MasterIcd10.objects.count()
+        self.buka(self.dpjp_b)
+        self.assertEqual(MasterIcd10.objects.count(), sebelum)
+
+    def test_halaman_jantung_tidak_memuat_pintasan_bedah(self):
+        self.assertNotIn('data-poli-pintasan', self.buka(self.dpjp_user, self.visit))

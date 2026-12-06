@@ -207,6 +207,7 @@
       </ul>
     </section>
     {% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
     <section aria-labelledby="poli-dx-heading" data-poli-diagnosis
              data-poli-icd10-url="{% url 'pasien:api_icd10_master' %}"
              data-poli-sdki-url="{% url 'pasien:api_sdki' %}">
@@ -227,6 +228,7 @@
         <li>Belum ada diagnosis tercatat.</li>
         {% endfor %}
       </ul>
+      {% if bedah %}{% include 'pasien/_poli_bedah_pintasan.html' %}{% endif %}
       {% if ranah_boleh %}
       <div class="poli-dx-form" data-poli-dx-form>
         <label for="poli-dx-ranah">Ranah diagnosis</label>
@@ -258,6 +260,7 @@
     {% endif %}
 
     {% if step9 %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
@@ -1002,4 +1005,5 @@
 <script src="{% static 'js/poli-edukasi-ttd.js' %}"></script>
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
+{% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
 {% endblock %}

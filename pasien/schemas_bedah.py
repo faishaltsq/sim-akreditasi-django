@@ -242,7 +242,85 @@ _DAFTAR = {
     'status_kepastian_diagnosis': [
         ('DIAGNOSIS_KERJA', 'Diagnosis Kerja'), ('DIAGNOSIS_BANDING', 'Diagnosis Banding'),
     ],
+    'klasifikasi_urgensi_bedah': [
+        ('KONSERVATIF', 'Konservatif / Non-Operatif'),
+        ('BEDAH_MINOR', 'Tindakan Bedah Minor di Poliklinik'),
+        ('OPERASI_ELEKTIF', 'Rencana Operasi Elektif (IBS)'),
+        ('OPERASI_CITO', 'Operasi Urgensi / Cito (Rawat Inap Segera)'),
+    ],
+    'rencana_tindak_lanjut_bedah': [
+        ('RAJAL_KONTROL_LUKA', 'Rawat Jalan / Kontrol Rawat Luka'),
+        ('ELEKTIF_BOOKING_IBS', 'Penjadwalan Operasi Elektif (Booking IBS)'),
+        ('OPERASI_CITO', 'Tindakan Operasi Cito / Segera (Transfer IGD / IBS)'),
+        ('RAWAT_INAP_PREOP', 'Rawat Inap / Persiapan Pre-Op di Ruangan '
+                             '(memicu otomatis Surat Perintah Rawat Inap / SPRI)'),
+        ('KONSUL_INTERNAL', 'Konsul / Rujuk Internal (Antar-Poli / Spesialis Lain)'),
+        ('RUJUK_EKSTERNAL', 'Rujuk Eksternal (RS Jejaring / Faskes Lebih Tinggi) '
+                            '(memicu form Resume Rujukan & integrasi Sisrute/BPJS)'),
+        ('SELESAI_SEMBUH', 'Selesai Perawatan / Sembuh (Tidak Perlu Kontrol)'),
+    ],
 }
+
+#: Klasifikasi yang wajib punya catatan indikasi (keputusan operasi harus beralasan).
+URGENSI_WAJIB_INDIKASI = ('OPERASI_ELEKTIF', 'OPERASI_CITO')
+
+#: Satu baris per klasifikasi Langkah 8 (dokumen: fokus asuhan dan "Trigger Alur Lanjutan").
+#: ``aktif`` menamai alur yang dibuka; Fase 4 dan 5 menyambungkan form IBS dan alur tindakan.
+URGENSI_ALUR = {
+    'KONSERVATIF': {
+        'fokus': 'Pemantauan nyeri, infeksi, dan kepatuhan terapi.',
+        'pemicu': ('Rencana terapi medikamentosa atau perawatan konservatif',
+                   'Intervensi keperawatan (SIKI)', 'Edukasi', 'Jadwal kontrol'),
+        'aktif': ('terapi_kontrol',),
+        'rencana_default': 'RAJAL_KONTROL_LUKA',
+    },
+    'BEDAH_MINOR': {
+        'fokus': 'Mini time-out, perawatan luka, dan edukasi rumah.',
+        'pemicu': ('Alur tindakan poli', 'Penandaan lokasi bila perlu',
+                   'Informed consent tindakan minor', 'Asuhan keperawatan peri-prosedural',
+                   'Pemakaian BMHP dan tarif poli'),
+        'aktif': ('alur_tindakan_poli',),
+        'rencana_default': 'RAJAL_KONTROL_LUKA',
+    },
+    'OPERASI_ELEKTIF': {
+        'fokus': 'Kesiapan puasa, edukasi pra-bedah, dan manajemen ansietas.',
+        'pemicu': ('Modul penjadwalan operasi elektif', 'Persiapan pra-bedah dan anestesi',
+                   'Rencana asuhan keperawatan pra-operasi',
+                   'Rencana rawat atau masuk sesuai jadwal'),
+        'aktif': ('form_ibs',),
+        'rencana_default': 'ELEKTIF_BOOKING_IBS',
+    },
+    'OPERASI_CITO': {
+        'fokus': 'Stabilisasi kondisi, serah terima cepat, dan persiapan darurat.',
+        'pemicu': ('Penanda Prioritas Tinggi / Cito', 'Alur transfer atau rawat inap segera',
+                   'Koordinasi IBS dan anestesi darurat',
+                   'Serah terima asuhan keperawatan darurat',
+                   'Pencatatan persetujuan tindakan sesuai kondisi urgensi'),
+        'aktif': ('prioritas_cito', 'form_ibs'),
+        'rencana_default': 'OPERASI_CITO',
+    },
+}
+
+#: Rencana tindak lanjut yang membutuhkan klasifikasi operatif (Elektif atau Cito).
+RENCANA_OPERATIF = ('ELEKTIF_BOOKING_IBS', 'OPERASI_CITO', 'RAWAT_INAP_PREOP')
+
+_RENCANA_NON_OPERATIF = frozenset({'RAJAL_KONTROL_LUKA', 'KONSUL_INTERNAL', 'RUJUK_EKSTERNAL',
+                                   'SELESAI_SEMBUH'})
+#: Rencana yang boleh dipilih per klasifikasi ("dropdown tersinkronisasi dengan klasifikasi").
+#: Tanpa klasifikasi hanya rencana non-operatif yang sah.
+RENCANA_DIIZINKAN = {
+    None: _RENCANA_NON_OPERATIF,
+    'KONSERVATIF': _RENCANA_NON_OPERATIF,
+    'BEDAH_MINOR': _RENCANA_NON_OPERATIF,
+    'OPERASI_ELEKTIF': frozenset({'ELEKTIF_BOOKING_IBS', 'RAWAT_INAP_PREOP', 'RAJAL_KONTROL_LUKA',
+                                  'KONSUL_INTERNAL', 'RUJUK_EKSTERNAL'}),
+    'OPERASI_CITO': frozenset({'OPERASI_CITO', 'RAWAT_INAP_PREOP', 'RUJUK_EKSTERNAL'}),
+}
+
+
+def rencana_diizinkan(klasifikasi):
+    """Himpunan kode rencana tindak lanjut yang sah untuk satu klasifikasi (``None`` = belum ada)."""
+    return RENCANA_DIIZINKAN.get(klasifikasi or None, _RENCANA_NON_OPERATIF)
 
 #: Pintasan diagnosis kerja Langkah 8: kunci pilihan -> awalan kode ICD-10 yang dicari di
 #: master ICD-10 sistem. Kode tidak ditanam; awalan yang tidak ada di master dilewati dan

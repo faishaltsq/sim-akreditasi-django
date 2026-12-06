@@ -129,6 +129,7 @@ def poli_workflow(request, pk):
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
         'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
         **_step8_context(request, visit, workflow, step, values),
+        **_bedah_context(poli, workflow, step),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step),
         'registrasi': (
@@ -295,6 +296,22 @@ def _missing_step_numbers(visit, workflow, steps_schema):
         seen.add(number)
         out.append({'number': number, 'title': steps_schema[number].title})
     return out
+
+
+def _bedah_context(poli, workflow, step):
+    """Alur lanjutan dan pintasan diagnosis Poli Bedah untuk Langkah 8 dan 9."""
+    if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
+        return {'bedah': None}
+    from pasien.schemas_bedah import LABELS
+    from .services.poli_bedah_alur import pemicu_alur
+    from .services.poli_bedah_diagnosis import pintasan_diagnosis
+
+    alur = pemicu_alur(workflow)
+    return {'bedah': {
+        'alur': alur,
+        'rencana_default_label': LABELS['rencana_tindak_lanjut_bedah'].get(alur['rencana_default'], ''),
+        'pintasan': pintasan_diagnosis() if step == 8 else None,
+    }}
 
 
 def _step8_context(request, visit, workflow, step, values):

@@ -1,0 +1,25 @@
+{% comment %}
+Pintasan diagnosis kerja Poli Bedah dari master ICD-10 sistem. Param: ``bedah.pintasan``.
+Hanya baris master yang tampil; awalan tanpa baris master dilaporkan, tidak dibuatkan.
+{% endcomment %}
+{% if bedah.pintasan.pintasan %}
+<details class="poli-pintasan" data-poli-pintasan>
+  <summary>Pintasan diagnosis dari master ICD-10</summary>
+  {% for grup in bedah.pintasan.pintasan %}
+  <fieldset class="poli-pintasan__grup">
+    <legend>{{ grup.label }}</legend>
+    {% for item in grup.kode %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-dx-pintasan="{{ item.kode }}"
+            title="{{ item.nama }}">{{ item.kode }}</button>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+</details>
+{% endif %}
+{% if bedah.pintasan.tidak_cocok %}
+<p class="poli-hint" data-poli-pintasan-hilang>
+  Awalan kode tanpa baris di master ICD-10 (dilewati):
+  {% for item in bedah.pintasan.tidak_cocok %}{{ item.kunci }}: {{ item.prefiks|join:", " }}{% if not forloop.last %}; {% endif %}{% endfor %}.
+  Gunakan pencarian kode di bawah.
+</p>
+{% endif %}

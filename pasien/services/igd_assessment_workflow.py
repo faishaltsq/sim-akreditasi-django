@@ -341,7 +341,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     new_step = spec.merge(previous_step, payload, cleaned)
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
-    rule_errors = poli.validate_step(step, new_step)
+    rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))
     if rule_errors:
         raise WorkflowValidation(rule_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.

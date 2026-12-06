@@ -45,13 +45,16 @@ class PoliSpec:
         from .workflow_schemas import RED_FLAG_DOOR_TO_ECG
         return RED_FLAG_DOOR_TO_ECG
 
-    def validate_step(self, step, values):
-        """Aturan lintas-field langkah ini: ``{field: [pesan]}``, kosong bila sah."""
+    def validate_step(self, step, values, draft=None):
+        """Aturan lintas-field langkah ini: ``{field: [pesan]}``, kosong bila sah.
+
+        ``draft`` (draf seluruh langkah yang tersimpan) hanya dipakai aturan yang melintasi langkah.
+        """
         if not self.rules:
             return {}
         from importlib import import_module
         modul, fungsi = self.rules.split(':')
-        return getattr(import_module(modul), fungsi)(step, values)
+        return getattr(import_module(modul), fungsi)(step, values, draft=draft)
 
     def enabled(self) -> bool:
         return bool(getattr(settings, self.flag_name, False))

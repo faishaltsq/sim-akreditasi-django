@@ -974,7 +974,7 @@ def validate_alergi_rajal(values):
     return errors
 
 
-def validate_jantung_rules(step, values):
+def validate_jantung_rules(step, values, draft=None):
     """Aturan lintas-field Poli Jantung (alergi Langkah 3, disposisi Langkah 10)."""
     if step == 3:
         return validate_alergi_rajal(values)
@@ -1182,8 +1182,12 @@ def _catatan(name='catatan_tambahan', label='Catatan tambahan (bebas)'):
     return StepField(name, 'text', label=label, max_length=2000, layer=2)
 
 
-def validate_bedah_rules(step, values):
-    """Aturan lintas-field Poli Bedah; fungsi murni, ``{field: [pesan]}``."""
+def validate_bedah_rules(step, values, draft=None):
+    """Aturan lintas-field Poli Bedah; fungsi murni, ``{field: [pesan]}``.
+
+    ``draft`` adalah draf seluruh langkah yang tersimpan (kunci ``'8'``, ``'9'``), untuk aturan
+    yang melintasi langkah seperti sinkron klasifikasi dengan rencana tindak lanjut.
+    """
     errors = {}
 
     def kosong(nama):
@@ -1237,6 +1241,25 @@ def validate_bedah_rules(step, values):
                     errors[nama] = [f'{label} wajib diisi untuk diagnosis kerja.']
         if values.get('diagnosis_utama_bedah') == _sb.DIAGNOSIS_LAINNYA and kosong('diagnosa_utama'):
             errors['diagnosa_utama'] = ['Tulis diagnosis atau kode ICD-10 bila memilih Diagnosis Lainnya.']
+        klasifikasi = values.get('klasifikasi_urgensi_bedah') or None
+        if klasifikasi in _sb.URGENSI_WAJIB_INDIKASI and kosong('indikasi_klasifikasi'):
+            errors['indikasi_klasifikasi'] = ['Catatan indikasi wajib untuk rencana operasi elektif atau cito.']
+        rencana = ((draft or {}).get('9') or {}).get('rencana_tindak_lanjut_bedah')
+        if rencana and rencana not in _sb.rencana_diizinkan(klasifikasi):
+            errors['klasifikasi_urgensi_bedah'] = [
+                'Rencana tindak lanjut di Langkah 9 tidak sesuai dengan klasifikasi ini; '
+                'ubah rencana di Langkah 9 terlebih dahulu.']
+    if step == 9:
+        rencana = values.get('rencana_tindak_lanjut_bedah')
+        klasifikasi = (((draft or {}).get('8') or {}).get('klasifikasi_urgensi_bedah')) or None
+        if rencana and rencana not in _sb.rencana_diizinkan(klasifikasi):
+            if klasifikasi is None:
+                errors['rencana_tindak_lanjut_bedah'] = [
+                    'Tetapkan klasifikasi kasus dan urgensi di Langkah 8 sebelum memilih rencana operasi.']
+            else:
+                label = _sb.LABELS['klasifikasi_urgensi_bedah'][klasifikasi]
+                errors['rencana_tindak_lanjut_bedah'] = [
+                    f'Rencana ini tidak sesuai dengan klasifikasi {label}.']
     return errors
 
 
@@ -1385,10 +1408,16 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['lateralitas_diagnosis']),
         StepField('status_kepastian_diagnosis', 'select', label='Status kepastian',
                   choices=_sb.CHOICES['status_kepastian_diagnosis']),
+        StepField('klasifikasi_urgensi_bedah', 'select', label='Klasifikasi kasus dan urgensi bedah',
+                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=2),
+        StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
+                  max_length=2000, layer=2),
     )),
     9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
+        StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',
+                  choices=_sb.CHOICES['rencana_tindak_lanjut_bedah'], roles=frozenset({'DPJP'})),
         StepField('rencana_terapi', 'text', label='Rencana terapi', roles=frozenset({'DPJP'})),
     )),
     10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
