@@ -260,7 +260,7 @@
     {% endif %}
 
     {% if step9 %}
-    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
@@ -345,6 +345,7 @@
       </div>
       {% endif %}
 
+      {% if not bedah %}
       <div class="poli-gdmt">
         <h4>Pintasan GDMT (matriks S9-L1-19)</h4>
         <p class="poli-hint">
@@ -387,6 +388,7 @@
         <p class="poli-hint">Kelompok tanpa produk formularium: {{ gdmt_empty_groups|join:", " }}.</p>
         {% endif %}
       </div>
+      {% endif %}
 
       {% if can_prescribe %}
       <div class="poli-actions">

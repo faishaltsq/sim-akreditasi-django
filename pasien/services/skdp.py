@@ -14,6 +14,7 @@ nomor SKDP tetap terbit, tanggal kontrol tetap kosong sampai diisi manusia.
 """
 from django.utils import timezone
 
+from pasien import schemas_bedah as _sb
 from pasien.models import DischargeRecord
 from pasien.workflow_schemas import JADWAL_KONTROL_CHOICES, JADWAL_KONTROL_HARI
 
@@ -27,16 +28,20 @@ def skdp_nomor(visit, tanggal=None):
 
 
 def jadwal_kontrol_tanggal(kode, hari_ini=None):
-    """Tanggal kontrol dari satu kode matriks, atau ``None`` bila tak berjarak."""
-    if kode not in JADWAL_KONTROL_CHOICES:
+    """Tanggal kontrol dari satu kode matriks, atau ``None`` bila tak berjarak.
+
+    Kode Poli Jantung dan Poli Bedah dikenali; ``TANGGAL_MANUAL`` Bedah tidak berjarak,
+    tanggalnya diisi dokter dan diberikan ke ``apply_jadwal_kontrol``.
+    """
+    if kode not in JADWAL_KONTROL_CHOICES and kode not in _sb.CHOICES['jadwal_kontrol_bedah']:
         raise ValueError('Jadwal kontrol tidak dikenal.')
-    jarak = JADWAL_KONTROL_HARI.get(kode)
+    jarak = JADWAL_KONTROL_HARI.get(kode) or _sb.JADWAL_KONTROL_HARI.get(kode)
     if jarak is None:
         return None
     return (hari_ini or timezone.localdate()) + timezone.timedelta(days=jarak)
 
 
-def apply_jadwal_kontrol(visit, kode, *, diagnosa='', terapi='', tanggal=None):
+def apply_jadwal_kontrol(visit, kode, *, diagnosa='', terapi='', tanggal=None, tanggal_manual=None):
     """Terbitkan/mutakhirkan SKDP untuk satu jadwal kontrol Langkah 8.
 
     ``DischargeRecord`` adalah satu-satunya pemilik kolom ``skdp_*`` (tidak ada
@@ -47,7 +52,8 @@ def apply_jadwal_kontrol(visit, kode, *, diagnosa='', terapi='', tanggal=None):
     Kembalian: ``(record, tanggal_kontrol)``; ``tanggal_kontrol`` adalah
     ``None`` untuk opsi tanpa jarak hari.
     """
-    tanggal_kontrol = jadwal_kontrol_tanggal(kode, tanggal)
+    tanggal_kontrol = (tanggal_manual if kode == _sb.KONTROL_TANGGAL_MANUAL
+                       else jadwal_kontrol_tanggal(kode, tanggal))
     record, _created = DischargeRecord.objects.get_or_create(
         kunjungan=visit,
         defaults={

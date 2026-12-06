@@ -392,10 +392,35 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             ),
             terapi=cleaned.get('rencana_terapi') or '',
         )
+    if step == 9 and poli.service_line == 'RAJAL_BEDAH' and (
+            'jadwal_kontrol_bedah' in cleaned or 'tanggal_kontrol_manual' in cleaned):
+        _terbitkan_skdp_bedah(visit, draft)
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',
                             object_repr=f'Workflow #{workflow.pk}',
                             detail=f'Draft rajal langkah {step}; versi {workflow.version}; field: {", ".join(sorted(cleaned))}')
     return workflow
+
+
+def _terbitkan_skdp_bedah(visit, draft):
+    """Terbitkan e-SKDP dari jadwal kontrol Langkah 9 Poli Bedah (pola sama dengan Jantung)."""
+    from datetime import date
+
+    from .skdp import apply_jadwal_kontrol
+    from pasien.schemas_bedah import KONTROL_TANGGAL_MANUAL
+
+    langkah9 = draft.get('9') or {}
+    kode = langkah9.get('jadwal_kontrol_bedah')
+    if not kode:
+        return
+    manual = None
+    if kode == KONTROL_TANGGAL_MANUAL:
+        manual = date.fromisoformat(langkah9['tanggal_kontrol_manual'])
+    apply_jadwal_kontrol(
+        visit, kode,
+        diagnosa=(draft.get('8') or {}).get('diagnosa_utama') or visit.diagnosa_masuk,
+        terapi=langkah9.get('rencana_terapi') or '',
+        tanggal_manual=manual,
+    )
 
 def _sync_red_flag(visit, code, poli=None):
     """Turunkan kolom ``red_flag_*`` dari langkah 2.

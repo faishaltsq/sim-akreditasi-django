@@ -259,7 +259,50 @@ _DAFTAR = {
                             '(memicu form Resume Rujukan & integrasi Sisrute/BPJS)'),
         ('SELESAI_SEMBUH', 'Selesai Perawatan / Sembuh (Tidak Perlu Kontrol)'),
     ],
+    'terapi_status_bedah': [
+        ('RESEP_RAJAL', 'Diberikan Resep Rawat Jalan'),
+        ('TINDAKAN_POLI', 'Tindakan / Injeksi / Obat Habis Pakai di Poli'),
+        ('PENGHENTIAN_OBAT_PRAOP', 'Instruksi Penghentian / Penyesuaian Obat Pra-Operasi '
+                                   '(Misal: Stop Antikoagulan/Antiplatelet, Tunda OAD)'),
+        ('TIDAK_ADA_TERAPI', 'Tidak Diberikan Terapi Farmakologis'),
+    ],
+    'edukasi_topik_bedah': [
+        ('PERAWATAN_LUKA', 'Perawatan Luka di Rumah & Pencegahan Infeksi'),
+        ('INFO_PROSEDUR', 'Informasi Prosedur Operasi, Risiko, Komplikasi & Alternatif Tindakan (PAB)'),
+        ('PERSIAPAN_PRAOP', 'Persiapan Pra-Operasi (Puasa, Mandi Antiseptik / Chlorhexidine, '
+                            'Penghentian Obat)'),
+        ('OBAT_AMAN', 'Penggunaan Obat yang Aman & Efek Samping (PKPO)'),
+        ('DIET_PEMULIHAN', 'Diet / Nutrisi Pemulihan Pasca-Tindakan'),
+        ('TANDA_BAHAYA', 'Tanda Bahaya (Red Flags) Kapan Harus Segera ke IGD'),
+    ],
+    'edukasi_metode_bedah': [
+        ('LISAN', 'Penjelasan Lisan'), ('DEMONSTRASI', 'Demonstrasi / Simulasi'),
+        ('LEAFLET', 'Leaflet / Brosur'), ('VIDEO', 'Video Edukasi'),
+    ],
+    'edukasi_teachback_bedah': [
+        ('MENJELASKAN_ULANG', 'Pasien/Keluarga Mampu Menjelaskan Ulang'),
+        ('MENDEMONSTRASIKAN', 'Mampu Mendemonstrasikan'),
+        ('PERLU_RE_EDUKASI', 'Perlu Re-Edukasi'),
+    ],
+    'jadwal_kontrol_bedah': [
+        ('H3', '3 Hari (Evaluasi Luka / Kondisi Klinis)'),
+        ('H7', '7 Hari (Angkat Jahitan / Evaluasi Terapi / Baca Hasil PA)'),
+        ('H14', '14 Hari'),
+        ('H30', '30 Hari (Kontrol Rutin / Penyakit Kronis)'),
+        ('SESUAI_JADWAL_OPERASI', 'Sesuai Jadwal Operasi'),
+        ('TANGGAL_MANUAL', 'Pilih Tanggal Manual (Calendar Picker)'),
+    ],
 }
+
+#: Status terapi yang menuntut instruksi tertulis (mis. stop antikoagulan sebelum operasi).
+PENGHENTIAN_OBAT = 'PENGHENTIAN_OBAT_PRAOP'
+#: Obat pengencer darah yang perlu instruksi pra-operasi (kortikosteroid bukan antikoagulan).
+ANTIKOAGULAN_ANTIPLATELET = ('ASPIRIN', 'CLOPIDOGREL', 'WARFARIN', 'RIVAROXABAN')
+#: Jarak hari per kode kontrol; opsi lain tidak memberi jarak (tanggal manual diisi dokter).
+JADWAL_KONTROL_HARI = {'H3': 3, 'H7': 7, 'H14': 14, 'H30': 30}
+KONTROL_TANGGAL_MANUAL = 'TANGGAL_MANUAL'
+RENCANA_RAWAT_INAP = 'RAWAT_INAP_PREOP'
+RENCANA_RUJUK_EKSTERNAL = 'RUJUK_EKSTERNAL'
 
 #: Klasifikasi yang wajib punya catatan indikasi (keputusan operasi harus beralasan).
 URGENSI_WAJIB_INDIKASI = ('OPERASI_ELEKTIF', 'OPERASI_CITO')

@@ -925,6 +925,23 @@ def _tanggal_elektif(nilai):
     return tanggal, None
 
 
+def _tanggal_kontrol(nilai):
+    """``(date, None)`` bila sah, selain itu ``(None, pesan)``; tidak boleh lampau."""
+    from datetime import date
+
+    from django.utils import timezone
+
+    if not isinstance(nilai, str) or not nilai.strip():
+        return None, 'Tanggal kontrol wajib diisi.'
+    try:
+        tanggal = date.fromisoformat(nilai.strip())
+    except ValueError:
+        return None, 'Tanggal kontrol harus berformat tahun-bulan-tanggal.'
+    if tanggal < timezone.localdate():
+        return None, 'Tanggal kontrol tidak boleh sebelum hari ini.'
+    return tanggal, None
+
+
 def validate_disposisi_rajal(values):
     """Aturan percabangan S10-L1-05; fungsi murni tanpa akses basis data.
 
@@ -1260,6 +1277,27 @@ def validate_bedah_rules(step, values, draft=None):
                 label = _sb.LABELS['klasifikasi_urgensi_bedah'][klasifikasi]
                 errors['rencana_tindak_lanjut_bedah'] = [
                     f'Rencana ini tidak sesuai dengan klasifikasi {label}.']
+        terapi = values.get('terapi_status_bedah')
+        if terapi == _sb.PENGHENTIAN_OBAT and kosong('instruksi_penghentian_obat'):
+            errors['instruksi_penghentian_obat'] = [
+                'Tulis obat yang dihentikan atau disesuaikan beserta waktunya.']
+        if terapi != _sb.PENGHENTIAN_OBAT and not kosong('instruksi_penghentian_obat'):
+            errors['instruksi_penghentian_obat'] = [
+                'Instruksi hanya untuk status terapi penghentian/penyesuaian obat pra-operasi.']
+        if any(not kosong(n) for n in ('edukasi_topik_bedah', 'edukasi_metode_bedah',
+                                       'edukasi_teachback_bedah')):
+            for nama, label in (('edukasi_topik_bedah', 'Topik edukasi'),
+                                ('edukasi_metode_bedah', 'Metode edukasi'),
+                                ('edukasi_teachback_bedah', 'Evaluasi teach-back')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi bila edukasi diberikan.']
+        kontrol, manual = values.get('jadwal_kontrol_bedah'), values.get('tanggal_kontrol_manual')
+        if kontrol == _sb.KONTROL_TANGGAL_MANUAL:
+            _, galat = _tanggal_kontrol(manual)
+            if galat:
+                errors['tanggal_kontrol_manual'] = [galat]
+        elif not kosong('tanggal_kontrol_manual'):
+            errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
     return errors
 
 
@@ -1419,6 +1457,25 @@ RAJAL_BEDAH_STEPS = {
         StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',
                   choices=_sb.CHOICES['rencana_tindak_lanjut_bedah'], roles=frozenset({'DPJP'})),
         StepField('rencana_terapi', 'text', label='Rencana terapi', roles=frozenset({'DPJP'})),
+        StepField('terapi_status_bedah', 'select', label='Status terapi farmakologis / e-resep',
+                  choices=_sb.CHOICES['terapi_status_bedah'], roles=frozenset({'DPJP'})),
+        StepField('instruksi_penghentian_obat', 'text',
+                  label='Instruksi penghentian / penyesuaian obat pra-operasi',
+                  max_length=1000, roles=frozenset({'DPJP'})),
+        StepField('edukasi_topik_bedah', 'multiselect', label='Topik edukasi pasien & keluarga',
+                  choices=_sb.CHOICES['edukasi_topik_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_metode_bedah', 'multiselect', label='Metode & media edukasi',
+                  choices=_sb.CHOICES['edukasi_metode_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_teachback_bedah', 'select', label='Evaluasi pemahaman (teach-back)',
+                  choices=_sb.CHOICES['edukasi_teachback_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_penerima', 'text', label='Nama pasien/keluarga penerima edukasi',
+                  max_length=150, roles=frozenset({'DPJP'})),
+        StepField('edukasi_hubungan', 'text', label='Hubungan dengan pasien',
+                  max_length=100, roles=frozenset({'DPJP'})),
+        StepField('jadwal_kontrol_bedah', 'select', label='Jadwal kontrol berikutnya',
+                  choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
+        StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
+                  roles=frozenset({'DPJP'})),
     )),
     10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
         StepField('kondisi_akhir_rajal', 'select', label='Kondisi akhir',

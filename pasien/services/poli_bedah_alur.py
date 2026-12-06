@@ -36,3 +36,58 @@ def pemicu_alur(workflow):
         'bisa_transfer_igd': cito,
         'rencana_default': alur['rencana_default'],
     }
+
+
+def _langkah(workflow, nomor):
+    return ((getattr(workflow, 'draft_payload', None) or {}).get(str(nomor))) or {}
+
+
+def _bedah(workflow):
+    return getattr(workflow, 'service_line', None) == _sb.RAJAL_BEDAH_SERVICE_LINE
+
+
+def instruksi_pra_operasi(workflow):
+    """Instruksi penghentian/penyesuaian obat pra-operasi untuk dicetak, atau ``''``."""
+    if not _bedah(workflow):
+        return ''
+    data = _langkah(workflow, 9)
+    if data.get('terapi_status_bedah') != _sb.PENGHENTIAN_OBAT:
+        return ''
+    return (data.get('instruksi_penghentian_obat') or '').strip()
+
+
+def peringatan_antikoagulan(workflow):
+    """Peringatan bila pasien memakai antikoagulan/antiplatelet, operasinya terencana, dan
+    instruksi penghentian belum dicatat. Hanya peringatan; tidak menahan penyimpanan."""
+    tidak = {'perlu': False, 'obat': []}
+    if not _bedah(workflow):
+        return tidak
+    riwayat = _langkah(workflow, 3)
+    if riwayat.get('antikoagulan_status') not in ('ADA_PATUH', 'ADA_TIDAK_PATUH'):
+        return tidak
+    obat = [_sb.LABELS['obat_pengencer'][kode] for kode in (riwayat.get('obat_pengencer') or [])
+            if kode in _sb.ANTIKOAGULAN_ANTIPLATELET]
+    if not obat or klasifikasi_urgensi(workflow) not in _sb.URGENSI_WAJIB_INDIKASI:
+        return tidak
+    if instruksi_pra_operasi(workflow):
+        return tidak
+    return {'perlu': True, 'obat': obat}
+
+
+def dokumen_pemicu(visit, workflow):
+    """Dokumen yang dipicu rencana tindak lanjut Langkah 9; semua memakai route cetak yang ada.
+
+    Rawat Inap memakai SPRI dan persetujuan rawat inap yang sudah ada; Rujuk Eksternal memakai
+    resume rawat jalan bila resume sudah ada.
+    """
+    if not _bedah(workflow):
+        return []
+    rencana = _langkah(workflow, 9).get('rencana_tindak_lanjut_bedah')
+    if rencana == _sb.RENCANA_RAWAT_INAP:
+        return [{'label': 'Surat Perintah Rawat Inap (SPRI)', 'route': 'pasien:cetak_spri'},
+                {'label': 'Persetujuan Rawat Inap', 'route': 'pasien:cetak_general_consent'}]
+    if rencana == _sb.RENCANA_RUJUK_EKSTERNAL:
+        from pasien.models import DischargeRecord
+        if DischargeRecord.objects.filter(kunjungan=visit).exists():
+            return [{'label': 'Resume Rawat Jalan', 'route': 'pasien:resume_pdf'}]
+    return []

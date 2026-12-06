@@ -2084,7 +2084,11 @@ def cetak_spri(request, pk):
     k = get_object_or_404(KunjunganPasien.objects.select_related('pasien', 'bed__ruangan'), pk=pk)
     today_str = timezone.localdate().strftime('%Y%m%d')
     no_spri = f"SPRI-{today_str}-{k.pk:04d}"
-    return render(request, 'pasien/cetak_spri.html', {'k': k, 'p': k.pasien, 'no_spri': no_spri})
+    from .services.poli_bedah_alur import instruksi_pra_operasi
+    workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k, service_line='RAJAL_BEDAH').first()
+    return render(request, 'pasien/cetak_spri.html', {
+        'k': k, 'p': k.pasien, 'no_spri': no_spri,
+        'instruksi_pra_operasi': instruksi_pra_operasi(workflow)})
 
 
 @login_required

@@ -15,6 +15,7 @@ dinyatakan belum lengkap — bukan dokumen kosong yang tampak sah.
 """
 from django.utils import timezone
 
+from pasien import schemas_bedah as _sb
 from pasien.workflow_schemas import EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS
 
 
@@ -23,21 +24,35 @@ def edukasi_proof(visit, workflow, *, timestamp=None, edukator=None):
     from .poli_rencana import nilai_rencana
 
     draft = nilai_rencana(workflow.draft_payload) if workflow is not None else {}
-    selected = [code for code in (draft.get('edukasi') or []) if code in EDUKASI_KARDIO_CHOICES]
+    bedah = getattr(workflow, 'service_line', None) == _sb.RAJAL_BEDAH_SERVICE_LINE
+    if bedah:
+        pilihan, label = _sb.CHOICES['edukasi_topik_bedah'], _sb.LABELS['edukasi_topik_bedah']
+        kunci_topik = 'edukasi_topik_bedah'
+    else:
+        pilihan, label, kunci_topik = EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS, 'edukasi'
+    selected = [code for code in (draft.get(kunci_topik) or []) if code in pilihan]
     # Ekspor bertanda tangan menamai akun yang menandatangani sebagai edukator.
     edukator = edukator or getattr(workflow, 'updated_by', None)
     dpjp_text = visit.dpjp or ''
     return {
         'pasien': visit.pasien,
         'kunjungan': visit,
-        'edukasi': [{'code': code, 'label': EDUKASI_KARDIO_LABELS[code]} for code in selected],
+        'edukasi': [{'code': code, 'label': label[code]} for code in selected],
         # Seluruh materi matriks dengan penanda diberikan/belum, supaya dokumen
         # bukti dapat dinilai kelengkapannya tanpa membaca kode program.
         'materi': [
-            {'code': code, 'label': EDUKASI_KARDIO_LABELS[code], 'given': code in selected}
-            for code in EDUKASI_KARDIO_CHOICES
+            {'code': code, 'label': label[code], 'given': code in selected}
+            for code in pilihan
         ],
-        'edukasi_lengkap': len(selected) == len(EDUKASI_KARDIO_CHOICES),
+        'edukasi_lengkap': len(selected) == len(pilihan),
+        'poli_label': 'Poli Bedah' if bedah else 'Poli Jantung',
+        # Metode, teach-back (KE 5), dan hubungan penerima hanya dicatat pada Poli Bedah.
+        'metode': [_sb.LABELS['edukasi_metode_bedah'][c]
+                   for c in (draft.get('edukasi_metode_bedah') or [])
+                   if c in _sb.LABELS['edukasi_metode_bedah']] if bedah else [],
+        'teach_back': _sb.LABELS['edukasi_teachback_bedah'].get(
+            draft.get('edukasi_teachback_bedah'), '') if bedah else '',
+        'hubungan': (draft.get('edukasi_hubungan') or '') if bedah else '',
         'penerima': draft.get('edukasi_penerima') or visit.pasien.nama_lengkap,
         'edukator_nama': (
             (edukator.get_full_name() or edukator.username) if edukator else (dpjp_text or '-')

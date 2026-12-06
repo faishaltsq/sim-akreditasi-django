@@ -66,6 +66,13 @@
     </div>
     {% endif %}
 
+    {% if instruksi_pra_operasi %}
+    <div class="box-alert">
+        <h4>Instruksi Pra-Operasi</h4>
+        <p style="margin:0;">{{ instruksi_pra_operasi|linebreaksbr }}</p>
+    </div>
+    {% endif %}
+
     <div class="ttd-row">
         <div>
             <div>DPJP Penanggungjawab,</div>

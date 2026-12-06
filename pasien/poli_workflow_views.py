@@ -129,7 +129,7 @@ def poli_workflow(request, pk):
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
         'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
         **_step8_context(request, visit, workflow, step, values),
-        **_bedah_context(poli, workflow, step),
+        **_bedah_context(poli, visit, workflow, step),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step),
         'registrasi': (
@@ -298,12 +298,14 @@ def _missing_step_numbers(visit, workflow, steps_schema):
     return out
 
 
-def _bedah_context(poli, workflow, step):
-    """Alur lanjutan dan pintasan diagnosis Poli Bedah untuk Langkah 8 dan 9."""
+def _bedah_context(poli, visit, workflow, step):
+    """Alur lanjutan, pintasan diagnosis, dan pemicu rencana Poli Bedah (Langkah 8 dan 9)."""
     if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
         return {'bedah': None}
     from pasien.schemas_bedah import LABELS
-    from .services.poli_bedah_alur import pemicu_alur
+    from .services.poli_bedah_alur import (
+        dokumen_pemicu, pemicu_alur, peringatan_antikoagulan,
+    )
     from .services.poli_bedah_diagnosis import pintasan_diagnosis
 
     alur = pemicu_alur(workflow)
@@ -311,6 +313,11 @@ def _bedah_context(poli, workflow, step):
         'alur': alur,
         'rencana_default_label': LABELS['rencana_tindak_lanjut_bedah'].get(alur['rencana_default'], ''),
         'pintasan': pintasan_diagnosis() if step == 8 else None,
+        'antikoagulan': peringatan_antikoagulan(workflow) if step == 9 else None,
+        'dokumen_pemicu': [
+            {'label': item['label'], 'url': reverse(item['route'], args=[visit.pk])}
+            for item in dokumen_pemicu(visit, workflow)
+        ] if step == 9 else [],
     }}
 
 
@@ -397,7 +404,7 @@ def _step8_context(request, visit, workflow, step, values):
             for item in (draft_rx.items.all() if draft_rx else [])
         ],
         # F5.5/F5.6: bukti edukasi dan surat kontrol yang sudah terbit.
-        'edukasi_codes': rencana.get('edukasi') or [],
+        'edukasi_codes': rencana.get('edukasi_topik_bedah') or rencana.get('edukasi') or [],
         'edukasi_penerima': rencana.get('edukasi_penerima') or '',
         'skdp': getattr(visit, 'discharge', None),
     }
