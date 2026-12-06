@@ -203,6 +203,23 @@ HARAPAN = {
         ('JINAK', 'Jinak (Benign)'), ('ATIPIK', 'Atipik / Mencurigakan (Suspicious)'),
         ('GANAS', 'Ganas (Malignant)'), ('INFLAMASI', 'Inflamasi Spesifik / Non-Spesifik'),
     ],
+    'diagnosis_utama_bedah': [
+        ('HERNIA', 'Hernia Inguinalis / Femoralis / Umbilikalis (K40–K42)'),
+        ('APENDISITIS', 'Apendisitis Akut / Kronis (K35–K37)'),
+        ('KOLELITIASIS', 'Kolelitiasis / Kolesistitis (K80–K81)'),
+        ('ANOREKTAL', 'Hemoroid / Fistula Ani / Abses Perianal (K64 / K60 / K61)'),
+        ('TUMOR_JINAK_KULIT', 'Tumor Jinak Kulit / Lipoma / Ateroma / Kista (D17 / L72)'),
+        ('NEOPLASMA_MAMMAE', 'Tumor / Neoplasma Mammae (D24 / C50)'),
+        ('ULKUS_DIABETIKUM', 'Ulkus Diabetikum / Infeksi Jaringan Lunak / Selulitis (E11.6 / L03)'),
+        ('LAINNYA', 'Diagnosis Lainnya (Pencarian Kode & Deskripsi ICD-10)'),
+    ],
+    'lateralitas_diagnosis': [
+        ('KANAN', 'Kanan (Dextra)'), ('KIRI', 'Kiri (Sinistra)'), ('BILATERAL', 'Bilateral'),
+        ('TIDAK_BERLAKU', 'Tidak Berlaku'),
+    ],
+    'status_kepastian_diagnosis': [
+        ('DIAGNOSIS_KERJA', 'Diagnosis Kerja'), ('DIAGNOSIS_BANDING', 'Diagnosis Banding'),
+    ],
 }
 
 

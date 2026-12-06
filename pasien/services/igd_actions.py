@@ -18,6 +18,7 @@ from .igd_assessment_workflow import (
     resolve_service_line, WorkflowConflict, WorkflowValidation,
 )
 from .poli_rbac import can_write
+from pasien import poli_registry
 
 DOCTORS = {'DOKTER_UMUM', 'DOKTER_SPESIALIS'}
 NURSES = {'PERAWAT', 'BIDAN'}
@@ -236,7 +237,7 @@ def perform_action(pk, user, operation, payload, version, request_id, attachment
     visit, workflow = get_visit(pk, user, lock=True, service_line=service_line)
     if professional:
         line = resolve_service_line(visit, workflow, service_line)
-        if line == RAJAL_JANTUNG_SERVICE_LINE:
+        if line in poli_registry.rajal_service_lines():
             # F6.1: jalur jantung wajib punya DPJP aktif, juga saat episode
             # belum ber-workflow. CPPT pertama membuat workflow lebih dulu agar
             # otorisasi melihat jalur RAJAL_JANTUNG; penolakan sesudahnya
@@ -245,10 +246,10 @@ def perform_action(pk, user, operation, payload, version, request_id, attachment
             if workflow is None and operation == 'cppt_create':
                 workflow = IgdAssessmentWorkflow.objects.create(
                     kunjungan=visit, origin_unit=visit.unit_kerja,
-                    service_line=line, schema_key=RAJAL_JANTUNG_SCHEMA_KEY,
+                    service_line=line, schema_key=poli_registry.by_service_line(line).schema_key,
                 )
         authorize_professional_operation(operation,visit,workflow,user,payload)
-    elif resolve_service_line(visit, workflow, service_line) == RAJAL_JANTUNG_SERVICE_LINE:
+    elif resolve_service_line(visit, workflow, service_line) in poli_registry.rajal_service_lines():
         if not can_write(visit, user):
             raise PermissionDenied('Aksi klinis memerlukan peran asesmen POLI-JANTUNG.')
     elif user.profile.profesi not in DOCTORS | NURSES or user.profile.role == 'ASESOR':
@@ -272,7 +273,8 @@ def perform_action(pk, user, operation, payload, version, request_id, attachment
         line = resolve_service_line(visit, None, service_line)
         workflow = IgdAssessmentWorkflow.objects.create(
             kunjungan=visit, origin_unit=visit.unit_kerja, service_line=line,
-            schema_key=RAJAL_JANTUNG_SCHEMA_KEY if line == RAJAL_JANTUNG_SERVICE_LINE else '',
+            schema_key=(poli_registry.by_service_line(line).schema_key
+                        if line in poli_registry.rajal_service_lines() else ''),
         )
     result = dispatch_professional(operation,visit,workflow,user,payload,key) if professional else HANDLERS[operation](visit, workflow, user, payload, attachment) if operation == 'attachment' else HANDLERS[operation](visit, workflow, user, payload)
     if operation not in ('sign','finalize','addendum') and workflow.status != 'FINAL':

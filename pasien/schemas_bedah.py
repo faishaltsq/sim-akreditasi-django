@@ -225,7 +225,40 @@ _DAFTAR = {
         ('JINAK', 'Jinak (Benign)'), ('ATIPIK', 'Atipik / Mencurigakan (Suspicious)'),
         ('GANAS', 'Ganas (Malignant)'), ('INFLAMASI', 'Inflamasi Spesifik / Non-Spesifik'),
     ],
+    'diagnosis_utama_bedah': [
+        ('HERNIA', 'Hernia Inguinalis / Femoralis / Umbilikalis (K40–K42)'),
+        ('APENDISITIS', 'Apendisitis Akut / Kronis (K35–K37)'),
+        ('KOLELITIASIS', 'Kolelitiasis / Kolesistitis (K80–K81)'),
+        ('ANOREKTAL', 'Hemoroid / Fistula Ani / Abses Perianal (K64 / K60 / K61)'),
+        ('TUMOR_JINAK_KULIT', 'Tumor Jinak Kulit / Lipoma / Ateroma / Kista (D17 / L72)'),
+        ('NEOPLASMA_MAMMAE', 'Tumor / Neoplasma Mammae (D24 / C50)'),
+        ('ULKUS_DIABETIKUM', 'Ulkus Diabetikum / Infeksi Jaringan Lunak / Selulitis (E11.6 / L03)'),
+        ('LAINNYA', 'Diagnosis Lainnya (Pencarian Kode & Deskripsi ICD-10)'),
+    ],
+    'lateralitas_diagnosis': [
+        ('KANAN', 'Kanan (Dextra)'), ('KIRI', 'Kiri (Sinistra)'), ('BILATERAL', 'Bilateral'),
+        ('TIDAK_BERLAKU', 'Tidak Berlaku'),
+    ],
+    'status_kepastian_diagnosis': [
+        ('DIAGNOSIS_KERJA', 'Diagnosis Kerja'), ('DIAGNOSIS_BANDING', 'Diagnosis Banding'),
+    ],
 }
+
+#: Pintasan diagnosis kerja Langkah 8: kunci pilihan -> awalan kode ICD-10 yang dicari di
+#: master ICD-10 sistem. Kode tidak ditanam; awalan yang tidak ada di master dilewati dan
+#: dilaporkan (G5). Pilihan LAINNYA tidak punya awalan: dicari bebas di master.
+PINTASAN_DIAGNOSIS = {
+    'HERNIA': ('K40', 'K41', 'K42'),
+    'APENDISITIS': ('K35', 'K36', 'K37'),
+    'KOLELITIASIS': ('K80', 'K81'),
+    'ANOREKTAL': ('K64', 'K60', 'K61'),
+    'TUMOR_JINAK_KULIT': ('D17', 'L72'),
+    'NEOPLASMA_MAMMAE': ('D24', 'C50'),
+    'ULKUS_DIABETIKUM': ('E11.6', 'L03'),
+}
+
+#: Diagnosis utama dengan pilihan ini wajib disertai uraian/kode pada ``diagnosa_utama``.
+DIAGNOSIS_LAINNYA = 'LAINNYA'
 
 CHOICES = {nama: tuple(kode for kode, _ in pasangan) for nama, pasangan in _DAFTAR.items()}
 LABELS = {nama: dict(pasangan) for nama, pasangan in _DAFTAR.items()}

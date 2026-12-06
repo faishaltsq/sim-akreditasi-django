@@ -1228,6 +1228,15 @@ def validate_bedah_rules(step, values):
                                 ('lokasi_pengambilan_pa', 'Lokasi pengambilan jaringan')):
                 if kosong(nama):
                     errors[nama] = [f'{label} wajib diisi bila pemeriksaan PA sudah diorder.']
+    if step == 8:
+        ada_diagnosis = not (kosong('diagnosis_utama_bedah') and kosong('diagnosa_utama'))
+        if ada_diagnosis:
+            for nama, label in (('lateralitas_diagnosis', 'Sisi anatomi'),
+                                ('status_kepastian_diagnosis', 'Status kepastian')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi untuk diagnosis kerja.']
+        if values.get('diagnosis_utama_bedah') == _sb.DIAGNOSIS_LAINNYA and kosong('diagnosa_utama'):
+            errors['diagnosa_utama'] = ['Tulis diagnosis atau kode ICD-10 bila memilih Diagnosis Lainnya.']
     return errors
 
 
@@ -1369,7 +1378,13 @@ RAJAL_BEDAH_STEPS = {
     )),
     8: StepSpec(8, 'Penetapan Diagnosis', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
+        StepField('diagnosis_utama_bedah', 'select', label='Diagnosis kerja utama',
+                  choices=_sb.CHOICES['diagnosis_utama_bedah']),
         StepField('diagnosa_utama', 'text', label='Diagnosis utama'),
+        StepField('lateralitas_diagnosis', 'select', label='Sisi anatomi (laterality)',
+                  choices=_sb.CHOICES['lateralitas_diagnosis']),
+        StepField('status_kepastian_diagnosis', 'select', label='Status kepastian',
+                  choices=_sb.CHOICES['status_kepastian_diagnosis']),
     )),
     9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),

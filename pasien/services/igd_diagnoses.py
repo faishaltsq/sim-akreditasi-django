@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from klinis.models import MasterIcd10
+from pasien import poli_registry
 from pasien.models import DiagnosisKunjungan
 from .igd_assessment_workflow import WorkflowValidation
 
@@ -18,7 +19,7 @@ def invalid(message):
 
 def _ranah_diizinkan(visit, workflow, user):
     """Ranah diagnosis yang boleh ditulis akun ini pada episode berjalan."""
-    if getattr(workflow, 'service_line', None) == 'RAJAL_JANTUNG':
+    if getattr(workflow, 'service_line', None) in poli_registry.rajal_service_lines():
         from .poli_rbac import ranah_diagnosis_boleh
         allowed = {item['value'] for item in ranah_diagnosis_boleh(user, visit, workflow)}
         if not allowed:
@@ -121,6 +122,14 @@ def set_diagnoses(visit, workflow, user, data):
     active = [item for item in working.values() if item['active']]
     if len(active) > 30 or sum(item['primary'] for item in active) > 1:
         invalid('Maksimal 30 diagnosis aktif dan satu diagnosis utama.')
+    if getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH' and any(
+            values['is_primary'] and values['ranah'] == 'MEDIS' for _row, values in staged
+            if 'is_primary' in values):
+        # Dokumen v2.3 Langkah 8: sisi anatomi dan status kepastian wajib bagi diagnosis kerja.
+        from .poli_bedah_diagnosis import atribut_diagnosis_lengkap
+        if not atribut_diagnosis_lengkap(workflow):
+            invalid('Isi sisi anatomi dan status kepastian pada formulir Langkah 8 '
+                    'sebelum menetapkan diagnosis utama.')
     # Demote before promotion so a primary switch cannot violate the partial unique constraint.
     visit.diagnoses.filter(is_primary=True).update(is_primary=False)
     changed_ids = []
