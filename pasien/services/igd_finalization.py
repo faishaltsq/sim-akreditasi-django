@@ -16,6 +16,7 @@ from pasien.workflow_schemas import (
     validate_disposisi_rajal,
 )
 from .igd_actions import validate, digest, require_doctor, DOCTORS, NURSES
+from pasien import poli_registry
 from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation
 from .poli_completeness import data_wajib_kurang, step_hidden_only, step_minimally_filled
 from .poli_rbac import require_dpjp
@@ -25,7 +26,7 @@ EXEMPTIONS = {'triage','anamnesis','primary_survey','initial_vitals','screening'
 RAJAL_EXEMPTIONS = frozenset(f'step_{number}' for number in RAJAL_JANTUNG_STEP_NUMBERS)
 
 def _is_rajal(workflow):
-    return workflow is not None and workflow.service_line == RAJAL_JANTUNG_SERVICE_LINE
+    return workflow is not None and workflow.service_line in poli_registry.rajal_service_lines()
 
 
 def clinical_snapshot(visit, workflow):

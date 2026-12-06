@@ -20,42 +20,49 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from . import poli_registry
 from .services.igd_assessment_workflow import (
-    RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation, get_visit, save_step,
+    WorkflowConflict, WorkflowValidation, get_visit, poli_for_pk, save_step,
 )
 from .services.poli_rbac import (
     DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
-from .workflow_schemas import RAJAL_JANTUNG_STEPS
 
 CLOSED_VISIT_STATUSES = ('PULANG', 'RUJUK', 'MENINGGAL', 'BATAL')
 
 
-def require_poli_rollout():
-    if not getattr(settings, 'POLI_JANTUNG_WORKFLOW_ENABLED', False):
+def require_poli_rollout(pk=None):
+    """404 bila flag poli kunjungan ``pk`` mati; tanpa ``pk``, bila tak satu poli pun aktif."""
+    if pk is None:
+        if not any(spec.enabled() for spec in poli_registry._REGISTRY):
+            raise Http404
+        return
+    if not poli_for_pk(pk).enabled():
         raise Http404
 
 
-def _step_or_bad_request(raw, workflow):
+def _step_or_bad_request(raw, workflow, steps):
     try:
         step = int(raw if raw is not None else (workflow.last_step if workflow else 1))
     except (TypeError, ValueError):
         return None
-    return step if step in RAJAL_JANTUNG_STEPS else None
+    return step if step in steps else None
 
 
 @login_required
 @require_GET
 @never_cache
 def poli_workflow(request, pk):
-    require_poli_rollout()
-    visit, workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
-    step = _step_or_bad_request(request.GET.get('step'), workflow)
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    steps_schema = poli.steps
+    visit, workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    step = _step_or_bad_request(request.GET.get('step'), workflow, steps_schema)
     if step is None:
         return HttpResponseBadRequest('Langkah tidak valid.')
     authorize_step(request.user, visit, step, 'read')
     role = resolve_role(request.user, visit)
-    spec = RAJAL_JANTUNG_STEPS[step]
+    spec = steps_schema[step]
     values = (workflow.draft_payload or {}).get(str(step), {}) if workflow else {}
     if step == 9:
         # K1: isian rencana kini di Langkah 9, draf Langkah 8 lama tetap terbaca.
@@ -78,10 +85,10 @@ def poli_workflow(request, pk):
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
-            {'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title,
+            {'number': number, 'title': steps_schema[number].title,
              'current': number == step,
              'filled': bool((workflow.draft_payload or {}).get(str(number))) if workflow else False}
-            for number in sorted(RAJAL_JANTUNG_STEPS)
+            for number in sorted(steps_schema)
         ],
         'step': step,
         'step_title': spec.title,
@@ -108,14 +115,15 @@ def poli_workflow(request, pk):
         # K1: menulis e-resep adalah kewenangan DPJP, bukan semua pengisi.
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),
-        'missing_sections': _missing_step_numbers(visit, workflow),
+        'missing_sections': _missing_step_numbers(visit, workflow, steps_schema),
         'data_wajib_kurang': _data_wajib_kurang_context(workflow),
         'layer_mode': layer_mode,
         'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
                         {'value': 'L12', 'label': 'Lapis 1 + 2'}],
-        'step_total': len(RAJAL_JANTUNG_STEPS),
-        'next_step': step + 1 if step + 1 in RAJAL_JANTUNG_STEPS else None,
-        'rollout_enabled': settings.POLI_JANTUNG_WORKFLOW_ENABLED,
+        'step_total': len(steps_schema),
+        'next_step': step + 1 if step + 1 in steps_schema else None,
+        'rollout_enabled': poli.enabled(),
+        'poli': poli,
         'clinical': clinical,
         'step7': step == 7,
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
@@ -156,7 +164,7 @@ def _igd_transfer_context(user, visit, role):
 @never_cache
 def poli_transfer_igd(request, pk):
     """Daftarkan pasien poli ber-red-flag ke antrean IGD, lalu kembali ke modul."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.poli_transfer import transfer_to_igd
 
     back = f'{reverse("pasien:poli_workflow", args=[pk])}?step=2'
@@ -260,7 +268,7 @@ def _readable(item, value):
     return str(value)
 
 
-def _missing_step_numbers(visit, workflow):
+def _missing_step_numbers(visit, workflow, steps_schema):
     """``[{'number','title'}]`` untuk langkah yang belum terisi.
 
     Kunci internal (``step_3``) tidak pernah dirender: pengguna membaca nomor
@@ -270,9 +278,9 @@ def _missing_step_numbers(visit, workflow):
     if workflow is None:
         # Episode tanpa draft: belum ada satu pun langkah yang terisi, dan
         # daftar kosong akan terbaca sebagai "sudah lengkap".
-        return [{'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title}
-                for number in sorted(RAJAL_JANTUNG_STEPS)
-                if not RAJAL_JANTUNG_STEPS[number].hidden_only]
+        return [{'number': number, 'title': steps_schema[number].title}
+                for number in sorted(steps_schema)
+                if not steps_schema[number].hidden_only]
     numbers = []
     for key in missing_sections(visit, workflow):
         _, _, raw = str(key).partition('_')
@@ -282,10 +290,10 @@ def _missing_step_numbers(visit, workflow):
             continue
     seen, out = set(), []
     for number in sorted(numbers):
-        if number in seen or number not in RAJAL_JANTUNG_STEPS:
+        if number in seen or number not in steps_schema:
             continue
         seen.add(number)
-        out.append({'number': number, 'title': RAJAL_JANTUNG_STEPS[number].title})
+        out.append({'number': number, 'title': steps_schema[number].title})
     return out
 
 
@@ -458,7 +466,7 @@ def _field_view(item, values):
             children.append(child_view)
         view['children'] = children
     elif item.kind == 'markers':
-        view.update(_markers_view(value))
+        view.update(_markers_view(value, item.anatomy_profile))
     elif item.kind == 'tindakan_plan':
         from .poli_tindakan_schema import ringkas_rencana, skema_ui
         rows = value if isinstance(value, list) else []
@@ -470,26 +478,33 @@ def _field_view(item, values):
     return view
 
 
-def _markers_view(value):
+def _markers_view(value, profil=''):
     """Penanda anatomi: JSON tersimpan apa adanya plus baris berlabel."""
-    from pasien.anatomy_markers import KARDIO_KINDS, KIND_LABELS, SIDE_LABELS
+    from pasien.anatomy_markers import (
+        BEDAH_KIND_LABELS, BEDAH_KINDS, BEDAH_SIDE_LABELS, KARDIO_KINDS, KIND_LABELS, SIDE_LABELS,
+    )
 
     markers = value if isinstance(value, list) else []
+    if profil == 'BEDAH':
+        kind_labels, side_labels, kinds = BEDAH_KIND_LABELS, BEDAH_SIDE_LABELS, BEDAH_KINDS
+    else:
+        kind_labels, side_labels, kinds = KIND_LABELS, SIDE_LABELS, KARDIO_KINDS
     return {
+        'profil': profil,
         'value': markers,
         'json': json.dumps(markers) if markers else '',
         'rows': [
             {
                 'number': number,
                 'label': marker.get('label', ''),
-                'kind_label': KIND_LABELS.get(marker.get('kind'), marker.get('kind')),
-                'side_label': SIDE_LABELS.get(marker.get('side'), marker.get('side')),
+                'kind_label': kind_labels.get(marker.get('kind'), marker.get('kind')),
+                'side_label': side_labels.get(marker.get('side'), marker.get('side')),
             }
             for number, marker in enumerate(markers, start=1)
         ],
-        'kind_options': [{'value': code, 'label': KIND_LABELS[code]} for code in KARDIO_KINDS],
-        'kind_labels': json.dumps(KIND_LABELS),
-        'side_labels': json.dumps(SIDE_LABELS),
+        'kind_options': [{'value': code, 'label': kind_labels[code]} for code in kinds],
+        'kind_labels': json.dumps(kind_labels),
+        'side_labels': json.dumps(side_labels),
     }
 
 
@@ -509,11 +524,17 @@ def _clinical_context(visit, workflow, values):
     from pasien.services.pregnancy_safety import PREGNANCY_CONTRA_CLASSES, pregnancy_status
     from pasien.workflow_schemas import STEP_LABELS
 
+    from .services import bedah_klinis
+
+    poli = poli_registry.by_unit_code(visit.unit_kerja.code if visit.unit_kerja_id else None)
+    poli = poli or poli_registry.by_poli('POLI_JANTUNG')
+    bedah = poli.service_line == 'RAJAL_BEDAH'
     sistole, diastole = values.get('ttv_sistole'), values.get('ttv_diastole')
     berat, tinggi = values.get('berat_badan'), values.get('tinggi_badan')
     imt = hitung_imt(berat, tinggi)
     morse = values.get('skrining_jatuh_skor')
     mst = values.get('skrining_gizi_mst')
+    step5 = ((workflow.draft_payload or {}).get('5') or {}) if workflow else {}
     # F3: nilai langkah 3 ditampilkan di panel untuk semua langkah, bukan hanya
     # saat langkah 3 dibuka — peringatan kehamilan harus terlihat saat menulis.
     step3 = ((workflow.draft_payload or {}).get('3') or {}) if workflow else {}
@@ -536,12 +557,14 @@ def _clinical_context(visit, workflow, values):
         ),
         'mst_score': mst,
         'mst_berisiko': None if mst is None else mst >= MST_BERISIKO_MIN,
-        'alerts': ttv_alerts(
+        'alerts': bedah_klinis.alert_ttv(values) if bedah else ttv_alerts(
             sistole=sistole, diastole=diastole, nadi=values.get('ttv_nadi'),
             spo2=values.get('ttv_spo2'), skala_nyeri=values.get('ttv_skala_nyeri'),
         ),
-        'red_flag_label': STEP_LABELS['red_flag_kardio'].get(visit.red_flag_kardio, ''),
-        'door_to_ecg': visit.door_to_ecg_indicator(),
+        'poli_label': poli.label,
+        'red_flag_label': poli.red_flag_labels().get(visit.red_flag_kardio, ''),
+        # Door-to-ECG adalah indikator kardio; Bedah tidak punya padanannya.
+        'door_to_ecg': None if bedah else visit.door_to_ecg_indicator(),
         # F3.2: indeks Brinkman sebagai angka mentah; klasifikasi masih
         # AMBIGU-03 sehingga tidak ada band yang ditampilkan.
         'brinkman': indeks_brinkman(
@@ -551,8 +574,11 @@ def _clinical_context(visit, workflow, values):
             step3.get('batang_per_hari'), step3.get('tahun_merokok'),
         ),
         # F3.3: peringatan kontraindikasi — kelompoknya disebut apa adanya.
-        'kehamilan_label': STEP_LABELS['status_kehamilan_menyusui'].get(kehamilan, ''),
-        'kehamilan_kontraindikasi': list(PREGNANCY_CONTRA_CLASSES) if kehamilan else [],
+        'kehamilan_label': STEP_LABELS[
+            'kehamilan_bedah' if bedah else 'status_kehamilan_menyusui'].get(kehamilan, ''),
+        'kehamilan_kontraindikasi': (
+            [] if bedah else list(PREGNANCY_CONTRA_CLASSES) if kehamilan else []),
+        'kehamilan_peringatan': bedah_klinis.peringatan_kehamilan(kehamilan) if bedah else '',
         'kehamilan_status': kehamilan,
         # F3.4: rekonsiliasi obat rutin tampil di panel kanan.
         'kepatuhan_obat_label': STEP_LABELS['kepatuhan_obat'].get(step3.get('kepatuhan_obat') or '', ''),
@@ -562,6 +588,22 @@ def _clinical_context(visit, workflow, values):
         ],
         'obat_rutin_terakhir': step3.get('obat_rutin_terakhir') or '',
     }
+    if bedah:
+        # Penanda keselamatan khas bedah: antikoagulan/antiplatelet dan risiko jatuh.
+        aktif = step3.get('antikoagulan_status') in ('ADA_PATUH', 'ADA_TIDAK_PATUH')
+        clinical.update({
+            'bedah': True,
+            'imt_labels': STEP_LABELS['kategori_imt'],
+            'antikoagulan_aktif': aktif,
+            'antikoagulan_status_label': STEP_LABELS['antikoagulan_status'].get(
+                step3.get('antikoagulan_status') or '', ''),
+            'antikoagulan_labels': [
+                STEP_LABELS['obat_pengencer'].get(code, code)
+                for code in (step3.get('obat_pengencer') or [])],
+            'obat_pengencer_terakhir': step3.get('obat_pengencer_terakhir') or '',
+            'jatuh_instruksi': bedah_klinis.instruksi_jatuh(step5.get('risiko_jatuh_bedah')),
+            'kategori_nyeri': bedah_klinis.kategori_nyeri(values.get('ttv_skala_nyeri')),
+        })
     clinical['derived'] = _derived_texts(clinical)
     return clinical
 
@@ -572,6 +614,13 @@ BB_TANPA_PEMBANDING = (
     'Belum ada pembanding: kunjungan jantung sebelumnya belum punya berat badan '
     'yang difinalisasi'
 )
+
+
+def _pesan_bb(teks, visit):
+    """Kata "jantung" pada pesan pembanding BB mengikuti poli kunjungan."""
+    from .services.poli_weight import _poli_visit
+
+    return teks.replace('jantung', _poli_visit(visit).noun)
 
 
 def _delta_bb(visit, workflow):
@@ -590,8 +639,8 @@ def _delta_bb(visit, workflow):
     if delta:
         return delta, _delta_bb_text(delta)
     if has_earlier_cardiac_visit(visit):
-        return None, BB_TANPA_PEMBANDING
-    return None, BB_KUNJUNGAN_PERTAMA
+        return None, _pesan_bb(BB_TANPA_PEMBANDING, visit)
+    return None, _pesan_bb(BB_KUNJUNGAN_PERTAMA, visit)
 
 
 def _delta_bb_text(delta):
@@ -642,7 +691,8 @@ def _derived_texts(clinical):
         ),
         'imt': (
             'belum dihitung, isi berat dan tinggi badan' if imt is None
-            else f'{_angka(imt)} kg/m², {IMT_KATEGORI_LABELS[clinical["imt_kategori"]]}'
+            else f'{_angka(imt)} kg/m², '
+                 f'{clinical.get("imt_labels", IMT_KATEGORI_LABELS)[clinical["imt_kategori"]]}'
         ),
         'delta_bb': clinical['delta_bb_text'],
         'brinkman': (
@@ -670,7 +720,7 @@ def _with_derived(fields, clinical):
 @require_POST
 @never_cache
 def poli_workflow_draft(request, pk, step):
-    require_poli_rollout()
+    require_poli_rollout(pk)
     if request.content_type != 'application/json':
         return JsonResponse({'success': False, 'error': 'Gunakan JSON.'}, status=400)
     try:
@@ -681,7 +731,7 @@ def poli_workflow_draft(request, pk, step):
             raise ValueError('Atribut payload tidak valid.')
         workflow = save_step(
             pk, request.user, step, data['fields'], data['version'],
-            service_line=RAJAL_JANTUNG_SERVICE_LINE,
+            service_line=poli_for_pk(pk).service_line,
         )
     except WorkflowConflict as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=409)
@@ -706,7 +756,7 @@ def poli_workflow_draft(request, pk, step):
 @require_POST
 @never_cache
 def poli_workflow_action(request, pk):
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.igd_actions import perform_action
     operation = None
     try:
@@ -716,7 +766,7 @@ def poli_workflow_action(request, pk):
         operation = body.get('operation')
         result = perform_action(
             pk, request.user, body.get('operation'), body.get('fields'), body.get('version'),
-            body.get('request_id'), service_line=RAJAL_JANTUNG_SERVICE_LINE,
+            body.get('request_id'), service_line=poli_for_pk(pk).service_line,
         )
     except WorkflowConflict as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=409)
@@ -755,11 +805,11 @@ def poli_edukasi_pdf(request, pk):
     ``RAJAL_JANTUNG``) sehingga dokumen bukti tidak dapat diunduh oleh pengguna
     di luar lingkup episode.
     """
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from django.http import HttpResponse
     from pasien.pdf_utils import generate_edukasi_kardio_pdf
 
-    visit, _workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     response = HttpResponse(generate_edukasi_kardio_pdf(pk), content_type='application/pdf')
     response['Content-Disposition'] = (
         f'attachment; filename=Edukasi_Kardio_{visit.no_kunjungan}.pdf'
@@ -771,10 +821,10 @@ def poli_edukasi_pdf(request, pk):
 @never_cache
 def poli_edukasi_cetak(request, pk):
     """Halaman cetak bukti edukasi; isi identik dengan PDF (satu pembangun)."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.edukasi_kardio import edukasi_proof
 
-    visit, workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     return render(request, 'pasien/cetak_edukasi_kardio.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
@@ -789,11 +839,11 @@ def poli_edukasi_cetak(request, pk):
 @never_cache
 def poli_tindakan_tambah(request, pk):
     """Tambah tindakan poliklinik (ICD-9-CM) ber-tarif penjamin + EP otomatis."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .asesmen_tindakan import tambah_tindakan_poli
 
     visit, workflow = get_visit(pk, request.user, write=True, lock=True,
-                                service_line=RAJAL_JANTUNG_SERVICE_LINE)
+                                service_line=poli_for_pk(pk).service_line)
     try:
         line = tambah_tindakan_poli(
             visit, request.user,
@@ -826,12 +876,12 @@ def poli_tindakan_tambah(request, pk):
 @never_cache
 def poli_tindakan_void(request, pk):
     """Batalkan tagihan tindakan beralasan; baris tagihan tidak dihapus."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from uuid import UUID
     from .services.professional_billing import void_tindakan_poli
 
     visit, workflow = get_visit(pk, request.user, write=True, lock=True,
-                                service_line=RAJAL_JANTUNG_SERVICE_LINE)
+                                service_line=poli_for_pk(pk).service_line)
     try:
         line_id = int(request.POST.get('line_id', ''))
     except (TypeError, ValueError):
@@ -855,12 +905,12 @@ def poli_tindakan_void(request, pk):
 @never_cache
 def poli_lampiran_upload(request, pk):
     """Unggah dokumen pendukung panel kanan; batas/tipe sama dengan IGD."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.igd_attachments import store_attachment
     from .services.igd_assessment_workflow import WorkflowValidation
 
     visit, workflow = get_visit(pk, request.user, write=True, lock=True,
-                                service_line=RAJAL_JANTUNG_SERVICE_LINE)
+                                service_line=poli_for_pk(pk).service_line)
     data = {
         'jenis': request.POST.get('jenis', 'LAINNYA'),
         'filename': request.POST.get('filename', ''),
@@ -881,10 +931,10 @@ def poli_lampiran_upload(request, pk):
 @never_cache
 def poli_consent_cetak(request, pk):
     """Formulir informed consent siap cetak, identitas pasien terisi otomatis."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.professional_presentation import right_panel_context
 
-    visit, workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     authorize_step(request.user, visit, 9, 'read')
     context = right_panel_context(visit, workflow)
     selected = request.GET.get('tindakan', '')
@@ -979,11 +1029,11 @@ def _document_links(visit, workflow):
 @never_cache
 def poli_bukti_ep_pdf(request, pk):
     """F7.6 — ekspor PDF bukti EP per kunjungan (kode + status + catatan + waktu)."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from django.http import HttpResponse
     from pasien.pdf_utils import generate_bukti_ep_pdf
 
-    visit, _workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     response = HttpResponse(generate_bukti_ep_pdf(pk), content_type='application/pdf')
     response['Content-Disposition'] = (
         f'attachment; filename=Bukti_EP_{visit.no_kunjungan}.pdf'
@@ -995,10 +1045,10 @@ def poli_bukti_ep_pdf(request, pk):
 @never_cache
 def poli_bukti_ep_cetak(request, pk):
     """Halaman cetak bukti EP; isi identik dengan PDF (satu sumber data)."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.ep_evidence import bukti_ep
 
-    visit, workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     return render(request, 'pasien/cetak_bukti_ep.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
@@ -1052,11 +1102,11 @@ def _konteks_penunjang(user, visit, can_fill):
 @never_cache
 def poli_penunjang_katalog(request, pk):
     """Katalog penunjang jantung untuk dropdown Lapis 2 (Task 11)."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from klinis.models import KategoriPenunjang
     from klinis.services.penunjang_catalogue import list_choices
 
-    visit, _workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     authorize_step(request.user, visit, 7, 'read')
     parent_id = None
     mentah = request.GET.get('parent')
@@ -1091,11 +1141,11 @@ def poli_cppt_contoh_pdf(request, pk):
     Tetap lewat ``get_visit`` supaya hanya akun yang berhak membuka episode
     ini yang dapat mengunduhnya, sama seperti ekspor dokumen lain modul ini.
     """
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from django.http import HttpResponse
     from pasien.pdf_utils import generate_contoh_cppt_pdf
 
-    get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     response = HttpResponse(generate_contoh_cppt_pdf(), content_type='application/pdf')
     response['Content-Disposition'] = 'inline; filename=Contoh_Pengisian_CPPT.pdf'
     return response
@@ -1111,13 +1161,13 @@ def poli_lampiran_unduh(request, pk, lampiran_id):
     dengan ``kunjungan=visit`` sehingga id milik kunjungan lain tidak pernah
     ditemukan lewat episode ini.
     """
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from django.http import HttpResponse
     from .models import LampiranAsesmen
     from .services.igd_attachments import PrivateStorageError
     from .services.lampiran_ekspor import nama_pdf, sebagai_pdf
 
-    visit, _workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     authorize_step(request.user, visit, 9, 'read')
     record = get_object_or_404(LampiranAsesmen, pk=lampiran_id, kunjungan=visit)
     try:
@@ -1156,7 +1206,7 @@ def poli_cppt_pengesahan(request, token):
     if data is None:
         return render(request, 'pasien/poli_cppt_verifikasi.html', {'valid': False}, status=404)
     visit, _workflow = get_visit(data['kunjungan'].pk, request.user,
-                                 service_line=RAJAL_JANTUNG_SERVICE_LINE)
+                                 service_line=poli_for_pk(data['kunjungan'].pk).service_line)
     authorize_step(request.user, visit, 9, 'read')
     return render(request, 'pasien/poli_cppt_verifikasi.html', {'valid': True, **data})
 
@@ -1166,11 +1216,11 @@ def poli_cppt_pengesahan(request, token):
 @never_cache
 def poli_edukasi_ekspor(request, pk):
     """Ekspor PDF bukti edukasi bertanda tangan dan simpan sebagai lampiran terbatas."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from .services.edukasi_kardio import ekspor_bukti_bertanda_tangan
 
     visit, workflow = get_visit(pk, request.user, write=True, lock=True,
-                                service_line=RAJAL_JANTUNG_SERVICE_LINE)
+                                service_line=poli_for_pk(pk).service_line)
     authorize_step(request.user, visit, 9, 'fill')
     try:
         payload = json.loads(request.body or b'{}')
@@ -1193,7 +1243,7 @@ def poli_edukasi_ekspor(request, pk):
 @never_cache
 def poli_ai_saran(request, pk, jenis):
     """Saran AI opsional (Task 25). Tidak menyimpan apa pun ke rekam klinis."""
-    require_poli_rollout()
+    require_poli_rollout(pk)
     from klinis.services import ai_poli
 
     fungsi = {
@@ -1203,6 +1253,6 @@ def poli_ai_saran(request, pk, jenis):
     }.get(jenis)
     if fungsi is None:
         raise Http404('Jenis saran AI tidak dikenal.')
-    visit, workflow = get_visit(pk, request.user, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    visit, workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     hasil = fungsi(visit, workflow, request.user)
     return JsonResponse(hasil, status=200 if hasil.get('success') else 409)

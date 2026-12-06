@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 480" width="320" height="480"
+     role="img" aria-label="Diagram skematik tubuh manusia tampak depan">
+  <title>Diagram skematik tubuh manusia tampak depan</title>
+  <g fill="#F2D3B3" stroke="#8A5A3C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="160" cy="44" r="28"/>
+    <path d="M148 70 L148 88 L172 88 L172 70 Z"/>
+    <!-- batang tubuh -->
+    <path d="M110 92 Q160 80 210 92 L222 130 L214 214 Q212 240 202 252 L118 252 Q108 240 106 214 L98 130 Z"/>
+    <!-- lengan kanan pasien (kiri layar) dan kiri pasien (kanan layar) -->
+    <path d="M110 94 L88 104 L66 196 L56 262 L76 266 L92 202 L104 150 Z"/>
+    <path d="M210 94 L232 104 L254 196 L264 262 L244 266 L228 202 L216 150 Z"/>
+    <!-- tungkai -->
+    <path d="M120 252 L158 252 L156 360 L152 454 L124 454 L126 360 Z"/>
+    <path d="M162 252 L200 252 L194 360 L196 454 L168 454 L164 360 Z"/>
+  </g>
+  <g fill="none" stroke="#8794A8" stroke-width="1.5" stroke-dasharray="4 4">
+    <!-- empat kuadran abdomen: garis tengah dan garis umbilikus -->
+    <path d="M160 128 L160 250"/>
+    <path d="M110 188 L210 188"/>
+  </g>
+  <circle cx="160" cy="188" r="3" fill="#8A5A3C"/>
+  <g fill="#33405A" font-family="IBM Plex Sans, sans-serif" font-size="11">
+    <text x="12" y="30">Kanan pasien</text>
+    <text x="236" y="30">Kiri pasien</text>
+  </g>
+</svg>

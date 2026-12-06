@@ -1,0 +1,206 @@
+"""Pilihan klinis Poli Spesialis Bedah (dokumen v2.3), sumber tunggal.
+
+Daun modul ini tidak mengimpor apa pun dari ``workflow_schemas`` supaya skema
+dapat memakainya tanpa impor melingkar. Teks butir dikunci oleh
+``tests_bedah_schema``: mengubah satu huruf wajib lewat perubahan tes itu.
+"""
+
+RAJAL_BEDAH_SERVICE_LINE = 'RAJAL_BEDAH'
+RAJAL_BEDAH_SCHEMA_KEY = 'RAJAL_BEDAH_V1'
+
+#: Keputusan alur awal yang memindahkan kunjungan ke IGD (Langkah 2).
+RUJUK_CITO = 'RUJUK_IGD_CITO'
+
+#: Red flag berat yang menyalakan banner merah dan pintasan transfer IGD.
+RED_FLAG_BERAT = ('PERITONITIS', 'PERDARAHAN_AKTIF', 'HERNIA_INKARSERATA',
+                  'ABSES_SEPSIS', 'ISKEMIA_FRAKTUR_TERBUKA')
+
+#: Zat yang wajib disebut bersama reaksinya bila alergi dipilih.
+KODE_ALERGI_WAJIB_ZAT = ('OBAT', 'PLESTER_ANTISEPTIK', 'KONTRAS')
+
+#: Kehamilan yang memicu peringatan pembatasan radiologi dan anestesi/antibiotik.
+KEHAMILAN_BATAS_RADIOLOGI = ('HAMIL', 'MENYUSUI')
+
+#: Obat yang diberi penanda khusus pada Langkah 3 (antikoagulan/antiplatelet/steroid).
+OBAT_PENGENCER_BERPENANDA = ('ASPIRIN', 'CLOPIDOGREL', 'WARFARIN', 'RIVAROXABAN', 'KORTIKOSTEROID')
+
+#: Skala nyeri NRS yang membuka asesmen PQRST (Langkah 4 Lapis 2).
+NRS_BUKA_PQRST = 4
+
+_DAFTAR = {
+    'jenis_kunjungan_klinis_bedah': [
+        ('BARU', 'Kunjungan Baru'), ('KONTROL_RUTIN', 'Kontrol Rutin'),
+        ('KONTROL_PASCA_OPERASI', 'Kontrol Pasca-Operasi (Post-Op / Rawat Luka)'),
+        ('KONSUL_PRA_OPERASI', 'Konsultasi Pra-Operasi'),
+        ('KONSUL_ANTAR_POLI', 'Konsultasi Antar-Poli'),
+    ],
+    'penjamin_bedah': [
+        ('BPJS', 'BPJS Kesehatan / JKN'), ('ASURANSI', 'Asuransi Swasta'),
+        ('UMUM', 'Umum / Tunai'), ('PERUSAHAAN', 'Perusahaan / Kerja Sama'),
+        ('JASA_RAHARJA', 'Jasa Raharja / Kecelakaan Kerja (BPJS TK)'),
+    ],
+    'asal_rujukan_bedah': [
+        ('FKTP', 'FKTP / Puskesmas'), ('IGD', 'IGD'),
+        ('RANAP_PASCA_OPERASI', 'Rawat Inap / Pasca-Operasi'),
+        ('ANTAR_POLI', 'Antar-Poli'), ('RS_LAIN', 'Rujukan RS Lain'),
+        ('SENDIRI', 'Datang Sendiri'),
+    ],
+    'status_rujukan_bedah': [
+        ('AKTIF_TERVERIFIKASI', 'Aktif & Terverifikasi (terhubung VClaim BPJS)'),
+        ('SURAT_KONTROL_PASCA_RANAP', 'Surat Kontrol Pasca-Rawat Inap'),
+        ('PERLU_VERIFIKASI', 'Perlu Verifikasi Petugas'),
+        ('TIDAK_BERLAKU', 'Tidak Berlaku (Umum/Tunai)'),
+    ],
+    'red_flag_bedah': [
+        ('PERITONITIS', 'Nyeri Abdomen Akut / Tanda Peritonitis (Defans Muskular)'),
+        ('PERDARAHAN_AKTIF', 'Perdarahan Aktif / Luka Terbuka Luas'),
+        ('HERNIA_INKARSERATA', 'Hernia Inkarserata / Strangulata'),
+        ('ABSES_SEPSIS', 'Abses Luas / Selulitis dengan Tanda Sepsis'),
+        ('ISKEMIA_FRAKTUR_TERBUKA', 'Iskemia Tungkai Akut (6P) / Fraktur Terbuka'),
+    ],
+    'alur_awal_bedah': [
+        ('LANJUT_POLI', 'Lanjut Pemeriksaan Poli Bedah'),
+        ('RUJUK_IGD_CITO', 'Rujuk Segera ke IGD (Cito)'),
+    ],
+    'onset_gejala_bedah': [
+        ('LT_6J', '< 6 Jam (Akut)'), ('6J_24J', '6 – 24 Jam'),
+        ('24J_7H', '> 24 Jam – 7 Hari'), ('7H_1B', '> 7 Hari – 1 Bulan'),
+        ('GT_1B_KRONIS', '> 1 Bulan / Kronis'),
+    ],
+    'mekanisme_keluhan': [
+        ('SPONTAN', 'Spontan / Tanpa Trauma'), ('TRAUMA_TUMPUL', 'Trauma Tumpul / Jatuh'),
+        ('TRAUMA_TAJAM', 'Trauma Tajam / Luka Sayat'), ('LUKA_BAKAR', 'Luka Bakar'),
+        ('KOMPLIKASI_PASCA_TINDAKAN', 'Komplikasi Pasca-Tindakan Sebelumnya'),
+    ],
+    'keluhan_utama_bedah': [
+        ('BENJOLAN_MASSA', 'Benjolan / Massa (Tumor)'), ('NYERI_PERUT', 'Nyeri Perut (Abdomen)'),
+        ('KONTROL_LUKA', 'Kontrol Luka Pasca-Operasi / Angkat Jahitan'),
+        ('LUKA_ULKUS', 'Luka Akut / Luka Kronis / Ulkus'),
+        ('ANOREKTAL', 'Keluhan Anorektal (Hemoroid / Fistula / Fisura)'),
+        ('SALURAN_KEMIH_PROSTAT', 'Gangguan Saluran Kemih / Prostat'),
+        ('EVALUASI_PENUNJANG', 'Evaluasi Hasil Penunjang / Rencana Operasi'),
+    ],
+    'karakteristik_lesi': [
+        ('TIDAK_ADA', 'Tidak Ada Benjolan/Luka'),
+        ('REPONIBEL', 'Benjolan Dapat Keluar-Masuk (Reponibel)'),
+        ('MENETAP_NYERI', 'Benjolan Menetap & Nyeri'),
+        ('MEMBESAR_CEPAT', 'Benjolan Membesar Cepat'),
+        ('LUKA_BERSIH_KERING', 'Luka Bersih / Kering'),
+        ('LUKA_PUS_NEKROTIK', 'Luka Bernanah (Pus) / Nekrotik'),
+    ],
+    'gejala_penyerta_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada'), ('MUAL_MUNTAH', 'Mual / Muntah'),
+        ('OBSTIPASI', 'Tidak Bisa BAB / Flatus (Obstipasi)'),
+        ('BAB_BERDARAH', 'BAB Berdarah (Hematochezia / Melena)'),
+        ('DEMAM', 'Demam / Menggigil'),
+        ('BB_TURUN', 'Penurunan Berat Badan Signifikan'),
+    ],
+    'riwayat_operasi': [
+        ('TIDAK_PERNAH', 'Tidak Pernah Operasi'),
+        ('OPERASI_ABDOMEN', 'Riwayat Operasi Abdomen / Laparotomi / Laparoskopi'),
+        ('HERNIORAFI', 'Riwayat Herniorafi'),
+        ('EKSISI_BIOPSI', 'Riwayat Eksisi Tumor / Biopsi'),
+        ('DM', 'Diabetes Melitus'), ('HIPERTENSI', 'Hipertensi'),
+        ('JANTUNG_PARU', 'Penyakit Jantung / Paru'),
+        ('GANGGUAN_PEMBEKUAN', 'Gangguan Pembekuan Darah'),
+    ],
+    'status_merokok_bedah': [
+        ('TIDAK_PERNAH', 'Tidak Pernah Merokok'), ('MANTAN', 'Mantan Perokok'),
+        ('AKTIF', 'Perokok Aktif'),
+    ],
+    'kehamilan_bedah': [
+        ('TIDAK_BERLAKU', 'Tidak Berlaku'),
+        ('TIDAK_HAMIL_TIDAK_MENYUSUI', 'Tidak Hamil / Tidak Menyusui'),
+        ('HAMIL', 'Hamil (Trimester I/II/III)'), ('MENYUSUI', 'Menyusui'),
+    ],
+    'antikoagulan_status': [
+        ('ADA_PATUH', 'Ada & Patuh'), ('ADA_TIDAK_PATUH', 'Ada & Tidak Patuh'),
+        ('TIDAK_ADA', 'Tidak Ada'), ('TIDAK_TAHU', 'Tidak Tahu'),
+    ],
+    'obat_pengencer': [
+        ('ASPIRIN', 'Aspirin'), ('CLOPIDOGREL', 'Clopidogrel'), ('WARFARIN', 'Warfarin'),
+        ('RIVAROXABAN', 'Rivaroxaban'), ('KORTIKOSTEROID', 'Kortikosteroid'),
+    ],
+    'alergi_status_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada Alergi'),
+        ('OBAT', 'Alergi Obat (Antibiotik / Analgetik / Anestesi Lokal)'),
+        ('PLESTER_ANTISEPTIK', 'Alergi Plester / Antiseptik (Povidone-Iodine)'),
+        ('KONTRAS', 'Alergi Zat Kontras'),
+    ],
+    'kategori_imt': [
+        ('UNDERWEIGHT', 'Underweight (< 18,5)'), ('NORMAL', 'Normal (18,5 – 22,9)'),
+        ('OVERWEIGHT', 'Overweight / Berisiko (23,0 – 24,9)'),
+        ('OBESITAS_I', 'Obesitas I (25,0 – 29,9)'), ('OBESITAS_II', 'Obesitas II (≥ 30,0)'),
+    ],
+    'skala_nyeri_kategori': [
+        ('TIDAK_NYERI', '0 (Tidak Nyeri)'), ('RINGAN', '1–3 (Nyeri Ringan)'),
+        ('SEDANG', '4–6 (Nyeri Sedang)'), ('BERAT', '7–10 (Nyeri Berat)'),
+    ],
+    'risiko_jatuh_bedah': [
+        ('RENDAH', 'Tidak Berisiko (Rendah)'), ('SEDANG', 'Risiko Sedang'),
+        ('TINGGI', 'Risiko Tinggi'),
+    ],
+    'status_fungsional_bedah': [
+        ('MANDIRI', 'Mandiri'), ('KETERGANTUNGAN_RINGAN', 'Ketergantungan Ringan'),
+        ('KETERGANTUNGAN_SEDANG_BERAT', 'Ketergantungan Sedang/Berat'),
+    ],
+    'skrining_gizi_bedah': [
+        ('TIDAK_BERISIKO', 'Tidak Berisiko Malnutrisi'),
+        ('BERISIKO', 'Berisiko Malnutrisi'),
+    ],
+    'kondisi_psikologis_bedah': [
+        ('TENANG', 'Tenang / Kooperatif'),
+        ('CEMAS_RINGAN_SEDANG', 'Cemas Ringan–Sedang (Terkait Rencana Operasi/Tindakan)'),
+        ('CEMAS_BERAT_MENOLAK', 'Cemas Berat / Menolak Tindakan'),
+        ('DEPRESI', 'Depresi / Menarik Diri'),
+    ],
+    'dukungan_sosial_bedah': [
+        ('BAIK', 'Dukungan Keluarga Baik (Ada Penanggung Jawab Tindakan)'),
+        ('TERBATAS', 'Dukungan Terbatas'),
+        ('TANPA_PENDAMPING', 'Tinggal Sendiri / Tanpa Pendamping'),
+    ],
+    'kebutuhan_spiritual_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada Kebutuhan Khusus'), ('ADA', 'Ada Kebutuhan Khusus'),
+    ],
+    'keadaan_umum_bedah': [
+        ('CM_BAIK', 'Compos Mentis: Tampak Baik'),
+        ('CM_SAKIT_RINGAN', 'Compos Mentis: Tampak Sakit Ringan'),
+        ('SAKIT_SEDANG', 'Tampak Sakit Sedang'), ('SAKIT_BERAT', 'Tampak Sakit Berat'),
+    ],
+    'generalis_bedah': [
+        ('NORMAL', 'Dalam Batas Normal'), ('ANEMIS_IKTERIK', 'Anemis / Ikterik'),
+        ('DISTENSI_BU', 'Distensi Abdomen / Bising Usus Meningkat/Menurun'),
+        ('NYERI_TEKAN_DEFANS', 'Nyeri Tekan / Defans Muskular'),
+    ],
+    'lokalis_look': [
+        ('TIDAK_ADA', 'Tidak Ada Kelainan Lokalis'), ('MASSA', 'Tampak Massa / Benjolan'),
+        ('LUKA_TERBUKA_ULKUS', 'Tampak Luka Terbuka / Ulkus'),
+        ('LUKA_POST_OP_BAIK', 'Luka Pasca-Operasi Baik (Kering, Tepi Rapat)'),
+        ('RADANG_AKUT', 'Tanda Radang Akut (Hiperemis, Edema, Pus)'),
+    ],
+    'lokalis_feel_move': [
+        ('TIDAK_NYERI_TEKAN', 'Tidak Ada Nyeri Tekan'), ('NYERI_TEKAN_LOKAL', 'Nyeri Tekan Lokal'),
+        ('MASSA_LUNAK_KISTIK', 'Massa Konsistensi Lunak / Kistik'),
+        ('MASSA_PADAT_TERFIKSIR', 'Massa Konsistensi Padat / Keras, Terfiksir'),
+        ('FLUKTUASI', 'Fluktuasi (+) (Abses)'), ('KREPITASI_NYERI_GERAK', 'Krepitasi / Nyeri Gerak'),
+    ],
+    'klasifikasi_luka': [
+        ('TIDAK_ADA', 'Tidak Ada Luka'), ('BERSIH', 'Luka Bersih (Clean)'),
+        ('BERSIH_TERKONTAMINASI', 'Luka Bersih Terkontaminasi'),
+        ('KOTOR_INFEKSI', 'Luka Terkontaminasi / Kotor (Infeksi)'),
+        ('LUKA_BAKAR', 'Luka Bakar (Derajat I / II / III, input % TBSA)'),
+    ],
+    'pemeriksaan_khusus': [
+        ('TIDAK_DILAKUKAN', 'Tidak Dilakukan'),
+        ('NORMAL', 'Normal (Sfingter Kuat, Ampula Kolaps/Normal, Darah (-))'),
+        ('MASSA_ANOREKTAL', 'Massa Anorektal / Hemoroid Interna-Eksterna'),
+        ('KGB_REGIONAL', 'Pembesaran Kelenjar Getah Bening (KGB) Regional'),
+    ],
+    'perfusi_bedah': [
+        ('BAIK', 'Akral Hangat, CRT < 2 detik, Pulsasi Arteri Teraba Kuat'),
+        ('BURUK', 'Akral Dingin / CRT ≥ 3 detik / Pulsasi Melemah'),
+    ],
+}
+
+CHOICES = {nama: tuple(kode for kode, _ in pasangan) for nama, pasangan in _DAFTAR.items()}
+LABELS = {nama: dict(pasangan) for nama, pasangan in _DAFTAR.items()}
