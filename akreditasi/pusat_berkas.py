@@ -125,6 +125,32 @@ def unggah_berkas(file_obj, kelompok, user):
     return ef
 
 
+#: Acuan Langkah 2 Poli Bedah (G7): tautan saja ke dokumen Pusat Berkas hasil seed.
+ACUAN_LANGKAH2_BEDAH = (
+    ('Triase Red Flags Bedah', 'Triase Red Flags Bedah'),
+    ('SOP Alur Rujukan Cito ke IGD', 'SOP Alur Rujukan Cito ke IGD'),
+)
+
+
+def acuan_langkah2_bedah():
+    """[{'judul', 'url', 'draf'}] untuk acuan yang sudah ada; kosong bila belum di-seed."""
+    from django.urls import reverse
+
+    hasil = []
+    for judul, awalan in ACUAN_LANGKAH2_BEDAH:
+        f = (EvidenceFile.objects
+             .filter(requirement__isnull=True, kelompok__in=KELOMPOK, file_name__startswith=awalan)
+             .order_by('pk').first())
+        if f is None or not (f.file or f.file_url):
+            continue
+        hasil.append({
+            'judul': judul,
+            'url': reverse('akreditasi:pusat_berkas_unduh', args=[f.pk]) + ('?inline=1' if adalah_pdf(f.file_name) else ''),
+            'draf': f.status == 'DRAFT',
+        })
+    return hasil
+
+
 def tautkan_ke_requirement(induk, requirement, user):
     """Salin berkas Pusat Berkas sebagai bukti pada kebutuhan bukti EP.
 

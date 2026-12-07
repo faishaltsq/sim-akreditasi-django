@@ -180,6 +180,17 @@
       {% endif %}
     </form>
 
+    {% if acuan_bedah %}
+    <section class="poli-acuan" aria-labelledby="poli-acuan-heading" data-bedah-acuan>
+      <h3 id="poli-acuan-heading">Acuan Langkah 2</h3>
+      <ul>
+        {% for a in acuan_bedah %}
+        <li><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.judul }}</a>{% if a.draf %} <small class="text-muted">(draf)</small>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
     {% if step7 %}
     {% include 'pasien/_poli_penunjang.html' %}
     {% endif %}

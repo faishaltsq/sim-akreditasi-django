@@ -130,6 +130,7 @@ def poli_workflow(request, pk):
         'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
         **_step8_context(request, visit, workflow, step, values),
         **_bedah_context(poli, visit, workflow, step),
+        'acuan_bedah': _acuan_bedah(poli, step, request.user),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step, poli),
         'registrasi': (
@@ -321,6 +322,14 @@ def _bedah_context(poli, visit, workflow, step):
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
     }}
+
+
+def _acuan_bedah(poli, step, user):
+    """Tautan acuan Triase Red Flags dan SOP Cito di Langkah 2 Bedah (hanya tautan)."""
+    if poli.service_line != 'RAJAL_BEDAH' or step != 2:
+        return []
+    from akreditasi.pusat_berkas import acuan_langkah2_bedah, bisa_lihat
+    return acuan_langkah2_bedah() if bisa_lihat(user) else []
 
 
 def _tindakan_context(visit):
