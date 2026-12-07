@@ -2481,3 +2481,5 @@ class BuktiEdukasi(models.Model):
 
     def __str__(self):
         return f'Bukti edukasi {self.kunjungan.no_kunjungan} ({self.cap_waktu:%d/%m/%Y %H:%M})'
+
+from .ibs_models import JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
