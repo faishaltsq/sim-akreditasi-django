@@ -16,7 +16,8 @@ from django.views.decorators.cache import never_cache
 
 from .forms_igd_workflow import STEPS, VITAL_FIELDS, LEGACY_STEP7_FIELDS, LEGACY_STEP8_FIELDS, form_for_step, snapshot_visit_fields
 from .services.igd_assessment_workflow import (
-    CLINICAL_PROFESSIONS, WorkflowConflict, WorkflowValidation, get_visit, save_step,
+    CLINICAL_PROFESSIONS, IGD_SERVICE_LINE, WorkflowConflict, WorkflowValidation,
+    get_visit, save_step,
 )
 
 
@@ -216,7 +217,8 @@ def igd_workflow_draft(request, pk, step):
             raise ValueError('Atribut payload tidak valid.')
         if any(not isinstance(key, str) for key in data['fields']):
             raise ValueError('Nama field tidak valid.')
-        workflow = save_step(pk, request.user, step, data['fields'], data['version'])
+        workflow = save_step(pk, request.user, step, data['fields'], data['version'],
+                             service_line=IGD_SERVICE_LINE)
     except WorkflowConflict as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=409)
     except WorkflowValidation as exc:
@@ -239,7 +241,8 @@ def _action_response(request, pk, forced=None):
         operation = forced or body.get('operation')
         if forced and body.get('operation',forced) != forced:
             raise ValueError('operation')
-        result = perform_action(pk,request.user,operation,body.get('fields'),body.get('version'),body.get('request_id'))
+        result = perform_action(pk,request.user,operation,body.get('fields'),body.get('version'),body.get('request_id'),
+                                service_line=IGD_SERVICE_LINE)
     except WorkflowConflict as exc:
         return JsonResponse({'success':False,'error':str(exc)},status=409)
     except WorkflowValidation as exc:
@@ -280,7 +283,7 @@ def igd_workflow_addendum(request,pk):
 @never_cache
 def igd_workflow_ai(request,pk):
     require_rollout()
-    visit, workflow = get_visit(pk,request.user,write=True)
+    visit, workflow = get_visit(pk,request.user,write=True,service_line=IGD_SERVICE_LINE)
     try:
         data = json.loads(request.body)
         if not isinstance(data,dict) or set(data)-{'query','target','sdki_code','slki_codes'} or not isinstance(data.get('query',''),str) or len(data.get('query',''))>4000:
@@ -421,7 +424,8 @@ def igd_workflow_upload(request,pk):
         try:
             result = perform_action(pk,request.user,'attachment',{'jenis':request.POST.get('jenis','PENUNJANG'),
                 'filename':Path(uploaded.name).name,'size':uploaded.size,'sha256':checksum.hexdigest()},
-                request.POST.get('version'),request.POST.get('request_id'),attachment=uploaded)
+                request.POST.get('version'),request.POST.get('request_id'),attachment=uploaded,
+                service_line=IGD_SERVICE_LINE)
         except Exception:
             from .services.igd_attachments import cleanup_attachment
             cleanup_attachment(uploaded)

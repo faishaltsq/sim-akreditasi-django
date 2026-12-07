@@ -94,6 +94,29 @@ class ApmBatalMandiriSecurityTest(TestCase):
         self.assertContains(respons, 'pasien sedang atau telah dilayani')
         self.assertNotContains(respons, 'Konfirmasi Batalkan Janji')
 
+    def test_status_klinis_di_luar_allowlist_tidak_dapat_dibatalkan(self):
+        # Temuan audit #5: daftar larangan lama membuat status ini lolos.
+        for status in ('TRIAGE', 'ASESMEN', 'PENUNJANG', 'TINDAKAN', 'DISPOSISI', 'RANAP'):
+            token = f'tok-{status.lower()}'
+            kunjungan = self._buat_kunjungan(token, status=status)
+            respons = self._post(token)
+            self.assertEqual(respons.status_code, 409, status)
+            self.assertFalse(respons.json()['success'], status)
+            self.assertEqual(respons.json()['alasan'], 'SUDAH_DILAYANI', status)
+            kunjungan.refresh_from_db()
+            self.assertEqual(kunjungan.status, status)
+            self.assertFalse(kunjungan.is_noshow, status)
+
+    def test_daftar_menunggu_tetap_dapat_dibatalkan(self):
+        # T-60 tetap berlaku untuk status yang diizinkan (DAFTAR + MENUNGGU).
+        kunjungan = self._buat_kunjungan('tok-daFTAR-ok', status='DAFTAR')
+        respons = self._post('tok-daFTAR-ok')
+        self.assertEqual(respons.status_code, 200)
+        self.assertTrue(respons.json()['success'])
+        kunjungan.refresh_from_db()
+        self.assertEqual(kunjungan.status, 'BATAL')
+        self.assertFalse(kunjungan.is_noshow)
+
     # ── F-05: IGD / estimasi kosong tidak default 120 menit ───────────────
 
     def test_kunjungan_igd_tidak_dapat_dibatalkan_mandiri(self):

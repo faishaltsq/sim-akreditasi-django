@@ -62,7 +62,9 @@ def update_result(request,pk,kind=None):
     data={key:request.POST.get(key,'') for key in ('status','hasil_pemeriksaan','interpretasi','lvef','critical_value_catatan')}
     data['is_critical_value']=request.POST.get('is_critical_value')=='1'
     data['readback_confirmed']=request.POST.get('readback_confirmed')=='1'
-    for key in ('critical_found_at','critical_reported_at','critical_reported_to','critical_readback_at','critical_readback_by'):
+    # Jam/identitas read-back tidak diteruskan: server mengisinya sendiri dari
+    # DPJP episode (lihat penunjang_results.verifikator_readback).
+    for key in ('critical_found_at','critical_reported_at','critical_reported_to'):
         nilai=request.POST.get(key,'').strip()
         if nilai:
             data[key]=nilai

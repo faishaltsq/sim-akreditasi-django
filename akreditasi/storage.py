@@ -13,6 +13,8 @@ from django.utils.deconstruct import deconstructible
 
 from akreditasi.supabase_auth import kunci_tulis_storage
 
+_KUNCI_KOSONG_DICATAT = False
+
 
 @deconstructible
 class SupabaseMediaStorage(Storage):
@@ -22,6 +24,25 @@ class SupabaseMediaStorage(Storage):
         self.bucket = bucket or getattr(settings, 'SUPABASE_BUCKET', 'bukti-akreditasi')
         self.supabase_url = getattr(settings, 'SUPABASE_URL', '').rstrip('/')
         self.supabase_key = getattr(settings, 'SUPABASE_KEY', '')
+
+    def _log_kunci_kosong(self):
+        """Catat sekali bahwa kunci tulis Storage tidak tersedia."""
+        global _KUNCI_KOSONG_DICATAT
+        if _KUNCI_KOSONG_DICATAT:
+            return
+        _KUNCI_KOSONG_DICATAT = True
+        import logging
+        logging.getLogger(__name__).error(
+            'Kunci penulisan Supabase Storage tidak diatur; berkas disimpan lokal. '
+            'Atur SUPABASE_STORAGE_SERVICE_KEY atau HC_PRIVATE_STORAGE_SERVICE_KEY.'
+        )
+
+    def _simpan_lokal(self, name, content):
+        """Simpan berkas ke MEDIA_ROOT tanpa memanggil Storage ini lagi."""
+        from django.core.files.storage import FileSystemStorage
+        lokal = FileSystemStorage(location=getattr(settings, 'MEDIA_ROOT', None))
+        content.seek(0)
+        return lokal.save(name, content)
 
     def _get_headers(self, content_type='application/octet-stream'):
         # Storage meminta JWT pada Authorization; tidak ada kunci bawaan di kode.
@@ -44,6 +65,15 @@ class SupabaseMediaStorage(Storage):
         if not (self.supabase_url and self.supabase_key):
             # Fallback jika kredensial tidak tersedia
             return clean_name
+
+        auth_token = kunci_tulis_storage(self.supabase_key)
+        if not auth_token:
+            # Temuan audit #9: tanpa kunci tulis, POST dengan ``Bearer`` kosong
+            # hanya menghasilkan galat HTTP yang nama berkasnya tetap dikembalikan
+            # seolah tersimpan. Berkas disimpan lokal supaya tidak ada rujukan
+            # yang menunjuk objek yang tidak pernah ada.
+            self._log_kunci_kosong()
+            return self._simpan_lokal(clean_name, content)
 
         endpoint = f"{self.supabase_url}/storage/v1/object/{self.bucket}/{clean_name}"
         content_type = getattr(content, 'content_type', 'application/octet-stream')

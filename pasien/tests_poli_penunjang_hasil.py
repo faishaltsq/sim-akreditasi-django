@@ -26,8 +26,7 @@ class NilaiKritisTest(PenunjangF4Fixture):
             'critical_found_at': timezone.now(),
             'critical_reported_at': timezone.now(),
             'critical_reported_to': 'dr. Cynthia Maharani, Sp.JP',
-            'critical_readback_at': timezone.now(),
-            'critical_readback_by': self.doctor.pk,
+            'readback_confirmed': True,
         }
         base.update(kwargs)
         return base
@@ -61,9 +60,7 @@ class NilaiKritisTest(PenunjangF4Fixture):
 
     def test_kritis_tanpa_readback_ditolak(self):
         order = self.make_order()
-        payload = self.critical_payload()
-        payload.pop('critical_readback_at')
-        payload.pop('critical_readback_by')
+        payload = self.critical_payload(readback_confirmed=False)
         with self.assertRaises(WorkflowValidation) as ctx:
             record_result(order.pk, self.analyst, payload)
         self.assertIn('critical_readback_by', ctx.exception.errors)
@@ -74,7 +71,7 @@ class NilaiKritisTest(PenunjangF4Fixture):
         record_result(order.pk, self.analyst, payload)
         order.refresh_from_db()
         self.assertTrue(order.is_critical_value)
-        self.assertEqual(order.critical_readback_by, self.analyst)
+        self.assertEqual(order.critical_readback_by, self.doctor)
         self.assertIsNotNone(order.critical_readback_at)
 
     def test_kalium_kritis_otomatis_menandai_order(self):
@@ -124,7 +121,7 @@ class NilaiKritisTest(PenunjangF4Fixture):
         order.refresh_from_db()
         self.assertEqual(order.status, 'SELESAI')
         self.assertTrue(order.is_critical_value)
-        self.assertEqual(order.critical_readback_by, self.analyst)
+        self.assertEqual(order.critical_readback_by, self.doctor)
         self.assertEqual(order.parameter_list[0]['nilai'], '6,8')
 
     def test_formulir_hasil_kritis_tanpa_readback_menampilkan_pesan(self):
