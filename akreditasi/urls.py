@@ -9,6 +9,7 @@ from . import mutu_laporan
 from . import kontrol_views
 from . import search_views
 from . import catalogue_views as catalogue_views
+from . import pusat_berkas_views
 
 app_name = 'akreditasi'
 
@@ -52,6 +53,13 @@ urlpatterns = [
 
     # Repositori Dokumen Bukti RDWOS
     path('dokumen/', views.dokumen_hub, name='dokumen_hub'),
+
+    # Pusat Berkas: regulasi, pedoman, SOP
+    path('pusat-berkas/', pusat_berkas_views.pusat_berkas, name='pusat_berkas'),
+    path('pusat-berkas/unggah/', pusat_berkas_views.pusat_berkas_unggah, name='pusat_berkas_unggah'),
+    path('pusat-berkas/<int:pk>/sunting/', pusat_berkas_views.pusat_berkas_sunting, name='pusat_berkas_sunting'),
+    path('pusat-berkas/<int:pk>/unduh/', pusat_berkas_views.pusat_berkas_unduh, name='pusat_berkas_unduh'),
+    path('pusat-berkas/<int:pk>/tautan/', pusat_berkas_views.pusat_berkas_tautan, name='pusat_berkas_tautan'),
 
     # Manajemen Data
     path('unit/', views.unit_list_create, name='unit_list'),

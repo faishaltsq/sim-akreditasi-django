@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+
+{% block title %}Pusat Berkas: {{ nama_kelompok }} | ARIMA{% endblock %}
+{% block page_title %}Pusat Berkas{% endblock %}
+{% block page_subtitle %}Regulasi, pedoman, dan SOP rumah sakit. Nomor dan masa berlaku hasil pembacaan hanya usulan.{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:matriks_pdca' %}">Akreditasi</a></li>
+<li class="current" aria-current="page">Pusat Berkas</li>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid p-0">
+
+    <ul class="nav nav-tabs mb-3" aria-label="Kelompok dokumen">
+        {% for kode, label in kelompok_pilihan %}
+        <li class="nav-item">
+            <a class="nav-link{% if kode == kelompok %} active{% endif %}"
+               href="{% url 'akreditasi:pusat_berkas' %}?kelompok={{ kode }}"
+               {% if kode == kelompok %}aria-current="page"{% endif %}>{{ label }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+
+    {% if boleh_kelola %}
+    <section class="panel mb-3" aria-labelledby="unggahJudul">
+        <div class="panel-head"><h2 id="unggahJudul">Unggah berkas {{ nama_kelompok }}</h2></div>
+        <div class="panel-body">
+            <form method="post" action="{% url 'akreditasi:pusat_berkas_unggah' %}" enctype="multipart/form-data" class="row g-2 align-items-end">
+                {% csrf_token %}
+                <input type="hidden" name="kelompok" value="{{ kelompok }}">
+                <div class="col-12 col-md-9">
+                    <label class="form-label" for="berkasPusat">Pilih satu atau beberapa berkas</label>
+                    <input type="file" id="berkasPusat" name="berkas" multiple required class="form-control form-control-sm"
+                           accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip">
+                    <div class="form-text">
+                        Satu dokumen untuk tiap berkas, nama dokumen diambil dari nama berkas. Maksimal 25 MB per berkas.
+                        Nomor dokumen dan masa berlaku dibaca dari nama berkas dan halaman pertama PDF, lalu ditandai
+                        "perlu dikonfirmasi" sampai Anda memeriksanya.
+                    </div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">
+                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Unggah
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="panel mb-3" aria-label="Pencarian">
+        <div class="panel-body">
+            <form method="get" class="row g-2 align-items-end">
+                <input type="hidden" name="kelompok" value="{{ kelompok }}">
+                <div class="col-12 col-md-9">
+                    <label class="form-label" for="cariPusat">Cari nama atau nomor dokumen</label>
+                    <input type="search" id="cariPusat" name="q" value="{{ q }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 col-md-3">
+                    <button type="submit" class="btn btn-sm btn-outline-primary w-100">Cari</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="panel" aria-labelledby="daftarJudul">
+        <div class="panel-head">
+            <div>
+                <h2 id="daftarJudul">Daftar {{ nama_kelompok }}</h2>
+                <span class="small text-muted">{{ daftar|length }} dokumen</span>
+            </div>
+        </div>
+        <div class="table-responsive border-0">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Dokumen</th>
+                        <th style="width:190px;">Nomor dokumen</th>
+                        <th style="width:140px;">Berlaku sampai</th>
+                        <th style="width:190px;">Tautan EP</th>
+                        <th style="width:240px;" class="text-center">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in daftar %}
+                    <tr>
+                        <td>
+                            <span class="d-block fw-semibold" style="overflow-wrap:anywhere;">
+                                <i class="bi bi-file-earmark-text" aria-hidden="true"></i> {{ d.nama }}
+                            </span>
+                            <span class="d-block small text-muted">
+                                {{ d.f.file_name }} · {{ d.f.file_size }} · {{ d.f.get_status_display }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if d.f.nomor_dokumen %}
+                            <span class="font-mono small">{{ d.f.nomor_dokumen }}</span>
+                            {% else %}
+                            <span class="small text-muted">Belum diisi</span>
+                            {% endif %}
+                            {% if d.f.status_metadata == 'PERLU_KONFIRMASI' %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis d-block mt-1">Perlu dikonfirmasi</span>
+                            {% elif d.f.status_metadata == 'DIKONFIRMASI' %}
+                            <span class="badge bg-success-subtle text-success-emphasis d-block mt-1">Sudah dikonfirmasi</span>
+                            {% endif %}
+                            {% if d.f.sumber_pembacaan %}
+                            <span class="d-block small text-muted">Sumber: {{ d.f.get_sumber_pembacaan_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if d.f.berlaku_sampai %}
+                            <span class="font-mono small">{{ d.f.berlaku_sampai|date:"d/m/Y" }}</span>
+                            {% else %}
+                            <span class="small text-muted">Belum diisi</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% for t in d.tautan %}
+                            <a class="badge bg-light text-dark border text-decoration-none"
+                               href="{% url 'akreditasi:ep_detail' t.requirement.standard_item_id %}">{{ t.requirement.standard_item.code }}</a>
+                            {% empty %}
+                            <span class="small text-muted">Belum tertaut</span>
+                            {% endfor %}
+                        </td>
+                        <td class="text-center">
+                            {% if d.ada_isi %}
+                            {% if d.pdf %}
+                            <a class="btn btn-xs btn-outline-secondary" target="_blank" rel="noopener"
+                               href="{% url 'akreditasi:pusat_berkas_unduh' d.f.pk %}?inline=1" title="Cetak PDF {{ d.f.file_name }}">
+                                <i class="bi bi-printer" aria-hidden="true"></i> Cetak
+                            </a>
+                            {% endif %}
+                            <a class="btn btn-xs btn-outline-secondary" href="{% url 'akreditasi:pusat_berkas_unduh' d.f.pk %}"
+                               title="Unduh {{ d.f.file_name }}">
+                                <i class="bi bi-download" aria-hidden="true"></i> Unduh
+                            </a>
+                            {% else %}
+                            <span class="small text-muted">Berkas belum tersedia</span>
+                            {% endif %}
+                            {% if boleh_kelola %}
+                            <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_sunting' d.f.pk %}">Sunting</a>
+                            <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_tautan' d.f.pk %}">Tautkan EP</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="5">
+                            <div class="state">
+                                <i class="bi bi-folder2-open state-icon" aria-hidden="true"></i>
+                                <span class="state-title">Belum ada dokumen {{ nama_kelompok }}</span>
+                                <span class="state-text">Unggah berkas untuk kelompok ini{% if not boleh_kelola %} melalui pengelola akreditasi{% endif %}.</span>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

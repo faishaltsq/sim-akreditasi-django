@@ -38,3 +38,20 @@ class DasborBedahTest(BedahFixture):
         resp = self.dasbor(self.nurse_b, 'POLI_BEDAH')
         self.assertContains(resp, '>Poli Spesialis Bedah</a>')
         self.assertNotContains(resp, '>Poli Bedah Umum</a>')
+
+
+class LabelPoliBedahTest(BedahFixture):
+    """Keputusan G4: label "Poli Spesialis Bedah"; kode dan poli bedah lain tidak berubah."""
+
+    def test_pilihan_poli_bedah_berlabel_spesialis(self):
+        from pasien.models import POLIKLINIK_CHOICES
+        pilihan = dict(POLIKLINIK_CHOICES)
+        self.assertEqual(pilihan['POLI_BEDAH'], 'Poli Spesialis Bedah')
+        self.assertEqual(pilihan['POLI_BSARAF'], 'Poli Bedah Saraf')
+        self.assertEqual(pilihan['POLI_ORTHO'], 'Poli Orthopedi & Traumatologi')
+
+    def test_tab_dan_judul_antrean_memakai_label_baru(self):
+        self.client.force_login(self.nurse_b)
+        resp = self.client.get(reverse('pasien:rajal_dashboard'), {'poli': 'POLI_BEDAH'})
+        self.assertContains(resp, 'Antrean pasien Poli Spesialis Bedah')
+        self.assertNotContains(resp, 'Poli Bedah Umum')

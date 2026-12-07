@@ -728,11 +728,13 @@ def api_sdki(request):
 @login_required
 def resume_pdf(request, kunjungan_pk):
     k = get_object_or_404(KunjunganPasien, pk=kunjungan_pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     if not hasattr(k, 'discharge'):
         messages.error(request, 'Pasien belum memiliki data discharge / resume medis.')
         return redirect('pasien:kunjungan_detail', pk=kunjungan_pk)
 
-    pdf_bytes = generate_resume_pdf(kunjungan_pk)
+    pdf_bytes = generate_resume_pdf(kunjungan_pk, rs=bedah_dokumen.profil_rs_bedah(k))
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = 'attachment; filename=Resume_Medis_download.pdf'
     return response
@@ -1476,6 +1478,7 @@ def rajal_dashboard(request):
     from .services.poli_completeness import poli_completeness
     from .services.poli_dpjp import can_assign_dpjp, eligible_dpjp_accounts
     from .services.poli_rbac import resolve_role
+    from .services.poli_bedah_alur import pemicu_alur
 
     rows = list(qs)
     # Seluruh poli terdaftar (registri), bukan hanya Jantung.
@@ -1493,6 +1496,13 @@ def rajal_dashboard(request):
         k.pk for k in rows if k.pk in poli_visit_ids and can_assign_dpjp(request.user, k)
     }
     dpjp_accounts = list(eligible_dpjp_accounts()) if assignable_dpjp_visit_ids else []
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    dpjp_name = {}
+    if active_dpjp_doctor:
+        for akun in User.objects.filter(pk__in=set(active_dpjp_doctor.values())).select_related('profile'):
+            dpjp_name[akun.pk] = (getattr(getattr(akun, 'profile', None), 'full_name', '')
+                                  or akun.username)
 
     # ── F8.1–F8.3: deep-link langkah + indikator keselamatan per baris ──────
     # Tautan hanya dirender untuk episode POLI-JANTUNG saat flag rilis aktif
@@ -1554,6 +1564,18 @@ def rajal_dashboard(request):
         )
         kunjungan.unit_label = _queue_unit_label(kunjungan, index)
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
+        # Penanda khas Bedah dari draf alur (Langkah 3 antikoagulan, Langkah 8 klasifikasi).
+        kunjungan.on_anticoagulant = False
+        kunjungan.is_cito = False
+        wf = poli_workflows.get(kunjungan.pk)
+        if wf is not None and wf.service_line == 'RAJAL_BEDAH':
+            kunjungan.on_anticoagulant = (
+                ((wf.draft_payload or {}).get('3') or {}).get('antikoagulan_status')
+                in ('ADA_PATUH', 'ADA_TIDAK_PATUH'))
+            kunjungan.is_cito = bool(pemicu_alur(wf)['prioritas_tinggi'])
+        # DPJP tampil: teks kunjungan, atau nama dokter penugasan aktif bila teks kosong.
+        kunjungan.dpjp_label = (kunjungan.dpjp or '').strip() or dpjp_name.get(
+            active_dpjp_doctor.get(kunjungan.pk), '')
         kunjungan.poli_deep_link = bool(
             kunjungan.pk in poli_visit_ids
             and deep_link_unit.get(kunjungan.unit_kerja.code if kunjungan.unit_kerja_id else None))
@@ -2082,17 +2104,27 @@ def cetak_sep(request, pk):
 def cetak_spri(request, pk):
     """Printable Surat Perintah Rawat Inap (SPRI)."""
     k = get_object_or_404(KunjunganPasien.objects.select_related('pasien', 'bed__ruangan'), pk=pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     today_str = timezone.localdate().strftime('%Y%m%d')
     no_spri = f"SPRI-{today_str}-{k.pk:04d}"
-    return render(request, 'pasien/cetak_spri.html', {'k': k, 'p': k.pasien, 'no_spri': no_spri})
+    from .services.poli_bedah_alur import instruksi_pra_operasi
+    workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k, service_line='RAJAL_BEDAH').first()
+    return render(request, 'pasien/cetak_spri.html', {
+        'k': k, 'p': k.pasien, 'no_spri': no_spri,
+        'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
+        'rs': bedah_dokumen.profil_rs_bedah(k)})
 
 
 @login_required
 def cetak_skdp(request, pk):
     """Printable Surat Keterangan Dalam Perawatan (SKDP / Surat Kontrol)."""
     k = get_object_or_404(KunjunganPasien.objects.select_related('pasien'), pk=pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     discharge = getattr(k, 'discharge', None)
-    return render(request, 'pasien/cetak_skdp.html', {'k': k, 'p': k.pasien, 'discharge': discharge})
+    return render(request, 'pasien/cetak_skdp.html', {
+        'k': k, 'p': k.pasien, 'discharge': discharge, 'rs': bedah_dokumen.profil_rs_bedah(k)})
 
 
 # ── PEMESANAN KAMAR (BOOKING BED) & GENERAL CONSENT RANAP ─────────────────────

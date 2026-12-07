@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Surat Pengantar Operasi: {{ pasien.nama_lengkap }}</title>
+    <style>
+        @page { size: A4; margin: 15mm 20mm; }
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 20px; background: #fff; }
+        .header { text-align: center; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 3px double #000; }
+        .header h2 { margin: 0; font-size: 14pt; }
+        .header p { margin: 4px 0 0; font-size: 9pt; color: #444; }
+        table.info { width: 100%; border-collapse: collapse; margin: 10px 0; }
+        table.info td { padding: 5px 8px; vertical-align: top; }
+        table.info .label { width: 200px; font-weight: bold; }
+        .box-alert { border: 2px solid #c00; padding: 10px; margin: 15px 0; background: #fff5f5; }
+        .ttd-row { display: flex; justify-content: space-between; margin-top: 50px; }
+        .ttd-row div { text-align: center; width: 220px; }
+        .ttd-row .line { margin-top: 60px; border-top: 1px solid #000; padding-top: 4px; }
+        @media print { .no-print { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div class="no-print" style="background:#dcfce7; padding:8px; text-align:center; margin-bottom:10px; font-size:11px;">
+        <strong>Preview cetak surat pengantar operasi</strong>
+        <button onclick="window.print()" style="margin-left:10px; padding:3px 12px; cursor:pointer;">Cetak</button>
+    </div>
+
+    <div class="header">
+        <h2>SURAT PENGANTAR OPERASI</h2>
+        <p>{{ rs.name|default:"Rumah Sakit" }}{% if rs.alamat %}, {{ rs.alamat }}{% endif %}{% if rs.telepon %}, Telp. {{ rs.telepon }}{% endif %}</p>
+        <p>Poli Spesialis Bedah, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+    </div>
+
+    <h4>Identitas Pasien</h4>
+    <table class="info">
+        <tr><td class="label">Nama</td><td>{{ pasien.nama_lengkap }}</td></tr>
+        <tr><td class="label">No. Rekam Medis</td><td>{{ pasien.no_rm }}</td></tr>
+        <tr><td class="label">Tanggal lahir</td><td>{{ pasien.tanggal_lahir|date:"d/m/Y" }}</td></tr>
+        <tr><td class="label">Jenis kelamin</td><td>{{ pasien.get_jenis_kelamin_display }}</td></tr>
+        <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+        <tr><td class="label">DPJP</td><td>{{ kunjungan.dpjp|default:"-" }}</td></tr>
+    </table>
+
+    <h4>Rencana Operasi</h4>
+    <table class="info">
+        <tr><td class="label">Diagnosis</td><td>{{ diagnosis|default:"-" }}</td></tr>
+        <tr><td class="label">Rencana tindakan</td><td>{% if jadwal.tindakan_icd9 %}{{ jadwal.tindakan_icd9.kode }} {% endif %}{{ jadwal.tindakan_nama }}</td></tr>
+        <tr><td class="label">Sisi / lokasi</td><td>{{ jadwal.get_sisi_display|default:"-" }}{% if jadwal.lokasi_anatomi %}, {{ jadwal.lokasi_anatomi }}{% endif %}</td></tr>
+        <tr><td class="label">Urgensi</td><td>{{ jadwal.get_urgensi_display }}</td></tr>
+        <tr><td class="label">Tanggal dan jam</td><td>{{ jadwal.tanggal_operasi|date:"d/m/Y" }} {{ jadwal.jam_mulai|time:"H:i" }}, perkiraan {{ jadwal.durasi_menit }} menit</td></tr>
+        <tr><td class="label">Kamar operasi</td><td>{{ jadwal.get_jenis_ok_display }}{% if jadwal.ruang_ok %} ({{ jadwal.ruang_ok }}){% endif %}</td></tr>
+        <tr><td class="label">Jenis anestesi</td><td>{{ jadwal.get_anestesi_display }}</td></tr>
+        <tr><td class="label">Kebutuhan darah</td><td>{{ jadwal.get_kebutuhan_darah_display }}{% if jadwal.darah_kolf %}, {{ jadwal.darah_kolf }} kolf{% endif %}</td></tr>
+    </table>
+
+    <h4>Persiapan Pra-Bedah</h4>
+    <table class="info">
+        <tr><td class="label">Puasa makan padat</td><td>{{ jadwal.puasa_padat_jam|default:"-" }}</td></tr>
+        <tr><td class="label">Puasa cairan jernih</td><td>{{ jadwal.puasa_cair_jam|default:"-" }}</td></tr>
+        <tr><td class="label">Profilaksis antibiotik</td><td>{{ jadwal.profilaksis_antibiotik|default:"-" }}</td></tr>
+        <tr><td class="label">Obat rutin dihentikan</td><td>{{ jadwal.obat_dihentikan|default:"-"|linebreaksbr }}</td></tr>
+        <tr><td class="label">Obat rutin dilanjutkan</td><td>{{ jadwal.obat_dilanjutkan|default:"-"|linebreaksbr }}</td></tr>
+    </table>
+
+    {% if instruksi_pra_operasi %}
+    <div class="box-alert">
+        <h4 style="margin:0 0 6px;">Instruksi Pra-Operasi</h4>
+        <p style="margin:0;">{{ instruksi_pra_operasi|linebreaksbr }}</p>
+    </div>
+    {% endif %}
+
+    <div class="ttd-row">
+        <div><div>DPJP,</div><div class="line">{{ kunjungan.dpjp|default:"____________" }}</div></div>
+        <div><div>Pasien / Keluarga,</div><div class="line">({{ pasien.nama_lengkap }})</div></div>
+    </div>
+</body>
+</html>

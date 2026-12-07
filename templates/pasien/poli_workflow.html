@@ -180,6 +180,17 @@
       {% endif %}
     </form>
 
+    {% if acuan_bedah %}
+    <section class="poli-acuan" aria-labelledby="poli-acuan-heading" data-bedah-acuan>
+      <h3 id="poli-acuan-heading">Acuan Langkah 2</h3>
+      <ul>
+        {% for a in acuan_bedah %}
+        <li><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.judul }}</a>{% if a.draf %} <small class="text-muted">(draf)</small>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
     {% if step7 %}
     {% include 'pasien/_poli_penunjang.html' %}
     {% endif %}
@@ -207,6 +218,7 @@
       </ul>
     </section>
     {% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
     <section aria-labelledby="poli-dx-heading" data-poli-diagnosis
              data-poli-icd10-url="{% url 'pasien:api_icd10_master' %}"
              data-poli-sdki-url="{% url 'pasien:api_sdki' %}">
@@ -227,6 +239,7 @@
         <li>Belum ada diagnosis tercatat.</li>
         {% endfor %}
       </ul>
+      {% if bedah %}{% include 'pasien/_poli_bedah_pintasan.html' %}{% endif %}
       {% if ranah_boleh %}
       <div class="poli-dx-form" data-poli-dx-form>
         <label for="poli-dx-ranah">Ranah diagnosis</label>
@@ -258,6 +271,7 @@
     {% endif %}
 
     {% if step9 %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}{% include 'pasien/_poli_tindakan_bedah.html' %}{% endif %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
@@ -342,6 +356,7 @@
       </div>
       {% endif %}
 
+      {% if not bedah %}
       <div class="poli-gdmt">
         <h4>Pintasan GDMT (matriks S9-L1-19)</h4>
         <p class="poli-hint">
@@ -384,6 +399,7 @@
         <p class="poli-hint">Kelompok tanpa produk formularium: {{ gdmt_empty_groups|join:", " }}.</p>
         {% endif %}
       </div>
+      {% endif %}
 
       {% if can_prescribe %}
       <div class="poli-actions">
@@ -775,7 +791,34 @@
     {% endif %}
 
     {% if step10 %}
-    <section aria-labelledby="poli-step10-heading" data-poli-step10>
+    <section aria-labelledby="poli-step10-heading" data-poli-step10{% if step10.bedah %} data-poli-bedah-step10{% endif %}>
+      {% if step10.bedah %}
+      <h3 id="poli-step10-heading">Percabangan disposisi</h3>
+      <ul class="poli-hint">
+        <li><strong>Pulang (Selesai)</strong> · berkas: resume rawat jalan, e-resep, surat kontrol, bukti edukasi.</li>
+        <li><strong>Rawat Inap / Admisi &amp; Persiapan Operasi</strong> · berkas: surat pengantar rawat inap, disposisi rawat inap, dan persetujuan rawat inap; bed dipilih saat finalisasi. Sesuai bila rencana Langkah 9 rawat inap pra-operasi atau operasi cito.</li>
+        <li><strong>Booking Jadwal Operasi Elektif (Pulang Sementara)</strong> · wajib jadwal operasi IBS aktif dari Langkah 9; kunjungan ditutup sebagai pulang terjadwal. Berkas: resume, surat kontrol, surat pengantar operasi, bukti edukasi.</li>
+        <li><strong>Rujuk Antar-Poli</strong> · wajib poliklinik tujuan internal dan alasan konsultasi.</li>
+        <li><strong>Rujuk Keluar RS</strong> · wajib RS tujuan, alasan rujukan, dan kondisi stabilisasi; berkas: surat rujukan eksternal dan resume.</li>
+      </ul>
+      <p class="poli-hint">Disposisi harus konsisten dengan klasifikasi kasus (Langkah 8) dan rencana tindak lanjut (Langkah 9). Kondisi akhir memburuk membuka rawat inap dan rujuk keluar.</p>
+      {% if step10.ttv_alerts %}
+      <section aria-labelledby="poli-ttv-akhir-heading" data-poli-ttv-akhir role="status">
+        <h4 id="poli-ttv-akhir-heading">Peringatan TTV akhir</h4>
+        <ul>{% for a in step10.ttv_alerts %}<li data-alert="{{ a.code }}">{{ a.label }}</li>{% endfor %}</ul>
+        <p class="poli-hint">Hanya peringatan: nilai di luar ambang tidak menahan penyimpanan atau penutupan. Ambang dibaca dari tabel yang sama dengan Langkah 4.</p>
+      </section>
+      {% endif %}
+      {% if step10.peringatan_stabil %}
+      <p class="poli-hint" data-poli-peringatan-stabil role="status">Pasien ditandai belum stabil untuk disposisi yang dipilih. Tinjau kembali sebelum finalisasi.</p>
+      {% endif %}
+      {% if step10.kelengkapan %}
+      <section aria-labelledby="poli-kelengkapan-heading" data-poli-kelengkapan>
+        <h4 id="poli-kelengkapan-heading">Kelengkapan berkas disposisi</h4>
+        <ul>{% for butir in step10.kelengkapan %}<li data-ada="{{ butir.ada|yesno:'ya,tidak' }}">{{ butir.label }}: {% if butir.ada %}sudah terisi atau terbentuk{% else %}belum ada{% endif %}</li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+      {% else %}
       <h3 id="poli-step10-heading">Percabangan disposisi (S10-L1-05)</h3>
       <ul class="poli-hint">
         <li><strong>Pulang dengan Jadwal Kontrol</strong> · berkas: resume rawat jalan, e-resep, surat kontrol, bukti edukasi.</li>
@@ -784,6 +827,14 @@
         <li><strong>Rujuk Antar-Poli</strong> · wajib poliklinik tujuan internal dan alasan konsultasi.</li>
         <li><strong>Dirujuk ke Fasilitas Kesehatan Tingkat Lanjut / RS Jejaring</strong> · wajib RS tujuan, alasan rujukan, dan kondisi stabilisasi.</li>
       </ul>
+      {% endif %}
+      {% if step10.dokumen_bedah %}
+      <section aria-labelledby="poli-dokumen-bedah-heading" data-poli-dokumen-bedah>
+        <h4 id="poli-dokumen-bedah-heading">Dokumen pasien</h4>
+        <ul>{% for d in step10.dokumen_bedah %}{% if d.tersedia %}<li><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.judul }}</a></li>{% else %}<li>{{ d.judul }}: {{ d.alasan }}</li>{% endif %}{% endfor %}
+        <li><a href="{{ step10.rm_lengkap_url }}" target="_blank" rel="noopener">Cetak RM Lengkap (PDF)</a></li></ul>
+      </section>
+      {% endif %}
       {% if step10.mutu %}
       <section aria-labelledby="poli-mutu-heading" data-poli-mutu>
         <h4 id="poli-mutu-heading">Ringkasan mutu kunjungan</h4>
@@ -807,9 +858,9 @@
         {% endif %}
       </section>
       {% endif %}
-      {% if step10.disposition.disposisi %}
+      {% if step10.disposition.disposisi or step10.disposition.disposisi_bedah %}
       <p class="poli-hint">Cabang tersimpan:
-        <strong>{{ step10.disposition.disposisi }}</strong>
+        <strong>{% if step10.disposition.disposisi_bedah %}{{ step10.disposition.disposisi_bedah }}{% else %}{{ step10.disposition.disposisi }}{% endif %}</strong>
         {% if step10.disposition.disposisi_poli %}· tujuan {{ step10.disposition.disposisi_poli }}{% endif %}
       </p>
       {% endif %}
@@ -1002,4 +1053,5 @@
 <script src="{% static 'js/poli-edukasi-ttd.js' %}"></script>
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
+{% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
 {% endblock %}

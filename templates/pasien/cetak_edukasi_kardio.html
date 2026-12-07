@@ -34,7 +34,7 @@
 
     <div class="header">
         <h2>BUKTI EDUKASI PASIEN &amp; KELUARGA</h2>
-        <p>Poli Jantung — RS MonsisKami</p>
+        <p>{{ proof.poli_label }} — RS MonsisKami</p>
         <p>No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong> — cap waktu <strong>{{ proof.cap_waktu|date:"d/m/Y H:i" }}</strong></p>
     </div>
 
@@ -70,6 +70,11 @@
     {% endif %}
 
     <h4 style="margin: 14px 0 4px; border-bottom:1px solid #ccc; padding-bottom:3px;">Catatan Edukasi</h4>
+    {% if proof.metode or proof.teach_back %}
+    <p><strong>Metode &amp; media:</strong> {{ proof.metode|join:", "|default:"-" }}<br>
+       <strong>Evaluasi pemahaman (teach-back):</strong> {{ proof.teach_back|default:"-" }}<br>
+       <strong>Hubungan penerima dengan pasien:</strong> {{ proof.hubungan|default:"-" }}</p>
+    {% endif %}
     <p>{{ proof.catatan|default:"-"|linebreaksbr }}</p>
 
     <div class="ttd-row">

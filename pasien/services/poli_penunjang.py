@@ -21,6 +21,14 @@ KATEGORI_LAPIS1 = (
     ('INVASIF', 'Tindakan Invasif'),
 )
 
+#: Kategori Lapis 1 Poli Bedah mengikuti empat kategori Level 1 dokumen v2.3.
+KATEGORI_LAPIS1_BEDAH = (
+    ('LABORATORIUM', 'Laboratorium'),
+    ('RADIOLOGI', 'Radiologi & Pencitraan'),
+    ('PA', 'Patologi Anatomi & Mikrobiologi'),
+    ('PRAANESTESI', 'Penunjang Pra-Anestesi & Kardiopulmoner'),
+)
+
 KODE_EKG = 'kardio-ekg-12-lead'
 KODE_TTE = 'kardio-tte'
 
@@ -60,7 +68,14 @@ def _order_terbaru(visit, kode):
     )
 
 
-def kartu_penunjang(visit):
+def kategori_lapis1(poli):
+    return KATEGORI_LAPIS1_BEDAH if poli.service_line == 'RAJAL_BEDAH' else KATEGORI_LAPIS1
+
+
+def kartu_penunjang(visit, poli=None):
+    """Kartu EKG/TTE Jantung; Poli Bedah memakai kartu status di Langkah 7 sendiri."""
+    if poli is not None and poli.service_line == 'RAJAL_BEDAH':
+        return {}
     kartu = {}
     for kunci, kode in (('ekg', KODE_EKG), ('tte', KODE_TTE)):
         order = _order_terbaru(visit, kode)

@@ -38,6 +38,17 @@ def _tag(visit):
     return f'Transfer cito dari {_poli(visit).transfer_label}, kunjungan {visit.no_kunjungan}.'
 
 
+def _alasan_cito(poli, workflow):
+    """Label klasifikasi cito Poli Bedah yang tersimpan di Langkah 8, atau ``''``."""
+    if poli.service_line != 'RAJAL_BEDAH':
+        return ''
+    from .poli_bedah_alur import KLASIFIKASI_CITO, klasifikasi_urgensi
+    from pasien.schemas_bedah import LABELS
+    if klasifikasi_urgensi(workflow) != KLASIFIKASI_CITO:
+        return ''
+    return LABELS['klasifikasi_urgensi_bedah'][KLASIFIKASI_CITO]
+
+
 def active_transfer(visit):
     """Episode IGD yang sudah dibuat dari kunjungan poli ini, atau ``None``."""
     return (
@@ -60,15 +71,19 @@ def transfer_to_igd(pk, user):
     existing = active_transfer(visit)
     if existing:
         return existing, False
-    if not visit.red_flag_kardio:
+    cito = _alasan_cito(poli, _workflow)
+    if not visit.red_flag_kardio and not cito:
         jenis = 'bedah' if poli.service_line == 'RAJAL_BEDAH' else 'kardiovaskular'
         raise WorkflowValidation({'__all__': [
-            f'Transfer ke IGD memerlukan red flag {jenis} yang tersimpan di Langkah 2.']})
+            f'Transfer ke IGD memerlukan red flag {jenis} yang tersimpan di Langkah 2'
+            + (' atau klasifikasi operasi cito di Langkah 8.' if poli.service_line == 'RAJAL_BEDAH'
+               else '.')]})
     if visit.status in ('PULANG', 'RUJUK', 'MENINGGAL', 'BATAL'):
         raise WorkflowValidation({'__all__': ['Kunjungan poli sudah ditutup.']})
 
     now = timezone.now()
-    red_flag = poli.red_flag_labels().get(visit.red_flag_kardio, visit.red_flag_kardio)
+    alasan = (f'Red flag: {poli.red_flag_labels().get(visit.red_flag_kardio, visit.red_flag_kardio)}.'
+              if visit.red_flag_kardio else f'Klasifikasi: {cito}.')
     igd = KunjunganPasien.objects.create(
         pasien=visit.pasien,
         no_kunjungan=f'IGD-TRF-{now:%y%m%d%H%M%S}-{visit.pk}',
@@ -81,7 +96,7 @@ def transfer_to_igd(pk, user):
         penjamin=visit.penjamin,
         dpjp='Dokter Jaga IGD',
         tanggal_masuk=now,
-        catatan_admisi=f'{_tag(visit)} Red flag: {red_flag}.',
+        catatan_admisi=f'{_tag(visit)} {alasan}',
         created_by=user,
     )
     # Pasien kini dilayani IGD: antrean poli dilepas supaya tidak tampil menunggu

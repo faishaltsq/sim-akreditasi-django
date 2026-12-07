@@ -653,7 +653,7 @@ def dashboard(request):
     # Total Dokumen: file bukti terunggah vs target (total evidence requirements)
     all_reqs = EvidenceReq.objects.all()
     total_target_dokumen = all_reqs.count()
-    total_uploaded_dokumen = EvidenceFile.objects.values('requirement_id').distinct().count()
+    total_uploaded_dokumen = EvidenceFile.objects.filter(requirement__isnull=False).values('requirement_id').distinct().count()
 
     # Evaluasi PDCA: % EP yang sudah masuk tahap Check atau Action
     ep_check_action = QualityRecord.objects.filter(
@@ -960,8 +960,8 @@ def modal_bukti_data(request, item_id):
                 'id': rf.id,
                 'file_name': rf.file_name,
                 'file_size': rf.file_size,
-                'ep_origin': rf.requirement.standard_item.code,
-                'type': rf.requirement.category_type,
+                'ep_origin': rf.requirement.standard_item.code if rf.requirement_id else 'Pusat Berkas',
+                'type': rf.requirement.category_type if rf.requirement_id else rf.get_kelompok_display(),
             })
 
     req_options = [{'id': r.id, 'type': r.category_type, 'title': r.title} for r in reqs]
@@ -1041,6 +1041,11 @@ def link_existing_doc(request):
         return JsonResponse({'success': False, 'error': 'Akses ditolak: EP di luar cakupan unit Anda.'}, status=403)
 
     try:
+        if source_file.kelompok and source_file.requirement_id is None:
+            # Berkas Pusat Berkas: salinan membawa metadata dan induknya.
+            from .pusat_berkas import tautkan_ke_requirement
+            new_file, _baru = tautkan_ke_requirement(source_file, target_req, request.user)
+            return JsonResponse({'success': True, 'file_id': new_file.id, 'file_name': new_file.file_name})
         # Clone record EvidenceFile ke target requirement
         new_file = EvidenceFile.objects.create(
             requirement=target_req,
@@ -1068,7 +1073,8 @@ def link_existing_doc(request):
 @login_required
 @require_POST
 def unlink_doc(request, file_id):
-    ev_file = get_object_or_404(EvidenceFile, id=file_id)
+    # Berkas induk Pusat Berkas (requirement null) bukan tautan EP: tidak dilepas dari sini.
+    ev_file = get_object_or_404(EvidenceFile, id=file_id, requirement__isnull=False)
     # K-1 IDOR guard
     if not _can_modify_ep(request.user, ev_file.requirement.standard_item):
         return JsonResponse({'success': False, 'error': 'Akses ditolak.'}, status=403)

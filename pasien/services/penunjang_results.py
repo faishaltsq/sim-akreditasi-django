@@ -10,7 +10,7 @@ from akreditasi.models import AuditLog, UnitKerja
 from pasien.models import OrderPenunjang, KunjunganPasien, IgdAssessmentWorkflow
 from pasien.forms_igd_operations import InvestigationResultForm
 from .igd_assessment_workflow import authorize_visit, WorkflowConflict, WorkflowValidation
-from .nilai_kritis import periksa_parameter
+from .nilai_kritis import PROFIL_BEDAH, periksa_parameter
 
 DOCTORS={'DOKTER_UMUM','DOKTER_SPESIALIS'}
 PERFORMERS=DOCTORS|{'ANALIS_LAB','RADIOGRAFER'}
@@ -18,6 +18,7 @@ User=get_user_model()
 
 #: Unit yang menjalankan Langkah 7 kardiologi (ADR-1, F4).
 KODE_UNIT_KARDIOLOGI = 'POLI-JANTUNG'
+KODE_UNIT_BEDAH = 'POLI-BEDAH'
 
 def is_cardiologi_episode(visit, workflow=None):
     """True bila order ini milik alur Poli Jantung (F4), bukan IGD."""
@@ -25,6 +26,14 @@ def is_cardiologi_episode(visit, workflow=None):
         return True
     unit = getattr(visit, 'unit_kerja', None)
     return bool(unit and unit.code == KODE_UNIT_KARDIOLOGI)
+
+
+def is_bedah_episode(visit, workflow=None):
+    """True bila order ini milik alur Poli Spesialis Bedah."""
+    if workflow is not None and getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH':
+        return True
+    unit = getattr(visit, 'unit_kerja', None)
+    return bool(unit and unit.code == KODE_UNIT_BEDAH)
 
 
 def service_units(actor):
@@ -67,10 +76,11 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     # Salinan: dict pemanggil tidak diubah dan kunci bantu (readback_confirmed,
     # parameter_list) tidak boleh sampai ke OperationForm.
     payload=dict(data)
+    bedah=is_bedah_episode(visit,workflow)
     parameter_list=None
     if 'parameter_list' in payload:
         try:
-            parameter_list,kritis=periksa_parameter(payload.pop('parameter_list'))
+            parameter_list,kritis=periksa_parameter(payload.pop('parameter_list'),PROFIL_BEDAH if bedah else None)
         except ValueError as exc:
             raise WorkflowValidation({'parameter_list':[str(exc)]})
         if kritis:
@@ -85,7 +95,8 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
             payload['critical_readback_by']=actor.pk
     # F4.3 hanya untuk episode kardiologi; jalur IGD tidak berubah.
     form=InvestigationResultForm(data={'order_id':order_id,**payload},
-        require_interpretation=is_cardiologi_episode(visit,workflow))
+        require_interpretation=is_cardiologi_episode(visit,workflow) or bedah,
+        require_log_bedah=bedah)
     if not form.is_valid():
         raise WorkflowValidation(form.errors.get_json_data())
     values=form.cleaned_data;values.pop('order_id')
@@ -105,8 +116,8 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
             f"Status order tidak boleh berpindah dari {order.get_status_display()} "
             f"ke {dict(OrderPenunjang.STATUS_CHOICES)[values['status']]}.")
     fields=('status','hasil_pemeriksaan','interpretasi','lvef','is_critical_value','critical_value_catatan',
-            'critical_found_at','critical_reported_at','critical_reported_to','critical_readback_at',
-            'critical_readback_by')
+            'critical_found_at','critical_reported_at','critical_reported_to','critical_reporter',
+            'critical_instruction','critical_readback_at','critical_readback_by')
     if parameter_list is not None:
         # Tanpa kiriman baru, nilai terstruktur lama tidak boleh terhapus.
         fields=fields+('parameter_list',)

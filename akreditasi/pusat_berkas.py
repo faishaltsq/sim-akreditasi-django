@@ -1,0 +1,181 @@
+"""Pusat Berkas: layanan unggah, pembacaan metadata, dan tautan ke EP.
+
+Berkas Pusat Berkas adalah ``EvidenceFile`` induk (``kelompok`` terisi,
+``requirement`` kosong). Tautan ke EP berupa salinan berkas dengan ``induk``
+menunjuk ke berkas Pusat Berkas, mengikuti pola ``link_existing_doc``.
+Penyimpanan memakai ``upload_to_supabase_storage`` seperti unggah bukti biasa.
+"""
+import os
+import uuid
+
+from .dokumen_parser import (
+    PANJANG_MAKS_NOMOR, baca_metadata, teks_halaman_pertama_pdf,
+)
+from .file_security import sanitize_filename, validate_uploaded_file
+from .models import AuditLog, EvidenceFile
+from .supabase_storage import upload_to_supabase_storage
+
+KELOMPOK = [k for k, _ in EvidenceFile.KELOMPOK_CHOICES]
+KELOMPOK_BAWAAN = 'REGULASI'
+ROLE_KELOLA = ('SUPER_ADMIN', 'ADMIN_RS', 'KOORDINATOR_POKJA')
+PANJANG_NAMA = 250
+
+
+class BerkasDitolak(Exception):
+    """Berkas tidak lolos validasi; pesan siap tampil."""
+
+
+def bisa_lihat(user):
+    """Membaca, mencetak, dan mengunduh: staf berprofil atau superuser."""
+    if not getattr(user, 'is_authenticated', False):
+        return False
+    if user.is_superuser:
+        return True
+    return getattr(user, 'profile', None) is not None
+
+
+def bisa_kelola(user):
+    """Mengunggah, menyunting, mengonfirmasi, dan menautkan ke EP."""
+    if not bisa_lihat(user):
+        return False
+    if user.is_superuser:
+        return True
+    return user.profile.role in ROLE_KELOLA
+
+
+def kelompok_valid(nilai, bawaan=KELOMPOK_BAWAAN):
+    return nilai if nilai in KELOMPOK else bawaan
+
+
+def nama_dari_berkas(nama_asli):
+    """Nama dokumen = nama berkas (tanpa direktori), dipotong agar muat kolom."""
+    nama = os.path.basename((nama_asli or '').replace('\\', '/')).strip()
+    if not nama:
+        nama = 'berkas'
+    if len(nama) > PANJANG_NAMA:
+        akar, ekstensi = os.path.splitext(nama)
+        ekstensi = ekstensi[:10]
+        nama = akar[:PANJANG_NAMA - len(ekstensi)] + ekstensi
+    return nama
+
+
+def nama_tampil(file_name):
+    """Nama dokumen tanpa ekstensi, untuk judul."""
+    akar, ekstensi = os.path.splitext(file_name or '')
+    return akar if 1 <= len(ekstensi) <= 6 and akar else (file_name or '')
+
+
+def adalah_pdf(file_name):
+    return (file_name or '').lower().endswith('.pdf')
+
+
+def _nama_simpan(nama):
+    """Nama aman untuk penyimpanan, dipendekkan agar jalur berkas tidak terlalu panjang."""
+    aman = sanitize_filename(nama)
+    akar, ekstensi = os.path.splitext(aman)
+    return akar[:80] + ekstensi[:10]
+
+
+def _ukuran(file_obj):
+    if file_obj.size >= 1024 * 1024:
+        return f"{file_obj.size / (1024 * 1024):.1f} MB"
+    return f"{file_obj.size / 1024:.0f} KB"
+
+
+def unggah_berkas(file_obj, kelompok, user):
+    """Simpan satu berkas sebagai dokumen Pusat Berkas.
+
+    Metadata hanya usulan: status selalu PERLU_KONFIRMASI, nomor dan tanggal
+    kosong bila tidak terbaca. Kegagalan membaca tidak menggagalkan penyimpanan.
+    """
+    ok, pesan = validate_uploaded_file(file_obj)
+    if not ok:
+        raise BerkasDitolak(pesan)
+
+    nama = nama_dari_berkas(file_obj.name)
+    teks = teks_halaman_pertama_pdf(file_obj) if adalah_pdf(nama) else ''
+    meta = baca_metadata(nama, teks)
+
+    file_obj.seek(0)
+    simpan = upload_to_supabase_storage(
+        file_obj, f"{uuid.uuid4().hex[:8]}_{_nama_simpan(nama)}",
+        folder='pusat-berkas')
+    if not simpan.get('success'):
+        raise BerkasDitolak(simpan.get('error') or 'Gagal menyimpan berkas.')
+
+    ef = EvidenceFile.objects.create(
+        requirement=None,
+        kelompok=kelompok,
+        # Berkas lokal hanya lewat FileField (diakses lewat tampilan unduh),
+        # bukan lewat URL media publik; berkas cloud lewat URL penyimpanan.
+        file=None if simpan.get('is_cloud') else simpan.get('path', ''),
+        file_url=simpan.get('url', '') if simpan.get('is_cloud') else '',
+        file_name=nama,
+        file_size=_ukuran(file_obj),
+        status='DRAFT',
+        nomor_dokumen=(meta['nomor'] or '')[:PANJANG_MAKS_NOMOR],
+        berlaku_sampai=meta['berlaku_sampai'],
+        sumber_pembacaan=meta['sumber'] or '',
+        status_metadata='PERLU_KONFIRMASI',
+    )
+    AuditLog.objects.create(
+        user=user, aksi='UPLOAD', model_name='EvidenceFile',
+        object_repr=f"Pusat Berkas {kelompok} - {nama}",
+        detail='Berkas diunggah ke Pusat Berkas; metadata menunggu konfirmasi')
+    return ef
+
+
+#: Acuan Langkah 2 Poli Bedah (G7): tautan saja ke dokumen Pusat Berkas hasil seed.
+ACUAN_LANGKAH2_BEDAH = (
+    ('Triase Red Flags Bedah', 'Triase Red Flags Bedah'),
+    ('SOP Alur Rujukan Cito ke IGD', 'SOP Alur Rujukan Cito ke IGD'),
+)
+
+
+def acuan_langkah2_bedah():
+    """[{'judul', 'url', 'draf'}] untuk acuan yang sudah ada; kosong bila belum di-seed."""
+    from django.urls import reverse
+
+    hasil = []
+    for judul, awalan in ACUAN_LANGKAH2_BEDAH:
+        f = (EvidenceFile.objects
+             .filter(requirement__isnull=True, kelompok__in=KELOMPOK, file_name__startswith=awalan)
+             .order_by('pk').first())
+        if f is None or not (f.file or f.file_url):
+            continue
+        hasil.append({
+            'judul': judul,
+            'url': reverse('akreditasi:pusat_berkas_unduh', args=[f.pk]) + ('?inline=1' if adalah_pdf(f.file_name) else ''),
+            'draf': f.status == 'DRAFT',
+        })
+    return hasil
+
+
+def tautkan_ke_requirement(induk, requirement, user):
+    """Salin berkas Pusat Berkas sebagai bukti pada kebutuhan bukti EP.
+
+    Mengembalikan (salinan, dibuat_baru). Tautan ganda ke requirement yang
+    sama tidak digandakan.
+    """
+    ada = EvidenceFile.objects.filter(requirement=requirement, induk=induk).first()
+    if ada:
+        return ada, False
+    salinan = EvidenceFile.objects.create(
+        requirement=requirement,
+        induk=induk,
+        file=induk.file,
+        file_url=induk.file_url,
+        file_name=induk.file_name,
+        file_size=induk.file_size,
+        version=induk.version,
+        status=induk.status,
+        nomor_dokumen=induk.nomor_dokumen,
+        berlaku_sampai=induk.berlaku_sampai,
+        sumber_pembacaan=induk.sumber_pembacaan,
+        status_metadata=induk.status_metadata,
+    )
+    AuditLog.objects.create(
+        user=user, aksi='UPLOAD', model_name='EvidenceFile',
+        object_repr=f"{requirement.standard_item.code} - {salinan.file_name}",
+        detail=f"Menautkan berkas Pusat Berkas ({induk.kelompok}) ke EP")
+    return salinan, True

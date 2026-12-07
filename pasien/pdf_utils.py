@@ -107,6 +107,13 @@ def _rajal_discharge_vitals(kunjungan):
         ('Tekanan Darah Diastolik', step10.get('ttv_pulang_diastole'), 'mmHg'),
         ('Nadi', step10.get('ttv_pulang_nadi'), 'bpm'),
     ]
+    if workflow.service_line == 'RAJAL_BEDAH':
+        # Bedah mewajibkan RR, suhu, dan SpO2 (Task 6.1); Jantung tetap tiga baris.
+        rows += [
+            ('Laju Napas', step10.get('ttv_pulang_rr'), 'x/menit'),
+            ('Suhu', step10.get('ttv_pulang_suhu'), 'C'),
+            ('SpO2', step10.get('ttv_pulang_spo2'), '%'),
+        ]
     if all(value in (None, '') for _label, value, _unit in rows):
         return []
     return [
@@ -116,7 +123,7 @@ def _rajal_discharge_vitals(kunjungan):
 
 
 # ── Main generator ────────────────────────────────────────────────────────────
-def generate_resume_pdf(kunjungan_pk: int) -> bytes:
+def generate_resume_pdf(kunjungan_pk: int, rs=None) -> bytes:
     """
     Generate A4 Resume Medis PDF for a KunjunganPasien.
     Returns raw bytes suitable for HttpResponse.
@@ -166,7 +173,9 @@ def generate_resume_pdf(kunjungan_pk: int) -> bytes:
     SP = lambda n=4: Spacer(1, n * mm)
 
     # ── Header ────────────────────────────────────────────────────────────────
-    story.append(Paragraph('RS MonsisKami', styles['hospital']))
+    story.append(Paragraph(rs.name if rs is not None and rs.name else 'RS MonsisKami', styles['hospital']))
+    if rs is not None and (rs.alamat or rs.telepon):
+        story.append(Paragraph(' | '.join(b for b in (rs.alamat, rs.kota, f'Telp: {rs.telepon}' if rs.telepon else '') if b), styles['sub2']))
     story.append(Paragraph('RESUME MEDIS / DISCHARGE SUMMARY', styles['subtitle']))
     story.append(Paragraph(
         f'Dicetak: {datetime.now().strftime("%d/%m/%Y %H:%M")} &nbsp;|&nbsp; '
@@ -334,7 +343,6 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
     """
     from pasien.models import IgdAssessmentWorkflow, KunjunganPasien
     from pasien.services.edukasi_kardio import edukasi_proof
-    from pasien.workflow_schemas import EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS
 
     k = KunjunganPasien.objects.select_related('pasien').get(pk=kunjungan_pk)
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k).first()
@@ -372,7 +380,7 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
     story.append(Paragraph('RS MonsisKami', styles['hospital']))
     story.append(Paragraph('BUKTI EDUKASI PASIEN & KELUARGA', styles['subtitle']))
     story.append(Paragraph(
-        f'Poli Jantung &nbsp;|&nbsp; No. Kunjungan: <b>{k.no_kunjungan}</b>'
+        f'{proof["poli_label"]} &nbsp;|&nbsp; No. Kunjungan: <b>{k.no_kunjungan}</b>'
         f' &nbsp;|&nbsp; Cap waktu: <b>{cap}</b>',
         styles['sub2']
     ))
@@ -394,12 +402,11 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
         Paragraph('<b>Materi (matriks S8-L2-02)</b>', styles['label']),
         Paragraph('<b>Status</b>', styles['label']),
     ]]
-    for index, code in enumerate(EDUKASI_KARDIO_CHOICES, start=1):
-        given = any(item['code'] == code for item in proof['edukasi'])
+    for index, materi in enumerate(proof['materi'], start=1):
         rows.append([
             Paragraph(str(index), styles['value']),
-            Paragraph(EDUKASI_KARDIO_LABELS[code], styles['value']),
-            Paragraph('Diberikan' if given else 'Belum diberikan', styles['value']),
+            Paragraph(materi['label'], styles['value']),
+            Paragraph('Diberikan' if materi['given'] else 'Belum diberikan', styles['value']),
         ])
     table = Table(rows, colWidths=[12 * mm, 118 * mm, 35 * mm])
     table.setStyle(TableStyle([
@@ -420,6 +427,13 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
     story.append(SP(3))
 
     story.append(_section_header('3. CATATAN EDUKASI', styles))
+    if proof['metode'] or proof['teach_back']:
+        story.append(_kv_table([
+            ('Metode & media', ', '.join(proof['metode']) or '-'),
+            ('Evaluasi pemahaman (teach-back)', proof['teach_back'] or '-'),
+            ('Hubungan penerima dengan pasien', proof['hubungan'] or '-'),
+        ], styles))
+        story.append(SP(2))
     story.append(_text_box(proof['catatan'] or '-', styles))
     story.append(SP(6))
 

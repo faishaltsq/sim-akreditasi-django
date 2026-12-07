@@ -16,6 +16,7 @@ DEFAULT_MAP = {'LAB': 'LAB-BDRS', 'RAD': 'RAD', 'KARDIO': 'POLI-JANTUNG'}
 
 
 class Command(BaseCommand):
+    label_katalog = 'kardiovaskular'
     help = 'Muat katalog penunjang kardiovaskular tiga tingkat dari spec poli jantung.'
 
     def add_arguments(self, parser):
@@ -40,7 +41,7 @@ class Command(BaseCommand):
                                reviewer=reviewer, source_version=source_version,
                                source_note=payload.get('source_note', ''), counters=counters)
         self.stdout.write(self.style.SUCCESS(
-            'Katalog kardiovaskular dimuat: '
+            f'Katalog {self.label_katalog} dimuat: '
             f'{counters["kategori_baru"]} kategori baru, {counters["kategori_lama"]} kategori diperbarui, '
             f'{counters["item_baru"]} item baru, {counters["item_lama"]} item diperbarui.'))
 

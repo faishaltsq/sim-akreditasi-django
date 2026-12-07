@@ -182,6 +182,71 @@ HARAPAN = {
         ('BAIK', 'Akral Hangat, CRT < 2 detik, Pulsasi Arteri Teraba Kuat'),
         ('BURUK', 'Akral Dingin / CRT ≥ 3 detik / Pulsasi Melemah'),
     ],
+    'status_radiologi_bedah': [
+        ('BELUM_DIORDER', 'Belum Diorder'), ('DIORDER_MENUNGGU', 'Diorder / Menunggu'),
+        ('SEDANG_DIPERIKSA', 'Sedang Diperiksa'), ('SELESAI_TERBACA', 'Selesai Terbaca'),
+        ('DIBATALKAN', 'Dibatalkan'),
+    ],
+    'interpretasi_radiologi_bedah': [
+        ('NORMAL', 'Normal / Tidak Ada Kelainan Bedah'),
+        ('MASSA', 'Massa / Tumor Padat atau Kistik'),
+        ('INFLAMASI_AKUT', 'Inflamasi Akut (Apendisitis / Kolesistitis / Abses)'),
+        ('ILEUS_PNEUMOPERITONEUM', 'Ileus Obstruktif / Pneumoperitoneum'),
+        ('FRAKTUR_MUSKULOSKELETAL', 'Fraktur / Kelainan Muskuloskeletal'),
+        ('LAINNYA', 'Kelainan Lainnya'),
+    ],
+    'status_pa_bedah': [
+        ('BELUM_DIORDER', 'Belum Diorder'), ('SAMPEL_DIKIRIM', 'Sampel Dikirim / Diproses'),
+        ('SELESAI_TERBACA', 'Selesai Terbaca'), ('SAMPEL_TIDAK_LAYAK', 'Sampel Tidak Layak / Ulang'),
+    ],
+    'interpretasi_pa_bedah': [
+        ('JINAK', 'Jinak (Benign)'), ('ATIPIK', 'Atipik / Mencurigakan (Suspicious)'),
+        ('GANAS', 'Ganas (Malignant)'), ('INFLAMASI', 'Inflamasi Spesifik / Non-Spesifik'),
+    ],
+    'diagnosis_utama_bedah': [
+        ('HERNIA', 'Hernia Inguinalis / Femoralis / Umbilikalis (K40–K42)'),
+        ('APENDISITIS', 'Apendisitis Akut / Kronis (K35–K37)'),
+        ('KOLELITIASIS', 'Kolelitiasis / Kolesistitis (K80–K81)'),
+        ('ANOREKTAL', 'Hemoroid / Fistula Ani / Abses Perianal (K64 / K60 / K61)'),
+        ('TUMOR_JINAK_KULIT', 'Tumor Jinak Kulit / Lipoma / Ateroma / Kista (D17 / L72)'),
+        ('NEOPLASMA_MAMMAE', 'Tumor / Neoplasma Mammae (D24 / C50)'),
+        ('ULKUS_DIABETIKUM', 'Ulkus Diabetikum / Infeksi Jaringan Lunak / Selulitis (E11.6 / L03)'),
+        ('LAINNYA', 'Diagnosis Lainnya (Pencarian Kode & Deskripsi ICD-10)'),
+    ],
+    'lateralitas_diagnosis': [
+        ('KANAN', 'Kanan (Dextra)'), ('KIRI', 'Kiri (Sinistra)'), ('BILATERAL', 'Bilateral'),
+        ('TIDAK_BERLAKU', 'Tidak Berlaku'),
+    ],
+    'status_kepastian_diagnosis': [
+        ('DIAGNOSIS_KERJA', 'Diagnosis Kerja'), ('DIAGNOSIS_BANDING', 'Diagnosis Banding'),
+    ],
+    'kondisi_akhir_bedah': [
+        ('STABIL_MEMBAIK', 'Stabil / Membaik'),
+        ('TETAP_PEMANTAUAN', 'Tetap / Perlu Observasi Lanjutan'),
+        ('MEMBURUK_IGD', 'Memburuk / Dirujuk ke IGD'),
+    ],
+    'respons_tindakan_bedah': [
+        ('BAIK_SELESAI', 'Baik: Asuhan / Tindakan Poli Selesai Tanpa Komplikasi'),
+        ('CUKUP_BAIK_DIJADWALKAN', 'Cukup Baik: Dijadwalkan Tindakan / Operasi / Penunjang'),
+        ('PERLU_INTERVENSI', 'Perlu Intervensi Segera'),
+    ],
+    'stabil_disposisi_bedah': [
+        ('YA', 'Ya: keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih'),
+        ('BELUM', 'Belum: keluhan akut belum teratasi / pasien belum stabil'),
+    ],
+    'disposisi_bedah': [
+        ('PULANG', 'Pulang (Selesai)'),
+        ('RAWAT_INAP', 'Rawat Inap / Admisi & Persiapan Operasi'),
+        ('BOOKING_OPERASI', 'Booking Jadwal Operasi Elektif (Pulang Sementara)'),
+        ('RUJUK_ANTAR_POLI', 'Rujuk Antar-Poli'),
+        ('RUJUK_KELUAR', 'Rujuk Keluar RS'),
+    ],
+    'insiden_mutu_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada Insiden / Risiko Terkendali'),
+        ('KNC', 'Kejadian Nyaris Cedera (KNC) Tercatat'),
+        ('KTD_SENTINEL', 'Kejadian Tidak Diharapkan (KTD) / Sentinel'),
+        ('PENUNDAAN_OPERASI', 'Penundaan Operasi / Tindakan Elektif Tercatat'),
+    ],
 }
 
 

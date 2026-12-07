@@ -4,9 +4,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from .services.nilai_kritis import MENIT_ESKALASI, perlu_eskalasi
 from .services.notifikasi_kritis import BATAS_DAFTAR, akui_kritis, kritis_belum_diakui
 
 
@@ -15,6 +17,7 @@ from .services.notifikasi_kritis import BATAS_DAFTAR, akui_kritis, kritis_belum_
 @never_cache
 def notifikasi_kritis(request):
     items = []
+    sekarang = timezone.now()
     for order in kritis_belum_diakui(request.user)[:BATAS_DAFTAR]:
         kunjungan = order.kunjungan
         pasien = kunjungan.pasien if kunjungan is not None else None
@@ -25,13 +28,18 @@ def notifikasi_kritis(request):
             'pemeriksaan': order.nama_pemeriksaan,
             'catatan': order.critical_value_catatan,
             'ditemukan': order.critical_found_at.isoformat() if order.critical_found_at else '',
+            'eskalasi': perlu_eskalasi(order, sekarang),
+            'menit_eskalasi': MENIT_ESKALASI,
             'akui_url': reverse('pasien:notifikasi_kritis_akui', args=[order.pk]),
             'kunjungan_url': (
                 reverse('pasien:poli_workflow', args=[kunjungan.pk])
                 if kunjungan is not None else ''  # noqa: E501
             ),
         })
-    return JsonResponse({'count': len(items), 'items': items})
+    return JsonResponse({
+        'count': len(items), 'items': items,
+        'eskalasi': sum(1 for item in items if item['eskalasi']),
+    })
 
 
 @login_required

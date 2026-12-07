@@ -4,6 +4,9 @@ from . import apm_views
 from . import mobile_views
 from . import igd_workflow_views
 from . import poli_workflow_views
+from . import ibs_views
+from . import bedah_dokumen_views
+from . import tindakan_bedah_views
 from . import professional_views
 from . import pharmacy_views
 from . import ancillary_views
@@ -39,6 +42,18 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/', poli_workflow_views.poli_lampiran_upload, name='poli_lampiran_upload'),
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/<int:lampiran_id>/pdf/', poli_workflow_views.poli_lampiran_unduh, name='poli_lampiran_unduh'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),
+    path('kunjungan/<int:pk>/ibs/', ibs_views.ibs_simpan, name='ibs_simpan'),
+    path('kunjungan/<int:pk>/ibs/batal/', ibs_views.ibs_batal, name='ibs_batal'),
+    path('kunjungan/<int:pk>/ibs/site-marking/', ibs_views.ibs_site_marking, name='ibs_site_marking'),
+    path('kunjungan/<int:pk>/ibs/daftar-periksa/', ibs_views.ibs_daftar_periksa, name='ibs_daftar_periksa'),
+    path('kunjungan/<int:pk>/ibs/surat-pengantar/', ibs_views.ibs_surat_pengantar, name='ibs_surat_pengantar'),
+    path('kunjungan/<int:pk>/dokumen-bedah/rm-lengkap/pdf/', bedah_dokumen_views.bedah_rm_lengkap_pdf, name='bedah_rm_lengkap_pdf'),
+    path('kunjungan/<int:pk>/dokumen-bedah/<str:kode>/pdf/', bedah_dokumen_views.bedah_dokumen_pdf, name='bedah_dokumen_pdf'),
+    path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/', ibs_views.ibs_consent, name='ibs_consent'),
+    path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/cetak/', ibs_views.ibs_consent_cetak, name='ibs_consent_cetak'),
+    path('kunjungan/<int:pk>/tindakan-bedah/', tindakan_bedah_views.tindakan_simpan, name='tindakan_bedah_simpan'),
+    path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/pa/', tindakan_bedah_views.tindakan_pa, name='tindakan_bedah_pa'),
+    path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/batal/', tindakan_bedah_views.tindakan_batal, name='tindakan_bedah_batal'),
     # F7.6: bukti pelaksanaan EP per kunjungan (PDF + halaman cetak).
     path('kunjungan/<int:pk>/asesmen-poli/bukti-ep/pdf/', poli_workflow_views.poli_bukti_ep_pdf, name='poli_bukti_ep_pdf'),
     path('kunjungan/<int:pk>/asesmen-poli/bukti-ep/cetak/', poli_workflow_views.poli_bukti_ep_cetak, name='poli_bukti_ep_cetak'),

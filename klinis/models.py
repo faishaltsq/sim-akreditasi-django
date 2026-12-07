@@ -213,19 +213,30 @@ class AturanEpAsesmen(models.Model):
         ('', 'Semua Jalur Layanan'),
         ('IGD', 'Gawat Darurat'),
         ('RAJAL_JANTUNG', 'Rawat Jalan Jantung'),
+        ('RAJAL_BEDAH', 'Rawat Jalan Bedah'),
     ]
 
-    sub_standard = models.CharField('Sub-Standar Akreditasi', max_length=50, unique=True)
+    #: Satu sub-standar boleh dipakai beberapa jalur (satu baris per jalur); keunikan ada pada
+    #: pasangan ``(sub_standard, layanan)``.
+    sub_standard = models.CharField('Sub-Standar Akreditasi', max_length=50)
     label = models.CharField('Label Penjelasan', max_length=150)
     layanan = models.CharField('Cakupan Layanan', max_length=20, choices=LAYANAN,
                                blank=True, default='')
     wajib = models.BooleanField('Wajib Ditautkan', default=True)
     urutan = models.PositiveIntegerField('Urutan', default=0)
+    #: Sumber data RME yang menjadi bukti dan nama dokumen bukti (dipisah titik koma).
+    #: Informasi untuk laporan pemetaan; kosong untuk aturan lama.
+    sumber_data = models.CharField('Sumber Data RME', max_length=300, blank=True, default='')
+    dokumen_bukti = models.CharField('Dokumen Bukti', max_length=300, blank=True, default='')
 
     class Meta:
         verbose_name = 'Aturan EP Asesmen'
         verbose_name_plural = 'Aturan EP Asesmen'
         ordering = ['urutan', 'sub_standard']
+        constraints = [
+            models.UniqueConstraint(fields=['sub_standard', 'layanan'],
+                                    name='uniq_aturan_ep_sub_layanan'),
+        ]
 
     def __str__(self):
         return f"{self.sub_standard} — {self.label}"

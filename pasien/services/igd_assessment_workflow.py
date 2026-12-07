@@ -341,7 +341,7 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     new_step = spec.merge(previous_step, payload, cleaned)
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
-    rule_errors = poli.validate_step(step, new_step)
+    rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))
     if rule_errors:
         raise WorkflowValidation(rule_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.
@@ -392,10 +392,35 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             ),
             terapi=cleaned.get('rencana_terapi') or '',
         )
+    if step == 9 and poli.service_line == 'RAJAL_BEDAH' and (
+            'jadwal_kontrol_bedah' in cleaned or 'tanggal_kontrol_manual' in cleaned):
+        _terbitkan_skdp_bedah(visit, draft)
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',
                             object_repr=f'Workflow #{workflow.pk}',
                             detail=f'Draft rajal langkah {step}; versi {workflow.version}; field: {", ".join(sorted(cleaned))}')
     return workflow
+
+
+def _terbitkan_skdp_bedah(visit, draft):
+    """Terbitkan e-SKDP dari jadwal kontrol Langkah 9 Poli Bedah (pola sama dengan Jantung)."""
+    from datetime import date
+
+    from .skdp import apply_jadwal_kontrol
+    from pasien.schemas_bedah import KONTROL_TANGGAL_MANUAL
+
+    langkah9 = draft.get('9') or {}
+    kode = langkah9.get('jadwal_kontrol_bedah')
+    if not kode:
+        return
+    manual = None
+    if kode == KONTROL_TANGGAL_MANUAL:
+        manual = date.fromisoformat(langkah9['tanggal_kontrol_manual'])
+    apply_jadwal_kontrol(
+        visit, kode,
+        diagnosa=(draft.get('8') or {}).get('diagnosa_utama') or visit.diagnosa_masuk,
+        terapi=langkah9.get('rencana_terapi') or '',
+        tanggal_manual=manual,
+    )
 
 def _sync_red_flag(visit, code, poli=None):
     """Turunkan kolom ``red_flag_*`` dari langkah 2.
