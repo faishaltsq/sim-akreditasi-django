@@ -960,8 +960,8 @@ def modal_bukti_data(request, item_id):
                 'id': rf.id,
                 'file_name': rf.file_name,
                 'file_size': rf.file_size,
-                'ep_origin': rf.requirement.standard_item.code,
-                'type': rf.requirement.category_type,
+                'ep_origin': rf.requirement.standard_item.code if rf.requirement_id else 'Pusat Berkas',
+                'type': rf.requirement.category_type if rf.requirement_id else rf.get_kelompok_display(),
             })
 
     req_options = [{'id': r.id, 'type': r.category_type, 'title': r.title} for r in reqs]
@@ -1041,6 +1041,11 @@ def link_existing_doc(request):
         return JsonResponse({'success': False, 'error': 'Akses ditolak: EP di luar cakupan unit Anda.'}, status=403)
 
     try:
+        if source_file.kelompok and source_file.requirement_id is None:
+            # Berkas Pusat Berkas: salinan membawa metadata dan induknya.
+            from .pusat_berkas import tautkan_ke_requirement
+            new_file, _baru = tautkan_ke_requirement(source_file, target_req, request.user)
+            return JsonResponse({'success': True, 'file_id': new_file.id, 'file_name': new_file.file_name})
         # Clone record EvidenceFile ke target requirement
         new_file = EvidenceFile.objects.create(
             requirement=target_req,

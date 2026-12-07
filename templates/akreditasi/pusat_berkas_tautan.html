@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Tautkan ke EP: {{ nama }} | ARIMA{% endblock %}
+{% block page_title %}Tautkan ke Elemen Penilaian{% endblock %}
+{% block page_subtitle %}{{ f.file_name }}{% endblock %}
+{% block breadcrumb %}
+<li><a href="{{ url_daftar }}">Pusat Berkas</a></li>
+<li class="current" aria-current="page">Tautkan ke EP</li>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid p-0">
+  <section class="panel mb-3">
+    <div class="panel-body">
+      <form method="get" class="row g-2 align-items-end">
+        <div class="col-12 col-md-9">
+          <label class="form-label" for="cariEp">Cari EP menurut kode atau sub standar</label>
+          <input type="search" id="cariEp" name="q" value="{{ q }}" class="form-control form-control-sm" minlength="2">
+        </div>
+        <div class="col-12 col-md-3"><button type="submit" class="btn btn-sm btn-primary w-100">Cari</button></div>
+      </form>
+      <p class="small text-muted mt-2 mb-0">
+        Tautan membuat salinan berkas sebagai bukti pada kebutuhan bukti yang Anda pilih.
+        Metadata ikut tersalin dan tetap mengikuti status konfirmasinya.
+      </p>
+    </div>
+  </section>
+
+  {% for h in hasil %}
+  <section class="panel mb-2">
+    <div class="panel-head"><h2 class="h6 mb-0">{{ h.ep.code }} <span class="text-muted fw-normal">{{ h.ep.sub_standard }}</span></h2></div>
+    <div class="panel-body">
+      {% for r in h.reqs %}
+      <form method="post" class="d-flex align-items-center justify-content-between gap-2 mb-1">
+        {% csrf_token %}
+        <input type="hidden" name="req_id" value="{{ r.pk }}">
+        <span class="small"><span class="badge bg-light text-dark border">{{ r.category_type }}</span> {{ r.title }}</span>
+        <button type="submit" class="btn btn-xs btn-outline-primary">Tautkan</button>
+      </form>
+      {% empty %}
+      <span class="small text-muted">EP ini belum punya kebutuhan bukti.</span>
+      {% endfor %}
+    </div>
+  </section>
+  {% empty %}
+  {% if q %}<p class="text-muted">Tidak ada EP yang cocok dengan "{{ q }}" dalam cakupan Anda.</p>{% endif %}
+  {% endfor %}
+</div>
+{% endblock %}
