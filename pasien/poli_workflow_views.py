@@ -319,7 +319,14 @@ def _bedah_context(poli, visit, workflow, step):
             for item in dokumen_pemicu(visit, workflow)
         ] if step == 9 else [],
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
+        'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
     }}
+
+
+def _tindakan_context(visit):
+    """Panel tindakan poli bedah (hanya klasifikasi Bedah Minor)."""
+    from .services.tindakan_poli import konteks_panel
+    return konteks_panel(visit)
 
 
 def _ibs_context(visit, alur):
