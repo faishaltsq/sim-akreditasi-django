@@ -286,7 +286,8 @@ def _ep_block(unit_ids):
         unit_record_qs = unit_record_qs.filter(unit_id__in=unit_ids)
     unit_filled = unit_record_qs.values('standard_item_id').distinct().count()
 
-    files = EvidenceFile.objects.all()
+    # Berkas Pusat Berkas (requirement null) bukan bukti EP.
+    files = EvidenceFile.objects.filter(requirement__isnull=False)
     if unit_ids:
         files = files.filter(requirement__standard_item__record__unit_id__in=unit_ids)
 
