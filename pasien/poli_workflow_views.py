@@ -111,7 +111,8 @@ def poli_workflow(request, pk):
         'readonly_antrean_url': (
             _antrean_rawat_jalan_url() if alasan_baca == READONLY_TANPA_DPJP else ''
         ),
-        'role_label': ROLE_LABELS.get(role, 'Tanpa peran asesmen'),
+        'role_label': ('DPJP Sp.B' if role == 'DPJP' and poli.service_line == 'RAJAL_BEDAH'
+                       else ROLE_LABELS.get(role, 'Tanpa peran asesmen')),
         # K1: menulis e-resep adalah kewenangan DPJP, bukan semua pengisi.
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),

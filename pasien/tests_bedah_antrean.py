@@ -121,3 +121,31 @@ class AntreanBedahTest(BedahFixture):
         self.assertNotIn('data-safety-badge="cito"', baris)
         url = reverse('pasien:poli_workflow', args=[self.visit.pk])
         self.assertIn(url + '?step=7', baris)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class TemuanPeramban8Test(BedahFixture):
+    """Temuan verifikasi peramban Fase 8: label peran dan id ganda di Langkah 9 Bedah."""
+
+    def buka(self, user, visit, step):
+        self.client.force_login(user)
+        resp = self.client.get(reverse('pasien:poli_workflow', args=[visit.pk]), {'step': step})
+        self.assertEqual(resp.status_code, 200)
+        return resp
+
+    def test_label_peran_dpjp_bedah_sp_b(self):
+        resp = self.buka(self.dpjp_b, self.visit_b, 1)
+        self.assertEqual(resp.context['role_label'], 'DPJP Sp.B')
+
+    def test_label_peran_dpjp_jantung_tetap_sp_jp(self):
+        resp = self.buka(self.dpjp_user, self.visit, 1)
+        self.assertEqual(resp.context['role_label'], 'DPJP Sp.JP')
+
+    def test_id_judul_tindakan_tidak_ganda_di_langkah_9_bedah(self):
+        IgdAssessmentWorkflow.objects.create(
+            kunjungan=self.visit_b, service_line='RAJAL_BEDAH', origin_unit=self.unit_b,
+            draft_payload={'8': {'klasifikasi_urgensi_bedah': 'BEDAH_MINOR'}})
+        html = self.buka(self.dpjp_b, self.visit_b, 9).content.decode()
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        ganda = {i for i in ids if ids.count(i) > 1 and i.startswith('poli-')}
+        self.assertEqual(ganda, set())

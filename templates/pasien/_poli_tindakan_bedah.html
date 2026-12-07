@@ -3,8 +3,8 @@ Tindakan poliklinik bedah (Langkah 9, Poli Bedah, klasifikasi Bedah Minor). Para
 Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
 {% endcomment %}
 {% with t=bedah.tindakan %}
-<section aria-labelledby="poli-tindakan-heading" data-poli-tindakan-bedah>
-  <h3 id="poli-tindakan-heading">Tindakan poliklinik bedah</h3>
+<section aria-labelledby="poli-tindakan-bedah-heading" data-poli-tindakan-bedah>
+  <h3 id="poli-tindakan-bedah-heading">Tindakan poliklinik bedah</h3>
   <p class="poli-hint">Pelaksana divalidasi terhadap kewenangan (RKK). Tindakan invasif wajib mini time-out lengkap. Tarif mengikuti master tarif sesuai penjamin; tanpa tarif master tagihan ditandai belum ditetapkan.</p>
 
   {% if t.daftar %}
