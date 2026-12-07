@@ -22,12 +22,12 @@ from akreditasi.cp_audit_models import (
 )
 from akreditasi.cp_audit_services import (
     boleh_baca_semua_audit_cp,
+    boleh_kelola_audit_cp,
     KOMPONEN_FORMULIR, ringkas_formulir,
     AuditTidakLengkap, buka_kembali, finalkan, hasil_audit, isi_awal,
     JalurTidakValid, ubah_jalur,
     kerangka_sampel, rancang_sampel, simpan_jawaban, tarik_acak,
 )
-from akreditasi.indikator_views import _is_manager
 from akreditasi.input_parsing import query_int
 from akreditasi.models import AuditLog
 from pasien.models import KunjunganPasien
@@ -43,6 +43,23 @@ KOMPONEN_LEMBAR = ('K1', 'K2', 'K3', 'K4')
 
 def _hari_ini():
     return timezone.localdate()
+
+
+def _tolak_saat_freeze(user):
+    """Mode Kunci Survei menolak semua tulis audit CP kecuali superuser.
+
+    Modul ini sebelumnya hanya memakai ``_is_manager`` sehingga admin, pokja,
+    dan kepala unit tetap dapat menulis saat survei berlangsung. Pemeriksaan
+    eksplisit di satu tempat ini menutup semuanya: buat, tarik, simpan, final,
+    buka kembali, sinkron INM-08, dan ubah jalur.
+    """
+    if getattr(user, 'is_superuser', False):
+        return
+    from akreditasi.system_models import SystemConfig
+
+    if SystemConfig.get_solo().survey_freeze_mode:
+        raise PermissionDenied(
+            'Mode Kunci Survei aktif: perubahan audit clinical pathway dinonaktifkan.')
 
 
 def _ke_int(nilai):
@@ -230,7 +247,7 @@ def cp_audit_daftar(request):
         'f_status': f_status,
         'f_tahun': f_tahun,
         'f_bulan': f_bulan,
-        'boleh_kelola': _is_manager(request.user),
+        'boleh_kelola': boleh_kelola_audit_cp(request.user),
         'status_pilihan': [('DRAFT', 'Draf'), ('FINAL', 'Final')],
     }
     return render(request, 'akreditasi/cp_audit_daftar.html', konteks)
@@ -238,8 +255,9 @@ def cp_audit_daftar(request):
 
 @login_required
 def cp_audit_baru(request):
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
 
     galat = []
     awal = {}
@@ -334,8 +352,9 @@ def cp_audit_baru(request):
 
 @login_required
 def cp_audit_tarik(request):
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
 
     hari_ini = _hari_ini()
     galat = []
@@ -428,7 +447,7 @@ def cp_audit_tarik(request):
 def cp_audit_lembar(request, pk):
     sampel = get_object_or_404(
         AuditKepatuhanCP.objects.select_related('jalur', 'auditor', 'auditor_kedua'), pk=pk)
-    boleh_kelola = _is_manager(request.user)
+    boleh_kelola = boleh_kelola_audit_cp(request.user)
     auditor_kedua = request.user.pk == sampel.auditor_kedua_id
     if not (boleh_baca_semua_audit_cp(request.user)
             or request.user.pk in (sampel.auditor_id, sampel.auditor_kedua_id)):
@@ -440,6 +459,7 @@ def cp_audit_lembar(request, pk):
     galat = []
 
     if request.method == 'POST':
+        _tolak_saat_freeze(request.user)
         if not (boleh_kelola or auditor_kedua):
             raise PermissionDenied
         if terkunci:
@@ -472,8 +492,9 @@ def cp_audit_lembar(request, pk):
 @login_required
 @require_POST
 def cp_audit_final(request, pk):
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
     sampel = get_object_or_404(AuditKepatuhanCP, pk=pk)
     try:
         finalkan(sampel, request.user)
@@ -488,8 +509,9 @@ def cp_audit_final(request, pk):
 @login_required
 @require_POST
 def cp_audit_buka(request, pk):
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
     sampel = get_object_or_404(AuditKepatuhanCP, pk=pk)
     alasan = request.POST.get('alasan', '').strip()
     try:
@@ -603,7 +625,7 @@ def cp_audit_rekap(request):
         'bulan': bulan,
         'inm08': inm08,
         'target_inm08': target_inm08,
-        'boleh_kelola': _is_manager(request.user),
+        'boleh_kelola': boleh_kelola_audit_cp(request.user),
         'link_risiko': link_risiko,
         'label_komponen': LABEL_KOMPONEN_REKAP,
         'label_kategori': LABEL_KATEGORI,
@@ -617,8 +639,9 @@ def cp_audit_rekap(request):
 @login_required
 @require_POST
 def cp_audit_sinkron(request):
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
 
     try:
         tahun = int(request.POST.get('tahun', ''))
@@ -716,7 +739,7 @@ def cp_audit_csv(request):
 @login_required
 def cp_audit_jalur(request):
     """Daftar jalur klinis beserta jumlah sampel draf dan final."""
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
     daftar = []
     for jalur in JalurKlinis.objects.order_by('kode'):
@@ -736,8 +759,9 @@ def cp_audit_jalur(request):
 @login_required
 def cp_audit_jalur_ubah(request, pk):
     """Ubah target LOS, toleransi biaya, dan acuan satu jalur klinis."""
-    if not _is_manager(request.user):
+    if not boleh_kelola_audit_cp(request.user):
         raise PermissionDenied
+    _tolak_saat_freeze(request.user)
     jalur = get_object_or_404(JalurKlinis, pk=pk)
     jumlah_final = AuditKepatuhanCP.objects.filter(
         jalur=jalur, status='FINAL').count()

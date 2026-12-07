@@ -148,6 +148,23 @@ class BantuanAiPoliTest(PoliFixture):
         asing = self.client.post(reverse('pasien:poli_ai_saran', args=[self.visit.pk, 'resep']))
         self.assertEqual(asing.status_code, 404)
 
+    def test_endpoint_dibatasi_rate_limit(self):
+        # Temuan audit #6: endpoint AI poli sebelumnya tanpa @rate_limit.
+        from akreditasi.tests_utils import reset_rate_limit
+
+        reset_rate_limit('ai')
+        self.addCleanup(reset_rate_limit, 'ai')
+        _aktifkan()
+        self.client.force_login(self.dpjp_user)
+        url = reverse('pasien:poli_ai_saran', args=[self.visit.pk, 'diagnosis'])
+        jawab = {'success': True, 'data': {'medical': []}}
+        with mock.patch(PATH, return_value=jawab):
+            for urutan in range(1, 13):
+                tanggapan = self.client.post(url, HTTP_ACCEPT='application/json')
+                self.assertNotEqual(tanggapan.status_code, 429, f'panggilan ke-{urutan}')
+            terakhir = self.client.post(url, HTTP_ACCEPT='application/json')
+        self.assertEqual(terakhir.status_code, 429)
+
     def test_endpoint_aktif_tidak_menyimpan_ke_rekam_klinis(self):
         _aktifkan()
         self.client.force_login(self.dpjp_user)

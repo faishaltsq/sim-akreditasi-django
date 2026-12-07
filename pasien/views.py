@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, Avg, Sum, Q, F
 from django.db.models.functions import Round
-from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse, FileResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse, FileResponse, Http404
 from django.views.decorators.http import require_POST
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
@@ -44,7 +44,7 @@ from klinis.models import (
     Pemetaan3S, SlkiLuaran, SikiIntervensi, SdkiDiagnosis
 )
 from klinis.services.tarif import (
-    SUMBER_ASESMEN_KLINIS, sync_billing, _kelompok_for, resolve_detail,
+    SUMBER_ASESMEN_KLINIS, SUMBER_ICD9, sync_billing, _kelompok_for, resolve_detail,
 )
 from klinis.services.saran import saran_untuk
 from klinis.services.ep_tindakan import primary_for
@@ -763,6 +763,10 @@ def resep_buat(request, kunjungan_pk):
     else:
         poli = None
     rajal = poli is not None
+    # Temuan audit #7: episode poli yang flag rilisnya mati tidak boleh masuk
+    # lewat pintu lama. Gate yang sama dipakai view asesmen poli.
+    if rajal and not poli.enabled():
+        raise Http404
     visit, _workflow = get_visit(
         kunjungan_pk, request.user, write=request.method == 'POST',
         service_line=poli.service_line if rajal else None,
@@ -1647,10 +1651,31 @@ def rajal_longitudinal(request, pk):
         'panel': longitudinal_panel(kunjungan, profile),
     })
 
+def _kunjungan_berwenang(request, pk):
+    """Kunjungan yang boleh disentuh pengguna, atau 403/404.
+
+    Temuan audit #2: ketiga endpoint antrean/TTV sebelumnya hanya
+    ``login_required`` sehingga unit lain dan akun tanpa profil dapat menulis
+    kunjungan mana pun. Profil kosong bukan berarti "tanpa batas":
+    ``get_unit_scope(None)`` sengaja mengembalikan ``None`` untuk admin, jadi
+    pemeriksaannya eksplisit di sini.
+    """
+    kunjungan = get_object_or_404(KunjunganPasien, pk=pk)
+    if getattr(request.user, 'is_superuser', False):
+        return kunjungan
+    profile = getattr(request.user, 'profile', None)
+    if profile is None:
+        raise PermissionDenied('Profil pengguna diperlukan untuk mengakses kunjungan.')
+    if not can_read_kunjungan(kunjungan, profile):
+        raise PermissionDenied('Kunjungan berada di luar unit kerja Anda.')
+    return kunjungan
+
+
 @login_required
+@require_patient_module('rajal')
 def rajal_antrean_status(request, pk):
     """Update Outpatient queue caller status (MENUNGGU/DIPANGGIL/SEDANG_DILAYANI/SELESAI)."""
-    k = get_object_or_404(KunjunganPasien, pk=pk)
+    k = _kunjungan_berwenang(request, pk)
     if request.method == 'POST':
         st = request.POST.get('status_antrean')
         if st in ['MENUNGGU', 'DIPANGGIL', 'SEDANG_DILAYANI', 'SELESAI']:
@@ -1689,6 +1714,8 @@ def rajal_dpjp_simpan(request, pk):
     poli = poli_registry.by_unit_code(k.unit_kerja.code if k.unit_kerja_id else None)
     if poli is None:
         raise PermissionDenied('Episode bukan pada poli rawat jalan yang terdaftar.')
+    if not poli.enabled():
+        raise Http404
     require_rajal_poli_episode(k, poli.service_line)
     raw = (request.POST.get('dpjp_user') or '').strip()
     try:
@@ -1709,9 +1736,10 @@ def rajal_dpjp_simpan(request, pk):
 
 @login_required
 @require_POST
+@require_patient_module('pendaftaran')
 def pendaftaran_ttv_simpan(request, pk):
     """Simpan TTV awal (RME ringkas) dari loket pendaftaran & admisi."""
-    k = get_object_or_404(KunjunganPasien, pk=pk)
+    k = _kunjungan_berwenang(request, pk)
 
     def _int(name):
         val = request.POST.get(name, '').strip()
@@ -1737,9 +1765,10 @@ def pendaftaran_ttv_simpan(request, pk):
 
 @login_required
 @require_POST
+@require_patient_module('pendaftaran')
 def pendaftaran_antrean_status(request, pk):
     """Panggil / layani / selesaikan antrean loket pendaftaran."""
-    k = get_object_or_404(KunjunganPasien, pk=pk)
+    k = _kunjungan_berwenang(request, pk)
     st = request.POST.get('status_antrean', '')
     allowed = ['DIPANGGIL', 'SEDANG_DILAYANI', 'SELESAI']
     if st in allowed and k.status != 'BATAL':
@@ -3437,7 +3466,19 @@ def asesmen_hapus(request, pk):
         # 1. Hapus artefak asesmen
         k.korelasi_ep.all().delete()
         k.lampiran_asesmen.all().delete()
-        BillingItem.objects.filter(kunjungan=k, sumber__in=SUMBER_ASESMEN_KLINIS).delete()
+        # Temuan audit #3: sapuan ini hanya memiliki baris ASESMEN milik form
+        # teks bebas lama. Baris TINDAKAN adalah turunan ``TindakanAsesmen`` dan
+        # bukti penagihan; menghapusnya lewat queryset melewati guard
+        # ``BillingItem.delete()`` dan jalur void beralasan. Baris yang sudah
+        # dirujuk baris tindakan, order penunjang, atau resep juga dikecualikan
+        # agar tidak ada tagihan yang bisa lahir ulang tanpa jejak.
+        BillingItem.objects.filter(
+            kunjungan=k, kategori='JASA_MEDIS', sumber=SUMBER_ICD9,
+            professional_price_snapshot={},
+            tindakan_asesmen__isnull=True,
+            order_penunjang__isnull=True,
+            prescription_detail__isnull=True,
+        ).delete()
 
         # 2. Reset field klinis
         for field, nilai in ASESMEN_DELETE_NILAI.items():

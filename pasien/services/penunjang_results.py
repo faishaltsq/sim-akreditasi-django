@@ -7,7 +7,9 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from akreditasi.models import AuditLog, UnitKerja
-from pasien.models import OrderPenunjang, KunjunganPasien, IgdAssessmentWorkflow
+from pasien.models import (
+    IgdAssessmentWorkflow, KunjunganPasien, OrderPenunjang, PenugasanDpjpEpisode,
+)
 from pasien.forms_igd_operations import InvestigationResultForm
 from .igd_assessment_workflow import authorize_visit, WorkflowConflict, WorkflowValidation
 from .nilai_kritis import periksa_parameter
@@ -25,6 +27,32 @@ def is_cardiologi_episode(visit, workflow=None):
         return True
     unit = getattr(visit, 'unit_kerja', None)
     return bool(unit and unit.code == KODE_UNIT_KARDIOLOGI)
+
+
+def verifikator_readback(visit, actor):
+    """Verifikator read-back nilai kritis, ditentukan server (temuan audit #1).
+
+    Identitas dan waktu read-back tidak pernah dibaca dari POST: satu permintaan
+    tidak boleh menamai orang lain atau memundurkan jam. Satu-satunya sumber
+    identitas adalah DPJP yang penugasannya aktif hari ini pada episode dan unit
+    kunjungan (``PenugasanDpjpEpisode``). Aktor yang merekam hasil — analis,
+    radiografer, atau DPJP itu sendiri — hanya dapat mengatribusikan read-back
+    kepada DPJP episode tersebut. Tanpa penugasan aktif, read-back gagal tertutup.
+    """
+    hari = timezone.localdate()
+    penugasan = (
+        PenugasanDpjpEpisode.objects
+        .filter(visit=visit, is_active=True, valid_from__lte=hari,
+                valid_until__gte=hari, unit_id=visit.unit_kerja_id,
+                doctor__is_active=True)
+        .select_related('doctor').order_by('pk').first()
+    )
+    if penugasan is None:
+        raise WorkflowValidation({'critical_readback_by': [
+            'Read-back memerlukan DPJP aktif pada episode ini. '
+            'Tetapkan DPJP kunjungan terlebih dahulu, lalu ulangi.'
+        ]})
+    return actor if penugasan.doctor_id == getattr(actor, 'pk', None) else penugasan.doctor
 
 
 def service_units(actor):
@@ -67,6 +95,11 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     # Salinan: dict pemanggil tidak diubah dan kunci bantu (readback_confirmed,
     # parameter_list) tidak boleh sampai ke OperationForm.
     payload=dict(data)
+    # Temuan audit #1: identitas dan jam read-back dari klien dibuang. Server
+    # yang mengisi keduanya supaya satu POST tidak dapat menamai orang lain
+    # maupun memundurkan waktu.
+    payload.pop('critical_readback_at',None)
+    payload.pop('critical_readback_by',None)
     parameter_list=None
     if 'parameter_list' in payload:
         try:
@@ -78,11 +111,10 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
             if not (payload.get('critical_value_catatan') or '').strip():
                 payload['critical_value_catatan']='; '.join(kritis)[:200]
     if payload.pop('readback_confirmed',False):
-        # Checkbox read-back: jejak waktu dan verifikator diisi sistem.
-        if not payload.get('critical_readback_at'):
-            payload['critical_readback_at']=timezone.now()
-        if not payload.get('critical_readback_by'):
-            payload['critical_readback_by']=actor.pk
+        # Checkbox read-back: jejak waktu dan verifikator diisi sistem dari
+        # DPJP episode, bukan dari nama yang dikirim formulir.
+        payload['critical_readback_by']=verifikator_readback(visit,actor).pk
+        payload['critical_readback_at']=timezone.now()
     # F4.3 hanya untuk episode kardiologi; jalur IGD tidak berubah.
     form=InvestigationResultForm(data={'order_id':order_id,**payload},
         require_interpretation=is_cardiologi_episode(visit,workflow))

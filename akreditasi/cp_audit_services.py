@@ -160,8 +160,26 @@ from akreditasi.cp_audit_scoring import (
     ringkas_kasus,
     variansi_biaya_persen,
 )
-from akreditasi.indikator_views import _is_manager
 from akreditasi.models import AuditLog
+
+
+#: Role yang boleh menulis audit CP (temuan audit #4). ``KEPALA_UNIT`` tidak
+#: termasuk: role itu unit-scoped di modul lain, sedangkan audit CP membuka
+#: nomor RM dan DPJP seluruh rumah sakit. Memakai ``_is_manager`` dari modul
+#: indikator akan memberinya wewenang lintas unit tanpa dasar data.
+ROLE_KELOLA_AUDIT_CP = ('SUPER_ADMIN', 'ADMIN_RS', 'KOORDINATOR_POKJA')
+#: Role yang boleh membaca seluruh sampel; ASESOR ikut membaca, tidak menulis.
+ROLE_BACA_SEMUA_AUDIT_CP = ROLE_KELOLA_AUDIT_CP + ('ASESOR',)
+
+
+def boleh_kelola_audit_cp(user) -> bool:
+    """True bila pengguna boleh membuat/mengubah/memfinalkan audit CP."""
+    if not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    profil = getattr(user, 'profile', None)
+    return bool(profil and profil.role in ROLE_KELOLA_AUDIT_CP)
 
 
 class AuditTidakLengkap(ValueError):
@@ -373,7 +391,7 @@ def finalkan(sampel, user) -> AuditKepatuhanCP:
 
 def buka_kembali(sampel, user, alasan: str) -> AuditKepatuhanCP:
     """Kembalikan sampel FINAL ke DRAFT. Hanya manajer dan wajib beralasan."""
-    if not _is_manager(user):
+    if not boleh_kelola_audit_cp(user):
         raise PermissionDenied("Hanya manajer yang boleh membuka kembali audit.")
 
     alasan = (alasan or "").strip()
@@ -673,13 +691,17 @@ def rekap(tahun: int, bulan: int | None = None) -> dict:
 
 
 def boleh_baca_semua_audit_cp(user) -> bool:
-    """Manajer dan asesor membaca seluruh audit CP; staf lain hanya sampel miliknya."""
+    """Manajer dan asesor membaca seluruh audit CP; staf lain hanya sampel miliknya.
+
+    ``KEPALA_UNIT`` tidak lagi termasuk (temuan audit #4): gate ini membuka
+    nomor RM dan DPJP lintas unit, sedangkan role tersebut unit-scoped.
+    """
     if not getattr(user, 'is_authenticated', False):
         return False
-    if _is_manager(user):
+    if getattr(user, 'is_superuser', False):
         return True
     profil = getattr(user, 'profile', None)
-    return bool(profil and profil.role == 'ASESOR')
+    return bool(profil and profil.role in ROLE_BACA_SEMUA_AUDIT_CP)
 
 
 
