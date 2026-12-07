@@ -260,7 +260,7 @@
     {% endif %}
 
     {% if step9 %}
-    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}

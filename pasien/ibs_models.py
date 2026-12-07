@@ -95,3 +95,27 @@ class PermintaanDarah(models.Model):
     jumlah_kolf = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     status = models.CharField(max_length=10, choices=STATUS_TIKET_CHOICES, default='MENUNGGU')
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ConsentOperasi(models.Model):
+    """Persetujuan tindakan bedah atau anestesi untuk satu jadwal, dengan saksi.
+
+    Satu baris per jadwal dan jenis; mencatat ulang memperbarui baris yang sama sampai daftar
+    periksa final. ``penolakan`` mencatat penolakan tindakan dan tidak memenuhi daftar periksa.
+    """
+    JENIS_CHOICES = [('BEDAH', 'Tindakan Bedah'), ('ANESTESI', 'Anestesi')]
+
+    jadwal = models.ForeignKey(JadwalOperasi, on_delete=models.CASCADE, related_name='consent')
+    jenis = models.CharField(max_length=8, choices=JENIS_CHOICES)
+    penandatangan_nama = models.CharField('Pasien / wali yang menandatangani', max_length=150)
+    hubungan = models.CharField('Hubungan dengan pasien', max_length=20)
+    pemberi_info = models.CharField('Dokter pemberi informasi', max_length=150, blank=True)
+    saksi_nama = models.CharField('Saksi', max_length=150)
+    penolakan = models.BooleanField(default=False)
+    dicatat_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+                                     on_delete=models.SET_NULL, related_name='+')
+    signed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['jadwal', 'jenis'],
+                                               name='unik_consent_operasi_per_jenis')]

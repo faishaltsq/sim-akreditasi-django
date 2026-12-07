@@ -16,7 +16,7 @@ from akreditasi.models import AuditLog
 from pasien import poli_registry
 from pasien.ibs_models import (
     ANESTESI_CHOICES, DARAH_CHOICES, JENIS_OK_CHOICES, SISI_CHOICES, STATUS_AKTIF,
-    JadwalOperasi, KonsulPraAnestesi, PermintaanDarah,
+    ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah,
 )
 from pasien.models import KunjunganPasien
 
@@ -181,3 +181,147 @@ def antrean_ibs():
     return (JadwalOperasi.objects.filter(status__in=STATUS_AKTIF)
             .select_related('kunjungan__pasien')
             .order_by(urutan, 'tanggal_operasi', 'jam_mulai', 'pk'))
+
+
+# ── Site marking, consent, dan daftar periksa pra-bedah ──────────────────────
+
+JENIS_CONSENT = ('BEDAH', 'ANESTESI')
+
+
+def _boleh_menulis(user, jadwal):
+    from .poli_rbac import DPJP, PERAWAT, resolve_role
+    if resolve_role(user, jadwal.kunjungan) not in (DPJP, PERAWAT):
+        raise PermissionDenied('Hanya DPJP atau perawat episode yang boleh mencatat persiapan operasi.')
+
+
+def _boleh_diubah(jadwal):
+    if jadwal.status != 'TERJADWAL':
+        raise _galat('Jadwal operasi ini sudah tidak aktif.')
+    if jadwal.daftar_periksa_final_at:
+        raise _galat('Daftar periksa pra-bedah sudah final; isian terkunci.')
+
+
+@transaction.atomic
+def catat_site_marking(jadwal, user, catatan=''):
+    """Catat penandaan lokasi operasi (SKP 4); butuh sisi anatomi pada jadwal."""
+    _boleh_menulis(user, jadwal)
+    jadwal = JadwalOperasi.objects.select_for_update().get(pk=jadwal.pk)
+    _boleh_diubah(jadwal)
+    if not jadwal.sisi:
+        raise _galat('Jadwal ini tidak punya sisi anatomi yang perlu ditandai.', 'sisi')
+    jadwal.site_marking_at = timezone.now()
+    jadwal.site_marking_oleh = user
+    jadwal.site_marking_catatan = (catatan or '').strip()[:300]
+    jadwal.save(update_fields=['site_marking_at', 'site_marking_oleh', 'site_marking_catatan',
+                               'updated_at'])
+    AuditLog.objects.create(user=user, aksi='UPDATE', model_name='JadwalOperasi',
+                            object_repr=f'Jadwal operasi #{jadwal.pk}', detail='Site marking dicatat')
+    return jadwal
+
+
+@transaction.atomic
+def catat_consent(jadwal, user, jenis, data):
+    """Catat persetujuan (atau penolakan) tindakan bedah/anestesi dengan saksi."""
+    from pasien.models import GeneralConsentRawatInap
+
+    _boleh_menulis(user, jadwal)
+    jadwal = JadwalOperasi.objects.select_for_update().get(pk=jadwal.pk)
+    _boleh_diubah(jadwal)
+    if jenis not in JENIS_CONSENT:
+        raise _galat('Jenis persetujuan tidak dikenal.', 'jenis')
+    if jenis == 'ANESTESI' and jadwal.anestesi == 'LOKAL':
+        raise _galat('Anestesi lokal tidak memerlukan persetujuan anestesi terpisah.', 'jenis')
+    galat = {}
+    penandatangan = (data.get('penandatangan_nama') or '').strip()
+    saksi = (data.get('saksi_nama') or '').strip()
+    hubungan = data.get('hubungan')
+    if not penandatangan:
+        galat['penandatangan_nama'] = ['Nama pasien atau wali yang menandatangani wajib diisi.']
+    if not saksi:
+        galat['saksi_nama'] = ['Nama saksi wajib diisi.']
+    if hubungan not in {k for k, _ in GeneralConsentRawatInap.HUBUNGAN_CHOICES}:
+        galat['hubungan'] = ['Pilih hubungan dengan pasien.']
+    if galat:
+        raise ValidationError(galat)
+    pemberi = (data.get('pemberi_info') or '').strip() or (user.get_full_name() or user.username)
+    consent, _ = ConsentOperasi.objects.update_or_create(
+        jadwal=jadwal, jenis=jenis,
+        defaults={'penandatangan_nama': penandatangan[:150], 'hubungan': hubungan,
+                  'pemberi_info': pemberi[:150], 'saksi_nama': saksi[:150],
+                  'penolakan': bool(data.get('penolakan')), 'dicatat_oleh': user})
+    AuditLog.objects.create(user=user, aksi='UPDATE', model_name='ConsentOperasi',
+                            object_repr=f'Consent {jenis} jadwal #{jadwal.pk}',
+                            detail='Penolakan' if consent.penolakan else 'Persetujuan')
+    return consent
+
+
+def butir_daftar_periksa(jadwal):
+    """Butir daftar periksa pra-bedah, hanya yang relevan dengan isi jadwal.
+
+    Butir otomatis mengikuti catatan consent dan site marking; butir manual dicentang petugas.
+    Butir bersumber dari isian Langkah 9 dokumen v2.3 (puasa, obat, konsul anestesi, darah,
+    persetujuan, penandaan lokasi); tidak ada butir klinis lain yang ditambahkan.
+    """
+    consent = {c.jenis: c for c in jadwal.consent.all()}
+    manual = jadwal.daftar_periksa or {}
+
+    def otomatis(kode, label, terpenuhi):
+        return {'kode': kode, 'label': label, 'otomatis': True, 'terpenuhi': terpenuhi}
+
+    def centang(kode, label):
+        return {'kode': kode, 'label': label, 'otomatis': False, 'terpenuhi': bool(manual.get(kode))}
+
+    butir = [otomatis('CONSENT_BEDAH', 'Informed consent bedah ditandatangani dengan saksi',
+                      'BEDAH' in consent and not consent['BEDAH'].penolakan)]
+    if jadwal.anestesi != 'LOKAL':
+        butir.append(otomatis('CONSENT_ANESTESI', 'Informed consent anestesi ditandatangani dengan saksi',
+                              'ANESTESI' in consent and not consent['ANESTESI'].penolakan))
+    if jadwal.sisi:
+        butir.append(otomatis('SITE_MARKING', 'Site marking lokasi operasi sudah dilakukan',
+                              jadwal.site_marking_at is not None))
+    butir.append(centang('PUASA_DIPENUHI', 'Puasa sesuai instruksi'))
+    butir.append(centang('HASIL_PRAOP', 'Hasil penunjang pra-operasi tersedia'))
+    if jadwal.obat_dihentikan:
+        butir.append(centang('OBAT_DIHENTIKAN', 'Obat rutin dihentikan sesuai instruksi'))
+    if jadwal.anestesi != 'LOKAL':
+        butir.append(centang('KONSUL_ANESTESI', 'Konsul pra-anestesi selesai'))
+    if jadwal.kebutuhan_darah != 'TIDAK_ADA':
+        butir.append(centang('DARAH_SIAP', 'Darah sudah siap dari unit transfusi'))
+    return butir
+
+
+@transaction.atomic
+def simpan_daftar_periksa(jadwal, user, nilai):
+    """Simpan butir manual; butir otomatis atau tidak dikenal ditolak."""
+    _boleh_menulis(user, jadwal)
+    jadwal = JadwalOperasi.objects.select_for_update().get(pk=jadwal.pk)
+    _boleh_diubah(jadwal)
+    manual = {b['kode'] for b in butir_daftar_periksa(jadwal) if not b['otomatis']}
+    tidak_sah = set(nilai) - manual
+    if tidak_sah:
+        raise _galat('Butir tidak dikenal atau diisi otomatis: ' + ', '.join(sorted(tidak_sah)) + '.')
+    tersimpan = dict(jadwal.daftar_periksa or {})
+    tersimpan.update({kode: bool(isi) for kode, isi in nilai.items()})
+    jadwal.daftar_periksa = tersimpan
+    jadwal.save(update_fields=['daftar_periksa', 'updated_at'])
+    return jadwal
+
+
+@transaction.atomic
+def finalkan_daftar_periksa(jadwal, user):
+    """Kunci daftar periksa bila semua butir wajib terpenuhi; hanya DPJP."""
+    from .poli_rbac import DPJP, resolve_role
+
+    if resolve_role(user, jadwal.kunjungan) != DPJP:
+        raise PermissionDenied('Hanya DPJP episode yang dapat memfinalkan daftar periksa.')
+    jadwal = JadwalOperasi.objects.select_for_update().get(pk=jadwal.pk)
+    _boleh_diubah(jadwal)
+    kurang = [b['label'] for b in butir_daftar_periksa(jadwal) if not b['terpenuhi']]
+    if kurang:
+        raise _galat('Daftar periksa belum lengkap: ' + '; '.join(kurang) + '.')
+    jadwal.daftar_periksa_final_at = timezone.now()
+    jadwal.daftar_periksa_final_oleh = user
+    jadwal.save(update_fields=['daftar_periksa_final_at', 'daftar_periksa_final_oleh', 'updated_at'])
+    AuditLog.objects.create(user=user, aksi='UPDATE', model_name='JadwalOperasi',
+                            object_repr=f'Jadwal operasi #{jadwal.pk}', detail='Daftar periksa final')
+    return jadwal

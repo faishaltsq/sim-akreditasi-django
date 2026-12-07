@@ -318,7 +318,31 @@ def _bedah_context(poli, visit, workflow, step):
             {'label': item['label'], 'url': reverse(item['route'], args=[visit.pk])}
             for item in dokumen_pemicu(visit, workflow)
         ] if step == 9 else [],
+        'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
     }}
+
+
+def _ibs_context(visit, alur):
+    """Form dan status penjadwalan operasi IBS (hanya untuk klasifikasi elektif atau cito)."""
+    from pasien import ibs_models as m
+    from pasien.models import GeneralConsentRawatInap
+    from .services.ibs import butir_daftar_periksa
+
+    jadwal = visit.jadwal_operasi.filter(status='TERJADWAL').first()
+    consent = {c.jenis: c for c in jadwal.consent.all()} if jadwal else {}
+    return {
+        'jadwal': jadwal,
+        'butir': butir_daftar_periksa(jadwal) if jadwal else [],
+        'terkunci': bool(jadwal and jadwal.daftar_periksa_final_at),
+        'consent': consent,
+        'jenis_consent': ([('BEDAH', 'Tindakan bedah')]
+                          + ([('ANESTESI', 'Anestesi')] if jadwal and jadwal.anestesi != 'LOKAL' else []))
+        if jadwal else [],
+        'hubungan': GeneralConsentRawatInap.HUBUNGAN_CHOICES,
+        'jenis_ok': m.JENIS_OK_CHOICES, 'sisi': m.SISI_CHOICES,
+        'anestesi': m.ANESTESI_CHOICES, 'darah': m.DARAH_CHOICES,
+        'urgensi_label': 'Cito' if alur['klasifikasi'] == 'OPERASI_CITO' else 'Elektif',
+    }
 
 
 def _step8_context(request, visit, workflow, step, values):

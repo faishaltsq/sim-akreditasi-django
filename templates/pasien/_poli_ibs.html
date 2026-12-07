@@ -1,0 +1,136 @@
+{% comment %}
+Penjadwalan operasi IBS (Langkah 9, Poli Bedah). Param: ``bedah.ibs``, ``kunjungan``.
+Formulir HTML biasa; aturan dan penolakan ditegakkan server.
+{% endcomment %}
+{% with ibs=bedah.ibs jadwal=bedah.ibs.jadwal %}
+<section aria-labelledby="poli-ibs-heading" data-poli-ibs>
+  <h3 id="poli-ibs-heading">Penjadwalan operasi (IBS)</h3>
+  {% if not jadwal %}
+  <form method="post" action="{% url 'pasien:ibs_simpan' kunjungan.pk %}" data-poli-ibs-form class="poli-ibs-form">
+    {% csrf_token %}
+    <p class="poli-hint">Urgensi mengikuti klasifikasi Langkah 8: <strong>{{ ibs.urgensi_label }}</strong>.</p>
+    <label for="ibs-tindakan">Nama rencana tindakan operasi</label>
+    <input id="ibs-tindakan" name="tindakan_nama" type="text" maxlength="300" required>
+    <label for="ibs-icd9">Kode ICD-9-CM (opsional, harus ada di master)</label>
+    <input id="ibs-icd9" name="kode_icd9" type="text" maxlength="10">
+    <label for="ibs-sisi">Sisi</label>
+    <select id="ibs-sisi" name="sisi">
+      <option value="">Tidak berlaku</option>
+      {% for kode, label in ibs.sisi %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+    </select>
+    <label for="ibs-lokasi">Lokasi anatomi</label>
+    <input id="ibs-lokasi" name="lokasi_anatomi" type="text" maxlength="300">
+    <label for="ibs-tanggal">Tanggal operasi</label>
+    <input id="ibs-tanggal" name="tanggal_operasi" type="date" required>
+    <label for="ibs-jam">Jam mulai</label>
+    <input id="ibs-jam" name="jam_mulai" type="time" required>
+    <label for="ibs-durasi">Perkiraan durasi (menit)</label>
+    <input id="ibs-durasi" name="durasi_menit" type="number" min="1" required>
+    <label for="ibs-jenis-ok">Jenis kamar operasi</label>
+    <select id="ibs-jenis-ok" name="jenis_ok">
+      {% for kode, label in ibs.jenis_ok %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+    </select>
+    <label for="ibs-ruang">Ruang OK (opsional)</label>
+    <input id="ibs-ruang" name="ruang_ok" type="text" maxlength="30">
+    <label for="ibs-anestesi">Jenis anestesi</label>
+    <select id="ibs-anestesi" name="anestesi">
+      {% for kode, label in ibs.anestesi %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+    </select>
+    <p class="poli-hint">Anestesi selain lokal membuat tiket konsul pra-anestesi otomatis.</p>
+    <label for="ibs-darah">Kebutuhan darah</label>
+    <select id="ibs-darah" name="kebutuhan_darah">
+      {% for kode, label in ibs.darah %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+    </select>
+    <label for="ibs-kolf">Jumlah kolf</label>
+    <input id="ibs-kolf" name="darah_kolf" type="number" min="1">
+    <label for="ibs-puasa-padat">Mulai puasa makan padat</label>
+    <input id="ibs-puasa-padat" name="puasa_padat_jam" type="text" maxlength="40">
+    <label for="ibs-puasa-cair">Mulai puasa cairan jernih</label>
+    <input id="ibs-puasa-cair" name="puasa_cair_jam" type="text" maxlength="40">
+    <label for="ibs-profilaksis">Profilaksis antibiotik</label>
+    <input id="ibs-profilaksis" name="profilaksis_antibiotik" type="text" maxlength="300">
+    <label for="ibs-dihentikan">Obat rutin yang dihentikan</label>
+    <textarea id="ibs-dihentikan" name="obat_dihentikan" rows="2"></textarea>
+    <label for="ibs-dilanjutkan">Obat rutin yang dilanjutkan</label>
+    <textarea id="ibs-dilanjutkan" name="obat_dilanjutkan" rows="2"></textarea>
+    <button type="submit" class="btn btn-primary">Simpan jadwal operasi</button>
+  </form>
+  {% else %}
+  <table class="pj-penunjang__table" data-poli-ibs-ringkas>
+    <caption>Jadwal operasi aktif</caption>
+    <tbody>
+      <tr><th scope="row">Tindakan</th><td>{{ jadwal.tindakan_nama }}</td></tr>
+      <tr><th scope="row">Urgensi</th><td>{{ jadwal.get_urgensi_display }}</td></tr>
+      <tr><th scope="row">Waktu</th><td>{{ jadwal.tanggal_operasi|date:"d/m/Y" }} {{ jadwal.jam_mulai|time:"H:i" }}, {{ jadwal.durasi_menit }} menit</td></tr>
+      <tr><th scope="row">Kamar</th><td>{{ jadwal.get_jenis_ok_display }}{% if jadwal.ruang_ok %} ({{ jadwal.ruang_ok }}){% endif %}</td></tr>
+      <tr><th scope="row">Anestesi</th><td>{{ jadwal.get_anestesi_display }}{% if jadwal.konsul_anestesi %}, konsul pra-anestesi: {{ jadwal.konsul_anestesi.get_status_display }}{% endif %}</td></tr>
+      <tr><th scope="row">Darah</th><td>{{ jadwal.get_kebutuhan_darah_display }}{% if jadwal.permintaan_darah %}, {{ jadwal.permintaan_darah.jumlah_kolf }} kolf, permintaan: {{ jadwal.permintaan_darah.get_status_display }}{% endif %}</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:ibs_surat_pengantar' kunjungan.pk %}" target="_blank" rel="noopener">Cetak surat pengantar operasi</a>
+  </p>
+
+  {% if ibs.terkunci %}
+  <p class="poli-banner" role="status" data-poli-ibs-terkunci>Daftar periksa final pada {{ jadwal.daftar_periksa_final_at|date:"d/m/Y H:i" }}. Consent, site marking, dan daftar periksa terkunci.</p>
+  {% endif %}
+
+  {% for jenis, label in ibs.jenis_consent %}
+  <form method="post" action="{% url 'pasien:ibs_consent' kunjungan.pk jenis %}" class="poli-ibs-consent" data-poli-ibs-consent="{{ jenis }}">
+    {% csrf_token %}
+    <h4>Informed consent {{ label|lower }}</h4>
+    {% for kode, c in ibs.consent.items %}{% if kode == jenis %}<p class="poli-hint">Tercatat: {{ c.penandatangan_nama }}, saksi {{ c.saksi_nama }}{% if c.penolakan %} (penolakan){% endif %}.</p>{% endif %}{% endfor %}
+    <label for="cs-{{ jenis }}-nama">Pasien / wali yang menandatangani</label>
+    <input id="cs-{{ jenis }}-nama" name="penandatangan_nama" type="text" maxlength="150" required{% if ibs.terkunci %} disabled{% endif %}>
+    <label for="cs-{{ jenis }}-hub">Hubungan dengan pasien</label>
+    <select id="cs-{{ jenis }}-hub" name="hubungan"{% if ibs.terkunci %} disabled{% endif %}>
+      {% for kode, nama in ibs.hubungan %}<option value="{{ kode }}">{{ nama }}</option>{% endfor %}
+    </select>
+    <label for="cs-{{ jenis }}-pemberi">Dokter pemberi informasi</label>
+    <input id="cs-{{ jenis }}-pemberi" name="pemberi_info" type="text" maxlength="150"{% if ibs.terkunci %} disabled{% endif %}>
+    <label for="cs-{{ jenis }}-saksi">Saksi</label>
+    <input id="cs-{{ jenis }}-saksi" name="saksi_nama" type="text" maxlength="150" required{% if ibs.terkunci %} disabled{% endif %}>
+    <label class="poli-check"><input type="checkbox" name="penolakan"{% if ibs.terkunci %} disabled{% endif %}> Pasien menolak tindakan</label>
+    <button type="submit" class="btn btn-sm btn-outline-primary"{% if ibs.terkunci %} disabled{% endif %}>Catat persetujuan</button>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:ibs_consent_cetak' kunjungan.pk jenis %}" target="_blank" rel="noopener">Cetak formulir</a>
+  </form>
+  {% endfor %}
+
+  {% if jadwal.sisi %}
+  <form method="post" action="{% url 'pasien:ibs_site_marking' kunjungan.pk %}" data-poli-ibs-site>
+    {% csrf_token %}
+    <h4>Site marking</h4>
+    {% if jadwal.site_marking_at %}<p class="poli-hint">Ditandai {{ jadwal.site_marking_at|date:"d/m/Y H:i" }}.</p>{% endif %}
+    <label for="ibs-site-catatan">Catatan penandaan</label>
+    <input id="ibs-site-catatan" name="catatan" type="text" maxlength="300"{% if ibs.terkunci %} disabled{% endif %}>
+    <button type="submit" class="btn btn-sm btn-outline-primary"{% if ibs.terkunci %} disabled{% endif %}>Catat site marking</button>
+  </form>
+  {% endif %}
+
+  <form method="post" action="{% url 'pasien:ibs_daftar_periksa' kunjungan.pk %}" data-poli-ibs-daftar>
+    {% csrf_token %}
+    <h4>Daftar periksa pra-bedah</h4>
+    <ul class="poli-doc-list">
+      {% for butir in ibs.butir %}
+      <li>
+        {% if butir.otomatis %}
+        <span>{{ butir.label }}</span> <span class="badge {% if butir.terpenuhi %}bg-success{% else %}bg-secondary{% endif %}">{% if butir.terpenuhi %}Terpenuhi{% else %}Belum{% endif %}</span>
+        {% else %}
+        <label class="poli-check"><input type="checkbox" name="{{ butir.kode }}"{% if butir.terpenuhi %} checked{% endif %}{% if ibs.terkunci %} disabled{% endif %}> {{ butir.label }}</label>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <button type="submit" class="btn btn-sm btn-outline-primary"{% if ibs.terkunci %} disabled{% endif %}>Simpan daftar periksa</button>
+    <button type="submit" name="finalkan" value="1" class="btn btn-sm btn-success"{% if ibs.terkunci %} disabled{% endif %}>Finalkan dan kunci</button>
+  </form>
+
+  <form method="post" action="{% url 'pasien:ibs_batal' kunjungan.pk %}" data-poli-confirm="Batalkan jadwal operasi ini?">
+    {% csrf_token %}
+    <label for="ibs-alasan-batal">Alasan pembatalan</label>
+    <input id="ibs-alasan-batal" name="alasan" type="text" maxlength="300">
+    <button type="submit" class="btn btn-sm btn-outline-danger">Batalkan jadwal</button>
+  </form>
+  {% endif %}
+</section>
+{% endwith %}
