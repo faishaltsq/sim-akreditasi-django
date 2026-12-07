@@ -27,8 +27,8 @@
     </div>
 
     <div class="header">
-        <h2>FORMULIR PERSETUJUAN TINDAKAN (INFORMED CONSENT)</h2>
-        <p>Poli Jantung — No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+        <h2>{{ judul|default:"FORMULIR PERSETUJUAN TINDAKAN (INFORMED CONSENT)" }}</h2>
+        <p>{{ poli_label|default:"Poli Jantung" }} — No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
     </div>
 
     <table class="info">
@@ -55,6 +55,12 @@
         </tr>
         {% endif %}
         <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+        {% if consent %}
+        <tr><td class="label">Pasien / wali</td><td>{{ consent.penandatangan_nama }} ({{ consent.hubungan }})</td></tr>
+        <tr><td class="label">Dokter pemberi informasi</td><td>{{ consent.pemberi_info|default:"-" }}</td></tr>
+        <tr><td class="label">Saksi</td><td>{{ consent.saksi_nama }}</td></tr>
+        {% if consent.penolakan %}<tr><td class="label">Keputusan</td><td><strong>PENOLAKAN TINDAKAN</strong></td></tr>{% endif %}
+        {% endif %}
     </table>
 
     <p class="body-text">
@@ -68,7 +74,7 @@
             <div class="line">Pasien / Wali</div>
         </div>
         <div>
-            <div class="line">Saksi Petugas</div>
+            <div class="line">Saksi Petugas{% if consent %}: {{ consent.saksi_nama }}{% endif %}</div>
         </div>
     </div>
 </body>

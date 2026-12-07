@@ -40,6 +40,21 @@ DATA_WAJIB_PER_LANGKAH = {
     6: ('keadaan_umum_kardio', 'bunyi_jantung', 'bunyi_napas'),
 }
 
+#: Poli Bedah: nama field mengikuti ``RAJAL_BEDAH_STEPS`` (dokumen v2.3).
+DATA_WAJIB_BEDAH = {
+    2: ('alur_awal_bedah',),
+    3: ('anamnesis_rps', 'alergi_status_bedah'),
+    4: ('ttv_sistole', 'ttv_diastole', 'ttv_nadi', 'ttv_rr', 'ttv_suhu', 'ttv_spo2'),
+    5: ('risiko_jatuh_bedah', 'skrining_gizi_bedah'),
+    6: ('keadaan_umum_bedah', 'lokalis_look'),
+    10: ('kondisi_akhir_bedah', 'respons_tindakan_bedah', 'ttv_pulang_sistole',
+         'ttv_pulang_diastole', 'ttv_pulang_nadi', 'ttv_pulang_rr', 'ttv_pulang_suhu',
+         'ttv_pulang_spo2', 'disposisi_bedah'),
+}
+
+#: Isian wajib menurut jalur layanan; jalur tak dikenal memakai Jantung (perilaku lama).
+DATA_WAJIB_MENURUT_JALUR = {'RAJAL_BEDAH': DATA_WAJIB_BEDAH}
+
 #: Langkah penunjang: cukup satu order aktif atau catatan penunjang.
 PENUNJANG_STEP = 7
 PENUNJANG_LABEL = 'Order penunjang atau catatan penunjang'
@@ -115,9 +130,11 @@ def poli_completeness(workflow):
 
 
 
-def _field_label(number, name):
+def _field_label(number, name, service_line=None):
     """Label isian dari skema langkah, dengan peta label lokal sebagai cadangan."""
-    spec = RAJAL_JANTUNG_STEPS.get(number)
+    from pasien.workflow_schemas import STEP_SCHEMAS
+
+    spec = STEP_SCHEMAS.get(service_line or 'RAJAL_JANTUNG', RAJAL_JANTUNG_STEPS).get(number)
     for field in getattr(spec, 'fields', ()) or ():
         if getattr(field, 'name', None) == name:
             label = getattr(field, 'label', '')
@@ -136,15 +153,17 @@ def data_wajib_kurang(workflow):
     draft = (workflow.draft_payload or {}) if workflow is not None else {}
     exemptions = (workflow.exemptions or {}) if workflow is not None else {}
     missing = []
-    for number in sorted(DATA_WAJIB_PER_LANGKAH):
+    jalur = workflow.service_line if workflow is not None else None
+    wajib = DATA_WAJIB_MENURUT_JALUR.get(jalur, DATA_WAJIB_PER_LANGKAH)
+    for number in sorted(wajib):
         if f'step_{number}' in exemptions:
             continue
         values = draft.get(str(number))
         if not isinstance(values, dict):
             values = {}
-        for name in DATA_WAJIB_PER_LANGKAH[number]:
+        for name in wajib[number]:
             if values.get(name) in _EMPTY:
-                missing.append((number, _field_label(number, name)))
+                missing.append((number, _field_label(number, name, jalur)))
     if f'step_{PENUNJANG_STEP}' not in exemptions:
         values = draft.get(str(PENUNJANG_STEP))
         if not isinstance(values, dict):

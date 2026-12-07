@@ -30,7 +30,7 @@
 
     <div class="header">
         <h2>SURAT PERINTAH RAWAT INAP (SPRI)</h2>
-        <p>RS MonsisKami — Sistem ARIMA</p>
+        <p>{{ rs.name|default:'RS MonsisKami' }} — Sistem ARIMA{% if rs.alamat %}<br>{{ rs.alamat }}{% if rs.kota %}, {{ rs.kota }}{% endif %}{% if rs.telepon %} | Telp: {{ rs.telepon }}{% endif %}{% endif %}</p>
     </div>
 
     <table class="info">
@@ -66,6 +66,13 @@
     </div>
     {% endif %}
 
+    {% if instruksi_pra_operasi %}
+    <div class="box-alert">
+        <h4>Instruksi Pra-Operasi</h4>
+        <p style="margin:0;">{{ instruksi_pra_operasi|linebreaksbr }}</p>
+    </div>
+    {% endif %}
+
     <div class="ttd-row">
         <div>
             <div>DPJP Penanggungjawab,</div>
@@ -82,7 +89,7 @@
     </div>
 
     <div style="text-align:center; margin-top:25px; font-size:8pt; color:#888;">
-        Dicetak dari sistem ARIMA RS MonsisKami — {{ k.tanggal_masuk|date:"d/m/Y H:i" }}
+        Dicetak dari sistem ARIMA {{ rs.name|default:'RS MonsisKami' }} — {{ k.tanggal_masuk|date:"d/m/Y H:i" }}
     </div>
 </body>
 </html>

@@ -1,0 +1,166 @@
+"""Tampilan penjadwalan operasi IBS dari Langkah 9 Poli Bedah (formulir HTML, tanpa JS khusus)."""
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from akreditasi.models import RumahSakitProfile
+from pasien.forms_ibs import JadwalOperasiForm
+from pasien.ibs_models import JadwalOperasi
+from pasien.poli_workflow_views import require_poli_rollout
+from pasien.services import ibs
+from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
+from pasien.services.poli_bedah_alur import instruksi_pra_operasi
+from pasien.services.poli_rbac import authorize_step
+
+
+def _kunjungan_bedah(request, pk, *, tulis):
+    """``(visit, workflow)`` untuk kunjungan Poli Bedah; poli lain 404, akses ditegakkan RBAC."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    visit, workflow = get_visit(pk, request.user, write=tulis, service_line=poli.service_line)
+    authorize_step(request.user, visit, 9, 'fill' if tulis else 'read')
+    return visit, workflow
+
+
+def _jadwal_aktif(visit):
+    return get_object_or_404(JadwalOperasi, kunjungan=visit, status='TERJADWAL')
+
+
+def _kembali(pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9&lapis=12')
+
+
+def _pesan_galat(request, exc):
+    if hasattr(exc, 'message_dict'):
+        for kolom, pesan in exc.message_dict.items():
+            for baris in pesan:
+                messages.error(request, baris)
+    else:
+        for baris in exc.messages:
+            messages.error(request, baris)
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_simpan(request, pk):
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    form = JadwalOperasiForm(request.POST)
+    if not form.is_valid():
+        for kolom, pesan in form.errors.items():
+            messages.error(request, f'{kolom}: {" ".join(pesan)}')
+        return _kembali(pk)
+    try:
+        jadwal = ibs.buat_jadwal(visit, request.user, form.cleaned_data)
+    except ValidationError as exc:
+        _pesan_galat(request, exc)
+        return _kembali(pk)
+    messages.success(request, 'Jadwal operasi tersimpan.')
+    if jadwal.bentrok_elektif:
+        messages.warning(request, 'Operasi cito ini bertumpuk dengan jadwal elektif di ruang yang sama; '
+                                  'jadwal elektif tidak dihapus dan perlu dijadwalkan ulang petugas IBS.')
+    return _kembali(pk)
+
+
+def _aksi(request, pk, fungsi):
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    jadwal = _jadwal_aktif(visit)
+    try:
+        fungsi(jadwal)
+    except ValidationError as exc:
+        _pesan_galat(request, exc)
+    return _kembali(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_batal(request, pk):
+    return _aksi(request, pk, lambda j: ibs.batalkan_jadwal(j, request.user, request.POST.get('alasan', '')))
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_site_marking(request, pk):
+    return _aksi(request, pk, lambda j: ibs.catat_site_marking(j, request.user, request.POST.get('catatan', '')))
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_consent(request, pk, jenis):
+    if jenis not in ibs.JENIS_CONSENT:
+        raise Http404
+    data = {k: request.POST.get(k, '') for k in
+            ('penandatangan_nama', 'hubungan', 'pemberi_info', 'saksi_nama')}
+    data['penolakan'] = request.POST.get('penolakan') == 'on'
+    return _aksi(request, pk, lambda j: ibs.catat_consent(j, request.user, jenis, data))
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_daftar_periksa(request, pk):
+    def simpan(jadwal):
+        manual = [b['kode'] for b in ibs.butir_daftar_periksa(jadwal) if not b['otomatis']]
+        ibs.simpan_daftar_periksa(jadwal, request.user, {k: k in request.POST for k in manual})
+        if request.POST.get('finalkan'):
+            ibs.finalkan_daftar_periksa(jadwal, request.user)
+            messages.success(request, 'Daftar periksa pra-bedah final dan terkunci.')
+    return _aksi(request, pk, simpan)
+
+
+@login_required
+@require_GET
+@never_cache
+def ibs_surat_pengantar(request, pk):
+    """Surat pengantar operasi; identitas hanya dari kunjungan ini."""
+    visit, workflow = _kunjungan_bedah(request, pk, tulis=False)
+    jadwal = (JadwalOperasi.objects.filter(kunjungan=visit).exclude(status='BATAL')
+              .order_by('-pk').first())
+    if jadwal is None:
+        raise Http404
+    langkah8 = ((workflow.draft_payload or {}).get('8') or {}) if workflow else {}
+    return render(request, 'pasien/cetak_surat_pengantar_operasi.html', {
+        'kunjungan': visit, 'pasien': visit.pasien, 'jadwal': jadwal,
+        'rs': RumahSakitProfile.objects.first(),
+        'diagnosis': langkah8.get('diagnosa_utama') or visit.diagnosa_masuk,
+        'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
+    })
+
+
+@login_required
+@require_GET
+@never_cache
+def ibs_consent_cetak(request, pk, jenis):
+    """Formulir persetujuan yang sama dengan consent poli, diisi jadwal operasi dan saksi."""
+    if jenis not in ibs.JENIS_CONSENT:
+        raise Http404
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=False)
+    jadwal = (JadwalOperasi.objects.filter(kunjungan=visit).exclude(status='BATAL')
+              .order_by('-pk').first())
+    if jadwal is None:
+        raise Http404
+    consent = jadwal.consent.filter(jenis=jenis).first()
+    nama = jadwal.tindakan_nama if jenis == 'BEDAH' else f'Anestesi ({jadwal.get_anestesi_display()})'
+    kode = (jadwal.tindakan_icd9.kode if jenis == 'BEDAH' and jadwal.tindakan_icd9_id else 'Operasi')
+    pasien = visit.pasien
+    action = {'kode': kode, 'nama': nama}
+    return render(request, 'pasien/poli_consent_cetak.html', {
+        'kunjungan': visit, 'pasien': pasien,
+        'patient': {'nama': pasien.nama_lengkap, 'no_rm': pasien.no_rm,
+                    'tanggal_lahir': pasien.tanggal_lahir, 'alamat': pasien.alamat or ''},
+        'actions': [action], 'selected_action': action, 'rencana': [],
+        'poli_label': 'Poli Bedah',
+        'judul': ('FORMULIR PERSETUJUAN TINDAKAN (INFORMED CONSENT)' if jenis == 'BEDAH'
+                  else 'FORMULIR PERSETUJUAN ANESTESI (INFORMED CONSENT)'),
+        'consent': consent,
+    })

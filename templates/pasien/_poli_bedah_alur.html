@@ -1,0 +1,38 @@
+{% comment %}
+Alur lanjutan kasus Poli Bedah dari klasifikasi urgensi Langkah 8. Param: ``bedah`` (konteks),
+``igd_transfer``, ``can_transfer_igd``, ``kunjungan``, ``pasien``.
+{% endcomment %}
+<section aria-labelledby="poli-urgensi-heading" data-poli-urgensi>
+  <h3 id="poli-urgensi-heading">Alur lanjutan kasus</h3>
+  {% if bedah.alur.klasifikasi %}
+  {% if bedah.alur.prioritas_tinggi %}
+  <div class="poli-banner pj-chip--danger" role="alert" data-poli-cito>
+    <strong>Prioritas Tinggi / Cito</strong>
+    <span>Kasus ini ditandai prioritas tinggi. Koordinasikan IBS dan anestesi darurat.</span>
+    {% if igd_transfer %}
+    <span>Sudah di antrean IGD nomor <strong class="pj-mono">{{ igd_transfer.nomor_antrean }}</strong></span>
+    {% elif can_transfer_igd and bedah.alur.bisa_transfer_igd %}
+    <form method="post" action="{% url 'pasien:poli_transfer_igd' kunjungan.pk %}"
+          data-poli-confirm="Daftarkan {{ pasien.nama_lengkap }} ke antrean IGD dengan triase merah?">
+      {% csrf_token %}
+      <button type="submit" name="transfer-igd" class="btn btn-sm btn-danger">Transfer ke IGD</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+  <p><strong>Klasifikasi:</strong> <span data-poli-urgensi-label>{{ bedah.alur.label }}</span></p>
+  <p><strong>Fokus asuhan keperawatan:</strong> {{ bedah.alur.fokus_asuhan }}</p>
+  <p class="poli-hint">Alur yang dibuka oleh klasifikasi ini:</p>
+  <ul class="poli-urgensi-pemicu">
+    {% for item in bedah.alur.pemicu %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  {% if bedah.rencana_default_label %}
+  <p class="poli-hint">Rencana tindak lanjut yang selaras: <strong>{{ bedah.rencana_default_label }}</strong>.</p>
+  {% endif %}
+  {% else %}
+  <p class="poli-hint" data-poli-urgensi-kosong>
+    Klasifikasi kasus dan urgensi belum ditetapkan. Tetapkan di Langkah 8 (mode Lapis 1 + 2);
+    tanpa klasifikasi, rencana operasi di Langkah 9 ditolak.
+  </p>
+  {% endif %}
+</section>

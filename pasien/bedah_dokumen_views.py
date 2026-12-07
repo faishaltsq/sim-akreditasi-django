@@ -1,0 +1,42 @@
+"""Task 6.2: PDF dokumen pasien Poli Bedah dan cetak RM lengkap; akses lewat RBAC poli."""
+from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
+
+from akreditasi.models import RumahSakitProfile
+from pasien.ibs_views import _kunjungan_bedah
+from pasien.services import bedah_dokumen
+
+
+def _pdf(data, nama):
+    respons = HttpResponse(data, content_type='application/pdf')
+    respons['Content-Disposition'] = f'inline; filename="{nama}.pdf"'
+    return respons
+
+
+@login_required
+@require_GET
+@never_cache
+def bedah_dokumen_pdf(request, pk, kode):
+    """Satu dari tiga dokumen baru; 404 bila kode tak dikenal atau gerbang disposisi belum terpenuhi."""
+    if kode not in bedah_dokumen.DOKUMEN_BARU:
+        raise Http404
+    visit, workflow = _kunjungan_bedah(request, pk, tulis=False)
+    ada, _alasan = bedah_dokumen._tersedia(kode, visit, workflow)
+    if not ada:
+        raise Http404
+    data = bedah_dokumen.bangun_pdf(kode, visit, workflow, RumahSakitProfile.objects.first())
+    return _pdf(data, f'{kode}_{visit.pasien.no_rm}')
+
+
+@login_required
+@require_GET
+@never_cache
+def bedah_rm_lengkap_pdf(request, pk):
+    """Cetak RM lengkap: seluruh langkah terisi ditambah CPPT SOAP/ADIME terverifikasi."""
+    visit, workflow = _kunjungan_bedah(request, pk, tulis=False)
+    if workflow is None:
+        raise Http404
+    data = bedah_dokumen.bangun_rm_lengkap(visit, workflow, RumahSakitProfile.objects.first())
+    return _pdf(data, f'RM_LENGKAP_{visit.pasien.no_rm}')

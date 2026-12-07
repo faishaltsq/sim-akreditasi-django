@@ -312,12 +312,111 @@ def _label_daftar(nilai, peta):
     return peta.get(nilai, nilai)
 
 
+def _labels_bedah():
+    from pasien import schemas_bedah as sb
+
+    return sb.LABELS
+
+
+def _ukuran_lesi(draf6):
+    ukuran = [draf6.get(nama) for nama in ('lesi_panjang_cm', 'lesi_lebar_cm', 'lesi_kedalaman_cm')]
+    if all(nilai in (None, '') for nilai in ukuran):
+        return BELUM_KECIL
+    return ' x '.join(_teks(_angka(n)) for n in ukuran) + ' cm'
+
+
+def _isian_awal_bedah(visit, workflow):
+    """Isian S/O/A/P awal CPPT Poli Bedah dari draf Langkah 3 sampai 9; hanya membaca.
+
+    Memakai field dan label Bedah (keluhan bedah, status lokalis, penunjang radiologi dan PA,
+    klasifikasi urgensi, rencana tindak lanjut). Yang belum ada ditulis "belum tercatat".
+    """
+    from pasien.models import OrderPenunjang
+
+    from .professional_presentation import active_drugs
+
+    label = _labels_bedah()
+    draf = getattr(workflow, 'draft_payload', None) or {}
+
+    draf3 = _langkah(draf, '3')
+    keluhan = _sebut(draf3.get('keluhan_utama_bedah'), label['keluhan_utama_bedah'])
+    if draf3.get('keluhan_utama'):
+        keluhan = f'{keluhan}; {draf3["keluhan_utama"]}' if keluhan != BELUM_KECIL else draf3['keluhan_utama']
+    antikoagulan = _sebut(draf3.get('antikoagulan_status'), label['antikoagulan_status'])
+    subjektif = '\n'.join((
+        f'Keluhan utama: {keluhan}',
+        f'Anamnesis: {_teks(draf3.get("anamnesis_rps"))}',
+        f'Karakteristik benjolan / luka: '
+        f'{_sebut(draf3.get("karakteristik_lesi"), label["karakteristik_lesi"])}',
+        f'Gejala penyerta: {_label_daftar(draf3.get("gejala_penyerta_bedah"), label["gejala_penyerta_bedah"])}',
+        f'Obat pengencer darah / antikoagulan: {antikoagulan}',
+        f'Alergi: {_sebut(draf3.get("alergi_status_bedah"), label["alergi_status_bedah"])}',
+    ))
+
+    draf4 = _langkah(draf, '4')
+    bb = draf4.get('berat_badan')
+    draf6 = _langkah(draf, '6')
+    draf7 = _langkah(draf, '7')
+    objektif = '\n'.join((
+        _baris_ttv(draf4),
+        _baris_berat(visit, bb),
+        f'Keadaan umum: {_sebut(draf6.get("keadaan_umum_bedah"), label["keadaan_umum_bedah"])}',
+        f'Status lokalis (inspeksi): {_sebut(draf6.get("lokalis_look"), label["lokalis_look"])}; '
+        f'ukuran lesi {_ukuran_lesi(draf6)}',
+        f'Palpasi dan gerak: {_sebut(draf6.get("lokalis_feel_move"), label["lokalis_feel_move"])}',
+        f'Perfusi perifer: {_sebut(draf6.get("perfusi_bedah"), label["perfusi_bedah"])}',
+        f'Radiologi: {_sebut(draf7.get("status_radiologi_bedah"), label["status_radiologi_bedah"])}; '
+        f'interpretasi {_sebut(draf7.get("interpretasi_radiologi_bedah"), label["interpretasi_radiologi_bedah"])}',
+        f'Patologi anatomi: {_sebut(draf7.get("status_pa_bedah"), label["status_pa_bedah"])}; '
+        f'interpretasi {_sebut(draf7.get("interpretasi_pa_bedah"), label["interpretasi_pa_bedah"])}',
+    ))
+
+    draf8 = _langkah(draf, '8')
+    utama = visit.diagnoses.filter(active=True, is_primary=True).first()
+    if utama is not None:
+        nama_diagnosis = ' '.join(b for b in ((utama.kode or '').strip(), (utama.nama or '').strip()) if b)
+    else:
+        nama_diagnosis = (draf8.get('diagnosa_utama') or '').strip()
+    asesmen = [f'Diagnosis utama: {nama_diagnosis or "belum ditetapkan"}']
+    if draf8.get('lateralitas_diagnosis'):
+        asesmen.append(f'Sisi anatomi: {_sebut(draf8["lateralitas_diagnosis"], label["lateralitas_diagnosis"])}')
+    if draf8.get('status_kepastian_diagnosis'):
+        asesmen.append(
+            f'Status kepastian: {_sebut(draf8["status_kepastian_diagnosis"], label["status_kepastian_diagnosis"])}')
+    asesmen.append(
+        f'Klasifikasi kasus: {_sebut(draf8.get("klasifikasi_urgensi_bedah"), label["klasifikasi_urgensi_bedah"])}')
+
+    plan = []
+    for item in active_drugs(visit).get('items') or ():
+        isi = ' '.join(
+            str(item.get(kunci)).strip() for kunci in ('nama', 'dosis', 'aturan_pakai') if item.get(kunci))
+        plan.append(f'Terapi: {isi or BELUM_KECIL}')
+    if not plan:
+        plan.append(f'Terapi: {BELUM_KECIL}')
+    order = [
+        (item.nama_pemeriksaan or '').strip()
+        for item in OrderPenunjang.objects.filter(kunjungan=visit).exclude(status=STATUS_BATAL)
+    ]
+    plan.append('Order penunjang: ' + (', '.join(n for n in order if n) or 'tidak ada order'))
+    rencana = _langkah(draf, '9')
+    plan.append(f'Rencana tindak lanjut: '
+                f'{_sebut(rencana.get("rencana_tindak_lanjut_bedah"), label["rencana_tindak_lanjut_bedah"])}')
+    plan.append(f'Edukasi: {_label_daftar(rencana.get("edukasi_topik_bedah"), label["edukasi_topik_bedah"])}')
+    plan.append(f'Jadwal kontrol: {_sebut(rencana.get("jadwal_kontrol_bedah"), label["jadwal_kontrol_bedah"])}')
+    return {
+        'subjektif': subjektif, 'objektif': objektif,
+        'asesmen': '\n'.join(asesmen), 'plan': '\n'.join(plan), 'penanda': [],
+    }
+
+
 def isian_awal(visit, workflow, hari=None):
     """Isian S/O/A/P awal CPPT yang dapat disunting dokter; hanya membaca."""
     from pasien.models import OrderPenunjang
 
     from .professional_presentation import active_drugs
 
+    if getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH':
+        return _isian_awal_bedah(visit, workflow)
     draf = getattr(workflow, 'draft_payload', None) or {}
 
     draf3 = _langkah(draf, '3')

@@ -27,12 +27,11 @@ def _previous_row(visit):
     sudah dikosongkan addendum tidak dihidupkan kembali.
     """
     from pasien.models import IgdAssessmentRevision
-    from pasien.services.igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE
 
     rows = (
         IgdAssessmentRevision.objects
         .filter(
-            workflow__service_line=RAJAL_JANTUNG_SERVICE_LINE,
+            workflow__service_line=_poli_visit(visit).service_line,
             workflow__kunjungan__pasien_id=visit.pasien_id,
             workflow__kunjungan__tanggal_masuk__lt=visit.tanggal_masuk,
         )
@@ -59,8 +58,19 @@ def _previous_row(visit):
     return None, None, None
 
 
+def _poli_visit(visit):
+    """Poli milik kunjungan; unit tak terdaftar dianggap Jantung (perilaku lama)."""
+    from pasien import poli_registry
+
+    kode = visit.unit_kerja.code if visit.unit_kerja_id else None
+    return poli_registry.by_unit_code(kode) or poli_registry.by_poli('POLI_JANTUNG')
+
+
 def has_earlier_cardiac_visit(visit):
-    """True bila pasien sudah pernah berkunjung ke jantung sebelum episode ini.
+    """True bila pasien sudah pernah berkunjung ke poli kunjungan ini sebelum episode ini.
+
+    Nama lama dipertahankan: untuk Jantung artinya "pernah ke jantung", untuk
+    poli lain "pernah ke poli yang sama".
 
     Membedakan "kunjungan pertama" dari "pernah berkunjung tetapi belum ada
     berat yang difinalisasi": menyebut pasien lama sebagai pasien pertama adalah
@@ -69,20 +79,17 @@ def has_earlier_cardiac_visit(visit):
     """
     from akreditasi.layanan_unit import alias_index, visit_unit_code
     from pasien.models import KunjunganPasien
-    from pasien.services.igd_assessment_workflow import (
-        POLI_JANTUNG_UNIT_CODE, RAJAL_JANTUNG_SERVICE_LINE,
-    )
-
+    poli = _poli_visit(visit)
     earlier = (
         KunjunganPasien.objects
         .filter(pasien_id=visit.pasien_id, tanggal_masuk__lt=visit.tanggal_masuk)
         .exclude(status='BATAL')
         .select_related('unit_kerja', 'bed__ruangan')
     )
-    if earlier.filter(igd_workflow__service_line=RAJAL_JANTUNG_SERVICE_LINE).exists():
+    if earlier.filter(igd_workflow__service_line=poli.service_line).exists():
         return True
     index = alias_index()
-    return any(visit_unit_code(row, index) == POLI_JANTUNG_UNIT_CODE for row in earlier)
+    return any(visit_unit_code(row, index) == poli.unit_code for row in earlier)
 
 
 def weight_delta(visit, current):

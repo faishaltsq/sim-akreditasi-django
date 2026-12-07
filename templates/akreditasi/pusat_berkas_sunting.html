@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Konfirmasi metadata: {{ nama }} | ARIMA{% endblock %}
+{% block page_title %}Konfirmasi metadata dokumen{% endblock %}
+{% block page_subtitle %}{{ nama_kelompok }} · {{ f.file_name }}{% endblock %}
+{% block breadcrumb %}
+<li><a href="{{ url_daftar }}">Pusat Berkas</a></li>
+<li class="current" aria-current="page">Konfirmasi metadata</li>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-lg-7">
+    <section class="panel">
+      <div class="panel-body">
+        {% if f.status_metadata == 'PERLU_KONFIRMASI' %}
+        <div class="alert alert-warning" role="status">
+          <strong>Perlu dikonfirmasi.</strong>
+          Nilai di bawah adalah usulan hasil pembacaan.{% if f.sumber_pembacaan %}
+          Sumber: {{ f.get_sumber_pembacaan_display }}.{% endif %} Periksa terhadap dokumen asli,
+          ubah bila perlu, lalu konfirmasi. Kolom yang kosong berarti tidak terbaca.
+        </div>
+        {% elif f.status_metadata == 'DIKONFIRMASI' %}
+        <div class="alert alert-success" role="status">Metadata sudah dikonfirmasi. Perubahan baru tetap dapat disimpan.</div>
+        {% endif %}
+
+        <form method="post" novalidate>
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label" for="{{ form.file_name.id_for_label }}">Nama dokumen</label>
+            {{ form.file_name }}
+            <div class="form-text">Awalnya diambil dari nama berkas. Kosongkan untuk mempertahankan nama sekarang.</div>
+            {% for e in form.file_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="{{ form.nomor_dokumen.id_for_label }}">Nomor dokumen</label>
+            {{ form.nomor_dokumen }}
+            {% for e in form.nomor_dokumen.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="{{ form.berlaku_sampai.id_for_label }}">Berlaku sampai</label>
+            {{ form.berlaku_sampai }}
+            {% for e in form.berlaku_sampai.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="submit" name="aksi" value="konfirmasi" class="btn btn-sm btn-primary">Simpan dan konfirmasi</button>
+            <button type="submit" name="aksi" value="simpan" class="btn btn-sm btn-outline-secondary">Simpan sebagai usulan</button>
+            <a href="{{ url_daftar }}" class="btn btn-sm btn-link">Kembali</a>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

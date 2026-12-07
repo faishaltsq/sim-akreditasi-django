@@ -16,6 +16,8 @@ from pasien.workflow_schemas import (
     validate_disposisi_rajal,
 )
 from .igd_actions import validate, digest, require_doctor, DOCTORS, NURSES
+from pasien import poli_registry
+from pasien.services import poli_bedah_alur
 from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation
 from .poli_completeness import data_wajib_kurang, step_hidden_only, step_minimally_filled
 from .poli_rbac import require_dpjp
@@ -25,7 +27,20 @@ EXEMPTIONS = {'triage','anamnesis','primary_survey','initial_vitals','screening'
 RAJAL_EXEMPTIONS = frozenset(f'step_{number}' for number in RAJAL_JANTUNG_STEP_NUMBERS)
 
 def _is_rajal(workflow):
-    return workflow is not None and workflow.service_line == RAJAL_JANTUNG_SERVICE_LINE
+    return workflow is not None and workflow.service_line in poli_registry.rajal_service_lines()
+
+def _is_bedah(workflow):
+    return workflow is not None and workflow.service_line == 'RAJAL_BEDAH'
+
+def _unit_poli(workflow):
+    """Kode unit poli milik episode ini (``POLI-JANTUNG`` bila tidak dikenal)."""
+    spec = poli_registry.by_service_line(getattr(workflow, 'service_line', None))
+    return spec.unit_code if spec else 'POLI-JANTUNG'
+
+def _langkah10(workflow):
+    """Isi Langkah 10 dalam kunci yang dibaca penutupan episode (Bedah dipetakan ke kunci bersama)."""
+    payload = (workflow.draft_payload or {}).get('10') or {}
+    return poli_bedah_alur.payload_kanonik(payload) if _is_bedah(workflow) else payload
 
 
 def clinical_snapshot(visit, workflow):
@@ -63,7 +78,7 @@ def sign(visit, workflow, user, data):
         # ADR-11: hanya DPJP yang menandatangani penutupan klinis rawat jalan.
         require_dpjp(user, visit)
         if section != 'MEDIS':
-            raise PermissionDenied('Tanda tangan asesmen POLI-JANTUNG hanya oleh DPJP (bagian medis).')
+            raise PermissionDenied(f'Tanda tangan asesmen {_unit_poli(workflow)} hanya oleh DPJP (bagian medis).')
     elif section == 'MEDIS':
         require_doctor(user)
     elif user.profile.profesi not in NURSES:
@@ -103,6 +118,7 @@ def missing_rajal_sections(workflow):
     """
     draft = workflow.draft_payload or {}
     exemptions = workflow.exemptions or {}
+    step10 = _langkah10(workflow)
     missing = []
     for number in RAJAL_JANTUNG_STEP_NUMBERS:
         key = f'step_{number}'
@@ -110,9 +126,9 @@ def missing_rajal_sections(workflow):
             continue
         if not (step_hidden_only(number) or step_minimally_filled(draft.get(str(number)))):
             missing.append(key)
-    if not (draft.get('10') or {}).get('kondisi_akhir_rajal') and 'step_10' not in exemptions and 'step_10' not in missing:
+    if not step10.get('kondisi_akhir_rajal') and 'step_10' not in exemptions and 'step_10' not in missing:
         missing.append('step_10')
-    elif (draft.get('10') or {}).get('disposisi') not in DISPOSISI_RAJAL_CHOICES and 'step_10' not in exemptions and 'step_10' not in missing:
+    elif step10.get('disposisi') not in DISPOSISI_RAJAL_CHOICES and 'step_10' not in exemptions and 'step_10' not in missing:
         # F7.2: penutupan episode selalu punya satu cabang disposisi; tanpa itu
         # dokumen pulang/rawat inap/rujukan tidak dapat ditentukan.
         missing.append('step_10')
@@ -229,7 +245,7 @@ def _planned_kontrol(visit):
 #: Kepatuhan / Alur Pelayanan Tercatat" belum punya jenis padanan (AMBIGU-22),
 #: sehingga nilainya tetap tersimpan di ``draft_payload`` tetapi tidak membuat
 #: baris insiden dengan jenis karangan.
-INSIDEN_JENIS_MAP = {'KNC': 'KNC', 'KTD_SENTINEL': 'KTD'}
+INSIDEN_JENIS_MAP = {'KNC': 'KNC', 'KTD_SENTINEL': 'KTD', 'PENUNDAAN_OPERASI': 'KTC'}
 
 #: Indikator PDCA unit yang diumpan F7.7 (dibuat oleh
 #: ``seed_poli_jantung_ep``). Bila baris tidak ada, pengumpanan dilewati —
@@ -260,11 +276,24 @@ def _record_incident(visit, workflow, user, now):
     """
     from akreditasi.risiko_models import InsidenKeselamatan
 
-    pilihan = (workflow.draft_payload or {}).get('10', {}).get('insiden_keselamatan')
+    pilihan = _langkah10(workflow).get('insiden_keselamatan')
     jenis = INSIDEN_JENIS_MAP.get(pilihan)
     if not jenis:
         return None
     unit = visit.unit_kerja or workflow.origin_unit
+    spec = poli_registry.by_service_line(workflow.service_line)
+    if _is_bedah(workflow):
+        # Bedah: kronologi dan tindak lanjut awal Langkah 10 ikut ke laporan insiden unit.
+        langkah = (workflow.draft_payload or {}).get('10') or {}
+        lokasi = f'{spec.label} {visit.no_kunjungan}'
+        deskripsi = (f'Laporan otomatis Langkah 10 ({pilihan}) pada kunjungan {visit.no_kunjungan}. '
+                     f'Kronologi: {langkah.get("insiden_kronologi_bedah", "")}')
+        tindakan_segera = langkah.get('insiden_tindak_lanjut_bedah', '')
+    else:
+        lokasi = f'Poli Jantung — {visit.no_kunjungan}'
+        deskripsi = (f'Laporan otomatis Langkah 10 (S10-L2-01): {pilihan} '
+                     f'pada kunjungan {visit.no_kunjungan}.')
+        tindakan_segera = ''
     row, _created = InsidenKeselamatan.objects.get_or_create(
         kunjungan=visit,
         defaults={
@@ -275,12 +304,10 @@ def _record_incident(visit, workflow, user, now):
             # Keparahan tidak ditetapkan matriks untuk laporan otomatis;
             # nilai paling rendah yang tersedia dipakai agar baris tetap sah
             # tanpa mengarang grading klinis.
-            'tingkat_keparahan': 'TIDAK_CEDERA' if jenis == 'KNC' else 'MODERAT',
-            'lokasi_kejadian': f'Poli Jantung — {visit.no_kunjungan}',
-            'deskripsi_kejadian': (
-                f'Laporan otomatis Langkah 10 (S10-L2-01): {pilihan} '
-                f'pada kunjungan {visit.no_kunjungan}.'
-            ),
+            'tingkat_keparahan': 'TIDAK_CEDERA' if jenis in ('KNC', 'KTC') else 'MODERAT',
+            'lokasi_kejadian': lokasi,
+            'deskripsi_kejadian': deskripsi,
+            'tindakan_segera': tindakan_segera,
             'pasien_terpapar': jenis != 'KNC',
             'pelapor_anonim': False,
         },
@@ -301,21 +328,35 @@ def _record_ep_evidence(visit, workflow, user, now):
 
     complete = not missing_rajal_sections(workflow)
     rows = []
+    dokumen_bab = {}
+    bedah_dokumen = None
+    if _is_bedah(workflow):
+        # Dokumen pasien Bedah yang sudah tersedia diindeks ke bab EP terkait (nama dokumen saja).
+        from pasien.services import bedah_dokumen
+        dokumen_bab = bedah_dokumen.dokumen_bukti_bab(visit, workflow)
     rules = AturanEpAsesmen.objects.filter(
-        layanan__in=('', RAJAL_JANTUNG_SERVICE_LINE), wajib=True,
+        layanan__in=('', workflow.service_line),
     ).order_by('urutan', 'sub_standard')
     for rule in rules:
         item = StandardItem.objects.filter(sub_standard=rule.sub_standard).first()
+        if not rule.wajib:
+            # Aturan kondisional (hanya Bedah): bukti dicatat bila kunjungan punya sumbernya.
+            if not (_is_bedah(workflow) and item is not None
+                    and bedah_dokumen.sumber_ada(item.category.code, visit, workflow)):
+                continue
         if item is None:
             # Resolver ADR-7: aturan yang menunjuk sub-standar di luar katalog
             # aktif dibuang, bukan ditautkan ke EP karangan.
             continue
         status = 'TERPENUHI' if complete else 'BELUM'
         catatan = (
-            f'{rule.label} — bukti: asesmen 10 langkah POLI-JANTUNG '
+            f'{rule.label} — bukti: asesmen 10 langkah {_unit_poli(workflow)} '
             f'{"lengkap" if complete else "belum lengkap"} '
             f'(versi {workflow.version}).'
         )
+        dokumen = dokumen_bab.get(item.category.code)
+        if dokumen:
+            catatan += ' Dokumen bukti: ' + ', '.join(dokumen) + '.'
         KorelasiEpAsesmen.objects.update_or_create(
             kunjungan=visit, standard_item=item,
             defaults={
@@ -403,6 +444,9 @@ def _record_unit_indicators(visit, now):
     unit_id = visit.unit_kerja_id
     if unit_id is None:
         return {}
+    if _is_bedah(getattr(visit, 'igd_workflow', None)):
+        # Belum ada indikator mutu unit Bedah di master; kode tidak dikarang (ledger Fase 6).
+        return {}
     selesai = list(_finished_rajal_visits(unit_id, now))
     results = {}
 
@@ -453,11 +497,17 @@ def _apply_rajal_disposition(visit, user, payload, values, kondisi, now):
             # Kunjungan ditutup sebagai pulang terjadwal: tanggal tindakan
             # elektif menjadi jadwal kembali pasien, jenisnya masuk resume.
             from pasien.workflow_schemas import TINDAKAN_ELEKTIF_LABELS, _tanggal_elektif
-            tanggal, _galat = _tanggal_elektif(payload.get('disposisi_tanggal'))
+            if payload.get('disposisi_tanggal_langsung') is not None:
+                # Booking operasi Bedah: tanggal dan tindakan berasal dari jadwal IBS aktif.
+                tanggal = payload['disposisi_tanggal_langsung']
+                nama_tindakan = payload['disposisi_tindakan_label']
+            else:
+                tanggal, _galat = _tanggal_elektif(payload.get('disposisi_tanggal'))
+                nama_tindakan = TINDAKAN_ELEKTIF_LABELS[payload['disposisi_tindakan']]
             kontrol = tanggal
             resume = (
                 f'{resume}\nTindakan elektif dijadwalkan: '
-                f'{TINDAKAN_ELEKTIF_LABELS[payload["disposisi_tindakan"]]} '
+                f'{nama_tindakan} '
                 f'pada {tanggal:%d/%m/%Y}.'
             )
         visit.discharge_patient(
@@ -540,13 +590,22 @@ def _finalize_rajal(visit, workflow, user, data):
     signature = workflow.signatures.get('MEDIS', {})
     if signature.get('content_digest') != fingerprint:
         errors.append('Tanda tangan MEDIS untuk data terkini')
-    payload = (workflow.draft_payload or {}).get('10', {})
+    payload = _langkah10(workflow)
     kondisi = payload.get('kondisi_akhir_rajal')
-    if kondisi not in KONDISI_AKHIR_RAJAL_CHOICES:
-        errors.append('Kondisi akhir rawat jalan wajib dipilih pada langkah 10.')
-    branch_errors = validate_disposisi_rajal(payload)
-    if branch_errors:
-        errors.extend(message for messages in branch_errors.values() for message in messages)
+    if _is_bedah(workflow):
+        errors.extend(poli_bedah_alur.galat_final(
+            visit, workflow, (workflow.draft_payload or {}).get('10') or {}))
+        jadwal = (poli_bedah_alur.jadwal_aktif(visit)
+                  if payload.get('disposisi') == 'TINDAKAN_ELEKTIF' else None)
+        if jadwal is not None:
+            payload = {**payload, 'disposisi_tanggal_langsung': jadwal.tanggal_operasi,
+                       'disposisi_tindakan_label': f'Operasi elektif {jadwal.tindakan_nama}'}
+    else:
+        if kondisi not in KONDISI_AKHIR_RAJAL_CHOICES:
+            errors.append('Kondisi akhir rawat jalan wajib dipilih pada langkah 10.')
+        branch_errors = validate_disposisi_rajal(payload)
+        if branch_errors:
+            errors.extend(message for messages in branch_errors.values() for message in messages)
     if errors:
         raise WorkflowValidation({'finalisasi': errors})
     now = timezone.now()
@@ -563,6 +622,9 @@ def _finalize_rajal(visit, workflow, user, data):
     incident = _record_incident(visit, workflow, user, now)
     ep_evidence = _record_ep_evidence(visit, workflow, user, now)
     indicators = _record_unit_indicators(visit, now)
+    if _is_bedah(workflow):
+        disposition['cabang_bedah'] = (workflow.draft_payload['10']).get('disposisi_bedah')
+        disposition['documents'] = poli_bedah_alur.dokumen_cabang(disposition['cabang_bedah'])
     snapshot['signatures'] = copy.deepcopy(workflow.signatures)
     snapshot['disposition'] = {
         **disposition,
@@ -614,7 +676,7 @@ def addendum(visit, workflow, user, data):
     if _is_rajal(workflow):
         require_dpjp(user, visit)
         if values['section'] != 'MEDIS':
-            raise PermissionDenied('Addendum asesmen POLI-JANTUNG hanya oleh DPJP (bagian medis).')
+            raise PermissionDenied(f'Addendum asesmen {_unit_poli(workflow)} hanya oleh DPJP (bagian medis).')
     elif values['section'] == 'MEDIS':
         require_doctor(user)
     elif user.profile.profesi not in NURSES:

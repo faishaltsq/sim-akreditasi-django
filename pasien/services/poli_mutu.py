@@ -52,6 +52,19 @@ def _door_to_ecg(visit):
             'keterangan': f'Target {DOOR_TO_ECG_TARGET_MINUTES} menit sejak red flag.'}
 
 
+def _bedah(workflow):
+    return getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH'
+
+
+def _noun_poli(visit):
+    """Kata benda poli kunjungan ("jantung", "bedah") untuk kalimat klinis."""
+    from pasien import poli_registry
+
+    kode = visit.unit_kerja.code if visit.unit_kerja_id else None
+    spec = poli_registry.by_unit_code(kode)
+    return spec.noun if spec else 'jantung'
+
+
 def _selisih_bb(visit, workflow):
     from .poli_weight import weight_delta
 
@@ -62,7 +75,7 @@ def _selisih_bb(visit, workflow):
     delta = weight_delta(visit, bb)
     if delta is None:
         return {'kode': 'selisih_bb', 'label': 'Selisih berat badan', 'status': 'TIDAK_ADA_PEMBANDING',
-                'nilai': f'{bb} kg', 'keterangan': 'Belum ada kunjungan jantung final sebagai pembanding.'}
+                'nilai': f'{bb} kg', 'keterangan': f'Belum ada kunjungan {_noun_poli(visit)} final sebagai pembanding.'}
     naik = delta['value'] >= AMBANG_BB_NAIK
     return {'kode': 'selisih_bb', 'label': 'Selisih berat badan',
             'status': 'PERINGATAN' if naik else 'WAJAR',
@@ -111,10 +124,37 @@ def _gdmt(visit):
             'keterangan': 'Hanya menyebut kelompok yang ada; kepatuhan klinis dinilai DPJP.'}
 
 
+def _ttv_akhir(workflow):
+    """TTV akhir Bedah: peringatan ambang (Langkah 10) dan kelengkapan RR, suhu, SpO2."""
+    from .bedah_klinis import alert_ttv_akhir
+
+    langkah = _draf(workflow, 10)
+    kosong = [label for nama, label in (('ttv_pulang_rr', 'RR'), ('ttv_pulang_suhu', 'suhu'),
+                                        ('ttv_pulang_spo2', 'SpO2'))
+              if langkah.get(nama) in (None, '')]
+    if kosong:
+        return {'kode': 'ttv_akhir', 'label': 'TTV akhir kunjungan', 'status': 'BELUM',
+                'nilai': BELUM, 'keterangan': f'Belum diisi: {", ".join(kosong)}.'}
+    alert = alert_ttv_akhir(langkah)
+    if alert:
+        return {'kode': 'ttv_akhir', 'label': 'TTV akhir kunjungan', 'status': 'PERINGATAN',
+                'nilai': f'{len(alert)} peringatan',
+                'keterangan': '; '.join(a['label'] for a in alert)}
+    return {'kode': 'ttv_akhir', 'label': 'TTV akhir kunjungan', 'status': 'WAJAR',
+            'nilai': 'dalam ambang', 'keterangan': 'Tidak ada nilai di luar ambang.'}
+
+
 def ringkasan_mutu(visit, workflow):
-    """Empat penanda mutu kunjungan: door-to-ECG, selisih BB, verifikasi CPPT, GDMT."""
-    baris = [_door_to_ecg(visit), _selisih_bb(visit, workflow),
-             _verifikasi_cppt(visit), _gdmt(visit)]
+    """Penanda mutu kunjungan.
+
+    Jantung: door-to-ECG, selisih BB, verifikasi CPPT, GDMT. Bedah: selisih BB, verifikasi CPPT,
+    dan TTV akhir (door-to-ECG dan GDMT adalah indikator kardio).
+    """
+    if _bedah(workflow):
+        baris = [_selisih_bb(visit, workflow), _verifikasi_cppt(visit), _ttv_akhir(workflow)]
+    else:
+        baris = [_door_to_ecg(visit), _selisih_bb(visit, workflow),
+                 _verifikasi_cppt(visit), _gdmt(visit)]
     for item in baris:
         item['status_label'] = STATUS_LABEL.get(item['status'], item['status'])
     return baris
@@ -143,8 +183,18 @@ def susun_resume(visit, workflow):
     for resep in visit.resep_list.exclude(status='BATAL').prefetch_related('items'):
         for item in resep.items.all():
             obat.append(' '.join(b for b in (item.nama_obat, item.dosis, item.aturan_pakai) if b))
-    rencana = nilai_rencana(getattr(workflow, 'draft_payload', None))
-    edukasi = [EDUKASI_KARDIO_LABELS.get(kode, kode) for kode in (rencana.get('edukasi') or [])]
+    bedah = _bedah(workflow)
+    if bedah:
+        from pasien import schemas_bedah as sb
+
+        langkah9 = _draf(workflow, 9)
+        edukasi = [sb.LABELS['edukasi_topik_bedah'].get(kode, kode)
+                   for kode in (langkah9.get('edukasi_topik_bedah') or [])]
+        if utama is None and _draf(workflow, 8).get('diagnosa_utama'):
+            diagnosis = _draf(workflow, 8)['diagnosa_utama']
+    else:
+        rencana = nilai_rencana(getattr(workflow, 'draft_payload', None))
+        edukasi = [EDUKASI_KARDIO_LABELS.get(kode, kode) for kode in (rencana.get('edukasi') or [])]
     baris, total = _tagihan(visit)
     if baris:
         tagihan = f'{len(baris)} baris, total {_rupiah(total)}'
@@ -153,13 +203,25 @@ def susun_resume(visit, workflow):
     tertunda = visit.tindakan_asesmen.filter(financial_status='PENDING').count()
     if tertunda:
         tagihan += f'; {tertunda} tindakan menunggu tarif'
-    return '\n'.join((
+    baris_resume = [
         f'Diagnosis utama (ICD-10): {diagnosis}',
         f'Tindakan (ICD-9-CM): {"; ".join(tindakan) if tindakan else BELUM}',
         f'Obat pulang: {"; ".join(obat) if obat else BELUM}',
         f'Instruksi edukasi: {"; ".join(edukasi) if edukasi else BELUM}',
         f'Status tagihan: {tagihan}',
-    ))
+    ]
+    if bedah:
+        from pasien import schemas_bedah as sb
+
+        rencana_kode = _draf(workflow, 9).get('rencana_tindak_lanjut_bedah')
+        disposisi = _draf(workflow, 10).get('disposisi_bedah')
+        baris_resume.insert(4, 'Rencana tindak lanjut: '
+                            + (sb.LABELS['rencana_tindak_lanjut_bedah'].get(rencana_kode, BELUM)
+                               if rencana_kode else BELUM))
+        baris_resume.insert(5, 'Disposisi: '
+                            + (sb.LABELS['disposisi_bedah'].get(disposisi, BELUM)
+                               if disposisi else BELUM))
+    return '\n'.join(baris_resume)
 
 
 def kesiapan_klaim(visit, workflow):
@@ -186,4 +248,44 @@ def kesiapan_klaim(visit, workflow):
     mutu = _verifikasi_cppt(visit)
     if mutu['status'] == 'TERLAMBAT':
         kurang.append('Ada CPPT yang diverifikasi DPJP melewati batas 24 jam.')
+    if _bedah(workflow):
+        kurang.extend(
+            f'{butir["label"]} belum ada.' for butir in kelengkapan_disposisi_bedah(visit, workflow)
+            if not butir['ada'])
     return kurang
+
+
+def kelengkapan_disposisi_bedah(visit, workflow):
+    """Indikator ringan: berkas yang diperlukan disposisi terpilih sudah terisi atau terbentuk.
+
+    Daftar kosong bila disposisi belum dipilih. Hanya membaca; tidak mengarang berkas.
+    """
+    from pasien.services.poli_bedah_alur import jadwal_aktif
+
+    langkah9, langkah10 = _draf(workflow, 9), _draf(workflow, 10)
+    cabang = langkah10.get('disposisi_bedah')
+    butir = []
+    if cabang in ('PULANG', 'BOOKING_OPERASI'):
+        if langkah9.get('terapi_status_bedah') == 'RESEP_RAJAL':
+            butir.append({'label': 'E-Resep rawat jalan',
+                          'ada': visit.resep_list.exclude(status='BATAL').exists()})
+        kontrol = langkah9.get('jadwal_kontrol_bedah')
+        if kontrol:
+            discharge = getattr(visit, 'discharge', None)
+            butir.append({'label': 'Surat kontrol (SKDP)',
+                          'ada': bool(getattr(discharge, 'skdp_nomor', ''))})
+        if langkah9.get('edukasi_topik_bedah'):
+            butir.append({'label': 'Bukti edukasi',
+                          'ada': bool(langkah9.get('edukasi_metode_bedah')
+                                      and langkah9.get('edukasi_teachback_bedah'))})
+    if cabang == 'BOOKING_OPERASI':
+        butir.append({'label': 'Jadwal operasi IBS aktif', 'ada': jadwal_aktif(visit) is not None})
+    if cabang == 'RUJUK_KELUAR':
+        butir.append({'label': 'Tujuan dan alasan rujukan',
+                      'ada': bool(langkah10.get('disposisi_rs_tujuan')
+                                  and langkah10.get('disposisi_alasan'))})
+    if cabang == 'RUJUK_ANTAR_POLI':
+        butir.append({'label': 'Poliklinik tujuan dan alasan konsultasi',
+                      'ada': bool(langkah10.get('disposisi_poli')
+                                  and langkah10.get('disposisi_alasan'))})
+    return butir

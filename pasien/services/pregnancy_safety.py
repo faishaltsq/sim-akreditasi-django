@@ -79,7 +79,7 @@ def pregnancy_status(visit):
     if workflow is None:
         return ''
     payload = (workflow.draft_payload or {}).get('3') or {}
-    status = payload.get('status_kehamilan_menyusui') or ''
+    status = payload.get('status_kehamilan_menyusui') or payload.get('kehamilan_bedah') or ''
     return status if status in KEHAMILAN_KONTRAINDIKASI else ''
 
 def pregnancy_findings(visit, snapshots):

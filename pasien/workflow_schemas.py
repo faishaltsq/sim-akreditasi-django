@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 # Satu sumber daftar poliklinik: matriks tidak mendaftar ulang poli internal,
 # jadi daftar tujuan rujuk diturunkan dari ``POLIKLINIK_CHOICES`` model.
 from .models import POLIKLINIK_CHOICES
+from . import schemas_bedah as _sb
 
 VITAL_FIELDS = ('ttv_sistole', 'ttv_diastole', 'ttv_nadi', 'ttv_rr', 'ttv_suhu',
                 'ttv_spo2', 'ttv_gcs', 'ttv_skala_nyeri', 'gcs_e', 'gcs_v', 'gcs_m')
@@ -185,6 +186,10 @@ INSIDEN_RAJAL_LABELS = {
 #: POLI_JANTUNG sendiri (rujukan ke unit asal bukan rujukan).
 POLI_TUJUAN_CHOICES = tuple(
     code for code, _label in POLIKLINIK_CHOICES if code != 'POLI_JANTUNG'
+)
+#: Poliklinik tujuan rujuk antar-poli Bedah: tanpa POLI_BEDAH sendiri.
+POLI_TUJUAN_BEDAH_CHOICES = tuple(
+    code for code, _label in POLIKLINIK_CHOICES if code != 'POLI_BEDAH'
 )
 
 # ── Pilihan Lapis 1 langkah 1–6 (matriks S1-L1..S6-L1, verbatim) ─────────────
@@ -666,6 +671,9 @@ STEP_LABELS = {
     'disposisi_poli': dict(POLIKLINIK_CHOICES),
     'insiden_keselamatan': INSIDEN_RAJAL_LABELS,
 }
+# Pilihan Poli Spesialis Bedah (dokumen v2.3): objek label yang sama dipakai
+# bersama, jadi tidak ada salinan yang bisa menyimpang.
+STEP_LABELS.update(_sb.LABELS)
 
 
 @dataclass(frozen=True)
@@ -732,6 +740,9 @@ class StepField:
     #: draf lama tidak rusak. Langkah yang seluruh field-nya tersembunyi
     #: dihitung terpenuhi (lihat ``StepSpec.hidden_only``).
     tersembunyi: bool = False
+    #: Hanya untuk ``kind='markers'``: ``'BEDAH'`` memakai diagram tubuh utuh;
+    #: kosong memakai diagram kardio (perilaku Jantung).
+    anatomy_profile: str = ''
     #: Peran yang boleh mengubah field ini. Kosong berarti mengikuti matriks
     #: langkah (``STEP_ACCESS``); diisi hanya bila isian pindah langkah tanpa
     #: memindahkan kewenangan menulisnya.
@@ -785,10 +796,15 @@ class StepField:
                 return None, _ringkas_galat_rencana(galat)
             return rows, None
         if self.kind == 'markers':
-            from .anatomy_markers import POLI_KINDS, POLI_SIDES, validate_markers
+            from .anatomy_markers import (
+                BEDAH_KINDS, BEDAH_SIDES, POLI_KINDS, POLI_SIDES, validate_markers,
+            )
             # Jalur rajal jantung: diagram kardio + penanda lama FRONT/BACK tetap
             # diterima. IGD tetap memakai default validate_markers (tidak berubah).
-            markers, error = validate_markers(value, sides=POLI_SIDES, kinds=POLI_KINDS)
+            if self.anatomy_profile == 'BEDAH':
+                markers, error = validate_markers(value, sides=BEDAH_SIDES, kinds=BEDAH_KINDS)
+            else:
+                markers, error = validate_markers(value, sides=POLI_SIDES, kinds=POLI_KINDS)
             return (None, error) if error else (markers, None)
         if self.kind == 'group':
             if not isinstance(value, dict):
@@ -913,6 +929,23 @@ def _tanggal_elektif(nilai):
     return tanggal, None
 
 
+def _tanggal_kontrol(nilai):
+    """``(date, None)`` bila sah, selain itu ``(None, pesan)``; tidak boleh lampau."""
+    from datetime import date
+
+    from django.utils import timezone
+
+    if not isinstance(nilai, str) or not nilai.strip():
+        return None, 'Tanggal kontrol wajib diisi.'
+    try:
+        tanggal = date.fromisoformat(nilai.strip())
+    except ValueError:
+        return None, 'Tanggal kontrol harus berformat tahun-bulan-tanggal.'
+    if tanggal < timezone.localdate():
+        return None, 'Tanggal kontrol tidak boleh sebelum hari ini.'
+    return tanggal, None
+
+
 def validate_disposisi_rajal(values):
     """Aturan percabangan S10-L1-05; fungsi murni tanpa akses basis data.
 
@@ -960,6 +993,15 @@ def validate_alergi_rajal(values):
         if not (values.get(name) or '').strip():
             errors[name] = [f'{label} wajib diisi bila memilih alergi.']
     return errors
+
+
+def validate_jantung_rules(step, values, draft=None):
+    """Aturan lintas-field Poli Jantung (alergi Langkah 3, disposisi Langkah 10)."""
+    if step == 3:
+        return validate_alergi_rajal(values)
+    if step == 10:
+        return validate_disposisi_rajal(values)
+    return {}
 
 
 #: Kerangka 10 langkah POLI-JANTUNG (F1.3). Kedalaman klinis kardiologi
@@ -1150,9 +1192,337 @@ RAJAL_JANTUNG_STEPS = {
     )),
 }
 
+
+def _cm(name, label, layer=1):
+    """Dimensi lesi dalam cm: pecahan boleh, nol dan negatif ditolak server."""
+    return StepField(name, 'number', label=label, minimum=0, maximum=500, layer=layer, decimal=True)
+
+
+def _catatan(name='catatan_tambahan', label='Catatan tambahan (bebas)'):
+    """G1: kolom "Tambah Menu mengisi bebas" yang kosong di dokumen v2.3."""
+    return StepField(name, 'text', label=label, max_length=2000, layer=2)
+
+
+def validate_bedah_rules(step, values, draft=None):
+    """Aturan lintas-field Poli Bedah; fungsi murni, ``{field: [pesan]}``.
+
+    ``draft`` adalah draf seluruh langkah yang tersimpan (kunci ``'8'``, ``'9'``), untuk aturan
+    yang melintasi langkah seperti sinkron klasifikasi dengan rencana tindak lanjut.
+    """
+    errors = {}
+
+    def kosong(nama):
+        return values.get(nama) in (None, '', [], {})
+
+    if step == 3:
+        if values.get('alergi_status_bedah') in _sb.KODE_ALERGI_WAJIB_ZAT:
+            for nama, label in (('alergi_zat', 'Nama zat'), ('alergi_reaksi', 'Jenis reaksi')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi bila memilih alergi.']
+        if values.get('antikoagulan_status') in ('ADA_PATUH', 'ADA_TIDAK_PATUH'):
+            if kosong('obat_pengencer'):
+                errors['obat_pengencer'] = ['Pilih nama obat bila pasien memakai obat pengencer darah.']
+            if kosong('obat_pengencer_terakhir'):
+                errors['obat_pengencer_terakhir'] = ['Waktu dosis terakhir wajib diisi.']
+        if values.get('status_merokok_bedah') == 'AKTIF':
+            for nama, label in (('batang_per_hari', 'Estimasi batang per hari'),
+                                ('tahun_merokok', 'Lama merokok (tahun)')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi untuk perokok aktif.']
+    if step == 6:
+        for nama in ('lesi_panjang_cm', 'lesi_lebar_cm', 'lesi_kedalaman_cm'):
+            nilai = values.get(nama)
+            if nilai is not None and nilai <= 0:
+                errors[nama] = ['Ukuran lesi harus lebih besar dari nol.']
+        if values.get('klasifikasi_luka') == 'LUKA_BAKAR' and kosong('luka_bakar_tbsa'):
+            errors['luka_bakar_tbsa'] = ['Persen TBSA wajib diisi untuk luka bakar.']
+        if values.get('klasifikasi_luka') != 'LUKA_BAKAR' and not kosong('luka_bakar_tbsa'):
+            errors['luka_bakar_tbsa'] = ['Persen TBSA hanya untuk luka bakar.']
+        if values.get('pemeriksaan_khusus') == 'KGB_REGIONAL' and kosong('pemeriksaan_khusus_detail'):
+            errors['pemeriksaan_khusus_detail'] = ['Detail KGB regional wajib diisi.']
+    if step == 7:
+        for status, interpretasi, label in (
+                ('status_radiologi_bedah', 'interpretasi_radiologi_bedah', 'radiologi'),
+                ('status_pa_bedah', 'interpretasi_pa_bedah', 'patologi anatomi')):
+            if not kosong(interpretasi) and values.get(status) != _sb.STATUS_HASIL_TERBACA:
+                errors[interpretasi] = [
+                    f'Interpretasi {label} hanya dapat diisi setelah status {label} Selesai Terbaca.']
+        pa_aktif = values.get('status_pa_bedah') not in (None, '', _sb.STATUS_BELUM_DIORDER)
+        if pa_aktif:
+            for nama, label in (('nomor_sediaan_pa', 'Nomor sediaan PA'),
+                                ('lokasi_pengambilan_pa', 'Lokasi pengambilan jaringan')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi bila pemeriksaan PA sudah diorder.']
+    if step == 10:
+        from pasien.services.poli_bedah_alur import galat_langkah10
+        errors.update(galat_langkah10(values, draft))
+    if step == 8:
+        ada_diagnosis = not (kosong('diagnosis_utama_bedah') and kosong('diagnosa_utama'))
+        if ada_diagnosis:
+            for nama, label in (('lateralitas_diagnosis', 'Sisi anatomi'),
+                                ('status_kepastian_diagnosis', 'Status kepastian')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi untuk diagnosis kerja.']
+        if values.get('diagnosis_utama_bedah') == _sb.DIAGNOSIS_LAINNYA and kosong('diagnosa_utama'):
+            errors['diagnosa_utama'] = ['Tulis diagnosis atau kode ICD-10 bila memilih Diagnosis Lainnya.']
+        klasifikasi = values.get('klasifikasi_urgensi_bedah') or None
+        if klasifikasi in _sb.URGENSI_WAJIB_INDIKASI and kosong('indikasi_klasifikasi'):
+            errors['indikasi_klasifikasi'] = ['Catatan indikasi wajib untuk rencana operasi elektif atau cito.']
+        rencana = ((draft or {}).get('9') or {}).get('rencana_tindak_lanjut_bedah')
+        if rencana and rencana not in _sb.rencana_diizinkan(klasifikasi):
+            errors['klasifikasi_urgensi_bedah'] = [
+                'Rencana tindak lanjut di Langkah 9 tidak sesuai dengan klasifikasi ini; '
+                'ubah rencana di Langkah 9 terlebih dahulu.']
+    if step == 9:
+        rencana = values.get('rencana_tindak_lanjut_bedah')
+        klasifikasi = (((draft or {}).get('8') or {}).get('klasifikasi_urgensi_bedah')) or None
+        if rencana and rencana not in _sb.rencana_diizinkan(klasifikasi):
+            if klasifikasi is None:
+                errors['rencana_tindak_lanjut_bedah'] = [
+                    'Tetapkan klasifikasi kasus dan urgensi di Langkah 8 sebelum memilih rencana operasi.']
+            else:
+                label = _sb.LABELS['klasifikasi_urgensi_bedah'][klasifikasi]
+                errors['rencana_tindak_lanjut_bedah'] = [
+                    f'Rencana ini tidak sesuai dengan klasifikasi {label}.']
+        terapi = values.get('terapi_status_bedah')
+        if terapi == _sb.PENGHENTIAN_OBAT and kosong('instruksi_penghentian_obat'):
+            errors['instruksi_penghentian_obat'] = [
+                'Tulis obat yang dihentikan atau disesuaikan beserta waktunya.']
+        if terapi != _sb.PENGHENTIAN_OBAT and not kosong('instruksi_penghentian_obat'):
+            errors['instruksi_penghentian_obat'] = [
+                'Instruksi hanya untuk status terapi penghentian/penyesuaian obat pra-operasi.']
+        if any(not kosong(n) for n in ('edukasi_topik_bedah', 'edukasi_metode_bedah',
+                                       'edukasi_teachback_bedah')):
+            for nama, label in (('edukasi_topik_bedah', 'Topik edukasi'),
+                                ('edukasi_metode_bedah', 'Metode edukasi'),
+                                ('edukasi_teachback_bedah', 'Evaluasi teach-back')):
+                if kosong(nama):
+                    errors[nama] = [f'{label} wajib diisi bila edukasi diberikan.']
+        kontrol, manual = values.get('jadwal_kontrol_bedah'), values.get('tanggal_kontrol_manual')
+        if kontrol == _sb.KONTROL_TANGGAL_MANUAL:
+            _, galat = _tanggal_kontrol(manual)
+            if galat:
+                errors['tanggal_kontrol_manual'] = [galat]
+        elif not kosong('tanggal_kontrol_manual'):
+            errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
+    return errors
+
+
+#: Kerangka 10 langkah POLI-BEDAH. Langkah 1-6 mengikuti dokumen v2.3; langkah
+#: 7-10 sementara memakai bentuk umum dan diganti Fase 2-6.
+RAJAL_BEDAH_STEPS = {
+    1: StepSpec(1, 'Identitas & Penjamin', (
+        StepField('penjamin_bedah', 'select', label='Penjamin', choices=_sb.CHOICES['penjamin_bedah'], tersembunyi=True),
+        StepField('jenis_kunjungan_klinis_bedah', 'select', label='Jenis kunjungan',
+                  choices=_sb.CHOICES['jenis_kunjungan_klinis_bedah'], tersembunyi=True),
+        StepField('asal_rujukan_bedah', 'select', label='Asal rujukan',
+                  choices=_sb.CHOICES['asal_rujukan_bedah'], layer=2, tersembunyi=True),
+        StepField('status_rujukan_bedah', 'select', label='Status rujukan / SEP / surat kontrol',
+                  choices=_sb.CHOICES['status_rujukan_bedah'], layer=2, tersembunyi=True),
+    )),
+    2: StepSpec(2, 'Skrining Awal & Red Flags', (
+        StepField('mobilitas_datang', 'select', label='Cara datang', choices=MOBILITAS_DATANG_CHOICES),
+        StepField('red_flag_bedah', 'select', label='Skrining red flags bedah',
+                  choices=_sb.CHOICES['red_flag_bedah']),
+        StepField('alur_awal_bedah', 'select', label='Keputusan alur awal',
+                  choices=_sb.CHOICES['alur_awal_bedah']),
+        StepField('onset_gejala_bedah', 'select', label='Waktu onset gejala / trauma',
+                  choices=_sb.CHOICES['onset_gejala_bedah'], layer=2),
+        StepField('mekanisme_keluhan', 'select', label='Mekanisme / pemicu keluhan',
+                  choices=_sb.CHOICES['mekanisme_keluhan'], layer=2),
+        _catatan(),
+    )),
+    3: StepSpec(3, 'Anamnesis & Riwayat Bedah', (
+        StepField('keluhan_utama_bedah', 'select', label='Keluhan utama',
+                  choices=_sb.CHOICES['keluhan_utama_bedah']),
+        StepField('keluhan_utama', 'text', label='Keluhan utama (isian manual)', max_length=500),
+        StepField('anamnesis_rps', 'text', label='Riwayat penyakit sekarang'),
+        StepField('karakteristik_lesi', 'select', label='Karakteristik benjolan / luka',
+                  choices=_sb.CHOICES['karakteristik_lesi']),
+        StepField('gejala_penyerta_bedah', 'multiselect', label='Gejala penyerta saluran cerna / sistemik',
+                  choices=_sb.CHOICES['gejala_penyerta_bedah']),
+        StepField('riwayat_operasi', 'multiselect', label='Riwayat operasi & penyakit dahulu',
+                  choices=_sb.CHOICES['riwayat_operasi'], layer=2),
+        StepField('riwayat_penyakit_manual', 'text', label='Riwayat operasi & penyakit dahulu (isian manual)',
+                  max_length=1000, layer=2),
+        StepField('status_merokok_bedah', 'select', label='Kebiasaan merokok',
+                  choices=_sb.CHOICES['status_merokok_bedah'], layer=2),
+        StepField('batang_per_hari', 'number', label='Estimasi batang/hari', minimum=0, maximum=200,
+                  layer=2, decimal=True),
+        StepField('tahun_merokok', 'number', label='Lama merokok (tahun)', minimum=0, maximum=100,
+                  layer=2, decimal=True),
+        StepField('kehamilan_bedah', 'select', label='Status kehamilan & menyusui',
+                  choices=_sb.CHOICES['kehamilan_bedah'], layer=2),
+        StepField('antikoagulan_status', 'select', label='Riwayat obat rutin & antikoagulan/antiplatelet',
+                  choices=_sb.CHOICES['antikoagulan_status'], layer=2),
+        StepField('obat_pengencer', 'multiselect', label='Obat pengencer darah / kortikosteroid',
+                  choices=_sb.CHOICES['obat_pengencer'], layer=2),
+        StepField('obat_pengencer_terakhir', 'text', label='Waktu konsumsi dosis terakhir',
+                  max_length=200, layer=2),
+        StepField('alergi_status_bedah', 'select', label='Riwayat alergi obat / plester / lateks / zat kontras',
+                  choices=_sb.CHOICES['alergi_status_bedah'], layer=2),
+        StepField('alergi_zat', 'text', label='Nama zat penyebab alergi', max_length=200, layer=2),
+        StepField('alergi_reaksi', 'text', label='Jenis reaksi alergi', max_length=200, layer=2),
+        _catatan(),
+    )),
+    4: StepSpec(4, 'Tanda-Tanda Vital & Antropometri', (
+        _vital('ttv_sistole', 0, 350, 'Sistole'),
+        _vital('ttv_diastole', 0, 250, 'Diastole'),
+        _vital('ttv_nadi', 0, 350, 'Nadi'),
+        StepField('irama_nadi', 'select', label='Irama nadi', choices=IRAMA_NADI_CHOICES),
+        _vital('ttv_rr', 0, 150, 'Laju napas'),
+        _vital('ttv_spo2', 0, 100, 'SpO2'),
+        _vital('ttv_suhu', 20, 45, 'Suhu', decimal=True),
+        _vital('berat_badan', 1, 400, 'Berat badan (kg)', layer=2, decimal=True),
+        _vital('tinggi_badan', 30, 250, 'Tinggi badan (cm)', layer=2, decimal=True),
+        _vital('ttv_skala_nyeri', 0, 10, 'Skala nyeri (NRS 0-10)', layer=2),
+        *(StepField(nama, 'text', label=label, max_length=500, layer=2,
+                    show_min=_sb.NRS_BUKA_PQRST, show_source='ttv_skala_nyeri')
+          for nama, label in (
+              ('nyeri_p', 'P: pencetus / pereda nyeri'), ('nyeri_q', 'Q: kualitas nyeri'),
+              ('nyeri_r', 'R: lokasi & penjalaran nyeri'), ('nyeri_s', 'S: skala & durasi nyeri'),
+              ('nyeri_t', 'T: waktu timbul nyeri'),
+              ('nyeri_evaluasi_ulang', 'Rencana evaluasi ulang nyeri'))),
+        _catatan(),
+    )),
+    5: StepSpec(5, 'Asesmen Biopsikososial & Skrining', (
+        StepField('risiko_jatuh_bedah', 'select', label='Skrining risiko jatuh',
+                  choices=_sb.CHOICES['risiko_jatuh_bedah']),
+        StepField('status_fungsional_bedah', 'select', label='Status fungsional / kemandirian',
+                  choices=_sb.CHOICES['status_fungsional_bedah']),
+        StepField('skrining_gizi_bedah', 'select', label='Skrining gizi awal (MST)',
+                  choices=_sb.CHOICES['skrining_gizi_bedah']),
+        StepField('kondisi_psikologis_bedah', 'select', label='Kondisi psikologis / kecemasan pra-tindakan',
+                  choices=_sb.CHOICES['kondisi_psikologis_bedah'], layer=2),
+        StepField('dukungan_sosial_bedah', 'select', label='Dukungan sosial & keluarga',
+                  choices=_sb.CHOICES['dukungan_sosial_bedah'], layer=2),
+        StepField('kebutuhan_spiritual_bedah', 'select', label='Kebutuhan spiritual / nilai budaya khusus',
+                  choices=_sb.CHOICES['kebutuhan_spiritual_bedah'], layer=2),
+        StepField('keterangan_spiritual', 'text', label='Keterangan pendampingan rohani / budaya',
+                  max_length=500, layer=2),
+        _catatan(),
+    )),
+    6: StepSpec(6, 'Pemeriksaan Fisik Bedah & Status Lokalis', (
+        StepField('keadaan_umum_bedah', 'select', label='Keadaan umum & kesadaran',
+                  choices=_sb.CHOICES['keadaan_umum_bedah']),
+        StepField('gcs_total', 'number', label='Skor GCS', minimum=3, maximum=15),
+        StepField('generalis_bedah', 'select', label='Pemeriksaan generalis ringkas',
+                  choices=_sb.CHOICES['generalis_bedah']),
+        StepField('generalis_catatan', 'text', label='Catatan temuan klinis generalis', max_length=1000),
+        StepField('lokalis_look', 'select', label='Status lokalis: inspeksi (Look)',
+                  choices=_sb.CHOICES['lokalis_look']),
+        _cm('lesi_panjang_cm', 'Panjang lesi (cm)'),
+        _cm('lesi_lebar_cm', 'Lebar lesi (cm)'),
+        _cm('lesi_kedalaman_cm', 'Kedalaman lesi (cm)'),
+        StepField('lokalis_feel_move', 'select', label='Status lokalis: palpasi (Feel) & gerak (Move)',
+                  choices=_sb.CHOICES['lokalis_feel_move']),
+        StepField('penanda_anatomi', 'markers', label='Diagram anatomi & site marking awal',
+                  anatomy_profile='BEDAH'),
+        StepField('klasifikasi_luka', 'select', label='Klasifikasi luka / penyembuhan pasca-operasi',
+                  choices=_sb.CHOICES['klasifikasi_luka'], layer=2),
+        StepField('luka_bakar_tbsa', 'number', label='Luka bakar: % TBSA', minimum=0, maximum=100,
+                  layer=2, decimal=True),
+        StepField('pemeriksaan_khusus', 'select', label='Pemeriksaan khusus (rectal touche / hernia / KGB)',
+                  choices=_sb.CHOICES['pemeriksaan_khusus'], layer=2),
+        StepField('pemeriksaan_khusus_detail', 'text', label='Detail pemeriksaan khusus',
+                  max_length=1000, layer=2),
+        StepField('perfusi_bedah', 'select', label='Perfusi & pulsasi perifer',
+                  choices=_sb.CHOICES['perfusi_bedah'], layer=2),
+        _catatan(),
+    )),
+    7: StepSpec(7, 'Pemeriksaan Penunjang', (
+        StepField('status_radiologi_bedah', 'select', label='Status pemeriksaan radiologi',
+                  choices=_sb.CHOICES['status_radiologi_bedah']),
+        StepField('interpretasi_radiologi_bedah', 'select', label='Interpretasi klinis radiologi',
+                  choices=_sb.CHOICES['interpretasi_radiologi_bedah']),
+        StepField('status_pa_bedah', 'select', label='Status pemeriksaan patologi anatomi',
+                  choices=_sb.CHOICES['status_pa_bedah']),
+        StepField('interpretasi_pa_bedah', 'select', label='Interpretasi klinis patologi anatomi',
+                  choices=_sb.CHOICES['interpretasi_pa_bedah']),
+        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60),
+        StepField('lokasi_pengambilan_pa', 'text', label='Lokasi pengambilan jaringan',
+                  max_length=200),
+        StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
+    )),
+    8: StepSpec(8, 'Penetapan Diagnosis', (
+        StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
+        StepField('diagnosis_utama_bedah', 'select', label='Diagnosis kerja utama',
+                  choices=_sb.CHOICES['diagnosis_utama_bedah']),
+        StepField('diagnosa_utama', 'text', label='Diagnosis utama'),
+        StepField('lateralitas_diagnosis', 'select', label='Sisi anatomi (laterality)',
+                  choices=_sb.CHOICES['lateralitas_diagnosis']),
+        StepField('status_kepastian_diagnosis', 'select', label='Status kepastian',
+                  choices=_sb.CHOICES['status_kepastian_diagnosis']),
+        StepField('klasifikasi_urgensi_bedah', 'select', label='Klasifikasi kasus dan urgensi bedah',
+                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=2),
+        StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
+                  max_length=2000, layer=2),
+    )),
+    9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
+        StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
+        StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
+        StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',
+                  choices=_sb.CHOICES['rencana_tindak_lanjut_bedah'], roles=frozenset({'DPJP'})),
+        StepField('rencana_terapi', 'text', label='Rencana terapi', roles=frozenset({'DPJP'})),
+        StepField('terapi_status_bedah', 'select', label='Status terapi farmakologis / e-resep',
+                  choices=_sb.CHOICES['terapi_status_bedah'], roles=frozenset({'DPJP'})),
+        StepField('instruksi_penghentian_obat', 'text',
+                  label='Instruksi penghentian / penyesuaian obat pra-operasi',
+                  max_length=1000, roles=frozenset({'DPJP'})),
+        StepField('edukasi_topik_bedah', 'multiselect', label='Topik edukasi pasien & keluarga',
+                  choices=_sb.CHOICES['edukasi_topik_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_metode_bedah', 'multiselect', label='Metode & media edukasi',
+                  choices=_sb.CHOICES['edukasi_metode_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_teachback_bedah', 'select', label='Evaluasi pemahaman (teach-back)',
+                  choices=_sb.CHOICES['edukasi_teachback_bedah'], roles=frozenset({'DPJP'})),
+        StepField('edukasi_penerima', 'text', label='Nama pasien/keluarga penerima edukasi',
+                  max_length=150, roles=frozenset({'DPJP'})),
+        StepField('edukasi_hubungan', 'text', label='Hubungan dengan pasien',
+                  max_length=100, roles=frozenset({'DPJP'})),
+        StepField('jadwal_kontrol_bedah', 'select', label='Jadwal kontrol berikutnya',
+                  choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
+        StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
+                  roles=frozenset({'DPJP'})),
+    )),
+    10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
+        StepField('kondisi_akhir_bedah', 'select', label='Kondisi akhir kunjungan',
+                  choices=_sb.CHOICES['kondisi_akhir_bedah']),
+        StepField('respons_tindakan_bedah', 'select', label='Respons tindakan / evaluasi akhir',
+                  choices=_sb.CHOICES['respons_tindakan_bedah']),
+        StepField('evaluasi_respon_terapi', 'text', label='Catatan respons terapi'),
+        # TTV akhir: ketiga parameter tambahan (RR, suhu, SpO2) wajib untuk Bedah saat final;
+        # nilai di luar ambang hanya menghasilkan peringatan, tidak memblokir penyimpanan.
+        _vital('ttv_pulang_sistole', 0, 350, 'Tekanan darah sistolik akhir (mmHg)'),
+        _vital('ttv_pulang_diastole', 0, 250, 'Tekanan darah diastolik akhir (mmHg)'),
+        _vital('ttv_pulang_nadi', 0, 350, 'Nadi akhir (bpm)'),
+        _vital('ttv_pulang_rr', 0, 150, 'Laju napas / RR akhir (x/menit)'),
+        _vital('ttv_pulang_suhu', 20, 45, 'Suhu akhir (°C)', decimal=True),
+        _vital('ttv_pulang_spo2', 0, 100, 'Saturasi oksigen / SpO2 akhir (%)'),
+        StepField('stabil_disposisi_bedah', 'select',
+                  label='Keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih',
+                  choices=_sb.CHOICES['stabil_disposisi_bedah']),
+        StepField('disposisi_bedah', 'select', label='Disposisi pasien',
+                  choices=_sb.CHOICES['disposisi_bedah']),
+        StepField('disposisi_poli', 'select', label='Poliklinik tujuan (rujuk antar-poli)',
+                  choices=POLI_TUJUAN_BEDAH_CHOICES),
+        StepField('disposisi_alasan', 'text', label='Alasan konsultasi / rujukan', max_length=2000),
+        StepField('disposisi_rs_tujuan', 'text', label='RS tujuan (rujuk keluar)', max_length=200),
+        StepField('disposisi_stabilisasi', 'text', label='Kondisi stabilisasi sebelum rujuk',
+                  max_length=2000),
+        StepField('insiden_mutu_bedah', 'select',
+                  label='Catatan insiden keselamatan / risiko mutu unit',
+                  choices=_sb.CHOICES['insiden_mutu_bedah'], layer=2),
+        StepField('insiden_kronologi_bedah', 'text', label='Kronologi insiden', max_length=2000,
+                  layer=2),
+        StepField('insiden_tindak_lanjut_bedah', 'text', label='Tindak lanjut awal',
+                  max_length=2000, layer=2),
+    )),
+}
+
 STEP_SCHEMAS = {
     'IGD': IGD_STEPS,
     'RAJAL_JANTUNG': RAJAL_JANTUNG_STEPS,
+    _sb.RAJAL_BEDAH_SERVICE_LINE: RAJAL_BEDAH_STEPS,
 }
 
 RAJAL_JANTUNG_STEP_NUMBERS = tuple(sorted(RAJAL_JANTUNG_STEPS))

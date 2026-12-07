@@ -1,0 +1,21 @@
+{% comment %}
+Peringatan antikoagulan dan dokumen yang dipicu rencana tindak lanjut Poli Bedah (Langkah 9).
+Param: ``bedah`` (konteks).
+{% endcomment %}
+{% if bedah.antikoagulan.perlu %}
+<p class="poli-banner pj-chip--warning" role="alert" data-poli-antikoagulan>
+  Pasien memakai <strong>{{ bedah.antikoagulan.obat|join:", " }}</strong> dan operasinya terencana.
+  Catat instruksi penghentian atau penyesuaian obat: pilih "Instruksi Penghentian / Penyesuaian Obat
+  Pra-Operasi" pada status terapi, lalu tulis obat dan waktunya.
+</p>
+{% endif %}
+{% if bedah.dokumen_pemicu %}
+<section aria-labelledby="poli-pemicu-heading" data-poli-dokumen-pemicu>
+  <h3 id="poli-pemicu-heading">Dokumen yang dipicu rencana tindak lanjut</h3>
+  <ul class="poli-doc-list">
+    {% for item in bedah.dokumen_pemicu %}
+    <li><a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.label }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

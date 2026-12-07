@@ -421,7 +421,43 @@ class EvidenceFile(models.Model):
         ('VALID', 'Valid / Disetujui Tim Mutu'),
     ]
 
-    requirement = models.ForeignKey(EvidenceReq, on_delete=models.CASCADE, related_name='files')
+    KELOMPOK_CHOICES = [
+        ('REGULASI', 'Regulasi'),
+        ('PEDOMAN', 'Pedoman'),
+        ('SOP', 'SOP (Prosedur)'),
+    ]
+    STATUS_METADATA_CHOICES = [
+        ('', 'Tanpa pembacaan'),
+        ('PERLU_KONFIRMASI', 'Perlu dikonfirmasi'),
+        ('DIKONFIRMASI', 'Sudah dikonfirmasi'),
+    ]
+    SUMBER_PEMBACAAN_CHOICES = [
+        ('', 'Tidak ada'),
+        ('nama', 'Nama berkas'),
+        ('isi', 'Isi halaman pertama'),
+        ('manual', 'Diisi atau diubah pengguna'),
+    ]
+
+    # Null untuk berkas Pusat Berkas yang belum (atau tidak) ditautkan ke satu
+    # kebutuhan bukti; tautan ke EP dibuat sebagai salinan berkas (lihat induk).
+    requirement = models.ForeignKey(
+        EvidenceReq, on_delete=models.CASCADE, related_name='files',
+        null=True, blank=True,
+    )
+    kelompok = models.CharField(
+        'Kelompok Pusat Berkas', max_length=10, choices=KELOMPOK_CHOICES, blank=True,
+        help_text='Terisi hanya untuk berkas induk di Pusat Berkas.',
+    )
+    induk = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='tautan_ep', verbose_name='Berkas Induk Pusat Berkas',
+    )
+    nomor_dokumen = models.CharField('Nomor Dokumen', max_length=100, blank=True)
+    berlaku_sampai = models.DateField('Berlaku Sampai', null=True, blank=True)
+    sumber_pembacaan = models.CharField(
+        'Sumber Pembacaan', max_length=10, choices=SUMBER_PEMBACAAN_CHOICES, blank=True)
+    status_metadata = models.CharField(
+        'Status Metadata', max_length=20, choices=STATUS_METADATA_CHOICES, blank=True)
     file = models.FileField('File Bukti', upload_to='bukti/%Y/%m/', blank=True, null=True)
     file_url = models.URLField('URL Cloud Storage (Supabase)', max_length=500, blank=True)
     file_name = models.CharField('Nama Berkas', max_length=250)

@@ -54,6 +54,10 @@
     li.appendChild(buat('p', 'pj-kritis__line',
       (item.pasien || '') + ' (' + (item.no_rm || '') + ')'));
     li.appendChild(buat('p', 'pj-kritis__line', item.pemeriksaan || ''));
+    if (item.eskalasi) {
+      li.appendChild(buat('p', 'pj-kritis__catatan', 'Eskalasi: belum ada konfirmasi read-back lebih dari ' +
+        item.menit_eskalasi + ' menit.'));
+    }
     if (item.catatan) {
       li.appendChild(buat('p', 'pj-kritis__catatan', item.catatan));
     }

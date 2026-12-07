@@ -1,0 +1,402 @@
+"""Task 6.2: paket dokumen pasien Poli Bedah (tujuh dokumen) dan cetak RM lengkap.
+
+Satu registri untuk tujuh dokumen per kunjungan. Empat dokumen memakai pencetak yang sudah ada
+(SKDP, SPRI, resume, surat pengantar operasi); tiga dokumen baru (disposisi rawat inap, surat
+rujukan eksternal, asesmen pra-bedah) dan RM lengkap dibangun di sini dengan reportlab.
+
+Aturan: identitas pasien hanya dari kunjungan yang sedang dicetak; nama, alamat, dan kontak RS
+hanya dari ``RumahSakitProfile``. Dua acuan (Triase Red Flags, SOP Cito) bukan dokumen pasien dan
+tidak didaftarkan di sini.
+"""
+from datetime import datetime
+from io import BytesIO
+
+from django.core.exceptions import PermissionDenied
+from django.urls import reverse
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.lib.units import mm
+from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from pasien import pdf_utils as pu
+from pasien import schemas_bedah as sb
+from pasien.services.professional_presentation import snapshot_professional_care
+
+#: Bab katalog tempat tiap dokumen diindeks sebagai bukti EP. "ARK" pada docx adalah AKP di katalog
+#: sistem (ruling Fase 6); tidak ada nomor EP yang ditulis di sini.
+BAB_DOKUMEN = {
+    'SURAT_KONTROL': 'AKP',
+    'DISPOSISI_RANAP': 'AKP',
+    'RUJUKAN_EKSTERNAL': 'AKP',
+    'RESUME': 'AKP',
+    'PENGANTAR_RANAP': 'AKP',
+    'ASESMEN_PRA_BEDAH': 'PAB',
+    'PENGANTAR_OPERASI': 'PAB',
+}
+
+#: Tujuh dokumen per kunjungan. ``route`` + ``baru`` menentukan tautan: dokumen baru lewat
+#: ``bedah_dokumen_pdf``; yang lain memakai route cetak yang sudah ada.
+DOKUMEN_BEDAH = (
+    {'kode': 'SURAT_KONTROL', 'judul': 'Surat Kontrol Pasca-Operasi', 'route': 'pasien:cetak_skdp'},
+    {'kode': 'DISPOSISI_RANAP', 'judul': 'Disposisi Rawat Inap', 'baru': True},
+    {'kode': 'RUJUKAN_EKSTERNAL', 'judul': 'Surat Rujukan Eksternal', 'baru': True},
+    {'kode': 'RESUME', 'judul': 'Resume Rawat Jalan', 'route': 'pasien:resume_pdf'},
+    {'kode': 'PENGANTAR_RANAP', 'judul': 'Surat Pengantar Rawat Inap', 'route': 'pasien:cetak_spri'},
+    {'kode': 'ASESMEN_PRA_BEDAH', 'judul': 'Asesmen Pra-Bedah', 'baru': True},
+    {'kode': 'PENGANTAR_OPERASI', 'judul': 'Surat Pengantar Operasi',
+     'route': 'pasien:ibs_surat_pengantar'},
+)
+JUDUL = {d['kode']: d['judul'] for d in DOKUMEN_BEDAH}
+DOKUMEN_BARU = tuple(d['kode'] for d in DOKUMEN_BEDAH if d.get('baru'))
+
+
+# ── akses ────────────────────────────────────────────────────────────────────
+def pastikan_boleh_baca(user, visit):
+    """403 bila pengguna tidak punya hak atas kunjungan ini (cetak umum: SKDP, SPRI, resume)."""
+    from akreditasi.layanan_unit import resolve_visit_ids
+    from pasien.models import KunjunganPasien
+    from pasien.unit_scope import get_unit_scope
+
+    if not getattr(user, 'is_authenticated', False):
+        raise PermissionDenied('Login diperlukan.')
+    if user.is_superuser:
+        return
+    profile = getattr(user, 'profile', None)
+    if profile is None:
+        raise PermissionDenied('Profil pengguna diperlukan.')
+    if get_unit_scope(profile) is None:
+        return
+    # Dokumen dicetak justru setelah kunjungan ditutup, jadi status tidak disaring
+    # (``can_read_kunjungan`` hanya melihat kunjungan aktif).
+    milik = KunjunganPasien.objects.filter(pk=visit.pk).select_related('bed__ruangan')
+    if profile.unit_kerja is None or visit.pk not in resolve_visit_ids(milik, profile.unit_kerja):
+        raise PermissionDenied('Kunjungan di luar lingkup unit Anda.')
+
+
+def profil_rs_bedah(visit):
+    """Profil RS untuk dokumen Bedah; ``None`` untuk kunjungan non-Bedah (perilaku lama)."""
+    from akreditasi.models import RumahSakitProfile
+    from pasien.models import IgdAssessmentWorkflow
+
+    if not IgdAssessmentWorkflow.objects.filter(kunjungan=visit, service_line='RAJAL_BEDAH').exists():
+        return None
+    return RumahSakitProfile.objects.first()
+
+
+# ── data kunjungan ───────────────────────────────────────────────────────────
+def _draf(workflow, nomor):
+    return ((getattr(workflow, 'draft_payload', None) or {}).get(str(nomor)) or {})
+
+
+def _label(nama, kode):
+    from pasien.workflow_schemas import STEP_LABELS
+
+    if kode in (None, '', []):
+        return ''
+    peta = STEP_LABELS.get(nama, {})
+    if isinstance(kode, (list, tuple)):
+        return ', '.join(peta.get(k, str(k)) for k in kode)
+    return peta.get(kode, str(kode))
+
+
+def _kosong(nilai, pengganti='-'):
+    return nilai if nilai not in (None, '', []) else pengganti
+
+
+def _tgl(nilai, fmt='%d/%m/%Y'):
+    return nilai.strftime(fmt) if hasattr(nilai, 'strftime') else (str(nilai) if nilai else '-')
+
+
+def _diagnosis(visit, workflow):
+    utama = visit.diagnoses.filter(active=True, is_primary=True).first()
+    teks = _draf(workflow, 8).get('diagnosa_utama') or (visit.diagnosa_masuk or '')
+    kode = (utama.kode or '').strip() if utama is not None else ''
+    if utama is not None and not teks:
+        teks = (utama.nama or '').strip()
+    return teks or 'Belum ditetapkan', kode
+
+
+def _ttv_teks(draf4):
+    return (f'TD: {_kosong(draf4.get("ttv_sistole"))}/{_kosong(draf4.get("ttv_diastole"))} mmHg | '
+            f'Nadi: {_kosong(draf4.get("ttv_nadi"))} x/mnt | Napas: {_kosong(draf4.get("ttv_rr"))} x/mnt | '
+            f'Suhu: {_kosong(draf4.get("ttv_suhu"))} C | SpO2: {_kosong(draf4.get("ttv_spo2"))} %')
+
+
+def _ttv_akhir_teks(draf10):
+    return (f'TD: {_kosong(draf10.get("ttv_pulang_sistole"))}/{_kosong(draf10.get("ttv_pulang_diastole"))} mmHg | '
+            f'Nadi: {_kosong(draf10.get("ttv_pulang_nadi"))} x/mnt | Napas: {_kosong(draf10.get("ttv_pulang_rr"))} x/mnt | '
+            f'Suhu: {_kosong(draf10.get("ttv_pulang_suhu"))} C | SpO2: {_kosong(draf10.get("ttv_pulang_spo2"))} %')
+
+
+def _jadwal(visit):
+    from pasien.ibs_models import JadwalOperasi
+
+    return (JadwalOperasi.objects.filter(kunjungan=visit).exclude(status='BATAL')
+            .order_by('-pk').first())
+
+
+# ── daftar dan gerbang dokumen ───────────────────────────────────────────────
+def _tersedia(kode, visit, workflow):
+    """``(tersedia, alasan)``: gerbang tiap dokumen mengikuti Langkah 8 sampai 10 episode ini."""
+    draf8, draf9, draf10 = _draf(workflow, 8), _draf(workflow, 9), _draf(workflow, 10)
+    cabang = draf10.get('disposisi_bedah')
+    if kode == 'SURAT_KONTROL':
+        ada = bool(draf9.get('jadwal_kontrol_bedah')) or hasattr(visit, 'discharge')
+        return ada, 'Jadwal kontrol belum dipilih di Langkah 9.'
+    if kode in ('DISPOSISI_RANAP', 'PENGANTAR_RANAP'):
+        return cabang == 'RAWAT_INAP', 'Hanya untuk disposisi Rawat Inap.'
+    if kode == 'RUJUKAN_EKSTERNAL':
+        return cabang == 'RUJUK_KELUAR', 'Hanya untuk disposisi Rujuk Keluar.'
+    if kode == 'RESUME':
+        return hasattr(visit, 'discharge'), 'Resume terbentuk setelah finalisasi.'
+    if kode == 'ASESMEN_PRA_BEDAH':
+        urgensi = draf8.get('klasifikasi_urgensi_bedah')
+        return (urgensi in sb.URGENSI_WAJIB_INDIKASI or _jadwal(visit) is not None,
+                'Hanya untuk kasus operasi elektif atau cito.')
+    if kode == 'PENGANTAR_OPERASI':
+        return _jadwal(visit) is not None, 'Belum ada jadwal operasi IBS aktif.'
+    return False, ''
+
+
+def url_dokumen(kode, visit):
+    spec = next(d for d in DOKUMEN_BEDAH if d['kode'] == kode)
+    if spec.get('baru'):
+        return reverse('pasien:bedah_dokumen_pdf', args=[visit.pk, kode])
+    return reverse(spec['route'], args=[visit.pk])
+
+
+def daftar_dokumen(visit, workflow):
+    """Tujuh dokumen dengan url, status ketersediaan, dan alasan bila belum tersedia."""
+    hasil = []
+    for spec in DOKUMEN_BEDAH:
+        ada, alasan = _tersedia(spec['kode'], visit, workflow)
+        hasil.append({'kode': spec['kode'], 'judul': spec['judul'], 'url': url_dokumen(spec['kode'], visit),
+                      'tersedia': bool(ada), 'alasan': '' if ada else alasan,
+                      'bab': BAB_DOKUMEN[spec['kode']]})
+    return hasil
+
+
+def sumber_ada(bab, visit, workflow):
+    """True bila kunjungan punya sumber data untuk aturan EP kondisional bab ``bab``.
+
+    PAB: ada dokumen operasi (kasus elektif/cito atau jadwal IBS); HPK: ada consent IBS;
+    KE: ada topik edukasi di Langkah 9; SKP: ada jadwal operasi (penandaan lokasi dan daftar periksa).
+    """
+    if bab == 'PAB':
+        return bool(dokumen_bukti_bab(visit, workflow).get('PAB'))
+    jadwal = _jadwal(visit)
+    if bab == 'HPK':
+        return jadwal is not None and jadwal.consent.exists()
+    if bab == 'KE':
+        return bool(_draf(workflow, 9).get('edukasi_topik_bedah'))
+    if bab == 'SKP':
+        return jadwal is not None
+    return False
+
+
+def dokumen_bukti_bab(visit, workflow):
+    """``{bab: [judul dokumen yang tersedia]}`` untuk diindeks ke bukti EP bab terkait."""
+    peta = {}
+    for item in daftar_dokumen(visit, workflow):
+        if item['tersedia']:
+            peta.setdefault(item['bab'], []).append(item['judul'])
+    return peta
+
+
+# ── PDF ──────────────────────────────────────────────────────────────────────
+def _gaya():
+    return {
+        'hospital': pu._style('h', fontName='Helvetica-Bold', fontSize=15, textColor=pu.TEAL,
+                              alignment=TA_CENTER, spaceAfter=2),
+        'subtitle': pu._style('s', fontName='Helvetica-Bold', fontSize=11, alignment=TA_CENTER, spaceAfter=1),
+        'sub2': pu._style('s2', fontSize=8, textColor=pu.MUTED, alignment=TA_CENTER),
+        'sec_head': pu._style('sh', fontName='Helvetica-Bold', fontSize=9, textColor=pu.WHITE),
+        'label': pu._style('l', fontName='Helvetica-Bold', fontSize=8.5, textColor=pu.MUTED),
+        'value': pu._style('v', fontSize=8.5),
+        'footer_r': pu._style('fr', fontSize=7.5, textColor=pu.MUTED, alignment=TA_RIGHT),
+    }
+
+
+def _kop(rs, judul, visit, gaya):
+    nama = (rs.name if rs is not None else '') or 'Rumah Sakit'
+    alamat = ' | '.join(b for b in (
+        getattr(rs, 'alamat', ''), getattr(rs, 'kota', ''),
+        f'Telp: {rs.telepon}' if getattr(rs, 'telepon', '') else '') if b)
+    isi = [Paragraph(nama, gaya['hospital'])]
+    if alamat:
+        isi.append(Paragraph(alamat, gaya['sub2']))
+    isi += [Paragraph(judul, gaya['subtitle']),
+            Paragraph(f'No. Kunjungan: <b>{visit.no_kunjungan}</b> | Dicetak: '
+                      f'{datetime.now():%d/%m/%Y %H:%M}', gaya['sub2']),
+            HRFlowable(width='100%', thickness=1.2, color=pu.TEAL, spaceAfter=6)]
+    return isi
+
+
+def _identitas(visit):
+    p = visit.pasien
+    return [
+        ('Nama Pasien', p.nama_lengkap), ('No. Rekam Medis', p.no_rm), ('NIK', p.nik or '-'),
+        ('Tanggal Lahir / Usia / JK', f'{_tgl(p.tanggal_lahir)} / {getattr(p, "umur", "-")} th / '
+                                      f'{p.get_jenis_kelamin_display()}'),
+        ('Alamat', p.alamat or '-'), ('No. HP', p.no_hp or '-'),
+    ]
+
+
+def _ttd(kiri, kanan, gaya):
+    sel = [[Paragraph(f'{kiri}<br/><br/><br/>( ______________________ )<br/>Nama Lengkap &amp; SIP', gaya['value']),
+            Paragraph(f'{kanan}<br/><br/><br/>( ______________________ )<br/>Nama Lengkap &amp; SIP',
+                      gaya['footer_r'])]]
+    t = Table(sel, colWidths=[85 * mm, 80 * mm])
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return t
+
+
+def _bangun(judul, visit, rs, bagian, tanda_tangan=('Petugas', 'DPJP')):
+    """Satu PDF A4 dari daftar ``bagian`` = [(judul_bagian, [(label, nilai), ...] | str), ...]."""
+    gaya = _gaya()
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+                            topMargin=18 * mm, bottomMargin=18 * mm, title=judul)
+    story = _kop(rs, judul, visit, gaya)
+    for judul_bagian, isi in bagian:
+        story.append(pu._section_header(judul_bagian, gaya))
+        story.append(pu._text_box(isi, gaya) if isinstance(isi, str) else pu._kv_table(isi, gaya))
+        story.append(Spacer(1, 3 * mm))
+    story.append(Spacer(1, 4 * mm))
+    story.append(_ttd(tanda_tangan[0], f'{tanda_tangan[1]}: {visit.dpjp or "DPJP"}', gaya))
+    doc.build(story)
+    return buf.getvalue()
+
+
+def _unit_asal(visit):
+    return visit.unit_kerja.name if visit.unit_kerja_id else 'Poliklinik Bedah'
+
+
+def _disposisi_ranap(visit, workflow, rs):
+    draf3, draf8, draf9, draf10 = (_draf(workflow, n) for n in (3, 8, 9, 10))
+    diagnosis, kode = _diagnosis(visit, workflow)
+    urgensi = _label('klasifikasi_urgensi_bedah', draf8.get('klasifikasi_urgensi_bedah'))
+    from pasien.services.poli_bedah_alur import instruksi_pra_operasi
+    return _bangun('FORMULIR DISPOSISI RAWAT INAP', visit, rs, [
+        ('1. IDENTITAS PASIEN', _identitas(visit) + [
+            ('Unit Asal', _unit_asal(visit)),
+            ('Penjamin', _kosong(_label('penjamin', _draf(workflow, 1).get('penjamin'))))]),
+        ('2. RINGKASAN TEMUAN KLINIS &amp; TANDA VITAL', [
+            ('Keluhan', _kosong(draf3.get('anamnesis_rps'))),
+            ('Tanda vital akhir', _ttv_akhir_teks(draf10)),
+            ('Kondisi akhir', _kosong(_label('kondisi_akhir_bedah', draf10.get('kondisi_akhir_bedah'))))]),
+        ('3. DIAGNOSIS KERJA', f'{diagnosis}' + (f' (ICD-10: {kode})' if kode else '')),
+        ('4. KEPUTUSAN DISPOSISI', [
+            ('Disposisi', 'Rawat Inap / Admisi dan Persiapan Operasi'),
+            ('Prioritas / klasifikasi', _kosong(urgensi)),
+            ('Rencana tindak lanjut (Langkah 9)',
+             _kosong(_label('rencana_tindak_lanjut_bedah', draf9.get('rencana_tindak_lanjut_bedah')))),
+            ('Hak kelas dan ruang tujuan', 'Ditetapkan oleh admisi saat penempatan tempat tidur.'),
+            ('DPJP', visit.dpjp or '-')]),
+        ('5. INSTRUKSI AWAL', _kosong(instruksi_pra_operasi(workflow), 'Sesuai instruksi DPJP pada rencana Langkah 9.')),
+    ], ('Petugas / Perawat Pemberi Disposisi', 'DPJP'))
+
+
+def _rujukan(visit, workflow, rs):
+    draf3, draf10 = _draf(workflow, 3), _draf(workflow, 10)
+    diagnosis, kode = _diagnosis(visit, workflow)
+    p = visit.pasien
+    return _bangun('SURAT RUJUKAN EKSTERNAL', visit, rs, [
+        ('1. TUJUAN RUJUKAN', [('Rumah sakit / fasilitas tujuan', _kosong(draf10.get('disposisi_rs_tujuan'))),
+                               ('Kategori', 'Rujukan Gawat Darurat / Cito'
+                                if _draf(workflow, 8).get('klasifikasi_urgensi_bedah') == 'OPERASI_CITO'
+                                else 'Rujukan spesialistik terencana')]),
+        ('2. IDENTITAS PASIEN', _identitas(visit) + [('No. Kartu JKN', p.no_bpjs or '-')]),
+        ('3. ANAMNESIS &amp; TANDA VITAL', [('Keluhan', _kosong(draf3.get('anamnesis_rps'))),
+                                            ('Tanda vital saat dirujuk', _ttv_akhir_teks(draf10))]),
+        ('4. DIAGNOSIS KERJA', f'{diagnosis}' + (f' (ICD-10: {kode})' if kode else '')),
+        ('5. ALASAN RUJUKAN', _kosong(draf10.get('disposisi_alasan'))),
+        ('6. KONDISI STABILISASI &amp; TINDAKAN', _kosong(draf10.get('disposisi_stabilisasi'))),
+    ], ('Dokter yang Merujuk', 'DPJP'))
+
+
+def _asesmen_pra_bedah(visit, workflow, rs):
+    draf = {n: _draf(workflow, n) for n in range(1, 11)}
+    diagnosis, kode = _diagnosis(visit, workflow)
+    jadwal = _jadwal(visit)
+    return _bangun('ASESMEN PRA-BEDAH (PRE-OPERATIVE ASSESSMENT)', visit, rs, [
+        ('A. IDENTITAS PASIEN &amp; KUNJUNGAN', _identitas(visit) + [
+            ('Unit asal', _unit_asal(visit)),
+            ('Diagnosis pra-operasi', diagnosis + (f' (ICD-10: {kode})' if kode else '')),
+            ('Rencana tindakan', jadwal.tindakan_nama if jadwal is not None else 'Belum ada jadwal operasi'),
+            ('Sisi', _kosong(_label('lateralitas_diagnosis', draf[8].get('lateralitas_diagnosis'))))]),
+        ('B. ANAMNESIS TERFOKUS &amp; TANDA VITAL', [
+            ('Keluhan dan riwayat', _kosong(draf[3].get('anamnesis_rps'))),
+            ('Alergi', _kosong(_label('alergi_status_bedah', draf[3].get('alergi_status_bedah')))),
+            ('Antikoagulan / antiplatelet', _kosong(_label('antikoagulan_status', draf[3].get('antikoagulan_status')))),
+            ('Tanda vital', _ttv_teks(draf[4]))]),
+        ('C. PEMERIKSAAN FISIK &amp; STATUS LOKALIS', [
+            ('Keadaan umum', _kosong(_label('keadaan_umum_bedah', draf[6].get('keadaan_umum_bedah')))),
+            ('Inspeksi', _kosong(_label('lokalis_look', draf[6].get('lokalis_look')))),
+            ('Palpasi dan gerak', _kosong(_label('lokalis_feel_move', draf[6].get('lokalis_feel_move')))),
+            ('Perfusi perifer', _kosong(_label('perfusi_bedah', draf[6].get('perfusi_bedah'))))]),
+        ('D. PENUNJANG &amp; KESIMPULAN', [
+            ('Catatan penunjang', _kosong(draf[7].get('penunjang_catatan'))),
+            ('Klasifikasi kasus', _kosong(_label('klasifikasi_urgensi_bedah', draf[8].get('klasifikasi_urgensi_bedah')))),
+            ('Indikasi', _kosong(draf[8].get('indikasi_klasifikasi'))),
+            ('Rencana tindak lanjut', _kosong(_label('rencana_tindak_lanjut_bedah',
+                                                    draf[9].get('rencana_tindak_lanjut_bedah'))))]),
+    ], ('Perawat / Tenaga Kesehatan Pengkaji', 'DPJP Bedah'))
+
+
+_BUILDER = {'DISPOSISI_RANAP': _disposisi_ranap, 'RUJUKAN_EKSTERNAL': _rujukan,
+            'ASESMEN_PRA_BEDAH': _asesmen_pra_bedah}
+
+
+def bangun_pdf(kode, visit, workflow, rs):
+    return _BUILDER[kode](visit, workflow, rs)
+
+
+# ── RM lengkap (G8) ──────────────────────────────────────────────────────────
+def cppt_terverifikasi(visit):
+    """CPPT (SOAP/ADIME) bertanda tangan dan sudah diverifikasi DPJP."""
+    from pasien.services.professional_presentation import LABELS
+
+    hasil = []
+    for note in snapshot_professional_care(visit).get('notes', []):
+        if note.get('status') != 'SIGNED' or not note.get('verification'):
+            continue
+        if note.get('format_code') not in ('SOAP', 'ADIME'):
+            continue
+        isi = note.get('content') or {}
+        from pasien.services.professional_cppt import FIELDS
+        baris = [(LABELS[k], isi.get(k) or '-') for k in FIELDS[note['format_code']]]
+        baris.append(('Diverifikasi DPJP', note['verification'].get('verifier_name') or '-'))
+        hasil.append((f'{note["format_code"]} oleh {note.get("author_name") or "-"}', baris))
+    return hasil
+
+
+def _nilai_tampil(item, nilai):
+    if isinstance(nilai, dict):
+        return '; '.join(f'{k}: {v}' for k, v in nilai.items() if v not in (None, '', []))
+    if isinstance(nilai, (list, tuple)):
+        return _label(item.name, list(nilai)) if item.choices else ', '.join(str(v) for v in nilai)
+    return _label(item.name, nilai) if item.choices else str(nilai)
+
+
+def bangun_rm_lengkap(visit, workflow, rs):
+    """Seluruh langkah terisi ditambah CPPT SOAP/ADIME yang sudah terverifikasi."""
+    from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
+
+    bagian = [('IDENTITAS PASIEN', _identitas(visit) + [('DPJP', visit.dpjp or '-')])]
+    for nomor, spec in RAJAL_BEDAH_STEPS.items():
+        draf = _draf(workflow, nomor)
+        baris = []
+        for item in spec.fields:
+            nilai = draf.get(item.name)
+            if nilai in (None, '', [], {}):
+                continue
+            tampil = _nilai_tampil(item, nilai)
+            if tampil:
+                baris.append((item.label or item.name, tampil))
+        if baris:
+            bagian.append((f'Langkah {nomor}: {spec.title}'.replace('&', '&amp;'), baris))
+    for judul, baris in cppt_terverifikasi(visit):
+        bagian.append((f'CPPT {judul}'.replace('&', '&amp;'), baris))
+    return _bangun('REKAM MEDIS RAWAT JALAN LENGKAP POLI BEDAH', visit, rs, bagian,
+                   ('Petugas Rekam Medis', 'DPJP'))

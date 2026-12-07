@@ -156,14 +156,12 @@ class Command(BaseCommand):
             # 6. Aturan EP Asesmen
             total_ep = 0
             for sub_std, label, wajib, urutan in ATURAN_EP:
-                AturanEpAsesmen.objects.update_or_create(
-                    sub_standard=sub_std,
-                    defaults={
-                        'label': label,
-                        'wajib': wajib,
-                        'urutan': urutan,
-                    },
-                )
+                # Aturan jalur Bedah tidak ikut disentuh; perilaku untuk baris lain tidak berubah.
+                rule = (AturanEpAsesmen.objects.filter(sub_standard=sub_std)
+                        .exclude(layanan='RAJAL_BEDAH').first()
+                        or AturanEpAsesmen(sub_standard=sub_std))
+                rule.label, rule.wajib, rule.urutan = label, wajib, urutan
+                rule.save()
                 total_ep += 1
 
             self.stdout.write(self.style.SUCCESS(f'[OK] AturanEpAsesmen: {total_ep} entri'))

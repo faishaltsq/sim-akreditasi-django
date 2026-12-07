@@ -15,20 +15,38 @@ from django.utils import timezone
 
 from akreditasi.models import AuditLog
 from pasien.models import KunjunganPasien
-from pasien.workflow_schemas import STEP_LABELS
 
 from .antrean import allocate_queue_number
+from pasien import poli_registry
+
 from .igd_assessment_workflow import (
-    RAJAL_JANTUNG_SERVICE_LINE, WorkflowValidation, get_visit,
+    WorkflowValidation, get_visit, poli_for_pk,
 )
 from .poli_rbac import DPJP, PERAWAT, resolve_role
 
 TRANSFER_ROLES = frozenset({PERAWAT, DPJP})
 
 
+def _poli(visit):
+    """Poli milik kunjungan; unit tak terdaftar dianggap Jantung (perilaku lama)."""
+    kode = visit.unit_kerja.code if visit.unit_kerja_id else None
+    return poli_registry.by_unit_code(kode) or poli_registry.by_poli('POLI_JANTUNG')
+
+
 def _tag(visit):
     """Penanda asal di ``catatan_admisi``; dipakai untuk mencegah transfer ganda."""
-    return f'Transfer cito dari Poli Jantung, kunjungan {visit.no_kunjungan}.'
+    return f'Transfer cito dari {_poli(visit).transfer_label}, kunjungan {visit.no_kunjungan}.'
+
+
+def _alasan_cito(poli, workflow):
+    """Label klasifikasi cito Poli Bedah yang tersimpan di Langkah 8, atau ``''``."""
+    if poli.service_line != 'RAJAL_BEDAH':
+        return ''
+    from .poli_bedah_alur import KLASIFIKASI_CITO, klasifikasi_urgensi
+    from pasien.schemas_bedah import LABELS
+    if klasifikasi_urgensi(workflow) != KLASIFIKASI_CITO:
+        return ''
+    return LABELS['klasifikasi_urgensi_bedah'][KLASIFIKASI_CITO]
 
 
 def active_transfer(visit):
@@ -46,20 +64,26 @@ def active_transfer(visit):
 @transaction.atomic
 def transfer_to_igd(pk, user):
     """``(episode IGD, baru dibuat?)`` untuk satu kunjungan poli ber-red-flag."""
-    visit, _workflow = get_visit(pk, user, lock=True, service_line=RAJAL_JANTUNG_SERVICE_LINE)
+    poli = poli_for_pk(pk)
+    visit, _workflow = get_visit(pk, user, lock=True, service_line=poli.service_line)
     if resolve_role(user, visit) not in TRANSFER_ROLES:
         raise PermissionDenied('Transfer ke IGD dilakukan perawat atau DPJP poli.')
     existing = active_transfer(visit)
     if existing:
         return existing, False
-    if not visit.red_flag_kardio:
+    cito = _alasan_cito(poli, _workflow)
+    if not visit.red_flag_kardio and not cito:
+        jenis = 'bedah' if poli.service_line == 'RAJAL_BEDAH' else 'kardiovaskular'
         raise WorkflowValidation({'__all__': [
-            'Transfer ke IGD memerlukan red flag kardiovaskular yang tersimpan di Langkah 2.']})
+            f'Transfer ke IGD memerlukan red flag {jenis} yang tersimpan di Langkah 2'
+            + (' atau klasifikasi operasi cito di Langkah 8.' if poli.service_line == 'RAJAL_BEDAH'
+               else '.')]})
     if visit.status in ('PULANG', 'RUJUK', 'MENINGGAL', 'BATAL'):
         raise WorkflowValidation({'__all__': ['Kunjungan poli sudah ditutup.']})
 
     now = timezone.now()
-    red_flag = STEP_LABELS['red_flag_kardio'].get(visit.red_flag_kardio, visit.red_flag_kardio)
+    alasan = (f'Red flag: {poli.red_flag_labels().get(visit.red_flag_kardio, visit.red_flag_kardio)}.'
+              if visit.red_flag_kardio else f'Klasifikasi: {cito}.')
     igd = KunjunganPasien.objects.create(
         pasien=visit.pasien,
         no_kunjungan=f'IGD-TRF-{now:%y%m%d%H%M%S}-{visit.pk}',
@@ -72,7 +96,7 @@ def transfer_to_igd(pk, user):
         penjamin=visit.penjamin,
         dpjp='Dokter Jaga IGD',
         tanggal_masuk=now,
-        catatan_admisi=f'{_tag(visit)} Red flag: {red_flag}.',
+        catatan_admisi=f'{_tag(visit)} {alasan}',
         created_by=user,
     )
     # Pasien kini dilayani IGD: antrean poli dilepas supaya tidak tampil menunggu
@@ -99,7 +123,8 @@ def episode_dialihkan(queryset):
     kandidat = list(
         queryset.filter(jenis_kunjungan='RAJAL', status='DISPOSISI')
         .exclude(pk__in=IgdAssessmentWorkflow.objects.filter(
-            service_line=RAJAL_JANTUNG_SERVICE_LINE, status='FINAL').values('kunjungan_id'))
+            service_line__in=poli_registry.rajal_service_lines(),
+            status='FINAL').values('kunjungan_id'))
         .select_related('pasien').order_by('-tanggal_masuk')[:50]
     )
     rows = []

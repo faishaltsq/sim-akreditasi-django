@@ -29,6 +29,11 @@
                 <span class="sub">{{ rs_profile.nama_rs|default:"RS MonsisKami" }}</span>
             </span>
         </div>
+        {% if request.user.is_superuser or request.user.profile %}
+        <a class="btn-menu" href="{% url 'akreditasi:pusat_berkas' %}" aria-label="Pusat Berkas">
+            <i class="bi bi-folder2-open" aria-hidden="true"></i>
+        </a>
+        {% endif %}
         <span class="user-avatar-sm" aria-hidden="true">{{ request.user.username|first|upper }}</span>
     </nav>
 
@@ -88,6 +93,20 @@
                        placeholder="Cari EP, dokumen, risiko, unit" autocomplete="off" minlength="2">
                 <kbd aria-hidden="true">/</kbd>
             </form>
+
+            {% if request.user.is_superuser or request.user.profile %}
+            <div class="dropdown pusat-berkas-menu">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1" type="button"
+                        id="pusatBerkasMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-folder2-open" aria-hidden="true"></i> Pusat Berkas
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="pusatBerkasMenu">
+                    <li><a class="dropdown-item" href="{% url 'akreditasi:pusat_berkas' %}?kelompok=REGULASI">Regulasi</a></li>
+                    <li><a class="dropdown-item" href="{% url 'akreditasi:pusat_berkas' %}?kelompok=PEDOMAN">Pedoman</a></li>
+                    <li><a class="dropdown-item" href="{% url 'akreditasi:pusat_berkas' %}?kelompok=SOP">SOP (Prosedur)</a></li>
+                </ul>
+            </div>
+            {% endif %}
 
             <div class="user-pill">
                 <div class="user-info">

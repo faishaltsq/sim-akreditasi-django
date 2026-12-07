@@ -93,11 +93,23 @@ def _search_dokumen(q):
         'requirement__standard_item__category',
     ).filter(
         Q(file_name__icontains=q) |
+        Q(nomor_dokumen__icontains=q) |
         Q(requirement__title__icontains=q) |
         Q(requirement__standard_item__code__icontains=q)
     )
     out = []
     for doc in qs.order_by('-uploaded_at')[:MAX_PER_GROUP]:
+        if doc.requirement_id is None:
+            # Berkas Pusat Berkas yang belum tertaut ke satu EP.
+            out.append(_hit(
+                'Dokumen Bukti (RDWOS)',
+                doc.file_name,
+                'Pusat Berkas · %s' % doc.get_kelompok_display(),
+                doc.nomor_dokumen or 'Nomor belum diisi',
+                '%s?kelompok=%s' % (reverse('akreditasi:pusat_berkas'), doc.kelompok),
+                'bi-archive-fill',
+            ))
+            continue
         std = doc.requirement.standard_item
         out.append(_hit(
             'Dokumen Bukti (RDWOS)',

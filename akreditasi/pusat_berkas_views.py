@@ -1,0 +1,212 @@
+"""Halaman Pusat Berkas: daftar per kelompok, unggah banyak berkas, sunting dan
+konfirmasi metadata, unduh atau cetak, dan tautan ke EP."""
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponseRedirect
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
+
+from . import catalogue
+from . import pusat_berkas as pb
+from .dokumen_parser import PANJANG_MAKS_NOMOR
+from .models import AuditLog, EvidenceFile, EvidenceReq, StandardItem
+from .views import _can_modify_ep
+
+
+def _wajib_lihat(user):
+    if not pb.bisa_lihat(user):
+        raise PermissionDenied('Pusat Berkas hanya untuk staf berprofil.')
+
+
+def _wajib_kelola(user):
+    if not pb.bisa_kelola(user):
+        raise PermissionDenied('Anda tidak berhak mengelola Pusat Berkas.')
+
+
+def _berkas_pusat(pk):
+    return get_object_or_404(EvidenceFile, pk=pk, requirement__isnull=True, kelompok__in=pb.KELOMPOK)
+
+
+def _url_daftar(kelompok):
+    return f"{reverse('akreditasi:pusat_berkas')}?kelompok={kelompok}"
+
+
+@login_required
+def pusat_berkas(request):
+    _wajib_lihat(request.user)
+    kelompok = pb.kelompok_valid(request.GET.get('kelompok'))
+    q = (request.GET.get('q') or '').strip()
+    qs = (EvidenceFile.objects.filter(kelompok=kelompok, requirement__isnull=True)
+          .prefetch_related('tautan_ep__requirement__standard_item')
+          .order_by('-uploaded_at', '-pk'))
+    if q:
+        qs = qs.filter(Q(file_name__icontains=q) | Q(nomor_dokumen__icontains=q))
+    daftar = []
+    for f in qs:
+        daftar.append({
+            'f': f,
+            'nama': pb.nama_tampil(f.file_name),
+            'pdf': pb.adalah_pdf(f.file_name),
+            'tautan': [t for t in f.tautan_ep.all() if t.requirement_id],
+            'ada_isi': bool(f.file_url or f.file),
+        })
+    return render(request, 'akreditasi/pusat_berkas.html', {
+        'kelompok': kelompok,
+        'kelompok_pilihan': EvidenceFile.KELOMPOK_CHOICES,
+        'nama_kelompok': dict(EvidenceFile.KELOMPOK_CHOICES)[kelompok],
+        'daftar': daftar,
+        'q': q,
+        'boleh_kelola': pb.bisa_kelola(request.user),
+    })
+
+
+@login_required
+@require_POST
+def pusat_berkas_unggah(request):
+    _wajib_kelola(request.user)
+    kelompok = request.POST.get('kelompok')
+    if kelompok not in pb.KELOMPOK:
+        messages.error(request, 'Kelompok dokumen tidak valid. Pilih Regulasi, Pedoman, atau SOP.')
+        return redirect('akreditasi:pusat_berkas')
+    daftar = request.FILES.getlist('berkas')
+    if not daftar:
+        messages.error(request, 'Pilih sedikitnya satu berkas untuk diunggah.')
+        return redirect(_url_daftar(kelompok))
+    berhasil = 0
+    for file_obj in daftar:
+        try:
+            pb.unggah_berkas(file_obj, kelompok, request.user)
+            berhasil += 1
+        except pb.BerkasDitolak as exc:
+            messages.error(request, f"{pb.nama_dari_berkas(file_obj.name)}: {exc}")
+    if berhasil:
+        messages.success(
+            request,
+            f"{berhasil} berkas tersimpan. Nomor dan masa berlaku hanya usulan "
+            "dan perlu dikonfirmasi.")
+    return redirect(_url_daftar(kelompok))
+
+
+class MetadataForm(forms.Form):
+    file_name = forms.CharField(label='Nama dokumen', max_length=pb.PANJANG_NAMA, required=False)
+    nomor_dokumen = forms.CharField(label='Nomor dokumen', max_length=PANJANG_MAKS_NOMOR, required=False)
+    berlaku_sampai = forms.DateField(
+        label='Berlaku sampai', required=False,
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        input_formats=['%Y-%m-%d'])
+
+
+@login_required
+def pusat_berkas_sunting(request, pk):
+    _wajib_lihat(request.user)
+    _wajib_kelola(request.user)
+    f = _berkas_pusat(pk)
+    if request.method == 'POST':
+        form = MetadataForm(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            nomor = cd['nomor_dokumen'].strip()
+            berubah = nomor != f.nomor_dokumen or cd['berlaku_sampai'] != f.berlaku_sampai
+            nama = cd['file_name'].strip()
+            with transaction.atomic():
+                if nama:
+                    f.file_name = nama
+                f.nomor_dokumen = nomor
+                f.berlaku_sampai = cd['berlaku_sampai']
+                if berubah:
+                    f.sumber_pembacaan = 'manual'
+                if request.POST.get('aksi') == 'konfirmasi':
+                    f.status_metadata = 'DIKONFIRMASI'
+                f.save()
+                f.tautan_ep.update(
+                    nomor_dokumen=f.nomor_dokumen, berlaku_sampai=f.berlaku_sampai,
+                    sumber_pembacaan=f.sumber_pembacaan, status_metadata=f.status_metadata)
+                AuditLog.objects.create(
+                    user=request.user, aksi='UPDATE', model_name='EvidenceFile',
+                    object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}",
+                    detail=('Metadata dokumen dikonfirmasi'
+                            if f.status_metadata == 'DIKONFIRMASI'
+                            else 'Metadata dokumen disunting (belum dikonfirmasi)'))
+            messages.success(
+                request,
+                'Metadata dikonfirmasi.' if f.status_metadata == 'DIKONFIRMASI'
+                else 'Perubahan disimpan. Metadata masih perlu dikonfirmasi.')
+            return redirect(_url_daftar(f.kelompok))
+    else:
+        form = MetadataForm(initial={
+            'file_name': f.file_name, 'nomor_dokumen': f.nomor_dokumen,
+            'berlaku_sampai': f.berlaku_sampai})
+    return render(request, 'akreditasi/pusat_berkas_sunting.html', {
+        'f': f, 'form': form, 'nama': pb.nama_tampil(f.file_name),
+        'nama_kelompok': f.get_kelompok_display(),
+        'url_daftar': _url_daftar(f.kelompok),
+    })
+
+
+@login_required
+@never_cache
+def pusat_berkas_unduh(request, pk):
+    """Unduh atau cetak. Satu-satunya jalan ke berkas Pusat Berkas dari aplikasi."""
+    _wajib_lihat(request.user)
+    f = _berkas_pusat(pk)
+    if f.file_url:
+        return HttpResponseRedirect(f.file_url)
+    if not f.file:
+        raise Http404('Berkas tidak tersedia.')
+    try:
+        stream = f.file.open('rb')
+    except Exception:
+        try:
+            return HttpResponseRedirect(f.file.url)
+        except Exception:
+            raise Http404('Berkas tidak tersedia.')
+    inline = request.GET.get('inline') == '1' and pb.adalah_pdf(f.file_name)
+    resp = FileResponse(
+        stream, as_attachment=not inline, filename=f.file_name,
+        content_type='application/pdf' if inline else 'application/octet-stream')
+    resp['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@login_required
+def pusat_berkas_tautan(request, pk):
+    _wajib_lihat(request.user)
+    _wajib_kelola(request.user)
+    f = _berkas_pusat(pk)
+    if request.method == 'POST':
+        try:
+            req_id = int(request.POST.get('req_id', ''))
+        except (TypeError, ValueError):
+            raise Http404('Kebutuhan bukti tidak valid.')
+        req = get_object_or_404(EvidenceReq.objects.select_related('standard_item__category'), pk=req_id)
+        if not _can_modify_ep(request.user, req.standard_item):
+            raise PermissionDenied('EP di luar cakupan unit Anda.')
+        _salinan, baru = pb.tautkan_ke_requirement(f, req, request.user)
+        if baru:
+            messages.success(request, f"Ditautkan ke {req.standard_item.code}.")
+        else:
+            messages.info(request, f"Sudah tertaut ke {req.standard_item.code}.")
+        return redirect(_url_daftar(f.kelompok))
+
+    q = (request.GET.get('q') or '').strip()
+    hasil = []
+    if len(q) >= 2:
+        framework = catalogue.select_catalogue_for_read(request.user)
+        items = (StandardItem.objects
+                 .filter(category__framework=framework)
+                 .filter(Q(code__icontains=q) | Q(sub_standard__icontains=q))
+                 .select_related('category').prefetch_related('evidence_reqs')
+                 .order_by('code')[:20])
+        for it in items:
+            if _can_modify_ep(request.user, it):
+                hasil.append({'ep': it, 'reqs': list(it.evidence_reqs.all())})
+    return render(request, 'akreditasi/pusat_berkas_tautan.html', {
+        'f': f, 'nama': pb.nama_tampil(f.file_name), 'q': q, 'hasil': hasil,
+        'url_daftar': _url_daftar(f.kelompok),
+    })

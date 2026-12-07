@@ -203,7 +203,19 @@
               <label for="updateInr" class="form-label form-label-sm">INR</label>
               <input type="text" inputmode="decimal" name="param_inr" id="updateInr" class="form-control form-control-sm" autocomplete="off">
             </div>
-            <div class="col-12 form-text" style="font-size:0.7rem;">Nilai kritis Kalium dan INR terdeteksi otomatis. Troponin dan ST elevasi ditandai petugas lewat sakelar nilai kritis.</div>
+            <div class="col-4">
+              <label for="updateHb" class="form-label form-label-sm">Hb (g/dL)</label>
+              <input type="text" inputmode="decimal" name="param_hb" id="updateHb" class="form-control form-control-sm" autocomplete="off">
+            </div>
+            <div class="col-4">
+              <label for="updateLeukosit" class="form-label form-label-sm">Leukosit (/&micro;L)</label>
+              <input type="text" inputmode="decimal" name="param_leukosit" id="updateLeukosit" class="form-control form-control-sm" autocomplete="off">
+            </div>
+            <div class="col-4">
+              <label for="updateTrombosit" class="form-label form-label-sm">Trombosit (/&micro;L)</label>
+              <input type="text" inputmode="decimal" name="param_trombosit" id="updateTrombosit" class="form-control form-control-sm" autocomplete="off">
+            </div>
+            <div class="col-12 form-text" style="font-size:0.7rem;">Hb, leukosit, dan trombosit dinilai hanya untuk pasien Poli Spesialis Bedah. Nilai kritis Kalium dan INR terdeteksi otomatis. Troponin dan ST elevasi ditandai petugas lewat sakelar nilai kritis.</div>
           </div>
 
           <div class="mb-2">
@@ -234,6 +246,16 @@
                 <label class="form-label form-label-sm" for="updateReportedTo">Penerima laporan</label>
                 <input type="text" name="critical_reported_to" id="updateReportedTo" class="form-control form-control-sm"
                        maxlength="150" placeholder="Nama DPJP penerima">
+              </div>
+              <div class="col-6">
+                <label class="form-label form-label-sm" for="updateReporter">Nama pelapor (unit)</label>
+                <input type="text" name="critical_reporter" id="updateReporter" class="form-control form-control-sm"
+                       maxlength="150" placeholder="Wajib untuk Poli Bedah">
+              </div>
+              <div class="col-12">
+                <label class="form-label form-label-sm" for="updateInstruction">Instruksi tindak lanjut DPJP</label>
+                <textarea name="critical_instruction" id="updateInstruction" class="form-control form-control-sm"
+                          rows="2" maxlength="2000" placeholder="Wajib untuk Poli Bedah"></textarea>
               </div>
               <div class="col-12">
                 <div class="form-check">
