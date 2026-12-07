@@ -194,6 +194,13 @@ def _boleh_menulis(user, jadwal):
         raise PermissionDenied('Hanya DPJP atau perawat episode yang boleh mencatat persiapan operasi.')
 
 
+def _boleh_consent(user, jadwal):
+    """Persetujuan tindakan: DPJP (pemberi informasi); perawat memegang persiapan lain, bukan consent."""
+    from .poli_rbac import DPJP, resolve_role
+    if resolve_role(user, jadwal.kunjungan) != DPJP:
+        raise PermissionDenied('Persetujuan tindakan operasi hanya dicatat oleh DPJP episode.')
+
+
 def _boleh_diubah(jadwal):
     if jadwal.status != 'TERJADWAL':
         raise _galat('Jadwal operasi ini sudah tidak aktif.')
@@ -224,7 +231,7 @@ def catat_consent(jadwal, user, jenis, data):
     """Catat persetujuan (atau penolakan) tindakan bedah/anestesi dengan saksi."""
     from pasien.models import GeneralConsentRawatInap
 
-    _boleh_menulis(user, jadwal)
+    _boleh_consent(user, jadwal)
     jadwal = JadwalOperasi.objects.select_for_update().get(pk=jadwal.pk)
     _boleh_diubah(jadwal)
     if jenis not in JENIS_CONSENT:

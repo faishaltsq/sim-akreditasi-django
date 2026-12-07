@@ -17,7 +17,7 @@ from .igd_assessment_workflow import (
     RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_SERVICE_LINE, get_visit, authorize_visit,
     resolve_service_line, WorkflowConflict, WorkflowValidation,
 )
-from .poli_rbac import can_write
+from .poli_rbac import KASIR, can_write, resolve_role
 from pasien import poli_registry
 
 DOCTORS = {'DOKTER_UMUM', 'DOKTER_SPESIALIS'}
@@ -57,9 +57,29 @@ def order(visit, workflow, user, data):
     return {'order_id': record.pk}
 
 
+#: Profesi PPA pada CPPT Poli Bedah untuk profesi di luar dokter dan perawat (Task 8.2).
+PROFESI_CPPT_BEDAH = {'APOTEKER': 'FARMASI', 'TTK': 'FARMASI', 'NUTRISIONIS': 'GIZI', 'FISIOTERAPIS': 'REHAB'}
+
+
+def _kunjungan_bedah(visit):
+    poli = poli_registry.by_unit_code(visit.unit_kerja.code if visit.unit_kerja_id else None)
+    return poli is not None and poli.service_line == 'RAJAL_BEDAH'
+
+
+def _profesi_cppt(visit, user):
+    profesi = user.profile.profesi
+    if profesi in DOCTORS:
+        return 'DOKTER'
+    if profesi == 'PERAWAT':
+        return 'PERAWAT'
+    if _kunjungan_bedah(visit) and profesi in PROFESI_CPPT_BEDAH:
+        return PROFESI_CPPT_BEDAH[profesi]
+    return 'BIDAN'
+
+
 def cppt(visit, workflow, user, data):
     values = validate(CpptForm, data)
-    note = CPPT.objects.create(kunjungan=visit, profesi='DOKTER' if user.profile.profesi in DOCTORS else 'PERAWAT' if user.profile.profesi == 'PERAWAT' else 'BIDAN',
+    note = CPPT.objects.create(kunjungan=visit, profesi=_profesi_cppt(visit, user),
                                nama_ppa=user.get_full_name() or user.username, tanggal=timezone.now(), created_by=user,
                                verifikasi_dpjp=user.profile.profesi in DOCTORS, **values)
     return {'cppt_id':note.pk}
@@ -252,6 +272,8 @@ def perform_action(pk, user, operation, payload, version, request_id, attachment
     elif resolve_service_line(visit, workflow, service_line) in poli_registry.rajal_service_lines():
         if not can_write(visit, user):
             raise PermissionDenied('Aksi klinis memerlukan peran asesmen POLI-JANTUNG.')
+        if _kunjungan_bedah(visit) and resolve_role(user, visit) == KASIR:
+            raise PermissionDenied('Kasir / rekam medis tidak menulis aksi klinis Poli Bedah.')
     elif user.profile.profesi not in DOCTORS | NURSES or user.profile.role == 'ASESOR':
         raise PermissionDenied('Aksi klinis memerlukan profesi klinis yang berwenang.')
     if workflow:
