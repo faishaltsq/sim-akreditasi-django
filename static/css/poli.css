@@ -869,3 +869,14 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 .pj-ai__hasil { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .5rem; }
 .pj-ai__hasil li { border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .75rem; background: var(--surface); }
 .pj-ai__hasil li button { margin-top: .35rem; }
+
+/* Formulir Bedah (IBS, consent, tindakan): label di atas isian, dua kolom di layar lebar.
+   Elemen selain .pj-field (judul, petunjuk, kotak centang, tombol) memenuhi baris. */
+.poli-form-grid { margin: 0 0 1rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.poli-form-grid > :not(.pj-field) { grid-column: 1 / -1; margin-top: 0; margin-bottom: 0; }
+.poli-form-grid > .btn { justify-self: start; }
+fieldset.pj-grid > legend { grid-column: 1 / -1; float: none; width: auto; font-size: .85rem; font-weight: 600; }
+fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45rem; align-items: center; }
+@media (min-width: 900px) {
+  .poli-form-grid.pj-grid, fieldset.pj-grid[data-poli-bmhp] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -230,7 +230,7 @@ POLIKLINIK_CHOICES = [
     ('POLI_JANTUNG', 'Poli Jantung & Pembuluh Darah'),
     ('POLI_PARU', 'Poli Paru & Respirasi'),
     ('POLI_PENYAKIT_DALAM', 'Poli Penyakit Dalam (Interna)'),
-    ('POLI_BEDAH', 'Poli Bedah Umum'),
+    ('POLI_BEDAH', 'Poli Spesialis Bedah'),
     ('POLI_ANAK', 'Poli Anak (Pediatri)'),
     ('POLI_OBGYN', 'Poli Kebidanan & Kandungan (Obgyn)'),
     ('POLI_MATA', 'Poli Mata'),

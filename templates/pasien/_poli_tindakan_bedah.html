@@ -27,10 +27,12 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
           {% if x.master.picu_pa and not x.pesanan_pa %}
           <form method="post" action="{% url 'pasien:tindakan_bedah_pa' kunjungan.pk x.pk %}" class="poli-tindakan-pa">
             {% csrf_token %}
-            <label for="pa-item-{{ x.pk }}">Pemeriksaan PA</label>
-            <select id="pa-item-{{ x.pk }}" name="pa_item">
-              {% for kode, label in t.pa_item %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
-            </select>
+            <div class="pj-field">
+              <label class="pj-field__label" for="pa-item-{{ x.pk }}">Pemeriksaan PA</label>
+              <select id="pa-item-{{ x.pk }}" name="pa_item">
+                {% for kode, label in t.pa_item %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+              </select>
+            </div>
             <button type="submit" class="btn btn-sm btn-outline-primary" data-poli-tindakan-kirim-pa>Kirim jaringan ke PA</button>
           </form>
           {% endif %}
@@ -38,8 +40,10 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
           <form method="post" action="{% url 'pasien:tindakan_bedah_batal' kunjungan.pk x.pk %}" class="poli-tindakan-batal">
             {% csrf_token %}
             <input type="hidden" name="request_id" value="{{ baris.batal_id }}">
-            <label for="batal-{{ x.pk }}">Alasan pembatalan tagihan</label>
-            <input id="batal-{{ x.pk }}" name="alasan" type="text" minlength="5" maxlength="2000" required>
+            <div class="pj-field">
+              <label class="pj-field__label" for="batal-{{ x.pk }}">Alasan pembatalan tagihan</label>
+              <input id="batal-{{ x.pk }}" name="alasan" type="text" minlength="5" maxlength="2000" required>
+            </div>
             <button type="submit" class="btn btn-sm btn-outline-danger" data-poli-tindakan-batal>Batalkan tagihan</button>
           </form>
           {% endif %}
@@ -55,39 +59,51 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
   {% for o in t.opsi %}
   <details data-poli-tindakan-master="{{ o.master.kode }}">
     <summary>{{ o.master.nama }}{% if o.master.invasif %} (invasif, wajib mini time-out){% endif %}</summary>
-    <form method="post" action="{% url 'pasien:tindakan_bedah_simpan' kunjungan.pk %}" class="poli-tindakan-form">
+    <form method="post" action="{% url 'pasien:tindakan_bedah_simpan' kunjungan.pk %}" class="poli-tindakan-form pj-grid poli-form-grid">
       {% csrf_token %}
       <input type="hidden" name="permintaan_id" value="{{ o.permintaan_id }}">
       <input type="hidden" name="master_kode" value="{{ o.master.kode }}">
-      <label for="tnd-{{ o.master.kode }}-pelaksana">Pelaksana</label>
-      <select id="tnd-{{ o.master.kode }}-pelaksana" name="pelaksana" required>
-        {% for kode, label in t.pelaksana %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
-      </select>
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-pelaksana">Pelaksana</label>
+        <select id="tnd-{{ o.master.kode }}-pelaksana" name="pelaksana" required>
+          {% for kode, label in t.pelaksana %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
       {% if not o.master.tanpa_tindakan %}
       {% if o.master.perawat_peran == 'ASISTENSI' %}<p class="poli-hint">Perawat berperan sebagai asistensi tindakan dan mini time-out; pelaksana utama adalah dokter.</p>{% endif %}
-      <label for="tnd-{{ o.master.kode }}-supervisor">Dokter supervisor (wajib untuk Dokter Umum / Residen)</label>
-      <input id="tnd-{{ o.master.kode }}-supervisor" name="supervisor_nama" type="text" maxlength="150">
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-supervisor">Dokter supervisor (wajib untuk Dokter Umum / Residen)</label>
+        <input id="tnd-{{ o.master.kode }}-supervisor" name="supervisor_nama" type="text" maxlength="150">
+      </div>
       {% if o.icd9 %}
-      <label for="tnd-{{ o.master.kode }}-icd9">Kode ICD-9-CM</label>
-      <select id="tnd-{{ o.master.kode }}-icd9" name="kode_icd9">
-        {% if o.icd9|length > 1 %}<option value="">Pilih kode</option>{% endif %}
-        {% for kode in o.icd9 %}<option value="{{ kode.kode }}">{{ kode.kode }}, {{ kode.nama }}</option>{% endfor %}
-      </select>
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-icd9">Kode ICD-9-CM</label>
+        <select id="tnd-{{ o.master.kode }}-icd9" name="kode_icd9">
+          {% if o.icd9|length > 1 %}<option value="">Pilih kode</option>{% endif %}
+          {% for kode in o.icd9 %}<option value="{{ kode.kode }}">{{ kode.kode }}, {{ kode.nama }}</option>{% endfor %}
+        </select>
+      </div>
       {% else %}
       <p class="poli-hint">Kode ICD-9-CM acuan belum ada di master sistem; tindakan tersimpan tanpa kode dan tanpa tarif.</p>
       {% endif %}
-      <label for="tnd-{{ o.master.kode }}-sisi">Sisi anatomi</label>
-      <select id="tnd-{{ o.master.kode }}-sisi" name="sisi">
-        <option value="">Pilih sisi</option>
-        {% for kode, label in t.sisi %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
-      </select>
-      <label for="tnd-{{ o.master.kode }}-regio">Regio tubuh</label>
-      <input id="tnd-{{ o.master.kode }}-regio" name="regio" type="text" maxlength="200">
-      <label for="tnd-{{ o.master.kode }}-lesi">Jumlah tindakan / lesi</label>
-      <input id="tnd-{{ o.master.kode }}-lesi" name="jumlah_lesi" type="number" min="1" value="1">
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-sisi">Sisi anatomi</label>
+        <select id="tnd-{{ o.master.kode }}-sisi" name="sisi">
+          <option value="">Pilih sisi</option>
+          {% for kode, label in t.sisi %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-regio">Regio tubuh</label>
+        <input id="tnd-{{ o.master.kode }}-regio" name="regio" type="text" maxlength="200">
+      </div>
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-lesi">Jumlah tindakan / lesi</label>
+        <input id="tnd-{{ o.master.kode }}-lesi" name="jumlah_lesi" type="number" min="1" value="1">
+      </div>
 
       {% if o.master.invasif %}
-      <fieldset data-poli-timeout>
+      <fieldset data-poli-timeout class="pj-grid">
         <legend>Mini time-out poli (SKP 4)</legend>
         <label><input type="checkbox" name="timeout_pasien"> Benar Pasien</label>
         <label><input type="checkbox" name="timeout_tindakan"> Benar Tindakan</label>
@@ -97,25 +113,31 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       {% endif %}
 
       {% if o.bmhp %}
-      <fieldset data-poli-bmhp>
+      <fieldset data-poli-bmhp class="pj-grid">
         <legend>BMHP terpakai (jumlah aktual; kosongkan bila tidak dipakai)</legend>
         {% for b in o.bmhp %}
-        <label for="tnd-{{ o.master.kode }}-bmhp-{{ b.id }}">{{ b.nama }}{% if b.harga is None %} (harga belum ditetapkan){% endif %}</label>
-        <input id="tnd-{{ o.master.kode }}-bmhp-{{ b.id }}" name="bmhp_{{ b.id }}" type="number" min="0" step="0.01">
+        <div class="pj-field">
+          <label class="pj-field__label" for="tnd-{{ o.master.kode }}-bmhp-{{ b.id }}">{{ b.nama }}{% if b.harga is None %} (harga belum ditetapkan){% endif %}</label>
+          <input id="tnd-{{ o.master.kode }}-bmhp-{{ b.id }}" name="bmhp_{{ b.id }}" type="number" min="0" step="0.01">
+        </div>
         {% endfor %}
       </fieldset>
       {% endif %}
 
       {% if o.master.picu_pa %}
       <label><input type="checkbox" name="kirim_pa"> Kirim jaringan ke Patologi Anatomi (hanya dokter)</label>
-      <label for="tnd-{{ o.master.kode }}-pa">Pemeriksaan PA</label>
-      <select id="tnd-{{ o.master.kode }}-pa" name="pa_item">
-        {% for kode, label in t.pa_item %}<option value="{{ kode }}"{% if kode == 'histopatologi-kecil' %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
+      <div class="pj-field">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-pa">Pemeriksaan PA</label>
+        <select id="tnd-{{ o.master.kode }}-pa" name="pa_item">
+          {% for kode, label in t.pa_item %}<option value="{{ kode }}"{% if kode == 'histopatologi-kecil' %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
       {% endif %}
       {% endif %}
-      <label for="tnd-{{ o.master.kode }}-catatan">Catatan</label>
-      <textarea id="tnd-{{ o.master.kode }}-catatan" name="catatan" rows="2"></textarea>
+      <div class="pj-field pj-field--wide">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-catatan">Catatan</label>
+        <textarea id="tnd-{{ o.master.kode }}-catatan" name="catatan" rows="2"></textarea>
+      </div>
       <button type="submit" class="btn btn-primary">Simpan tindakan</button>
     </form>
   </details>
