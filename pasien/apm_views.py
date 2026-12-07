@@ -239,8 +239,12 @@ def apm_api_checkin(request):
 
 
 # ── Kebijakan pembatalan mandiri APM (T-60) ──────────────────────────────────
-STATUS_DILAYANI = ('SELESAI', 'PULANG', 'RUJUK', 'MENINGGAL')
-ANTREAN_DILAYANI = ('DIPANGGIL', 'SEDANG_DILAYANI', 'SELESAI')
+#: Temuan audit #5: pembatalan mandiri hanya untuk kunjungan yang belum masuk
+#: layanan klinis. Daftar larangan (status terminal) membuat RANAP, TRIAGE,
+#: ASESMEN, PENUNJANG, TINDAKAN, dan DISPOSISI lolos karena tidak disebut.
+#: Allowlist ini fail-closed: status baru otomatis tidak dapat dibatalkan.
+STATUS_BOLEH_BATAL = ('DAFTAR',)
+ANTREAN_BOLEH_BATAL = ('MENUNGGU',)
 PESAN_SUDAH_DILAYANI = (
     'Kunjungan tidak dapat dibatalkan karena pasien sedang atau telah dilayani. '
     'Silakan hubungi petugas loket pendaftaran bila memerlukan perubahan jadwal.'
@@ -325,9 +329,11 @@ def apm_batal_mandiri(request):
             'message': msg_sudah,
         })
 
-    # F-04: pasien sedang dipanggil / sedang dilayani / sudah selesai tidak boleh
-    # membatalkan sendiri — kuota & status klinis sudah dipakai.
-    if kunjungan.status in STATUS_DILAYANI or kunjungan.status_antrean in ANTREAN_DILAYANI:
+    # F-04: allowlist status. Status di luar DAFTAR/MENUNGGU berarti pasien
+    # sudah masuk layanan klinis (triage, asesmen, ranap, tindakan, ...) sehingga
+    # kuota & status klinis sudah dipakai dan pembatalan mandiri ditolak.
+    if (kunjungan.status not in STATUS_BOLEH_BATAL
+            or kunjungan.status_antrean not in ANTREAN_BOLEH_BATAL):
         return _tolak(PESAN_SUDAH_DILAYANI, alasan='SUDAH_DILAYANI')
 
     # F-05: IGD atau estimasi belum tercatat tidak punya patokan T-60 → arahkan ke loket.

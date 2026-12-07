@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
@@ -22,6 +23,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
+
+from akreditasi.security_utils import rate_limit
 
 from . import poli_registry
 from .services.igd_assessment_workflow import (
@@ -1699,6 +1702,23 @@ def poli_cppt_contoh_pdf(request, pk):
     return response
 
 
+def _disposition_lampiran(nama, inline):
+    """``Content-Disposition`` aman untuk nama unggahan (temuan audit #8).
+
+    Nama berkas kiriman pengguna tidak pernah ditulis mentah: kutip, backslash,
+    dan karakter kontrol bisa memecah header. Fallback ASCII dipakai untuk klien
+    lama; nama asli (termasuk non-ASCII) tetap utuh lewat RFC 5987 ``filename*``.
+    """
+    fallback = ''.join(
+        ch for ch in nama.encode('ascii', 'replace').decode('ascii')
+        if 32 <= ord(ch) < 127 and ch not in '"\\'
+    ) or 'lampiran.pdf'
+    return (
+        f'{"inline" if inline else "attachment"}; filename="{fallback}"; '
+        f"filename*=UTF-8''{quote(nama, safe='')}"
+    )
+
+
 @login_required
 @require_GET
 @never_cache
@@ -1726,9 +1746,7 @@ def poli_lampiran_unduh(request, pk, lampiran_id):
         return HttpResponse(str(exc), status=422)
     inline = request.GET.get('mode') != 'unduh'
     response = HttpResponse(isi, content_type='application/pdf')
-    response['Content-Disposition'] = (
-        f'{"inline" if inline else "attachment"}; filename="{nama_pdf(record)}"'
-    )
+    response['Content-Disposition'] = _disposition_lampiran(nama_pdf(record), inline)
     response['Cache-Control'] = 'no-store'
     response['X-Content-Type-Options'] = 'nosniff'
     return response
@@ -1741,9 +1759,10 @@ def poli_cppt_pengesahan(request, token):
     """Halaman verifikasi QR pengesahan CPPT (Task 19).
 
     Wajib login dan hak baca Langkah 9 pada episode catatan. Token yang diubah
-    atau bukan milik fitur ini ditolak tanpa membuka data apa pun.
+    atau bukan milik fitur ini ditolak tanpa membuka data apa pun. Flag rilis
+    diperiksa untuk poli episode itu (bukan "salah satu poli aktif"), sehingga
+    token episode Bedah tidak lolos saat flag Bedah mati.
     """
-    require_poli_rollout()
     from django.core import signing
     from .services.cppt_pengesahan import verifikasi_token
 
@@ -1753,6 +1772,7 @@ def poli_cppt_pengesahan(request, token):
         return render(request, 'pasien/poli_cppt_verifikasi.html', {'valid': False}, status=400)
     if data is None:
         return render(request, 'pasien/poli_cppt_verifikasi.html', {'valid': False}, status=404)
+    require_poli_rollout(data['kunjungan'].pk)
     visit, _workflow = get_visit(data['kunjungan'].pk, request.user,
                                  service_line=poli_for_pk(data['kunjungan'].pk).service_line)
     authorize_step(request.user, visit, 9, 'read')
@@ -1788,6 +1808,7 @@ def poli_edukasi_ekspor(request, pk):
 
 @login_required
 @require_POST
+@rate_limit(max_calls=12, window=60, scope='ai')
 @never_cache
 def poli_ai_saran(request, pk, jenis):
     """Saran AI opsional (Task 25). Tidak menyimpan apa pun ke rekam klinis."""

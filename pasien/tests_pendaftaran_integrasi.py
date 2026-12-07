@@ -105,7 +105,17 @@ class ApiBridgingPesertaTest(TestCase):
 
 class PendaftaranTtvAntreanTest(TestCase):
     def setUp(self):
+        from accounts.models import UserProfile
+        from akreditasi.models import UnitKerja
+
+        # Endpoint TTV/antrean kini dibatasi unit kunjungan; petugas loket
+        # memerlukan profil dengan unit, bukan akun tanpa profil.
+        self.unit = UnitKerja.objects.get_or_create(
+            code='ADMISI', defaults={'name': 'Unit Pendaftaran & Admisi', 'level': 2})[0]
         self.user = User.objects.create_user(username='loket_ttv', password='password123')
+        UserProfile.objects.create(
+            user=self.user, role='STAF_NAKES', profesi='PERAWAT',
+            unit_kerja=self.unit)
         self.client.login(username='loket_ttv', password='password123')
         self.pasien = Pasien.objects.create(
             no_rm='RM-TTV-001', nik='3201000000000011', nama_lengkap='Budi Harjanto',
@@ -113,7 +123,7 @@ class PendaftaranTtvAntreanTest(TestCase):
         self.kunjungan = KunjunganPasien.objects.create(
             pasien=self.pasien, jenis_kunjungan='RAJAL', no_kunjungan='RAJAL-TTV-001',
             poliklinik='POLI_JANTUNG', dpjp='dr. Faisal, Sp.JP', penjamin='BPJS',
-            tanggal_masuk=timezone.now())
+            tanggal_masuk=timezone.now(), unit_kerja=self.unit)
 
     def test_ttv_saved_and_redirects_to_dashboard(self):
         res = self.client.post(reverse('pasien:pendaftaran_ttv_simpan', args=[self.kunjungan.pk]), {
