@@ -28,7 +28,7 @@ Param: ``nav_variant`` = 'rail' | 'strip' | 'picker'.
 </details>
 {% else %}
 <nav class="{% if nav_variant == 'rail' %}pj-steps-rail{% else %}pj-steps-strip{% endif %}"
-     aria-label="Langkah asesmen rawat jalan jantung" data-poli-nav="{{ nav_variant }}">
+     aria-label="Langkah asesmen rawat jalan {{ poli.noun|default:'jantung' }}" data-poli-nav="{{ nav_variant }}">
   <ol class="pj-steps">
     {% for item in steps %}
     <li>

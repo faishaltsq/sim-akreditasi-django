@@ -131,7 +131,7 @@ def poli_workflow(request, pk):
         **_step8_context(request, visit, workflow, step, values),
         **_bedah_context(poli, visit, workflow, step),
         **_step9_context(request, visit, workflow, step),
-        **_step10_context(visit, workflow, step),
+        **_step10_context(visit, workflow, step, poli),
         'registrasi': (
             _registrasi_context(visit, _dpjp_display(visit, workflow)) if spec.hidden_only else []
         ),
@@ -1026,7 +1026,7 @@ def _step9_context(request, visit, workflow, step):
 
 # ── F7.3/F7.6: panel versi, addendum, bukti EP ───────────────────────────────
 
-def _step10_context(visit, workflow, step):
+def _step10_context(visit, workflow, step, poli=None):
     """Panel Langkah 10: revisi final, addendum, dan tautan bukti.
 
     Nilai yang tampil diambil dari revisi tersimpan, bukan dihitung ulang —
@@ -1039,11 +1039,26 @@ def _step10_context(visit, workflow, step):
     if workflow is not None:
         revisions = list(workflow.revisions.order_by('-revision')[:5])
         latest = revisions[0] if revisions else None
-    from .services.poli_mutu import kesiapan_klaim, ringkasan_mutu, susun_resume
+    from .services.poli_mutu import (
+        kelengkapan_disposisi_bedah, kesiapan_klaim, ringkasan_mutu, susun_resume,
+    )
 
     belum_final = workflow is not None and workflow.status != 'FINAL'
+    bedah = (workflow.service_line if workflow is not None
+             else getattr(poli, 'service_line', None)) == 'RAJAL_BEDAH'
+    langkah10 = ((workflow.draft_payload or {}).get('10') or {}) if workflow else {}
+    ttv_alerts, kelengkapan = [], []
+    if bedah and workflow is not None:
+        from .services.bedah_klinis import alert_ttv_akhir
+
+        ttv_alerts = alert_ttv_akhir(langkah10)
+        kelengkapan = kelengkapan_disposisi_bedah(visit, workflow)
     return {
         'step10': {
+            'bedah': bedah,
+            'ttv_alerts': ttv_alerts,
+            'kelengkapan': kelengkapan,
+            'peringatan_stabil': bedah and langkah10.get('stabil_disposisi_bedah') == 'BELUM',
             'mutu': ringkasan_mutu(visit, workflow) if belum_final else [],
             'resume_awal': susun_resume(visit, workflow) if belum_final else '',
             'kesiapan_klaim': kesiapan_klaim(visit, workflow) if belum_final else [],
@@ -1061,6 +1076,10 @@ def _document_links(visit, workflow):
     """
     if workflow is None:
         return []
+    if workflow.service_line == 'RAJAL_BEDAH':
+        from .services.poli_bedah_alur import tautan_cabang
+
+        return tautan_cabang(visit, workflow)
     branch = (workflow.draft_payload or {}).get('10', {}).get('disposisi')
     links = []
     if branch in ('PULANG', 'TINDAKAN_ELEKTIF', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR') and hasattr(visit, 'discharge'):

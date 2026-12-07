@@ -47,6 +47,9 @@ DATA_WAJIB_BEDAH = {
     4: ('ttv_sistole', 'ttv_diastole', 'ttv_nadi', 'ttv_rr', 'ttv_suhu', 'ttv_spo2'),
     5: ('risiko_jatuh_bedah', 'skrining_gizi_bedah'),
     6: ('keadaan_umum_bedah', 'lokalis_look'),
+    10: ('kondisi_akhir_bedah', 'respons_tindakan_bedah', 'ttv_pulang_sistole',
+         'ttv_pulang_diastole', 'ttv_pulang_nadi', 'ttv_pulang_rr', 'ttv_pulang_suhu',
+         'ttv_pulang_spo2', 'disposisi_bedah'),
 }
 
 #: Isian wajib menurut jalur layanan; jalur tak dikenal memakai Jantung (perilaku lama).

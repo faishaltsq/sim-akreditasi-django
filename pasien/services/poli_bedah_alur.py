@@ -91,3 +91,154 @@ def dokumen_pemicu(visit, workflow):
         if DischargeRecord.objects.filter(kunjungan=visit).exists():
             return [{'label': 'Resume Rawat Jalan', 'route': 'pasien:resume_pdf'}]
     return []
+
+
+# ── Langkah 10: disposisi konsisten dengan klasifikasi dan rencana ─────────────
+
+def disposisi_diizinkan(klasifikasi, rencana, kondisi):
+    """Himpunan disposisi Langkah 10 yang konsisten dengan Langkah 8 dan 9.
+
+    Rencana tindak lanjut yang terisi menentukan disposisi; bila belum terisi, klasifikasi yang
+    menentukan. Kondisi akhir memburuk membuka jalur eskalasi (rawat inap atau rujuk keluar).
+    """
+    if rencana in _sb.DISPOSISI_PER_RENCANA:
+        boleh = set(_sb.DISPOSISI_PER_RENCANA[rencana])
+    else:
+        boleh = set(_sb.DISPOSISI_PER_KLASIFIKASI.get(klasifikasi or None, ()))
+    if kondisi == _sb.KONDISI_MEMBURUK:
+        boleh |= _sb.DISPOSISI_ESKALASI
+    return boleh
+
+
+def galat_langkah10(values, draft=None):
+    """Aturan lintas-field Langkah 10 (fungsi murni), ``{field: [pesan]}``.
+
+    Peringatan TTV tidak masuk di sini: nilai di luar ambang tidak pernah memblokir simpan.
+    """
+    errors = {}
+
+    def kosong(nama):
+        return values.get(nama) in (None, '', [], {})
+
+    disposisi = values.get('disposisi_bedah')
+    if disposisi == 'RUJUK_ANTAR_POLI':
+        from pasien.workflow_schemas import POLI_TUJUAN_BEDAH_CHOICES
+        if values.get('disposisi_poli') not in POLI_TUJUAN_BEDAH_CHOICES:
+            errors['disposisi_poli'] = ['Pilih poliklinik tujuan internal.']
+        if kosong('disposisi_alasan'):
+            errors['disposisi_alasan'] = ['Alasan konsultasi wajib diisi.']
+    elif disposisi == 'RUJUK_KELUAR':
+        for nama, pesan in (('disposisi_rs_tujuan', 'RS tujuan rujukan wajib diisi.'),
+                            ('disposisi_alasan', 'Alasan rujukan wajib diisi.'),
+                            ('disposisi_stabilisasi', 'Kondisi stabilisasi wajib diisi.')):
+            if kosong(nama):
+                errors[nama] = [pesan]
+    if disposisi in _sb.CHOICES['disposisi_bedah']:
+        draf = draft or {}
+        klasifikasi = ((draf.get('8') or {}).get('klasifikasi_urgensi_bedah')) or None
+        rencana = (draf.get('9') or {}).get('rencana_tindak_lanjut_bedah') or None
+        boleh = disposisi_diizinkan(klasifikasi, rencana, values.get('kondisi_akhir_bedah'))
+        if disposisi not in boleh:
+            urut = [_sb.LABELS['disposisi_bedah'][k] for k in _sb.CHOICES['disposisi_bedah']
+                    if k in boleh]
+            errors['disposisi_bedah'] = [
+                'Disposisi tidak sesuai dengan klasifikasi dan rencana tindak lanjut '
+                f'(Langkah 8 dan 9). Yang sesuai: {"; ".join(urut)}.']
+    insiden = values.get('insiden_mutu_bedah')
+    if insiden and insiden != _sb.INSIDEN_TIDAK_ADA:
+        for nama, label in (('insiden_kronologi_bedah', 'Kronologi insiden'),
+                            ('insiden_tindak_lanjut_bedah', 'Tindak lanjut awal')):
+            if kosong(nama):
+                errors[nama] = [f'{label} wajib diisi bila ada insiden atau penundaan.']
+    elif insiden == _sb.INSIDEN_TIDAK_ADA:
+        for nama in ('insiden_kronologi_bedah', 'insiden_tindak_lanjut_bedah'):
+            if not kosong(nama):
+                errors[nama] = ['Hanya diisi bila ada insiden atau penundaan.']
+    return errors
+
+
+def payload_kanonik(payload):
+    """Langkah 10 Bedah dalam kunci yang dibaca mesin finalisasi rawat jalan (tanpa DB).
+
+    Mesin finalisasi menamai kondisi akhir, disposisi, dan insiden dengan kunci Jantung;
+    Bedah memetakan pilihannya ke kunci itu supaya satu jalur penutupan melayani keduanya.
+    Booking operasi menutup kunjungan sebagai pulang terjadwal (cabang tindakan elektif).
+    """
+    payload = dict(payload or {})
+    hasil = dict(payload)
+    hasil['kondisi_akhir_rajal'] = payload.get('kondisi_akhir_bedah')
+    cabang = payload.get('disposisi_bedah')
+    hasil['disposisi'] = 'TINDAKAN_ELEKTIF' if cabang == 'BOOKING_OPERASI' else cabang
+    hasil['insiden_keselamatan'] = payload.get('insiden_mutu_bedah')
+    return hasil
+
+
+def galat_final(visit, workflow, payload):
+    """Galat penutupan episode Bedah yang butuh basis data atau seluruh langkah, list teks."""
+    galat = []
+    langkah = payload or {}
+    if langkah.get('kondisi_akhir_bedah') not in _sb.CHOICES['kondisi_akhir_bedah']:
+        galat.append('Kondisi akhir kunjungan wajib dipilih pada Langkah 10.')
+    if langkah.get('disposisi_bedah') not in _sb.CHOICES['disposisi_bedah']:
+        galat.append('Disposisi pasien wajib dipilih pada Langkah 10.')
+        return galat
+    for pesan in galat_langkah10(langkah, workflow.draft_payload).values():
+        galat.extend(pesan)
+    if langkah.get('disposisi_bedah') == 'BOOKING_OPERASI' and jadwal_aktif(visit) is None:
+        galat.append('Booking operasi elektif menuntut jadwal operasi aktif dari form IBS '
+                     '(Langkah 9).')
+    return galat
+
+
+def jadwal_aktif(visit):
+    """Jadwal operasi terjadwal terbaru kunjungan ini, atau ``None``."""
+    from pasien.ibs_models import JadwalOperasi
+    return (JadwalOperasi.objects.filter(kunjungan=visit, status='TERJADWAL')
+            .order_by('-pk').first())
+
+
+#: Dokumen per cabang disposisi Bedah (nama route cetak yang sudah ada; dokumen baru Fase 6.2
+#: ditambahkan di ``pasien/services/bedah_dokumen.py``).
+DOKUMEN_CABANG_BEDAH = {
+    'PULANG': ('pasien:resume_pdf', 'pasien:cetak_skdp', 'pasien:poli_edukasi_pdf'),
+    'BOOKING_OPERASI': ('pasien:resume_pdf', 'pasien:cetak_skdp', 'pasien:ibs_surat_pengantar',
+                        'pasien:poli_edukasi_pdf'),
+    'RAWAT_INAP': ('pasien:cetak_spri', 'pasien:cetak_general_consent'),
+    'RUJUK_ANTAR_POLI': ('pasien:resume_pdf',),
+    'RUJUK_KELUAR': ('pasien:resume_pdf',),
+}
+
+
+def dokumen_cabang(cabang):
+    """Daftar nama route cetak untuk satu cabang disposisi Bedah."""
+    return list(DOKUMEN_CABANG_BEDAH.get(cabang, ()))
+
+
+ROUTE_LABEL = {
+    'pasien:resume_pdf': 'Resume Rawat Jalan',
+    'pasien:cetak_skdp': 'Surat Kontrol Pasca-Operasi (SKDP)',
+    'pasien:poli_edukasi_pdf': 'Bukti Edukasi',
+    'pasien:cetak_spri': 'Surat Pengantar Rawat Inap (SPRI)',
+    'pasien:cetak_general_consent': 'Persetujuan Rawat Inap',
+    'pasien:ibs_surat_pengantar': 'Surat Pengantar Operasi',
+}
+
+
+def tautan_cabang(visit, workflow):
+    """Tautan dokumen yang sudah dapat dicetak untuk cabang disposisi Bedah episode ini."""
+    cabang = ((workflow.draft_payload or {}).get('10') or {}).get('disposisi_bedah')
+    discharge = getattr(visit, 'discharge', None)
+    tautan = []
+    for route in dokumen_cabang(cabang):
+        if route == 'pasien:resume_pdf' and discharge is None:
+            continue
+        if route == 'pasien:cetak_skdp' and not getattr(discharge, 'skdp_nomor', ''):
+            continue
+        if route == 'pasien:ibs_surat_pengantar':
+            from pasien.ibs_models import JadwalOperasi
+            if not JadwalOperasi.objects.filter(kunjungan=visit).exclude(status='BATAL').exists():
+                continue
+        tautan.append({'label': ROUTE_LABEL.get(route, route), 'route': route})
+    if visit.korelasi_ep.exists() or visit.tindakan_asesmen.exists():
+        tautan.append({'label': 'Bukti Pelaksanaan EP (PDF)', 'route': 'pasien:poli_bukti_ep_pdf'})
+    return tautan

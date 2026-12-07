@@ -75,3 +75,18 @@ def instruksi_jatuh(kategori):
         return ''
     return ('Pasang pita kuning risiko jatuh dan beri edukasi pencegahan jatuh, '
             'terutama pada pasien pasca-operasi.')
+
+
+def alert_ttv_akhir(nilai):
+    """Peringatan TTV akhir kunjungan (Langkah 10); tidak pernah memblokir simpan.
+
+    Memakai ambang dan kode alert yang sama dengan Langkah 4 (``alert_ttv``): tekanan darah,
+    nadi, SpO2, dan suhu. Laju napas tidak punya ambang pada sumber, jadi tidak diperingatkan.
+    """
+    return alert_ttv({
+        'ttv_sistole': nilai.get('ttv_pulang_sistole'),
+        'ttv_diastole': nilai.get('ttv_pulang_diastole'),
+        'ttv_nadi': nilai.get('ttv_pulang_nadi'),
+        'ttv_spo2': nilai.get('ttv_pulang_spo2'),
+        'ttv_suhu': nilai.get('ttv_pulang_suhu'),
+    })

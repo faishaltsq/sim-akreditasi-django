@@ -187,6 +187,10 @@ INSIDEN_RAJAL_LABELS = {
 POLI_TUJUAN_CHOICES = tuple(
     code for code, _label in POLIKLINIK_CHOICES if code != 'POLI_JANTUNG'
 )
+#: Poliklinik tujuan rujuk antar-poli Bedah: tanpa POLI_BEDAH sendiri.
+POLI_TUJUAN_BEDAH_CHOICES = tuple(
+    code for code, _label in POLIKLINIK_CHOICES if code != 'POLI_BEDAH'
+)
 
 # ── Pilihan Lapis 1 langkah 1–6 (matriks S1-L1..S6-L1, verbatim) ─────────────
 # Nilai disimpan sebagai kode pendek; label Indonesia ada di ``*_LABELS`` dan
@@ -1249,6 +1253,9 @@ def validate_bedah_rules(step, values, draft=None):
                                 ('lokasi_pengambilan_pa', 'Lokasi pengambilan jaringan')):
                 if kosong(nama):
                     errors[nama] = [f'{label} wajib diisi bila pemeriksaan PA sudah diorder.']
+    if step == 10:
+        from pasien.services.poli_bedah_alur import galat_langkah10
+        errors.update(galat_langkah10(values, draft))
     if step == 8:
         ada_diagnosis = not (kosong('diagnosis_utama_bedah') and kosong('diagnosa_utama'))
         if ada_diagnosis:
@@ -1478,10 +1485,37 @@ RAJAL_BEDAH_STEPS = {
                   roles=frozenset({'DPJP'})),
     )),
     10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
-        StepField('kondisi_akhir_rajal', 'select', label='Kondisi akhir',
-                  choices=KONDISI_AKHIR_RAJAL_CHOICES),
-        StepField('respons_terapi', 'select', label='Respons terapi', choices=RESPONS_TERAPI_CHOICES),
+        StepField('kondisi_akhir_bedah', 'select', label='Kondisi akhir kunjungan',
+                  choices=_sb.CHOICES['kondisi_akhir_bedah']),
+        StepField('respons_tindakan_bedah', 'select', label='Respons tindakan / evaluasi akhir',
+                  choices=_sb.CHOICES['respons_tindakan_bedah']),
         StepField('evaluasi_respon_terapi', 'text', label='Catatan respons terapi'),
+        # TTV akhir: ketiga parameter tambahan (RR, suhu, SpO2) wajib untuk Bedah saat final;
+        # nilai di luar ambang hanya menghasilkan peringatan, tidak memblokir penyimpanan.
+        _vital('ttv_pulang_sistole', 0, 350, 'Tekanan darah sistolik akhir (mmHg)'),
+        _vital('ttv_pulang_diastole', 0, 250, 'Tekanan darah diastolik akhir (mmHg)'),
+        _vital('ttv_pulang_nadi', 0, 350, 'Nadi akhir (bpm)'),
+        _vital('ttv_pulang_rr', 0, 150, 'Laju napas / RR akhir (x/menit)'),
+        _vital('ttv_pulang_suhu', 20, 45, 'Suhu akhir (°C)', decimal=True),
+        _vital('ttv_pulang_spo2', 0, 100, 'Saturasi oksigen / SpO2 akhir (%)'),
+        StepField('stabil_disposisi_bedah', 'select',
+                  label='Keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih',
+                  choices=_sb.CHOICES['stabil_disposisi_bedah']),
+        StepField('disposisi_bedah', 'select', label='Disposisi pasien',
+                  choices=_sb.CHOICES['disposisi_bedah']),
+        StepField('disposisi_poli', 'select', label='Poliklinik tujuan (rujuk antar-poli)',
+                  choices=POLI_TUJUAN_BEDAH_CHOICES),
+        StepField('disposisi_alasan', 'text', label='Alasan konsultasi / rujukan', max_length=2000),
+        StepField('disposisi_rs_tujuan', 'text', label='RS tujuan (rujuk keluar)', max_length=200),
+        StepField('disposisi_stabilisasi', 'text', label='Kondisi stabilisasi sebelum rujuk',
+                  max_length=2000),
+        StepField('insiden_mutu_bedah', 'select',
+                  label='Catatan insiden keselamatan / risiko mutu unit',
+                  choices=_sb.CHOICES['insiden_mutu_bedah'], layer=2),
+        StepField('insiden_kronologi_bedah', 'text', label='Kronologi insiden', max_length=2000,
+                  layer=2),
+        StepField('insiden_tindak_lanjut_bedah', 'text', label='Tindak lanjut awal',
+                  max_length=2000, layer=2),
     )),
 }
 

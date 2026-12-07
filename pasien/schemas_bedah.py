@@ -292,7 +292,61 @@ _DAFTAR = {
         ('SESUAI_JADWAL_OPERASI', 'Sesuai Jadwal Operasi'),
         ('TANGGAL_MANUAL', 'Pilih Tanggal Manual (Calendar Picker)'),
     ],
+    'kondisi_akhir_bedah': [
+        ('STABIL_MEMBAIK', 'Stabil / Membaik'),
+        ('TETAP_PEMANTAUAN', 'Tetap / Perlu Observasi Lanjutan'),
+        ('MEMBURUK_IGD', 'Memburuk / Dirujuk ke IGD'),
+    ],
+    'respons_tindakan_bedah': [
+        ('BAIK_SELESAI', 'Baik: Asuhan / Tindakan Poli Selesai Tanpa Komplikasi'),
+        ('CUKUP_BAIK_DIJADWALKAN', 'Cukup Baik: Dijadwalkan Tindakan / Operasi / Penunjang'),
+        ('PERLU_INTERVENSI', 'Perlu Intervensi Segera'),
+    ],
+    'stabil_disposisi_bedah': [
+        ('YA', 'Ya: keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih'),
+        ('BELUM', 'Belum: keluhan akut belum teratasi / pasien belum stabil'),
+    ],
+    'disposisi_bedah': [
+        ('PULANG', 'Pulang (Selesai)'),
+        ('RAWAT_INAP', 'Rawat Inap / Admisi & Persiapan Operasi'),
+        ('BOOKING_OPERASI', 'Booking Jadwal Operasi Elektif (Pulang Sementara)'),
+        ('RUJUK_ANTAR_POLI', 'Rujuk Antar-Poli'),
+        ('RUJUK_KELUAR', 'Rujuk Keluar RS'),
+    ],
+    'insiden_mutu_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada Insiden / Risiko Terkendali'),
+        ('KNC', 'Kejadian Nyaris Cedera (KNC) Tercatat'),
+        ('KTD_SENTINEL', 'Kejadian Tidak Diharapkan (KTD) / Sentinel'),
+        ('PENUNDAAN_OPERASI', 'Penundaan Operasi / Tindakan Elektif Tercatat'),
+    ],
 }
+
+#: Langkah 10: insiden selain ``TIDAK_ADA`` menuntut kronologi dan tindak lanjut awal.
+INSIDEN_TIDAK_ADA = 'TIDAK_ADA'
+
+#: Disposisi yang konsisten dengan rencana tindak lanjut Langkah 9 (bila rencana terisi).
+DISPOSISI_PER_RENCANA = {
+    'RAJAL_KONTROL_LUKA': frozenset({'PULANG'}),
+    'SELESAI_SEMBUH': frozenset({'PULANG'}),
+    'ELEKTIF_BOOKING_IBS': frozenset({'BOOKING_OPERASI'}),
+    'OPERASI_CITO': frozenset({'RAWAT_INAP'}),
+    'RAWAT_INAP_PREOP': frozenset({'RAWAT_INAP'}),
+    'KONSUL_INTERNAL': frozenset({'RUJUK_ANTAR_POLI'}),
+    'RUJUK_EKSTERNAL': frozenset({'RUJUK_KELUAR'}),
+}
+#: Disposisi yang sah menurut klasifikasi Langkah 8 bila rencana belum terisi.
+_DISPOSISI_NON_OPERATIF = frozenset({'PULANG', 'RUJUK_ANTAR_POLI', 'RUJUK_KELUAR'})
+DISPOSISI_PER_KLASIFIKASI = {
+    None: _DISPOSISI_NON_OPERATIF,
+    'KONSERVATIF': _DISPOSISI_NON_OPERATIF,
+    'BEDAH_MINOR': _DISPOSISI_NON_OPERATIF,
+    'OPERASI_ELEKTIF': frozenset({'BOOKING_OPERASI', 'RAWAT_INAP', 'RUJUK_ANTAR_POLI',
+                                  'RUJUK_KELUAR'}),
+    'OPERASI_CITO': frozenset({'RAWAT_INAP', 'RUJUK_KELUAR'}),
+}
+#: Kondisi memburuk membuka jalur eskalasi di luar rencana semula.
+KONDISI_MEMBURUK = 'MEMBURUK_IGD'
+DISPOSISI_ESKALASI = frozenset({'RAWAT_INAP', 'RUJUK_KELUAR'})
 
 #: Status terapi yang menuntut instruksi tertulis (mis. stop antikoagulan sebelum operasi).
 PENGHENTIAN_OBAT = 'PENGHENTIAN_OBAT_PRAOP'

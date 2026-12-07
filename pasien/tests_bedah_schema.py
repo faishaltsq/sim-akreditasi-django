@@ -220,6 +220,33 @@ HARAPAN = {
     'status_kepastian_diagnosis': [
         ('DIAGNOSIS_KERJA', 'Diagnosis Kerja'), ('DIAGNOSIS_BANDING', 'Diagnosis Banding'),
     ],
+    'kondisi_akhir_bedah': [
+        ('STABIL_MEMBAIK', 'Stabil / Membaik'),
+        ('TETAP_PEMANTAUAN', 'Tetap / Perlu Observasi Lanjutan'),
+        ('MEMBURUK_IGD', 'Memburuk / Dirujuk ke IGD'),
+    ],
+    'respons_tindakan_bedah': [
+        ('BAIK_SELESAI', 'Baik: Asuhan / Tindakan Poli Selesai Tanpa Komplikasi'),
+        ('CUKUP_BAIK_DIJADWALKAN', 'Cukup Baik: Dijadwalkan Tindakan / Operasi / Penunjang'),
+        ('PERLU_INTERVENSI', 'Perlu Intervensi Segera'),
+    ],
+    'stabil_disposisi_bedah': [
+        ('YA', 'Ya: keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih'),
+        ('BELUM', 'Belum: keluhan akut belum teratasi / pasien belum stabil'),
+    ],
+    'disposisi_bedah': [
+        ('PULANG', 'Pulang (Selesai)'),
+        ('RAWAT_INAP', 'Rawat Inap / Admisi & Persiapan Operasi'),
+        ('BOOKING_OPERASI', 'Booking Jadwal Operasi Elektif (Pulang Sementara)'),
+        ('RUJUK_ANTAR_POLI', 'Rujuk Antar-Poli'),
+        ('RUJUK_KELUAR', 'Rujuk Keluar RS'),
+    ],
+    'insiden_mutu_bedah': [
+        ('TIDAK_ADA', 'Tidak Ada Insiden / Risiko Terkendali'),
+        ('KNC', 'Kejadian Nyaris Cedera (KNC) Tercatat'),
+        ('KTD_SENTINEL', 'Kejadian Tidak Diharapkan (KTD) / Sentinel'),
+        ('PENUNDAAN_OPERASI', 'Penundaan Operasi / Tindakan Elektif Tercatat'),
+    ],
 }
 
 
