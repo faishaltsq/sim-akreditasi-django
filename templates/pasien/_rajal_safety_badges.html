@@ -9,6 +9,12 @@ supaya warna keparahan dan teksnya selalu sama. Param: ``k``.
     {% if k.unread_critical %}
     <span class="pj-chip pj-chip--warning" data-safety-badge="critical-unread" title="Nilai kritis penunjang belum di-read-back"><i class="bi bi-activity" aria-hidden="true"></i>Nilai kritis belum dibaca</span>
     {% endif %}
+    {% if k.is_cito %}
+    <span class="pj-chip pj-chip--danger" data-safety-badge="cito" title="Klasifikasi Langkah 8: operasi Cito, prioritas tinggi"><i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>Cito / Prioritas Tinggi</span>
+    {% endif %}
+    {% if k.on_anticoagulant %}
+    <span class="pj-chip pj-chip--warning" data-safety-badge="anticoagulant" title="Memakai antikoagulan atau antiplatelet (Langkah 3)"><i class="bi bi-droplet-half" aria-hidden="true"></i>Antikoagulan</span>
+    {% endif %}
     {% if k.flag_khusus != 'NORMAL' %}
     <span class="pj-chip pj-chip--danger" data-safety-badge="flag">{{ k.get_flag_khusus_display }}</span>
     {% endif %}

@@ -1478,6 +1478,7 @@ def rajal_dashboard(request):
     from .services.poli_completeness import poli_completeness
     from .services.poli_dpjp import can_assign_dpjp, eligible_dpjp_accounts
     from .services.poli_rbac import resolve_role
+    from .services.poli_bedah_alur import pemicu_alur
 
     rows = list(qs)
     # Seluruh poli terdaftar (registri), bukan hanya Jantung.
@@ -1495,6 +1496,13 @@ def rajal_dashboard(request):
         k.pk for k in rows if k.pk in poli_visit_ids and can_assign_dpjp(request.user, k)
     }
     dpjp_accounts = list(eligible_dpjp_accounts()) if assignable_dpjp_visit_ids else []
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    dpjp_name = {}
+    if active_dpjp_doctor:
+        for akun in User.objects.filter(pk__in=set(active_dpjp_doctor.values())).select_related('profile'):
+            dpjp_name[akun.pk] = (getattr(getattr(akun, 'profile', None), 'full_name', '')
+                                  or akun.username)
 
     # ── F8.1–F8.3: deep-link langkah + indikator keselamatan per baris ──────
     # Tautan hanya dirender untuk episode POLI-JANTUNG saat flag rilis aktif
@@ -1556,6 +1564,18 @@ def rajal_dashboard(request):
         )
         kunjungan.unit_label = _queue_unit_label(kunjungan, index)
         kunjungan.unread_critical = kunjungan.pk in unread_critical_visit_ids
+        # Penanda khas Bedah dari draf alur (Langkah 3 antikoagulan, Langkah 8 klasifikasi).
+        kunjungan.on_anticoagulant = False
+        kunjungan.is_cito = False
+        wf = poli_workflows.get(kunjungan.pk)
+        if wf is not None and wf.service_line == 'RAJAL_BEDAH':
+            kunjungan.on_anticoagulant = (
+                ((wf.draft_payload or {}).get('3') or {}).get('antikoagulan_status')
+                in ('ADA_PATUH', 'ADA_TIDAK_PATUH'))
+            kunjungan.is_cito = bool(pemicu_alur(wf)['prioritas_tinggi'])
+        # DPJP tampil: teks kunjungan, atau nama dokter penugasan aktif bila teks kosong.
+        kunjungan.dpjp_label = (kunjungan.dpjp or '').strip() or dpjp_name.get(
+            active_dpjp_doctor.get(kunjungan.pk), '')
         kunjungan.poli_deep_link = bool(
             kunjungan.pk in poli_visit_ids
             and deep_link_unit.get(kunjungan.unit_kerja.code if kunjungan.unit_kerja_id else None))
