@@ -146,13 +146,14 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             for urutan, (sub, label) in enumerate(ATURAN_ASESMEN, start=1):
-                AturanEpAsesmen.objects.update_or_create(
-                    sub_standard=sub,
-                    defaults={
-                        'label': label, 'layanan': LAYANAN,
-                        'wajib': True, 'urutan': urutan,
-                    },
-                )
+                # Satu sub-standar boleh dipakai jalur lain (Bedah): cari baris milik Jantung atau
+                # baris global lama yang diambil alih (perilaku lama), bukan baris jalur lain.
+                rule = (AturanEpAsesmen.objects.filter(sub_standard=sub, layanan=LAYANAN).first()
+                        or AturanEpAsesmen.objects.filter(sub_standard=sub, layanan='').first())
+                if rule is None:
+                    rule = AturanEpAsesmen(sub_standard=sub)
+                rule.label, rule.layanan, rule.wajib, rule.urutan = label, LAYANAN, True, urutan
+                rule.save()
             for urutan, (jenis, kode, sub, label, order) in enumerate(ATURAN_TINDAKAN, start=1):
                 AturanEpTindakan.objects.update_or_create(
                     jenis=jenis, kode=kode, sub_standard=sub, layanan=LAYANAN,

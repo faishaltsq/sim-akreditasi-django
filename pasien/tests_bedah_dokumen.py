@@ -303,3 +303,42 @@ class LabelBedahMinorFase3Test(DokumenBedahBase):
     def workflow_b(self):
         from pasien.models import IgdAssessmentWorkflow
         return IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b)
+
+
+class BuktiEpKondisionalTest(DokumenBedahBase):
+    """Aturan EP kondisional (wajib=False) hanya dicatat bila kunjungan punya sumber datanya."""
+
+    def _aturan_pab(self):
+        kerangka = Framework.objects.create(name='STARKES uji kondisional', version='2024',
+                                            edition='2022', lifecycle='ACTIVE', is_active=True)
+        kategori = Category.objects.create(framework=kerangka, code='PAB', name='Uji PAB', order=1)
+        item = StandardItem.objects.create(category=kategori, sub_standard='PAB 7', sub_title='Uji',
+                                           code='PAB 7 EP a', description='EP uji', order=1)
+        AturanEpAsesmen.objects.create(sub_standard='PAB 7', label='Pra-bedah', layanan='RAJAL_BEDAH',
+                                       wajib=False, urutan=1)
+        return item
+
+    def test_kasus_konservatif_tidak_mendapat_bukti_pab(self):
+        item = self._aturan_pab()
+        self.isi_langkah_1_sampai_9(klasifikasi='KONSERVATIF')
+        self.simpan10(LANGKAH10)
+        self.finalkan()
+        self.assertFalse(self.visit_b.korelasi_ep.filter(standard_item=item).exists())
+
+    def test_kasus_operasi_mendapat_bukti_pab_dengan_dokumen(self):
+        item = self._aturan_pab()
+        self.isi_langkah_1_sampai_9(klasifikasi='OPERASI_ELEKTIF', rencana='ELEKTIF_BOOKING_IBS')
+        from datetime import timedelta
+        from django.utils import timezone
+        self._jadwal_ibs(timezone.localdate() + timedelta(days=5))
+        self.simpan10({**LANGKAH10, 'disposisi_bedah': 'BOOKING_OPERASI'})
+        self.finalkan()
+        baris = self.visit_b.korelasi_ep.get(standard_item=item)
+        self.assertEqual(baris.status, 'TERPENUHI')
+        self.assertIn('Asesmen Pra-Bedah', baris.catatan)
+        self.assertIn('Surat Pengantar Operasi', baris.catatan)
+
+    def _jadwal_ibs(self, tanggal):
+        from pasien.services import ibs
+        from pasien.tests_ibs_models import data_jadwal
+        return ibs.buat_jadwal(self.visit_b, self.dpjp_b, data_jadwal(tanggal_operasi=tanggal))

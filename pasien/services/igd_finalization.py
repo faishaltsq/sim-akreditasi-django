@@ -329,15 +329,21 @@ def _record_ep_evidence(visit, workflow, user, now):
     complete = not missing_rajal_sections(workflow)
     rows = []
     dokumen_bab = {}
+    bedah_dokumen = None
     if _is_bedah(workflow):
         # Dokumen pasien Bedah yang sudah tersedia diindeks ke bab EP terkait (nama dokumen saja).
         from pasien.services import bedah_dokumen
         dokumen_bab = bedah_dokumen.dokumen_bukti_bab(visit, workflow)
     rules = AturanEpAsesmen.objects.filter(
-        layanan__in=('', workflow.service_line), wajib=True,
+        layanan__in=('', workflow.service_line),
     ).order_by('urutan', 'sub_standard')
     for rule in rules:
         item = StandardItem.objects.filter(sub_standard=rule.sub_standard).first()
+        if not rule.wajib:
+            # Aturan kondisional (hanya Bedah): bukti dicatat bila kunjungan punya sumbernya.
+            if not (_is_bedah(workflow) and item is not None
+                    and bedah_dokumen.sumber_ada(item.category.code, visit, workflow)):
+                continue
         if item is None:
             # Resolver ADR-7: aturan yang menunjuk sub-standar di luar katalog
             # aktif dibuang, bukan ditautkan ke EP karangan.

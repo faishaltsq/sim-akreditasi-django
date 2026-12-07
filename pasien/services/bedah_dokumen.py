@@ -176,6 +176,24 @@ def daftar_dokumen(visit, workflow):
     return hasil
 
 
+def sumber_ada(bab, visit, workflow):
+    """True bila kunjungan punya sumber data untuk aturan EP kondisional bab ``bab``.
+
+    PAB: ada dokumen operasi (kasus elektif/cito atau jadwal IBS); HPK: ada consent IBS;
+    KE: ada topik edukasi di Langkah 9; SKP: ada jadwal operasi (penandaan lokasi dan daftar periksa).
+    """
+    if bab == 'PAB':
+        return bool(dokumen_bukti_bab(visit, workflow).get('PAB'))
+    jadwal = _jadwal(visit)
+    if bab == 'HPK':
+        return jadwal is not None and jadwal.consent.exists()
+    if bab == 'KE':
+        return bool(_draf(workflow, 9).get('edukasi_topik_bedah'))
+    if bab == 'SKP':
+        return jadwal is not None
+    return False
+
+
 def dokumen_bukti_bab(visit, workflow):
     """``{bab: [judul dokumen yang tersedia]}`` untuk diindeks ke bukti EP bab terkait."""
     peta = {}

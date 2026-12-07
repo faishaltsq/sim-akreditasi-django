@@ -89,9 +89,9 @@ class Pemetaan3SAdmin(admin.ModelAdmin):
 
 @admin.register(AturanEpAsesmen)
 class AturanEpAsesmenAdmin(admin.ModelAdmin):
-    list_display = ('sub_standard', 'label', 'wajib', 'urutan')
+    list_display = ('sub_standard', 'layanan', 'label', 'wajib', 'urutan')
     search_fields = ('sub_standard', 'label')
-    list_filter = ('wajib',)
+    list_filter = ('layanan', 'wajib')
     ordering = ('urutan', 'sub_standard')
 
 
