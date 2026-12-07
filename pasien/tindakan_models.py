@@ -1,0 +1,167 @@
+"""Tindakan Poliklinik Bedah: master tindakan, BMHP, stok depo, dan pelaksanaan (dokumen v2.3, Langkah 9).
+
+Master tindakan, kode ICD-9-CM acuan, dan komponen BMHP berasal dari tabel dokumen; kode ICD-9-CM
+hanya ditautkan bila ada di ``klinis.MasterIcd9``. BMHP memakai ``klinis.ProdukFarmasi`` berjenis
+BMHP (master yang sudah ada). Tagihan jasa memakai ``TindakanAsesmen`` dan ``BillingItem`` yang ada.
+Tidak ada tarif atau jumlah standar yang dikarang: kolom itu kosong sampai diisi master tarif.
+"""
+from django.conf import settings
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models import Q
+
+PELAKSANA_DPJP = 'DPJP'
+PELAKSANA_RESIDEN = 'UMUM_RESIDEN'
+PELAKSANA_PERAWAT = 'PERAWAT'
+PELAKSANA_CHOICES = [
+    (PELAKSANA_DPJP, 'Dokter DPJP'),
+    (PELAKSANA_RESIDEN, 'Dokter Umum / Residen (dengan supervisi)'),
+    (PELAKSANA_PERAWAT, 'Perawat / Ners'),
+]
+PERAN_PERAWAT_CHOICES = [
+    ('MANDIRI', 'Mandiri sesuai RKK'),
+    ('ASISTENSI', 'Asistensi dan mini time-out'),
+]
+SISI_TINDAKAN_CHOICES = [
+    ('KANAN', 'Kanan (Dextra)'), ('KIRI', 'Kiri (Sinistra)'), ('BILATERAL', 'Bilateral'),
+    ('MEDIAN', 'Median / Tidak Terkait Sisi'),
+]
+
+
+class TindakanPoliMaster(models.Model):
+    """Satu baris tabel Master Tindakan Poliklinik Bedah."""
+    kode = models.SlugField('Kode', max_length=60, unique=True)
+    nama = models.CharField('Nama tindakan', max_length=200)
+    urutan = models.PositiveIntegerField(default=0)
+    dokter_boleh = models.BooleanField('Dokter berwenang', default=True)
+    perawat_peran = models.CharField('Peran perawat', max_length=10, choices=PERAN_PERAWAT_CHOICES)
+    invasif = models.BooleanField('Wajib mini time-out', default=False)
+    picu_pa = models.BooleanField('Pemicu kirim jaringan ke PA', default=False)
+    tanpa_tindakan = models.BooleanField('Tidak ada tindakan tambahan', default=False)
+    aktif = models.BooleanField(default=True)
+    sumber = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ['urutan', 'pk']
+
+    def __str__(self):
+        return self.nama
+
+    def pelaksana_boleh(self):
+        """Kode pelaksana yang boleh menjadi pelaksana utama tindakan ini."""
+        boleh = []
+        if self.dokter_boleh:
+            boleh += [PELAKSANA_DPJP, PELAKSANA_RESIDEN]
+        if self.perawat_peran == 'MANDIRI':
+            boleh.append(PELAKSANA_PERAWAT)
+        return boleh
+
+
+class TindakanPoliIcd9(models.Model):
+    """Kode ICD-9-CM acuan master tindakan yang ada di master sistem."""
+    master = models.ForeignKey(TindakanPoliMaster, on_delete=models.CASCADE, related_name='kode_icd9')
+    icd9 = models.ForeignKey('klinis.MasterIcd9', on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        ordering = ['master', 'icd9__kode']
+        constraints = [models.UniqueConstraint(fields=['master', 'icd9'], name='unik_tindakan_poli_icd9')]
+
+
+class TindakanPoliBmhp(models.Model):
+    """Komponen BMHP utama sebuah tindakan; ``jumlah_standar`` kosong sampai diatur."""
+    master = models.ForeignKey(TindakanPoliMaster, on_delete=models.CASCADE, related_name='komponen_bmhp')
+    produk = models.ForeignKey('klinis.ProdukFarmasi', on_delete=models.PROTECT, related_name='+')
+    jumlah_standar = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                         validators=[MinValueValidator(0)])
+
+    class Meta:
+        ordering = ['master', 'produk__nama']
+        constraints = [models.UniqueConstraint(fields=['master', 'produk'], name='unik_tindakan_poli_bmhp')]
+
+
+class StokDepo(models.Model):
+    """Saldo BMHP di depo atau ruang tindakan. Tanpa baris berarti stok belum diatur."""
+    unit = models.ForeignKey('akreditasi.UnitKerja', on_delete=models.PROTECT, related_name='+')
+    produk = models.ForeignKey('klinis.ProdukFarmasi', on_delete=models.PROTECT, related_name='+')
+    jumlah = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['unit', 'produk'], name='unik_stok_depo'),
+            models.CheckConstraint(condition=Q(jumlah__gte=0), name='stok_depo_tidak_negatif'),
+        ]
+
+
+class TindakanBedahPoli(models.Model):
+    """Satu tindakan poli yang sudah dilaksanakan pada satu kunjungan Bedah."""
+    kunjungan = models.ForeignKey('pasien.KunjunganPasien', on_delete=models.PROTECT,
+                                  related_name='tindakan_bedah_poli')
+    permintaan_id = models.UUIDField('ID permintaan (anti kirim ganda)', unique=True)
+    master = models.ForeignKey(TindakanPoliMaster, on_delete=models.PROTECT, related_name='+')
+    icd9 = models.ForeignKey('klinis.MasterIcd9', null=True, blank=True, on_delete=models.PROTECT,
+                             related_name='+')
+    pelaksana = models.CharField(max_length=14, choices=PELAKSANA_CHOICES)
+    supervisor_nama = models.CharField(max_length=150, blank=True)
+    sisi = models.CharField(max_length=10, choices=SISI_TINDAKAN_CHOICES, blank=True)
+    regio = models.CharField('Regio tubuh', max_length=200, blank=True)
+    jumlah_lesi = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    catatan = models.TextField(blank=True)
+    invasif = models.BooleanField(default=False)
+    timeout_pasien = models.BooleanField(default=False)
+    timeout_tindakan = models.BooleanField(default=False)
+    timeout_sisi = models.BooleanField(default=False)
+    timeout_alat = models.BooleanField(default=False)
+    timeout_at = models.DateTimeField(null=True, blank=True)
+    timeout_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                     on_delete=models.SET_NULL, related_name='+')
+    tindakan_asesmen = models.OneToOneField('pasien.TindakanAsesmen', null=True, blank=True,
+                                            on_delete=models.SET_NULL, related_name='tindakan_bedah')
+    pesanan_pa = models.ForeignKey('pasien.OrderPenunjang', null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name='+')
+    stok_dipotong_at = models.DateTimeField(null=True, blank=True)
+    dicatat_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+        constraints = [
+            models.CheckConstraint(condition=Q(jumlah_lesi__gte=1), name='tindakan_bedah_lesi_positif'),
+            models.CheckConstraint(
+                condition=Q(invasif=False) | Q(timeout_pasien=True, timeout_tindakan=True,
+                                                timeout_sisi=True, timeout_alat=True,
+                                                timeout_at__isnull=False),
+                name='tindakan_bedah_invasif_wajib_timeout'),
+        ]
+
+    def __str__(self):
+        return f'{self.master.nama} ({self.kunjungan.no_kunjungan})'
+
+
+class PemakaianBmhp(models.Model):
+    """BMHP yang dipakai pada satu tindakan, dengan tagihannya bila harga ada di master."""
+    tindakan = models.ForeignKey(TindakanBedahPoli, on_delete=models.CASCADE, related_name='pemakaian')
+    produk = models.ForeignKey('klinis.ProdukFarmasi', on_delete=models.PROTECT, related_name='+')
+    jumlah = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    stok_tercatat = models.BooleanField('Stok depo dikurangi', default=False)
+    billing_item = models.ForeignKey('pasien.BillingItem', null=True, blank=True,
+                                     on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        ordering = ['pk']
+        constraints = [
+            models.UniqueConstraint(fields=['tindakan', 'produk'], name='unik_pemakaian_bmhp'),
+            models.CheckConstraint(condition=Q(jumlah__gt=0), name='pemakaian_bmhp_positif'),
+        ]
+
+
+class MutasiStok(models.Model):
+    """Jejak pengurangan stok; satu baris per tindakan dan stok, sehingga tidak dapat ganda."""
+    stok = models.ForeignKey(StokDepo, on_delete=models.PROTECT, related_name='mutasi')
+    tindakan = models.ForeignKey(TindakanBedahPoli, on_delete=models.PROTECT, related_name='mutasi_stok')
+    jumlah = models.DecimalField('Perubahan (negatif = keluar)', max_digits=12, decimal_places=2)
+    saldo_setelah = models.DecimalField(max_digits=12, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['stok', 'tindakan'], name='unik_mutasi_stok_tindakan')]

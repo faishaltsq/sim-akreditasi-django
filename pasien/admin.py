@@ -106,3 +106,29 @@ class ApmAksesStrukAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+# ── Tindakan Poliklinik Bedah: master, BMHP, dan stok depo ───────────────────
+from .tindakan_models import StokDepo, TindakanPoliBmhp, TindakanPoliIcd9, TindakanPoliMaster  # noqa: E402
+
+
+class TindakanPoliIcd9Inline(admin.TabularInline):
+    model = TindakanPoliIcd9
+    extra = 0
+
+
+class TindakanPoliBmhpInline(admin.TabularInline):
+    model = TindakanPoliBmhp
+    extra = 0
+
+
+@admin.register(TindakanPoliMaster)
+class TindakanPoliMasterAdmin(admin.ModelAdmin):
+    list_display = ('nama', 'perawat_peran', 'invasif', 'picu_pa', 'aktif')
+    inlines = [TindakanPoliIcd9Inline, TindakanPoliBmhpInline]
+
+
+@admin.register(StokDepo)
+class StokDepoAdmin(admin.ModelAdmin):
+    list_display = ('unit', 'produk', 'jumlah')
+    list_filter = ('unit',)
