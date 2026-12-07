@@ -107,6 +107,13 @@ def _rajal_discharge_vitals(kunjungan):
         ('Tekanan Darah Diastolik', step10.get('ttv_pulang_diastole'), 'mmHg'),
         ('Nadi', step10.get('ttv_pulang_nadi'), 'bpm'),
     ]
+    if workflow.service_line == 'RAJAL_BEDAH':
+        # Bedah mewajibkan RR, suhu, dan SpO2 (Task 6.1); Jantung tetap tiga baris.
+        rows += [
+            ('Laju Napas', step10.get('ttv_pulang_rr'), 'x/menit'),
+            ('Suhu', step10.get('ttv_pulang_suhu'), 'C'),
+            ('SpO2', step10.get('ttv_pulang_spo2'), '%'),
+        ]
     if all(value in (None, '') for _label, value, _unit in rows):
         return []
     return [
@@ -116,7 +123,7 @@ def _rajal_discharge_vitals(kunjungan):
 
 
 # ── Main generator ────────────────────────────────────────────────────────────
-def generate_resume_pdf(kunjungan_pk: int) -> bytes:
+def generate_resume_pdf(kunjungan_pk: int, rs=None) -> bytes:
     """
     Generate A4 Resume Medis PDF for a KunjunganPasien.
     Returns raw bytes suitable for HttpResponse.
@@ -166,7 +173,9 @@ def generate_resume_pdf(kunjungan_pk: int) -> bytes:
     SP = lambda n=4: Spacer(1, n * mm)
 
     # ── Header ────────────────────────────────────────────────────────────────
-    story.append(Paragraph('RS MonsisKami', styles['hospital']))
+    story.append(Paragraph(rs.name if rs is not None and rs.name else 'RS MonsisKami', styles['hospital']))
+    if rs is not None and (rs.alamat or rs.telepon):
+        story.append(Paragraph(' | '.join(b for b in (rs.alamat, rs.kota, f'Telp: {rs.telepon}' if rs.telepon else '') if b), styles['sub2']))
     story.append(Paragraph('RESUME MEDIS / DISCHARGE SUMMARY', styles['subtitle']))
     story.append(Paragraph(
         f'Dicetak: {datetime.now().strftime("%d/%m/%Y %H:%M")} &nbsp;|&nbsp; '

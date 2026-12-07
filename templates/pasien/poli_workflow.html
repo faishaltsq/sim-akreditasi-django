@@ -817,6 +817,13 @@
         <li><strong>Dirujuk ke Fasilitas Kesehatan Tingkat Lanjut / RS Jejaring</strong> · wajib RS tujuan, alasan rujukan, dan kondisi stabilisasi.</li>
       </ul>
       {% endif %}
+      {% if step10.dokumen_bedah %}
+      <section aria-labelledby="poli-dokumen-bedah-heading" data-poli-dokumen-bedah>
+        <h4 id="poli-dokumen-bedah-heading">Dokumen pasien</h4>
+        <ul>{% for d in step10.dokumen_bedah %}{% if d.tersedia %}<li><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.judul }}</a></li>{% else %}<li>{{ d.judul }}: {{ d.alasan }}</li>{% endif %}{% endfor %}
+        <li><a href="{{ step10.rm_lengkap_url }}" target="_blank" rel="noopener">Cetak RM Lengkap (PDF)</a></li></ul>
+      </section>
+      {% endif %}
       {% if step10.mutu %}
       <section aria-labelledby="poli-mutu-heading" data-poli-mutu>
         <h4 id="poli-mutu-heading">Ringkasan mutu kunjungan</h4>

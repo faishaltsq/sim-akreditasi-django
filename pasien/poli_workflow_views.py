@@ -1047,9 +1047,12 @@ def _step10_context(visit, workflow, step, poli=None):
     bedah = (workflow.service_line if workflow is not None
              else getattr(poli, 'service_line', None)) == 'RAJAL_BEDAH'
     langkah10 = ((workflow.draft_payload or {}).get('10') or {}) if workflow else {}
-    ttv_alerts, kelengkapan = [], []
+    ttv_alerts, kelengkapan, dokumen_bedah = [], [], []
     if bedah and workflow is not None:
+        from .services.bedah_dokumen import daftar_dokumen
         from .services.bedah_klinis import alert_ttv_akhir
+
+        dokumen_bedah = daftar_dokumen(visit, workflow)
 
         ttv_alerts = alert_ttv_akhir(langkah10)
         kelengkapan = kelengkapan_disposisi_bedah(visit, workflow)
@@ -1058,6 +1061,8 @@ def _step10_context(visit, workflow, step, poli=None):
             'bedah': bedah,
             'ttv_alerts': ttv_alerts,
             'kelengkapan': kelengkapan,
+            'dokumen_bedah': dokumen_bedah,
+            'rm_lengkap_url': reverse('pasien:bedah_rm_lengkap_pdf', args=[visit.pk]) if bedah else '',
             'peringatan_stabil': bedah and langkah10.get('stabil_disposisi_bedah') == 'BELUM',
             'mutu': ringkasan_mutu(visit, workflow) if belum_final else [],
             'resume_awal': susun_resume(visit, workflow) if belum_final else '',

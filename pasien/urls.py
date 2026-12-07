@@ -5,6 +5,7 @@ from . import mobile_views
 from . import igd_workflow_views
 from . import poli_workflow_views
 from . import ibs_views
+from . import bedah_dokumen_views
 from . import tindakan_bedah_views
 from . import professional_views
 from . import pharmacy_views
@@ -46,6 +47,8 @@ urlpatterns = [
     path('kunjungan/<int:pk>/ibs/site-marking/', ibs_views.ibs_site_marking, name='ibs_site_marking'),
     path('kunjungan/<int:pk>/ibs/daftar-periksa/', ibs_views.ibs_daftar_periksa, name='ibs_daftar_periksa'),
     path('kunjungan/<int:pk>/ibs/surat-pengantar/', ibs_views.ibs_surat_pengantar, name='ibs_surat_pengantar'),
+    path('kunjungan/<int:pk>/dokumen-bedah/rm-lengkap/pdf/', bedah_dokumen_views.bedah_rm_lengkap_pdf, name='bedah_rm_lengkap_pdf'),
+    path('kunjungan/<int:pk>/dokumen-bedah/<str:kode>/pdf/', bedah_dokumen_views.bedah_dokumen_pdf, name='bedah_dokumen_pdf'),
     path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/', ibs_views.ibs_consent, name='ibs_consent'),
     path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/cetak/', ibs_views.ibs_consent_cetak, name='ibs_consent_cetak'),
     path('kunjungan/<int:pk>/tindakan-bedah/', tindakan_bedah_views.tindakan_simpan, name='tindakan_bedah_simpan'),

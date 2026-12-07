@@ -328,6 +328,11 @@ def _record_ep_evidence(visit, workflow, user, now):
 
     complete = not missing_rajal_sections(workflow)
     rows = []
+    dokumen_bab = {}
+    if _is_bedah(workflow):
+        # Dokumen pasien Bedah yang sudah tersedia diindeks ke bab EP terkait (nama dokumen saja).
+        from pasien.services import bedah_dokumen
+        dokumen_bab = bedah_dokumen.dokumen_bukti_bab(visit, workflow)
     rules = AturanEpAsesmen.objects.filter(
         layanan__in=('', workflow.service_line), wajib=True,
     ).order_by('urutan', 'sub_standard')
@@ -343,6 +348,9 @@ def _record_ep_evidence(visit, workflow, user, now):
             f'{"lengkap" if complete else "belum lengkap"} '
             f'(versi {workflow.version}).'
         )
+        dokumen = dokumen_bab.get(item.category.code)
+        if dokumen:
+            catatan += ' Dokumen bukti: ' + ', '.join(dokumen) + '.'
         KorelasiEpAsesmen.objects.update_or_create(
             kunjungan=visit, standard_item=item,
             defaults={

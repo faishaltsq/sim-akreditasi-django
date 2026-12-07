@@ -728,11 +728,13 @@ def api_sdki(request):
 @login_required
 def resume_pdf(request, kunjungan_pk):
     k = get_object_or_404(KunjunganPasien, pk=kunjungan_pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     if not hasattr(k, 'discharge'):
         messages.error(request, 'Pasien belum memiliki data discharge / resume medis.')
         return redirect('pasien:kunjungan_detail', pk=kunjungan_pk)
 
-    pdf_bytes = generate_resume_pdf(kunjungan_pk)
+    pdf_bytes = generate_resume_pdf(kunjungan_pk, rs=bedah_dokumen.profil_rs_bedah(k))
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = 'attachment; filename=Resume_Medis_download.pdf'
     return response
@@ -2082,21 +2084,27 @@ def cetak_sep(request, pk):
 def cetak_spri(request, pk):
     """Printable Surat Perintah Rawat Inap (SPRI)."""
     k = get_object_or_404(KunjunganPasien.objects.select_related('pasien', 'bed__ruangan'), pk=pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     today_str = timezone.localdate().strftime('%Y%m%d')
     no_spri = f"SPRI-{today_str}-{k.pk:04d}"
     from .services.poli_bedah_alur import instruksi_pra_operasi
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k, service_line='RAJAL_BEDAH').first()
     return render(request, 'pasien/cetak_spri.html', {
         'k': k, 'p': k.pasien, 'no_spri': no_spri,
-        'instruksi_pra_operasi': instruksi_pra_operasi(workflow)})
+        'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
+        'rs': bedah_dokumen.profil_rs_bedah(k)})
 
 
 @login_required
 def cetak_skdp(request, pk):
     """Printable Surat Keterangan Dalam Perawatan (SKDP / Surat Kontrol)."""
     k = get_object_or_404(KunjunganPasien.objects.select_related('pasien'), pk=pk)
+    from .services import bedah_dokumen
+    bedah_dokumen.pastikan_boleh_baca(request.user, k)
     discharge = getattr(k, 'discharge', None)
-    return render(request, 'pasien/cetak_skdp.html', {'k': k, 'p': k.pasien, 'discharge': discharge})
+    return render(request, 'pasien/cetak_skdp.html', {
+        'k': k, 'p': k.pasien, 'discharge': discharge, 'rs': bedah_dokumen.profil_rs_bedah(k)})
 
 
 # ── PEMESANAN KAMAR (BOOKING BED) & GENERAL CONSENT RANAP ─────────────────────
