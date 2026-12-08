@@ -608,12 +608,6 @@ from .logbook_nonmedis_models import (  # noqa: E402, F401
     MasterAktivitasNonMedis,
     AktivitasNonMedis,
 )
-from .cp_audit_models import (  # noqa: E402, F401
-    JalurKlinis,
-    SubKriteria,
-    AuditKepatuhanCP,
-    AuditJawaban,
-)
 
 class SumberKatalog(models.Model):
     """Manifest sumber katalog standar (edisi/dekre/instrumen/arsip)."""

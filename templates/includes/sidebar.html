@@ -157,12 +157,6 @@
         <span class="nav-icon"><i class="bi bi-graph-up nav-icon-green" aria-hidden="true"></i></span>
         <span class="nav-text"><span class="nav-title">Indikator mutu</span></span>
     </a>
-    {% if sidebar_audit_cp %}
-    <a href="{% url 'akreditasi:cp_audit_daftar' %}" class="nav-link{% if u|slice:':8' == 'cp_audit' %} active{% endif %}" title="Audit kepatuhan clinical pathway dan sinkron INM-08">
-        <span class="nav-icon"><i class="bi bi-clipboard2-check nav-icon-green" aria-hidden="true"></i></span>
-        <span class="nav-text"><span class="nav-title">Audit Clinical Pathway</span></span>
-    </a>
-    {% endif %}
     <a href="{% url 'akreditasi:laporan_mutu_daftar' %}" class="nav-link{% if u|slice:':12' == 'laporan_mutu' %} active{% endif %}">
         <span class="nav-icon"><i class="bi bi-file-earmark-text nav-icon-green" aria-hidden="true"></i></span>
         <span class="nav-text"><span class="nav-title">Laporan Mutu</span></span>
