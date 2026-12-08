@@ -8,6 +8,10 @@ name: Operasi Produksi
 #   ke master tindakan (tabel MasterIcd9 produksi kosong).
 # - akun-uji-bedah: membuat/memperbarui akun uji DPJP Bedah. Sandi hanya dari secret
 #   AKUN_UJI_PASSWORD (input workflow publik di repo ini, jangan dipakai untuk sandi).
+# - lengkapi-katalog-2024(-dry-run): menambah EP STARKES 2024 yang absen dari
+#   katalog aktif sampai tepat 800 EP, tanpa menghapus/memindahkan penilaian.
+#   Operasi sebenarnya mencadangkan tabel akreditasi dulu (artefak terenkripsi, 90 hari;
+#   butuh secret CADANGAN_PASSPHRASE).
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -24,6 +28,8 @@ on:
           - ulang-draf-regulasi-bedah
           - seed-icd9-poli-bedah
           - akun-uji-bedah
+          - lengkapi-katalog-2024-dry-run
+          - lengkapi-katalog-2024
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -156,3 +162,52 @@ jobs:
               gagal += kode != 200
           raise SystemExit(1 if gagal else 0)
           PY
+
+      # Katalog aktif produksi kurang beberapa EP dari 800, sehingga seed Bedah dan Jantung
+      # menolak berjalan. Perintah ini hanya menambah EP yang absen (tidak menghapus apa pun).
+      - name: Lengkapi katalog STARKES 2024 (dry-run)
+        if: inputs.operasi == 'lengkapi-katalog-2024-dry-run'
+        run: python manage.py lengkapi_katalog_2024 --dry-run
+
+      # Cadangan lebih dulu: dumpdata semua tabel akreditasi yang bersinggungan dengan EP,
+      # dienkripsi (gpg AES256) lalu diunggah sebagai artefak sebelum ada penulisan. Repo ini
+      # publik, jadi berkas polos tidak boleh pernah diunggah.
+      - name: Cadangkan tabel akreditasi (terenkripsi)
+        if: inputs.operasi == 'lengkapi-katalog-2024'
+        env:
+          CADANGAN_PASSPHRASE: ${{ secrets.CADANGAN_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CADANGAN_PASSPHRASE}" ]; then
+            echo "::error::Secret CADANGAN_PASSPHRASE belum dikonfigurasi; cadangan terenkripsi wajib sebelum menulis."
+            exit 1
+          fi
+          python manage.py dumpdata             akreditasi.framework akreditasi.category akreditasi.standarditem             akreditasi.evidencereq akreditasi.evidencefile akreditasi.qualityrecord             pasien.korelasiepasesmen             --indent 1 > cadangan.json
+          test -s cadangan.json
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256             --passphrase "$CADANGAN_PASSPHRASE" -o cadangan.json.gpg cadangan.json
+          shred -u cadangan.json
+          test -s cadangan.json.gpg
+          ls -l cadangan.json.gpg
+
+      - name: Unggah cadangan terenkripsi
+        if: inputs.operasi == 'lengkapi-katalog-2024'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadangan-akreditasi-${{ github.run_id }}
+          path: cadangan.json.gpg
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Lengkapi katalog STARKES 2024
+        if: inputs.operasi == 'lengkapi-katalog-2024'
+        run: |
+          set -euo pipefail
+          python manage.py lengkapi_katalog_2024 --dry-run
+          python manage.py lengkapi_katalog_2024
+          # Penjaga 800 EP kini terpenuhi: jalankan seed aturan EP Poli Bedah dan Poli Jantung.
+          gagal=0
+          for c in seed_poli_bedah_ep seed_poli_jantung_ep; do
+            echo "== $c"
+            python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }
+          done
+          exit $gagal
