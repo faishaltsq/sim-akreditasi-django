@@ -84,15 +84,16 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          REVIEWER: ${{ inputs.reviewer }}
         run: |
           set -euo pipefail
           if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_KEY}" ]; then
             echo "::error::Secret SUPABASE_URL/SUPABASE_KEY belum ada; draf regulasi butuh penyimpanan Supabase."
             exit 1
           fi
-          if [ -n "${{ inputs.reviewer }}" ]; then
+          if [ -n "${REVIEWER}" ]; then
             # Kode unit produksi: radiologi RAD-IMAGING, konsul pra-anestesi ke KSM-ANESTESI.
-            python manage.py seed_poli_bedah_penunjang --reviewer "${{ inputs.reviewer }}"               --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI
+            python manage.py seed_poli_bedah_penunjang --reviewer "${REVIEWER}" --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI
           else
             echo "::warning::Katalog penunjang Bedah dilewati: belum ada peninjau klinis (input reviewer)."
           fi
