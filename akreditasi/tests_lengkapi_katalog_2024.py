@@ -131,10 +131,8 @@ class DryRunTest(ProduksiTiruan):
         self.assertIn(f'framework id={self.arsip.pk} arsip', out)
         self.assertIn('801 berkode "[2024]"', out)
         self.assertIn('1 kode biasa', out)
-        # 5 EP "[2024]" bernilai: 3 padanan absen, 1 padanan aktif, 1 tanpa padanan.
         self.assertIn('berisi penilaian/bukti 5', out)
-        self.assertIn('aktif 1, absen 3, tanpa padanan 1', out)
-        self.assertIn('~ AKP 99 EP 1 [2024]', out)
+        self.assertIn('padanan di katalog aktif 794', out)  # 800 EP "[2024]" fixture - 6 absen
 
     def test_dry_run_per_bab_menampilkan_hitungan(self):
         out = self.jalankan(dry_run=True)
@@ -215,17 +213,17 @@ class ApplyTest(ProduksiTiruan):
 
 
 class PengamanTest(ProduksiTiruan):
-    def test_ep_ekstra_di_katalog_aktif_menghentikan_tanpa_menulis(self):
-        StandardItem.objects.create(
+    def test_ep_ekstra_dipindah_ke_arsip_bukan_dihapus(self):
+        ekstra = StandardItem.objects.create(
             category=Category.objects.get(framework=self.aktif, code='AKP'),
-            sub_standard='AKP 1', code='AKP 1 EP zz', description='ekstra', order=5000)
-        sebelum = self.hitung()
+            sub_standard='AKP 1', code='AKP 1 EP zz', description='ekstra tak berkaitan', order=5000)
         out = self.jalankan(dry_run=True)
-        self.assertIn('BLOKIR', out)
-        self.assertIn('AKP 1 EP zz', out)
-        with self.assertRaisesMessage(CommandError, 'tidak ada di instrumen 2024'):
-            self.jalankan()
-        self.assertEqual(self.hitung(), sebelum)
+        self.assertIn('AKP 1 EP zz -> LUAR-AKP', out)
+        self.jalankan()
+        ekstra.refresh_from_db()
+        self.assertEqual(ekstra.category.framework_id, self.arsip.pk)
+        self.assertEqual(ekstra.category.code, 'LUAR-AKP')
+        self.assertEqual(self.hitung()['aktif'], 800)
 
     def test_katalog_aktif_bukan_2024_ditolak(self):
         Framework.objects.filter(pk=self.aktif.pk).update(version='2022')
@@ -254,9 +252,145 @@ class PengamanTest(ProduksiTiruan):
         sebelum = self.hitung()
         cmd.Command._tulis = merusak
         try:
-            with self.assertRaisesMessage(CommandError, 'di luar katalog aktif berubah'):
+            with self.assertRaisesMessage(CommandError, 'baris EP yang hilang'):
                 self.jalankan()
         finally:
             cmd.Command._tulis = asli
         self.assertEqual(self.hitung(), sebelum)
         self.assertTrue(QualityRecord.objects.filter(standard_item_id=pk).exists())
+
+
+def _teks(kode):
+    return next(ep['description'] for _, _, k, ep in _semua_ep() if k == kode)
+
+
+class ProduksiEkstraTest(ProduksiTiruan):
+    """Bentuk produksi: ekstra karena penomoran ulang, lintas-standar, dan tak berpasangan."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        akt = lambda bab: Category.objects.get(framework=cls.aktif, code=bab)
+        # PROGNAS 6 dinomori ulang: EP a-e menjadi EP 1-5 (teks sama), dua di antaranya dinilai.
+        cls.renomor = {}
+        for n, huruf in enumerate('abcde', start=1):
+            lama = StandardItem.objects.get(category__framework=cls.aktif, code=f'PROGNAS 6 EP {huruf}')
+            lama.code = f'PROGNAS 6 EP {n}'
+            lama.save(update_fields=['code'])
+            if n in (2, 4):
+                QualityRecord.objects.create(standard_item=lama, unit=cls.unit, score=5,
+                                             eval_notes=f'renomor {n}')
+            cls.renomor[f'PROGNAS 6 EP {n}'] = (lama.pk, f'PROGNAS 6 EP {huruf}')
+        # Lintas-standar: 'KPS 11 EP b' hadir sebagai 'KPS 2 EP d' (teks fixture KPS 11 EP b).
+        lintas = StandardItem.objects.get(category__framework=cls.aktif, code='KPS 11 EP b')
+        lintas.code, lintas.sub_standard = 'KPS 2 EP d', 'KPS 2'
+        lintas.save(update_fields=['code', 'sub_standard'])
+        QualityRecord.objects.create(standard_item=lintas, unit=cls.unit, score=10, eval_notes='lintas')
+        cls.lintas_pk = lintas.pk
+        # Ekstra tak berpasangan: satu dinilai, 24 tidak (melewati batas 20 baris cetak lama).
+        cls.tak_cocok = StandardItem.objects.create(
+            category=akt('PKPO'), sub_standard='PKPO 3', code='PKPO 3 EP a', order=7000,
+            description='Kalimat yang sama sekali tidak berhubungan dengan butir instrumen mana pun.')
+        QualityRecord.objects.create(standard_item=cls.tak_cocok, unit=cls.unit, score=10, eval_notes='ekstra dinilai')
+        for i in range(24):
+            StandardItem.objects.create(
+                category=akt('SKP'), sub_standard='SKP 9', code=f'SKP 9 EP x{i}', order=8000 + i,
+                description=f'zzqx{i} lorem {i * 7919} acak {i}{i}')
+
+    def test_dry_run_mencetak_semua_tanpa_pemotongan(self):
+        sebelum = self.hitung()
+        out = self.jalankan(dry_run=True)
+        self.assertEqual(self.hitung(), sebelum)
+        for baru, (_, lama) in self.renomor.items():
+            self.assertIn(f'{baru} -> {lama}  skor 1.000', out)
+        self.assertIn('KPS 2 EP d -> KPS 11 EP b  skor 1.000', out)
+        for i in range(24):
+            self.assertIn(f'SKP 9 EP x{i} -> LUAR-SKP', out)
+        self.assertIn('PKPO 3 EP a -> LUAR-PKPO  MEMBAWA PENILAIAN/BUKTI (1)', out)
+        for kode in ABSEN:
+            self.assertIn(f'+ {kode}', out)
+
+    def test_hasil_sama_dengan_fixture_dan_penilaian_menempel(self):
+        pk_sebelum = set(StandardItem.objects.values_list('pk', flat=True))
+        self.jalankan()
+        aktif = set(StandardItem.objects.filter(category__framework=self.aktif).values_list('code', flat=True))
+        self.assertEqual(aktif, {e[2] for e in _semua_ep()})
+        self.assertEqual(StandardItem.objects.filter(category__framework=self.aktif).count(), 800)
+        self.assertTrue(pk_sebelum <= set(StandardItem.objects.values_list('pk', flat=True)))
+        for baru, (pk, lama) in self.renomor.items():
+            self.assertEqual(StandardItem.objects.get(pk=pk).code, lama)
+        self.assertEqual(StandardItem.objects.get(pk=self.renomor['PROGNAS 6 EP 2'][0]).record.eval_notes, 'renomor 2')
+        lintas = StandardItem.objects.get(pk=self.lintas_pk)
+        self.assertEqual((lintas.code, lintas.sub_standard), ('KPS 11 EP b', 'KPS 11'))
+        self.assertEqual(lintas.source_ep_code, 'KPS 2 EP d')
+        self.assertEqual(lintas.record.eval_notes, 'lintas')
+
+    def test_ekstra_tak_cocok_pindah_ke_arsip_dengan_penilaian(self):
+        self.jalankan()
+        self.tak_cocok.refresh_from_db()
+        self.assertEqual(self.tak_cocok.category.framework_id, self.arsip.pk)
+        self.assertEqual(self.tak_cocok.category.code, 'LUAR-PKPO')
+        self.assertEqual(self.tak_cocok.record.eval_notes, 'ekstra dinilai')
+        self.assertEqual(StandardItem.objects.filter(category__code='LUAR-SKP').count(), 24)
+
+    def test_idempoten_setelah_penyamaan(self):
+        self.jalankan()
+        setelah = self.hitung()
+        self.jalankan()
+        self.assertEqual(self.hitung(), setelah)
+
+    def test_pasangan_ambigu_tidak_dipetakan(self):
+        # Dua ekstra dengan teks identik untuk satu EP absen: tidak satu pun boleh dikodekan ulang.
+        teks = _teks('AKP 1 EP a')
+        for kode in ('AKP 1 EP p', 'AKP 1 EP q'):
+            StandardItem.objects.create(
+                category=Category.objects.get(framework=self.aktif, code='AKP'),
+                sub_standard='AKP 1', code=kode, description=teks, order=9000)
+        out = self.jalankan(dry_run=True)
+        self.assertNotIn('AKP 1 EP p -> AKP 1 EP a', out)
+        self.assertNotIn('AKP 1 EP q -> AKP 1 EP a', out)
+        self.assertIn('AKP 1 EP p -> LUAR-AKP', out)
+
+    def test_teks_terpotong_300_karakter_tetap_cocok(self):
+        kode = 'PROGNAS 6 EP 1'
+        pk = self.renomor[kode][0]
+        panjang = _teks(self.renomor[kode][1]) + ' ' + ('tambahan ' * 40)
+        StandardItem.objects.filter(pk=pk).update(description=panjang)
+        # fixture lebih pendek dari ekstra: awalan sepanjang yang terpendek sama.
+        self.assertGreaterEqual(cmd.kemiripan(panjang, _teks(self.renomor[kode][1])), 0.99)
+        self.assertIn(f'{kode} -> {self.renomor[kode][1]}', self.jalankan(dry_run=True))
+
+    def test_penghapusan_baris_bernilai_membatalkan_semuanya(self):
+        asli = cmd.Command._tulis
+
+        def merusak(inst, *a, **k):
+            asli(inst, *a, **k)
+            StandardItem.objects.filter(pk=self.tak_cocok.pk).delete()
+
+        sebelum = self.hitung()
+        cmd.Command._tulis = merusak
+        try:
+            with self.assertRaisesMessage(CommandError, 'baris EP yang hilang'):
+                self.jalankan()
+        finally:
+            cmd.Command._tulis = asli
+        self.assertEqual(self.hitung(), sebelum)
+        self.assertTrue(QualityRecord.objects.filter(standard_item_id=self.tak_cocok.pk).exists())
+
+    def test_penilaian_pindah_baris_membatalkan_semuanya(self):
+        asli = cmd.Command._tulis
+        rec = QualityRecord.objects.get(standard_item_id=self.lintas_pk)
+        lain = StandardItem.objects.get(category__framework=self.aktif, code='AKP 3 EP a')
+
+        def merusak(inst, *a, **k):
+            asli(inst, *a, **k)
+            QualityRecord.objects.filter(pk=rec.pk).update(standard_item=lain)
+
+        sebelum = self.hitung()
+        cmd.Command._tulis = merusak
+        try:
+            with self.assertRaisesMessage(CommandError, 'penilaian/bukti pada sebuah EP berubah'):
+                self.jalankan()
+        finally:
+            cmd.Command._tulis = asli
+        self.assertEqual(self.hitung(), sebelum)
