@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('akreditasi', '0065_rls_cp_audit'),
+        ('akreditasi', '0066_pusat_berkas_metadata'),
     ]
 
     operations = [
