@@ -1,29 +1,33 @@
-"""Lengkapi katalog aktif STARKES 2024 menjadi tepat 800 EP tanpa menghapus apa pun.
+"""Samakan katalog aktif STARKES 2024 dengan fixture: tepat 800 kode EP, tanpa menghapus apa pun.
 
-Latar belakang (produksi, Desember 2026): katalog aktif hanya memuat 794 EP
-karena parser PDF dulu melewatkan beberapa EP, sehingga ``seed_poli_bedah_ep``
-dan ``seed_poli_jantung_ep`` menolak berjalan (penjaga 800 EP). Di database yang
-sama ada framework arsip berisi EP lama, termasuk 744 EP berkode ``... [2024]``:
-sisa impor lama yang menambah suffix supaya tidak bertabrakan dengan kode 2022.
-EP berakhiran ``[2024]`` itu membawa penilaian (QualityRecord, bukti, korelasi
-asesmen), sehingga ``import_instrumen_2024`` (rekonsiliasi legacy) menolaknya.
+Latar belakang (produksi, Desember 2026): katalog aktif memuat 794 EP, tetapi
+bukan 794 dari 800 fixture: ada EP yang absen (31) dan EP "ekstra" (25) yang kodenya
+tidak ada di fixture (parser lama menomori ulang, mis. PROGNAS ``EP 1`` bukan ``EP a``,
+atau menaruh EP di standar yang salah). Penjaga 800 di ``seed_poli_bedah_ep`` dan
+``seed_poli_jantung_ep`` karena itu menolak berjalan. Di database yang sama ada
+framework arsip berisi EP lama, termasuk EP berkode ``... [2024]`` yang membawa penilaian;
+baris-baris itu tidak disentuh.
 
-Perintah ini mengambil jalur yang tidak merusak: ia hanya MENAMBAH EP yang absen
-dari katalog aktif, memakai fixture ``standar_akreditasi_2024.json`` sebagai sumber
-yang sama dengan impor. Ia tidak memindahkan, mengubah, atau menghapus baris yang
-sudah ada. Penilaian di framework arsip (termasuk EP ``[2024]``) tetap utuh di
-tempatnya; pemindahannya ke katalog aktif adalah keputusan manusia lewat alur
-pemetaan edisi (``catalogue_services``), bukan sesuatu yang ditebak di sini.
+Tiga langkah, semuanya tanpa menghapus baris dan tanpa melepas penilaian dari barisnya:
 
-Pengaman:
+1. **Kode ulang.** Ekstra dipasangkan dengan EP absen DI BAB YANG SAMA berdasarkan
+   kemiripan teks terhadap teks fixture (``difflib``, setelah normalisasi; teks terpotong
+   300 karakter dibandingkan pada awalan sepanjang yang terpendek). Pasangan dipakai bila:
+   skor >= ``--ambang`` (bawaan 0,85), pasangan itu saling terbaik, dan unggul minimal 0,05
+   dari kandidat terbaik berikutnya di kedua sisi (satu-lawan-satu; yang ambigu tidak
+   dipetakan otomatis). Standar yang sama diberi bonus 0,03 pada peringkat (kasus
+   ``EP 1`` -> ``EP a``), skor yang dilaporkan tanpa bonus. Kode ulang = UPDATE baris yang
+   ada (kode, sub-standar, teks, urutan; kode lama disimpan di ``source_ep_code``), jadi
+   QualityRecord, bukti, dan korelasi tetap menempel pada id baris yang sama.
+2. **Pindah keluar.** Ekstra tanpa pasangan dipindahkan dari katalog aktif ke kategori
+   ``LUAR-<BAB>`` di framework arsip (bukan dihapus), dilaporkan beserta jumlah
+   penilaian/bukti yang dibawanya.
+3. **Buat.** Kode fixture yang masih absen dibuat baru beserta EvidenceReq.
 
-* katalog aktif harus tunggal dan berversi 2024;
-* EP di katalog aktif yang tidak ada di fixture ("ekstra") menghentikan perintah:
-  menambah EP tidak akan menghasilkan 800 dan menghapusnya butuh keputusan manusia;
-* seluruh penulisan satu transaksi; setelahnya jumlah EP aktif harus tepat 800 dan
-  jumlah baris EP serta semua baris yang merujuknya (penilaian, bukti, korelasi)
-  di luar katalog aktif harus sama persis dengan sebelumnya, kalau tidak dibatalkan;
-* idempoten: tanpa EP yang absen, perintah tidak menulis apa-apa.
+Pasca-syarat (satu transaksi, kalau tidak terpenuhi dibatalkan): himpunan kode di katalog
+aktif == himpunan kode fixture (800), tidak ada baris EP yang hilang, dan jumlah baris
+penilaian/bukti per EP (semua relasi balik StandardItem) sama persis dengan sebelumnya.
+Idempoten. ``--dry-run`` mencetak seluruh rencana tanpa pemotongan.
 
 Pakai::
 
@@ -33,7 +37,9 @@ Pakai::
 
 from __future__ import annotations
 
+import re
 from collections import OrderedDict
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from django.conf import settings
@@ -49,6 +55,13 @@ from akreditasi.models import Category, EvidenceFile, EvidenceReq, Framework, St
 EXPECTED_EDITION = '2024'
 EXPECTED_EP_COUNT = 800
 SUFFIX_2024 = ' [2024]'
+#: Ambang kemiripan teks untuk kode ulang. Salah pasang lebih mahal daripada tidak memasangkan:
+#: yang gagal dipasangkan tetap aman (dipindah ke arsip bersama penilaiannya dan EP fixture dibuat
+#: baru), sedangkan salah pasang menempelkan penilaian ke EP yang keliru.
+AMBANG_BAWAAN = 0.85
+MARGIN = 0.05          # selisih minimum terhadap kandidat terbaik berikutnya (kedua sisi)
+BONUS_STANDAR = 0.03   # bonus peringkat untuk standar yang sama
+PREFIKS_ARSIP = 'LUAR-'
 
 
 def _fixture_eps(standards):
@@ -91,22 +104,77 @@ def _referensi(item_ids):
     return jumlah
 
 
-def _jejak_penilaian(framework_aktif):
-    """Sidik jari semua yang tidak boleh berubah: baris EP dan referensinya di luar katalog aktif."""
-    luar = list(StandardItem.objects.exclude(
-        category__framework=framework_aktif).values_list('pk', flat=True))
-    return len(luar), sorted(_referensi(luar).items())
+def normal(teks):
+    """Huruf kecil, tanpa tanda baca, spasi dilipat: bahan perbandingan teks EP."""
+    return re.sub(r'\s+', ' ', re.sub(r'[^0-9a-z]+', ' ', (teks or '').lower())).strip()
+
+
+def kemiripan(a, b):
+    """Skor 0..1. Teks yang terpotong (parser lama memotong 300 karakter) dibandingkan pada
+    awalan sepanjang yang terpendek, asalkan awalan itu cukup panjang (60 karakter)."""
+    a, b = normal(a), normal(b)
+    if not a or not b:
+        return 0.0
+    skor = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    n = min(len(a), len(b))
+    if n >= 60 and len(a) != len(b):
+        skor = max(skor, SequenceMatcher(None, a[:n], b[:n], autojunk=False).ratio())
+    return skor
+
+
+def cocokkan(ekstra, absen, sumber, ambang=AMBANG_BAWAAN):
+    """Pasangkan ekstra (``[(pk, kode, sub_standard, deskripsi)]``) dengan kode fixture yang absen.
+
+    Hanya di bab yang sama. Mengembalikan ``[{'pk','dari','ke','skor'}]`` satu-lawan-satu.
+    """
+    skor = {}
+    for pk, kode, sub, desc in ekstra:
+        bab = kode.split()[0]
+        for tujuan in absen:
+            if sumber[tujuan][0] != bab:
+                continue
+            mentah = kemiripan(desc, sumber[tujuan][3]['description'])
+            bonus = BONUS_STANDAR if sumber[tujuan][1] == sub else 0.0
+            skor[(pk, tujuan)] = (mentah, mentah + bonus)
+    pasangan = []
+    for pk, kode, sub, desc in ekstra:
+        mine = sorted(((v[1], t) for (p, t), v in skor.items() if p == pk), reverse=True)
+        if not mine:
+            continue
+        adj, tujuan = mine[0]
+        mentah = skor[(pk, tujuan)][0]
+        if mentah < ambang:
+            continue
+        if len(mine) > 1 and adj - mine[1][0] < MARGIN:
+            continue
+        lawan = sorted(((v[1], p) for (p, t), v in skor.items() if t == tujuan), reverse=True)
+        if lawan[0][1] != pk:
+            continue
+        if len(lawan) > 1 and adj - lawan[1][0] < MARGIN:
+            continue
+        pasangan.append({'pk': pk, 'dari': kode, 'ke': tujuan, 'skor': mentah})
+    return pasangan
+
+
+def _semua_referensi():
+    """``{pk_ep: jumlah referensi}`` untuk SEMUA EP; dipakai sebagai sidik jari pasca-syarat."""
+    return _referensi(list(StandardItem.objects.values_list('pk', flat=True)))
 
 
 class Command(BaseCommand):
-    help = ('Lengkapi katalog aktif STARKES 2024 menjadi 800 EP dengan menambah EP yang absen. '
-            'Tidak menghapus, memindahkan, atau mengubah baris yang sudah ada.')
+    help = ('Samakan katalog aktif STARKES 2024 dengan 800 kode fixture: kode ulang ekstra yang sama '
+            'dengan EP absen, pindahkan sisa ekstra ke arsip, buat yang masih absen. Tidak menghapus.')
 
     def add_arguments(self, parser):
         parser.add_argument('--dry-run', action='store_true',
-                            help='Cetak rencana tepat seperti yang akan dikerjakan tanpa menulis apa pun.')
+                            help='Cetak rencana lengkap tanpa pemotongan dan tanpa menulis apa pun.')
         parser.add_argument('--fixture', default=None,
                             help=f'Fixture sumber (bawaan: {DEFAULT_FIXTURE}).')
+        parser.add_argument('--ambang', type=float, default=AMBANG_BAWAAN,
+                            help=f'Ambang kemiripan teks untuk kode ulang (bawaan {AMBANG_BAWAAN}).')
+        parser.add_argument('--framework-arsip', type=int, default=None,
+                            help='Id framework arsip tujuan EP yang dipindah keluar '
+                                 '(bawaan: framework non-aktif berisi EP terbanyak).')
 
     # -- sumber ------------------------------------------------------------
     def _muat(self, fixture):
@@ -115,8 +183,7 @@ class Command(BaseCommand):
             path = Path(settings.BASE_DIR) / path
         if not path.exists():
             raise CommandError(f'Fixture tidak ditemukan: {path}')
-        standards = load_fixture(path)
-        return _fixture_eps(standards)
+        return _fixture_eps(load_fixture(path))
 
     def _framework_aktif(self):
         aktif = list(Framework.objects.filter(is_active=True).order_by('-version', 'pk'))
@@ -132,79 +199,83 @@ class Command(BaseCommand):
                                'Jalankan cutover STARKES 2024 lebih dulu.')
         return framework
 
+    def _framework_arsip(self, aktif, pilihan):
+        if pilihan is not None:
+            fw = Framework.objects.filter(pk=pilihan).exclude(pk=aktif.pk).first()
+            if fw is None or fw.is_active:
+                raise CommandError(f'Framework arsip id={pilihan} tidak ada atau aktif.')
+            return fw
+        kandidat = [(StandardItem.objects.filter(category__framework=f).count(), -f.pk, f)
+                    for f in Framework.objects.exclude(pk=aktif.pk).filter(is_active=False)]
+        if not kandidat:
+            return None
+        return max(kandidat, key=lambda k: (k[0], k[1]))[2]
+
     # -- rencana -----------------------------------------------------------
-    def _rencana(self, framework, sumber):
-        aktif_kode = set(StandardItem.objects.filter(
-            category__framework=framework).values_list('code', flat=True))
+    def _rencana(self, framework, sumber, ambang):
+        items = list(StandardItem.objects.filter(category__framework=framework))
+        aktif_kode = {i.code for i in items}
         absen = [k for k in sumber if k not in aktif_kode]
-        ekstra = sorted(aktif_kode - set(sumber))
+        ekstra_items = sorted((i for i in items if i.code not in sumber),
+                              key=lambda i: (i.code.split()[0], i.order, i.code))
+        ref = _referensi([i.pk for i in ekstra_items])
+        ekstra = [(i.pk, i.code, i.sub_standard, i.description) for i in ekstra_items]
+        pasangan = cocokkan(ekstra, absen, sumber, ambang)
+        dipakai = {p['pk'] for p in pasangan}
+        terisi = {p['ke'] for p in pasangan}
+        keluar = [{'pk': i.pk, 'kode': i.code, 'bab': i.code.split()[0], 'ref': ref[i.pk]}
+                  for i in ekstra_items if i.pk not in dipakai]
+        buat = [k for k in absen if k not in terisi]
+        for p in pasangan:
+            p['ref'] = ref[p['pk']]
 
         per_bab = OrderedDict()
         for prefix in instrumen_2024.BAB_ORDER:
-            fix = [k for k, v in sumber.items() if v[0] == prefix]
+            fix = [k for k in sumber if sumber[k][0] == prefix]
             act = {k for k in aktif_kode if k.split()[0] == prefix}
             per_bab[prefix] = {
-                'fixture': len(fix),
-                'aktif': len(act),
-                'absen': [k for k in fix if k not in act],
-                'ekstra': sorted(act - set(fix)),
+                'fixture': len(fix), 'aktif': len(act),
+                'absen': sum(1 for k in absen if sumber[k][0] == prefix),
+                'ekstra': sum(1 for i in ekstra_items if i.code.split()[0] == prefix),
+                'kode_ulang': sum(1 for p in pasangan if sumber[p['ke']][0] == prefix),
+                'keluar': sum(1 for k in keluar if k['bab'] == prefix),
+                'buat': sum(1 for k in buat if sumber[k][0] == prefix),
             }
-        ekstra_bab = sorted({k.split()[0] for k in ekstra} - set(per_bab))
-        return {'absen': absen, 'ekstra': ekstra, 'per_bab': per_bab,
-                'ekstra_bab_tak_dikenal': ekstra_bab, 'jumlah_aktif': len(aktif_kode)}
+        return {'absen': absen, 'ekstra': ekstra, 'pasangan': pasangan, 'keluar': keluar,
+                'buat': buat, 'per_bab': per_bab, 'jumlah_aktif': len(aktif_kode)}
 
-    def _analisis_grup(self, framework, sumber, absen):
+    def _analisis_grup(self, framework):
         """Tiga kelompok baris: katalog aktif, EP ``[2024]``, dan sisanya, per framework."""
         luar = StandardItem.objects.exclude(category__framework=framework)
-        suffix = list(luar.filter(code__endswith=SUFFIX_2024))
+        suffix = list(luar.filter(code__endswith=SUFFIX_2024).select_related('category'))
         sisa = luar.exclude(code__endswith=SUFFIX_2024)
-
         ref_suffix = _referensi([i.pk for i in suffix])
         ref_sisa = _referensi(list(sisa.values_list('pk', flat=True)))
-        aktif_kode = set(StandardItem.objects.filter(
-            category__framework=framework).values_list('code', flat=True))
-
         baris = []
         for fw in Framework.objects.order_by('pk'):
-            n_aktif = StandardItem.objects.filter(category__framework=fw).count()
+            n = StandardItem.objects.filter(category__framework=fw).count()
             n_suffix = sum(1 for i in suffix if i.category.framework_id == fw.pk)
-            baris.append({
-                'framework': fw, 'total': n_aktif, 'suffix': n_suffix,
-                'tanpa_suffix': n_aktif - n_suffix,
-            })
-
-        padanan = {}
-        for item in suffix:
-            kode = item.code[:-len(SUFFIX_2024)]
-            padanan[item.pk] = ('aktif' if kode in aktif_kode
-                                else 'absen' if kode in absen
-                                else 'tidak ada di 2024')
-        suffix_dinilai = [i for i in suffix if ref_suffix[i.pk]]
+            baris.append({'framework': fw, 'total': n, 'suffix': n_suffix,
+                          'tanpa_suffix': n - n_suffix})
+        aktif_kode = set(StandardItem.objects.filter(
+            category__framework=framework).values_list('code', flat=True))
+        padanan_aktif = sum(1 for i in suffix if i.code[:-len(SUFFIX_2024)] in aktif_kode)
         return {
-            'baris': baris,
-            'suffix_total': len(suffix),
-            'suffix_dinilai': len(suffix_dinilai),
-            'suffix_padanan': {
-                label: sum(1 for i in suffix if padanan[i.pk] == label)
-                for label in ('aktif', 'absen', 'tidak ada di 2024')},
-            'suffix_dinilai_padanan': {
-                label: sum(1 for i in suffix_dinilai if padanan[i.pk] == label)
-                for label in ('aktif', 'absen', 'tidak ada di 2024')},
-            'suffix_dinilai_absen': sorted(
-                i.code for i in suffix_dinilai if padanan[i.pk] == 'absen'),
-            'suffix_dinilai_tanpa_padanan': sorted(
-                i.code for i in suffix_dinilai if padanan[i.pk] == 'tidak ada di 2024'),
+            'baris': baris, 'suffix_total': len(suffix),
+            'suffix_dinilai': sum(1 for i in suffix if ref_suffix[i.pk]),
+            'suffix_padanan_aktif': padanan_aktif,
             'sisa_total': sisa.count(),
             'sisa_dinilai': sum(1 for v in ref_sisa.values() if v),
         }
 
     # -- laporan -----------------------------------------------------------
-    def _cetak(self, framework, sumber, rencana, grup, dry_run):
+    def _cetak(self, framework, arsip, sumber, rencana, grup, dry_run):
         w = self.stdout.write
         w('=' * 68)
-        w('DRY RUN: tidak ada yang ditulis' if dry_run else 'LENGKAPI KATALOG 2024')
+        w('DRY RUN: tidak ada yang ditulis' if dry_run else 'SAMAKAN KATALOG AKTIF DENGAN FIXTURE 2024')
         w('=' * 68)
         w(f'Katalog aktif : id={framework.pk} "{framework.name}" (versi {framework.version})')
+        w(f'Arsip tujuan  : ' + (f'id={arsip.pk} "{arsip.name}"' if arsip else '(tidak ada framework arsip)'))
         w(f'EP aktif      : {rencana["jumlah_aktif"]}   EP fixture: {len(sumber)}   '
           f'absen: {len(rencana["absen"])}   ekstra: {len(rencana["ekstra"])}')
         w('')
@@ -214,97 +285,123 @@ class Command(BaseCommand):
             w(f'  framework id={fw.pk} {"AKTIF" if fw.is_active else "arsip"} '
               f'({fw.lifecycle}) "{fw.name}": {b["total"]} EP, '
               f'{b["suffix"]} berkode "[2024]", {b["tanpa_suffix"]} kode biasa')
-        w(f'  EP "[2024]" total {grup["suffix_total"]}, berisi penilaian/bukti {grup["suffix_dinilai"]}')
-        w(f'    padanan di katalog aktif: {grup["suffix_padanan"]["aktif"]}; '
-          f'padanan termasuk EP absen: {grup["suffix_padanan"]["absen"]}; '
-          f'tanpa padanan 2024: {grup["suffix_padanan"]["tidak ada di 2024"]}')
-        w(f'    yang berisi penilaian -> aktif {grup["suffix_dinilai_padanan"]["aktif"]}, '
-          f'absen {grup["suffix_dinilai_padanan"]["absen"]}, '
-          f'tanpa padanan {grup["suffix_dinilai_padanan"]["tidak ada di 2024"]}')
+        w(f'  EP "[2024]" total {grup["suffix_total"]} (padanan di katalog aktif {grup["suffix_padanan_aktif"]}), '
+          f'berisi penilaian/bukti {grup["suffix_dinilai"]}')
         w(f'  EP lain di luar katalog aktif: {grup["sisa_total"]}, berisi penilaian/bukti {grup["sisa_dinilai"]}')
         w('')
-        w('Per bab (fixture / aktif / absen / ekstra):')
+        w('Per bab (fixture aktif absen ekstra | kode-ulang pindah-keluar buat):')
         for prefix, r in rencana['per_bab'].items():
-            w(f'  {prefix:8s} {r["fixture"]:4d} {r["aktif"]:4d} {len(r["absen"]):4d} {len(r["ekstra"]):4d}')
+            w(f'  {prefix:8s} {r["fixture"]:4d} {r["aktif"]:4d} {r["absen"]:4d} {r["ekstra"]:4d} | '
+              f'{r["kode_ulang"]:4d} {r["keluar"]:4d} {r["buat"]:4d}')
         w('')
-        w(f'EP yang absen dari katalog aktif ({len(rencana["absen"])}):')
-        for kode in rencana['absen']:
-            w(f'  + {kode}')
-        if not rencana['absen']:
+        w(f'1. KODE ULANG ({len(rencana["pasangan"])}): ekstra -> kode fixture (skor kemiripan; ambang)')
+        for p in rencana['pasangan']:
+            w(f'  {p["dari"]} -> {p["ke"]}  skor {p["skor"]:.3f}  penilaian/bukti {p["ref"]}')
+        if not rencana['pasangan']:
             w('  (tidak ada)')
-        if grup['suffix_dinilai_absen']:
-            w('Penilaian pada EP "[2024]" yang padanannya absen (tetap di arsip, tidak dipindah):')
-            for kode in grup['suffix_dinilai_absen']:
-                w(f'  ~ {kode}')
-        if grup['suffix_dinilai_tanpa_padanan']:
-            w('Penilaian pada EP "[2024]" tanpa padanan di instrumen 2024 (tetap di arsip):')
-            for kode in grup['suffix_dinilai_tanpa_padanan'][:20]:
-                w(f'  ~ {kode}')
-        if rencana['ekstra']:
-            w(self.style.ERROR(
-                f'BLOKIR: {len(rencana["ekstra"])} EP di katalog aktif tidak ada di fixture '
-                '(perlu keputusan manusia, tidak dihapus otomatis): '
-                + ', '.join(rencana['ekstra'][:20])))
+        w(f'2. PINDAH KE ARSIP ({len(rencana["keluar"])}): ekstra tanpa pasangan')
+        for k in rencana['keluar']:
+            w(f'  {k["kode"]} -> {PREFIKS_ARSIP}{k["bab"]}  '
+              + (f'MEMBAWA PENILAIAN/BUKTI ({k["ref"]})' if k['ref'] else 'tanpa penilaian'))
+        if not rencana['keluar']:
+            w('  (tidak ada)')
+        w(f'3. DIBUAT BARU ({len(rencana["buat"])}): kode fixture yang masih absen')
+        for kode in rencana['buat']:
+            w(f'  + {kode}')
+        if not rencana['buat']:
+            w('  (tidak ada)')
+        if rencana['keluar'] and arsip is None:
+            w(self.style.ERROR('BLOKIR: ada EP yang harus dipindah tetapi tidak ada framework arsip.'))
         w('')
-        w('Tidak ada baris yang dihapus, dipindah, atau diubah di luar penambahan EP di atas.')
+        w('Tidak ada baris yang dihapus; penilaian dan bukti tetap menempel pada id baris yang sama.')
 
     # -- eksekusi ----------------------------------------------------------
     def handle(self, *args, **options):
         dry_run = options['dry_run']
         sumber = self._muat(options['fixture'])
-        framework = self._framework_aktif()
-        rencana = self._rencana(framework, sumber)
-        grup = self._analisis_grup(framework, sumber, rencana['absen'])
-        self._cetak(framework, sumber, rencana, grup, dry_run)
-
-        if rencana['ekstra']:
-            if dry_run:
-                return
-            raise CommandError(
-                'Dibatalkan: katalog aktif memuat EP yang tidak ada di instrumen 2024; '
-                'menambah EP tidak akan menghasilkan 800. Tidak ada yang ditulis.')
         if len(sumber) != EXPECTED_EP_COUNT:
             raise CommandError(f'Fixture memuat {len(sumber)} EP, bukan {EXPECTED_EP_COUNT}.')
-        if not rencana['absen']:
-            self.stdout.write(self.style.SUCCESS('Katalog aktif sudah lengkap 800 EP; tidak ada perubahan.'))
+        framework = self._framework_aktif()
+        arsip = self._framework_arsip(framework, options['framework_arsip'])
+        rencana = self._rencana(framework, sumber, options['ambang'])
+        grup = self._analisis_grup(framework)
+        self._cetak(framework, arsip, sumber, rencana, grup, dry_run)
+
+        if rencana['keluar'] and arsip is None:
+            if dry_run:
+                return
+            raise CommandError('Dibatalkan: tidak ada framework arsip untuk EP yang dipindah. Tidak ada yang ditulis.')
+        if not (rencana['absen'] or rencana['ekstra']):
+            self.stdout.write(self.style.SUCCESS('Katalog aktif sudah sama dengan fixture (800 EP); tidak ada perubahan.'))
             return
         if dry_run:
             return
 
         with transaction.atomic():
-            sebelum = _jejak_penilaian(framework)
-            self._tulis(framework, sumber, rencana['absen'])
-            total = StandardItem.objects.filter(category__framework=framework).count()
-            if total != EXPECTED_EP_COUNT:
-                raise CommandError(
-                    f'Dibatalkan: katalog aktif {total} EP setelah penambahan, bukan {EXPECTED_EP_COUNT}.')
-            if _jejak_penilaian(framework) != sebelum:
-                raise CommandError(
-                    'Dibatalkan: baris EP atau penilaian di luar katalog aktif berubah. '
-                    'Tidak ada yang ditulis.')
+            pk_sebelum = set(StandardItem.objects.values_list('pk', flat=True))
+            ref_sebelum = _semua_referensi()
+            self._tulis(framework, arsip, sumber, rencana)
+            aktif = set(StandardItem.objects.filter(
+                category__framework=framework).values_list('code', flat=True))
+            if aktif != set(sumber) or StandardItem.objects.filter(
+                    category__framework=framework).count() != EXPECTED_EP_COUNT:
+                raise CommandError('Dibatalkan: kode katalog aktif tidak sama dengan fixture setelah penulisan.')
+            if not pk_sebelum <= set(StandardItem.objects.values_list('pk', flat=True)):
+                raise CommandError('Dibatalkan: ada baris EP yang hilang. Tidak ada yang ditulis.')
+            ref_sesudah = _semua_referensi()
+            if any(ref_sesudah.get(pk) != n for pk, n in ref_sebelum.items()):
+                raise CommandError('Dibatalkan: penilaian/bukti pada sebuah EP berubah. Tidak ada yang ditulis.')
         from akreditasi.context_processors import invalidate_catalogue_caches
         invalidate_catalogue_caches()
         self.stdout.write(self.style.SUCCESS(
-            f'Selesai: {len(rencana["absen"])} EP ditambahkan; katalog aktif kini {EXPECTED_EP_COUNT} EP.'))
+            f'Selesai: {len(rencana["pasangan"])} EP dikodekan ulang, {len(rencana["keluar"])} dipindah ke arsip, '
+            f'{len(rencana["buat"])} dibuat; katalog aktif kini {EXPECTED_EP_COUNT} EP.'))
 
-    def _tulis(self, framework, sumber, absen):
-        for kode in absen:
-            prefix, standar, urutan, ep = sumber[kode]
-            meta = instrumen_2024.BAB_META[prefix]
+    def _kategori_aktif(self, framework, prefix):
+        meta = instrumen_2024.BAB_META[prefix]
+        kategori, _ = Category.objects.get_or_create(
+            framework=framework, code=prefix,
+            defaults={'name': meta['name'], 'order': meta['order'], 'kelompok': meta['kelompok']})
+        return kategori
+
+    def _tulis(self, framework, arsip, sumber, rencana):
+        # 2. Pindah keluar dulu supaya kode ekstra tidak menghalangi kode ulang.
+        for k in rencana['keluar']:
+            item = StandardItem.objects.select_related('category').get(pk=k['pk'])
+            kode_kat = (PREFIKS_ARSIP + k['bab'])[:20]
             kategori, _ = Category.objects.get_or_create(
-                framework=framework, code=prefix,
-                defaults={'name': meta['name'], 'order': meta['order'],
-                          'kelompok': meta['kelompok']})
+                framework=arsip, code=kode_kat,
+                defaults={'name': f'EP di luar fixture 2024 (dari katalog aktif): {k["bab"]}'[:200],
+                          'order': 900, 'kelompok': item.category.kelompok})
+            StandardItem.objects.filter(pk=item.pk).update(category=kategori)
+        # 1. Kode ulang: dua tahap supaya penukaran kode antar-baris tidak bertabrakan.
+        for p in rencana['pasangan']:
+            StandardItem.objects.filter(pk=p['pk']).update(code=f"__rec__{p['pk']}")
+        for p in rencana['pasangan']:
+            prefix, standar, urutan, ep = sumber[p['ke']]
+            item = StandardItem.objects.get(pk=p['pk'])
+            StandardItem.objects.filter(pk=p['pk']).update(
+                code=p['ke'], sub_standard=standar, order=urutan,
+                source_ep_code=item.source_ep_code or p['dari'],
+                sub_title=ep['evidence_detail'][:250], description=ep['description'][:2000])
+            self._lengkapi_bukti(item, p['ke'], ep)
+        # 3. Buat baru.
+        for kode in rencana['buat']:
+            prefix, standar, urutan, ep = sumber[kode]
             item = StandardItem.objects.create(
-                category=kategori, code=kode, sub_standard=standar,
-                sub_title=ep['evidence_detail'][:250],
-                description=ep['description'][:2000], order=urutan)
-            for tipe in ep['evidence_types']:
+                category=self._kategori_aktif(framework, prefix), code=kode, sub_standard=standar,
+                sub_title=ep['evidence_detail'][:250], description=ep['description'][:2000], order=urutan)
+            self._lengkapi_bukti(item, kode, ep)
+        # Penyebut dasbor: target per bab mengikuti fixture, sama seperti impor.
+        for prefix in {sumber[k][0] for k in sumber}:
+            Category.objects.filter(framework=framework, code=prefix).update(
+                target_ep_count=sum(1 for v in sumber.values() if v[0] == prefix))
+
+    def _lengkapi_bukti(self, item, kode, ep):
+        """Tambah jenis bukti RDWOS fixture yang belum ada; yang sudah ada (mungkin berisi berkas) dibiarkan."""
+        ada = set(EvidenceReq.objects.filter(standard_item=item).values_list('category_type', flat=True))
+        for tipe in ep['evidence_types']:
+            if tipe not in ada:
                 EvidenceReq.objects.create(
                     standard_item=item, category_type=tipe, is_mandatory=True,
                     title=(ep['evidence_detail'] or f'Bukti {tipe} — {kode}')[:300])
-        # Penyebut dasbor: target per bab mengikuti fixture, sama seperti impor.
-        for prefix in {sumber[k][0] for k in absen}:
-            target = sum(1 for v in sumber.values() if v[0] == prefix)
-            Category.objects.filter(framework=framework, code=prefix).update(
-                target_ep_count=target)
