@@ -18,6 +18,8 @@ on:
           - cadangan-cp-audit
           - seed-poli-bedah
           - status-migrasi
+          - impor-instrumen-2024-dry-run
+          - impor-instrumen-2024
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -97,6 +99,22 @@ jobs:
           else
             echo "::warning::Katalog penunjang Bedah dilewati: belum ada peninjau klinis (input reviewer)."
           fi
-          python manage.py seed_tindakan_poli_bedah
-          python manage.py seed_poli_bedah_ep
-          python manage.py seed_draf_regulasi_bedah
+          # Tiap seed berdiri sendiri: kegagalan satu seed tidak menghentikan yang lain.
+          gagal=0
+          for c in seed_tindakan_poli_bedah seed_draf_regulasi_bedah seed_poli_bedah_ep; do
+            echo "== $c"
+            python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }
+          done
+          exit $gagal
+
+      - name: Impor instrumen STARKES 2024
+        if: inputs.operasi == 'impor-instrumen-2024-dry-run' || inputs.operasi == 'impor-instrumen-2024'
+        env:
+          OPERASI: ${{ inputs.operasi }}
+        run: |
+          set -euo pipefail
+          if [ "${OPERASI}" = "impor-instrumen-2024-dry-run" ]; then
+            python manage.py import_instrumen_2024 --dry-run
+          else
+            python manage.py import_instrumen_2024
+          fi
