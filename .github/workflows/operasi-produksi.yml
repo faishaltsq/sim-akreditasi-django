@@ -4,6 +4,10 @@ name: Operasi Produksi
 # Memakai secret yang sama dengan HC Reminders (environment `production`).
 # - seed-poli-bedah: memuat katalog penunjang, master tindakan, pemetaan EP,
 #   dan draf regulasi Poli Spesialis Bedah. Semua seed aman diulang.
+# - seed-icd9-poli-bedah: memuat 21 kode ICD-9-CM acuan tindakan Bedah lalu menautkannya
+#   ke master tindakan (tabel MasterIcd9 produksi kosong).
+# - akun-uji-bedah: membuat/memperbarui akun uji DPJP Bedah. Sandi hanya dari secret
+#   AKUN_UJI_PASSWORD (input workflow publik di repo ini, jangan dipakai untuk sandi).
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -18,6 +22,8 @@ on:
           - impor-instrumen-2024-dry-run
           - impor-instrumen-2024
           - ulang-draf-regulasi-bedah
+          - seed-icd9-poli-bedah
+          - akun-uji-bedah
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -87,6 +93,25 @@ jobs:
             python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }
           done
           exit $gagal
+
+      - name: Seed ICD-9-CM Poli Bedah
+        if: inputs.operasi == 'seed-icd9-poli-bedah'
+        run: |
+          set -euo pipefail
+          python manage.py seed_icd9_poli_bedah
+          python manage.py seed_tindakan_poli_bedah
+
+      - name: Siapkan akun uji DPJP Bedah
+        if: inputs.operasi == 'akun-uji-bedah'
+        env:
+          AKUN_UJI_PASSWORD: ${{ secrets.AKUN_UJI_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AKUN_UJI_PASSWORD}" ]; then
+            echo "::error::Secret AKUN_UJI_PASSWORD belum dikonfigurasi."
+            exit 1
+          fi
+          python manage.py siapkan_akun_uji_bedah
 
       - name: Impor instrumen STARKES 2024
         if: inputs.operasi == 'impor-instrumen-2024-dry-run' || inputs.operasi == 'impor-instrumen-2024'
