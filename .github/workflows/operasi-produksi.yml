@@ -18,6 +18,11 @@ on:
           - cadangan-cp-audit
           - seed-poli-bedah
           - status-migrasi
+      reviewer:
+        description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: operasi-produksi
@@ -85,7 +90,12 @@ jobs:
             echo "::error::Secret SUPABASE_URL/SUPABASE_KEY belum ada; draf regulasi butuh penyimpanan Supabase."
             exit 1
           fi
-          python manage.py seed_poli_bedah_penunjang
+          if [ -n "${{ inputs.reviewer }}" ]; then
+            # Kode unit produksi: radiologi RAD-IMAGING, konsul pra-anestesi ke KSM-ANESTESI.
+            python manage.py seed_poli_bedah_penunjang --reviewer "${{ inputs.reviewer }}"               --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI
+          else
+            echo "::warning::Katalog penunjang Bedah dilewati: belum ada peninjau klinis (input reviewer)."
+          fi
           python manage.py seed_tindakan_poli_bedah
           python manage.py seed_poli_bedah_ep
           python manage.py seed_draf_regulasi_bedah
