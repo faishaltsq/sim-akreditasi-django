@@ -20,6 +20,7 @@ on:
           - status-migrasi
           - impor-instrumen-2024-dry-run
           - impor-instrumen-2024
+          - ulang-draf-regulasi-bedah
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -86,6 +87,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          SUPABASE_STORAGE_SERVICE_KEY: ${{ secrets.SUPABASE_STORAGE_SERVICE_KEY }}
           REVIEWER: ${{ inputs.reviewer }}
         run: |
           set -euo pipefail
@@ -118,3 +120,35 @@ jobs:
           else
             python manage.py import_instrumen_2024
           fi
+
+      # Draf regulasi yang barisnya tercipta tetapi unggah PDF-nya gagal: hapus
+      # baris DRAFT tanpa berkas itu, muat ulang, lalu pastikan tiap berkas bisa diunduh.
+      - name: Ulang draf regulasi Bedah
+        if: inputs.operasi == 'ulang-draf-regulasi-bedah'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          SUPABASE_STORAGE_SERVICE_KEY: ${{ secrets.SUPABASE_STORAGE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          python manage.py shell <<'PY'
+          import json, requests
+          from akreditasi.models import EvidenceFile
+          nama = [d['file_name'] for d in json.load(open('fixtures/draf_regulasi_bedah.json', encoding='utf-8'))]
+          qs = EvidenceFile.objects.filter(file_name__in=nama, requirement__isnull=True, status='DRAFT')
+          hapus = [ef.pk for ef in qs if requests.head(ef.file.url, timeout=20).status_code != 200]
+          print('baris tanpa berkas dihapus:', EvidenceFile.objects.filter(pk__in=hapus).delete())
+          PY
+          python manage.py seed_draf_regulasi_bedah
+          python manage.py shell <<'PY'
+          import json, requests
+          from akreditasi.models import EvidenceFile
+          nama = [d['file_name'] for d in json.load(open('fixtures/draf_regulasi_bedah.json', encoding='utf-8'))]
+          gagal = 0
+          for ef in EvidenceFile.objects.filter(file_name__in=nama, requirement__isnull=True):
+              kode = requests.head(ef.file.url, timeout=20).status_code
+              print(kode, ef.file_name)
+              gagal += kode != 200
+          raise SystemExit(1 if gagal else 0)
+          PY
