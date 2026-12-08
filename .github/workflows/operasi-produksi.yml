@@ -2,8 +2,6 @@ name: Operasi Produksi
 
 # Operasi sekali jalan terhadap database produksi, dipicu manual.
 # Memakai secret yang sama dengan HC Reminders (environment `production`).
-# - cadangan-cp-audit: dumpdata empat tabel audit CP sebelum PR pencabutan
-#   menghapusnya; hasil diunggah sebagai artifact.
 # - seed-poli-bedah: memuat katalog penunjang, master tindakan, pemetaan EP,
 #   dan draf regulasi Poli Spesialis Bedah. Semua seed aman diulang.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
@@ -15,7 +13,6 @@ on:
         required: true
         type: choice
         options:
-          - cadangan-cp-audit
           - seed-poli-bedah
           - status-migrasi
           - impor-instrumen-2024-dry-run
@@ -62,24 +59,6 @@ jobs:
 
       - name: Status migrasi
         run: python manage.py showmigrations akreditasi klinis pasien | tail -40
-
-      - name: Cadangan tabel audit CP
-        if: inputs.operasi == 'cadangan-cp-audit'
-        run: |
-          set -euo pipefail
-          mkdir -p cadangan
-          python manage.py dumpdata akreditasi.JalurKlinis akreditasi.SubKriteria \
-            akreditasi.AuditKepatuhanCP akreditasi.AuditJawaban --indent 1 \
-            -o cadangan/cp_audit_produksi.json
-          python -c "import json;d=json.load(open('cadangan/cp_audit_produksi.json'));import collections;print(collections.Counter(x['model'] for x in d))"
-
-      - name: Unggah cadangan
-        if: inputs.operasi == 'cadangan-cp-audit'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cadangan-cp-audit
-          path: cadangan/cp_audit_produksi.json
-          retention-days: 90
 
       - name: Seed Poli Spesialis Bedah
         if: inputs.operasi == 'seed-poli-bedah'
