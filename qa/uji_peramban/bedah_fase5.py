@@ -574,6 +574,41 @@ def isi(keluaran, laporan, base, browser):
                 f'order {n_order} -> {OrderPenunjang.objects.count()}')
     uji('c-4 Perawat membuat order non-katalog mendapat 403', pn, c4)
 
+    # ============================================================ c2. non-katalog tanpa tujuan
+    NAMA_RAD = 'Rontgen Luar Tanpa Tujuan Uji'
+
+    def c2b():
+        n_tagihan = tagihan()
+        buka(p, v1, 7)
+        p.fill('#nk-nama', NAMA_RAD)
+        p.select_option('#nk-jenis', 'RADIOLOGI')
+        p.select_option('#nk-tujuan', '')
+        p.fill('#nk-alasan', 'Foto dari luar, tidak dirujuk keluar (uji).')
+        p.click('[data-poli-non-katalog] button[type="submit"]')
+        p.wait_for_load_state('networkidle')
+        buka(p, v1, 7)
+        rad = OrderPenunjang.objects.get(nama_pemeriksaan=NAMA_RAD)
+        n_order = OrderPenunjang.objects.count()
+        buka(pn, v1, 7)
+        pilihan = pn.eval_on_selector_all('#he-order option', 'os => os.map(o => [o.value, o.textContent.trim()])')
+        ada = [t for v, t in pilihan if v == str(rad.pk)]
+        pn.select_option('#he-order', str(rad.pk))
+        pn.fill('#he-asal', 'Klinik Radiologi Uji')
+        pn.fill('#he-tanggal', '2026-12-11')
+        pn.fill('#he-ringkasan', 'Foto toraks dibawa pasien (uji).')
+        pn.set_input_files('#he-berkas', files=[{'name': 'rontgen-luar.pdf', 'mimeType': 'application/pdf',
+                                                 'buffer': buat_pdf('Rontgen luar uji')}])
+        pn.click('[data-poli-hasil-eksternal] button[type="submit"]')
+        pn.wait_for_load_state('networkidle')
+        rad.refresh_from_db()
+        ok = (rad.jenis == 'RADIOLOGI' and rad.non_katalog and rad.tujuan_eksternal == '' and bool(ada)
+              and 'tanpa tujuan' in ada[0] and rad.status == 'SELESAI' and rad.hasil_eksternal
+              and OrderPenunjang.objects.count() == n_order and tagihan() == n_tagihan)
+        return ok, (f'order dibuat DPJP: jenis={rad.jenis}, tujuan={rad.tujuan_eksternal!r}; pilihan di formulir hasil eksternal: {ada}; '
+                    f'setelah perawat unggah PDF: status={rad.status}, hasil_eksternal={rad.hasil_eksternal}; '
+                    f'jumlah order {n_order} -> {OrderPenunjang.objects.count()}; tagihan {n_tagihan} -> {tagihan()}')
+    uji('c2 Order non-katalog RADIOLOGI tanpa tujuan: muncul di formulir hasil eksternal; perawat menutupnya (SELESAI, tanpa order/tagihan baru)', pn, c2b)
+
     # ============================================================ d. consent
     item_risiko = data['item_risiko']
     url_aksi = base + reverse('pasien:poli_workflow_action', args=[v1.pk])
@@ -655,6 +690,92 @@ def isi(keluaran, laporan, base, browser):
                 f'tanpa formulir (formulir={n_form}); POST perawat ke poli_penunjang_consent: HTTP {r2.status}; '
                 f'status order tetap {order2.status}; tagihan {n_tagihan} -> {tagihan()}')
     uji('d-4 Perawat POST ke endpoint consent mendapat 403', pn, d4)
+
+    # ============================================================ i. batalkan order
+    from akreditasi.models import AuditLog
+    ALASAN_BATAL = 'Pasien menolak consent pemeriksaan'
+    kunci_i = {}
+
+    def jumlah_audit(order):
+        return AuditLog.objects.filter(model_name='OrderPenunjang', object_repr=f'Order #{order.pk}').count()
+
+    def i_siapkan():
+        r = kirim_order_risiko()
+        order3 = OrderPenunjang.objects.filter(catalogue_item=item_risiko).order_by('-pk').first()
+        kunci_i['order'] = order3
+        return r, order3
+
+    def i2():
+        r, order3 = i_siapkan()
+        buka(pd, v1, 7)
+        form = f'[data-poli-batal][action$="/{order3.pk}/batal/"]'
+        n_form = pd.locator(form).count()
+        pd.evaluate("sel => document.querySelector(sel + ' input[name=alasan]').removeAttribute('minlength')", form)
+        pd.fill(f'#bt-alasan-{order3.pk}', 'batal')
+        pd.click(f'{form} button[type="submit"]')
+        pd.wait_for_load_state('networkidle')
+        teks = rapat(pd.inner_text('body'))
+        order3.refresh_from_db()
+        ok = (r.status == 200 and order3.status == 'DRAFT' and n_form == 1
+              and 'Alasan pembatalan wajib diisi, 8 sampai 500 karakter.' in teks)
+        return ok, (f'order DRAFT baru #{order3.pk}: formulir batal={n_form}; alasan "batal" ditolak, status tetap {order3.status}; '
+                    f'pesan terlihat={"Alasan pembatalan wajib diisi, 8 sampai 500 karakter." in teks}')
+    uji('i-2 Alasan terlalu pendek ("batal") ditolak, pesan terlihat, order tetap DRAFT', pd, i2)
+
+    def i1():
+        order3 = kunci_i['order']
+        n_tagihan, n_audit = tagihan(), jumlah_audit(order3)
+        buka(pd, v1, 7)
+        pd.fill(f'#bt-alasan-{order3.pk}', ALASAN_BATAL)
+        pd.click(f'[data-poli-batal][action$="/{order3.pk}/batal/"] button[type="submit"]')
+        pd.wait_for_load_state('networkidle')
+        buka(pd, v1, 7)
+        order3.refresh_from_db()
+        baris = rapat(pd.locator('table.pj-penunjang__table tbody tr', has=pd.locator(f'#bt-alasan-{order3.pk}')).first.inner_text()) \
+            if pd.locator(f'#bt-alasan-{order3.pk}').count() else ''
+        semua = rapat(pd.locator('table.pj-penunjang__table').inner_text())
+        audit = AuditLog.objects.filter(model_name='OrderPenunjang', object_repr=f'Order #{order3.pk}').order_by('-pk').first()
+        d.screenshot(pd, keluaran, 'i_order_dibatalkan')
+        ok = (order3.status == 'BATAL' and 'Dibatalkan' in semua and tagihan() == n_tagihan
+              and jumlah_audit(order3) == n_audit + 1 and audit is not None and ALASAN_BATAL in audit.detail
+              and order3.billing_item is None)
+        return ok, (f'status={order3.status}; "Dibatalkan" di panel={"Dibatalkan" in semua}; tagihan visit {n_tagihan} -> {tagihan()}; '
+                    f'AuditLog order ini {n_audit} -> {jumlah_audit(order3)}; detail={getattr(audit, "detail", None)!r}')
+    uji('i-1 DPJP membatalkan order DRAFT lewat formulir: BATAL "Dibatalkan", tagihan tetap, satu AuditLog baru', pd, i1)
+
+    def i3():
+        draft = OrderPenunjang.objects.filter(catalogue_item=item_risiko, status='DRAFT').order_by('-pk').first()
+        buka(pn, v1, 7)
+        n_form = pn.locator('[data-poli-batal]').count()
+        n_audit = jumlah_audit(draft)
+        url = base + reverse('pasien:poli_penunjang_batal', args=[v1.pk, draft.pk])
+        r = post_form('perawat', url, {'alasan': ALASAN_BATAL})
+        draft.refresh_from_db()
+        return (n_form == 0 and r.status == 403 and draft.status == 'DRAFT' and jumlah_audit(draft) == n_audit,
+                f'perawat: formulir batal di halaman={n_form}; POST ke poli_penunjang_batal order #{draft.pk}: HTTP {r.status}; '
+                f'status tetap {draft.status}; AuditLog {n_audit} -> {jumlah_audit(draft)}')
+    uji('i-3 Perawat: formulir batal tidak tampil dan POST langsung mendapat 403', pn, i3)
+
+    # ============================================================ k. kesiapan klaim Langkah 10
+    def k1():
+        r = buka(pd, v1, 10)
+        klaim = pd.locator('[data-poli-klaim] li').all_inner_texts()
+        klaim = [rapat(x) for x in klaim]
+        draft = OrderPenunjang.objects.filter(catalogue_item=item_risiko, status='DRAFT').order_by('-pk').first()
+        nama_draft = draft.nama_pemeriksaan
+        belum = [x for x in klaim if 'belum ditagih' in x]
+        nama_bukan = [NAMA_NK_LUAR, NAMA_NK_DALAM, NAMA_RAD, 'Rontgen']
+        salah = [x for x in belum if any(n in x for n in nama_bukan) or nama_draft in x]
+        menunggu = [x for x in klaim if 'menunggu consent' in x and nama_draft in x]
+        try:
+            pd.locator('[data-poli-klaim]').screenshot(path=str(keluaran / 'k_kesiapan_klaim.png'))
+        except Exception:  # noqa: BLE001
+            d.screenshot(pd, keluaran, 'k_kesiapan_klaim')
+        ok = (r.status == 200 and bool(klaim) and not salah and len(menunggu) == 1
+              and menunggu[0] == f'Order {nama_draft} menunggu consent.')
+        return ok, (f'HTTP {r.status}; daftar kesiapan klaim={klaim}; baris "belum ditagih" untuk order non-katalog/eksternal/DRAFT={salah}; '
+                    f'baris "menunggu consent" untuk {nama_draft!r}={menunggu}; baris "belum ditagih" lain={[x for x in belum if x not in salah]}')
+    uji('k Langkah 10: kesiapan klaim tanpa "belum ditagih" untuk non-katalog, eksternal, DRAFT; DRAFT tampil "menunggu consent"', pd, k1)
 
     # ============================================================ e. pratinjau
     def e1():
