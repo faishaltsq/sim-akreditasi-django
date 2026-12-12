@@ -931,3 +931,10 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 }
 .pj-draf-lokal[hidden] { display: none; }
 .pj-draf-lokal__teks { margin: 0; flex: 1 1 14rem; font-size: .9rem; }
+
+/* Kanvas tanda tangan consent operasi (Task 6.4) */
+.pj-ttd-consent { display: flex; flex-wrap: wrap; gap: 1rem; grid-column: 1 / -1; }
+.pj-ttd-consent .poli-hint { flex: 1 0 100%; margin: 0; }
+.pj-ttd-consent__pad { margin: 0; display: flex; flex-direction: column; gap: .35rem; flex: 1 1 240px; max-width: 420px; }
+.pj-ttd-consent canvas { display: block; width: 100%; height: auto; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); touch-action: none; cursor: crosshair; }
+.pj-ttd-consent button { min-height: 48px; }
