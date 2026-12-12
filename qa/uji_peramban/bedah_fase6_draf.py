@@ -159,14 +159,24 @@ def isi(keluaran, laporan, base, browser):
     def rekaman(hal):
         return [r for r in hal.evaluate(JS_BACA) if r['key'] == kunci_rek]
 
+    def status(hal):
+        return hal.evaluate("(document.querySelector('#poli-step-form [data-poli-status]')||{}).textContent || '(tanpa status)'")
+
     def tersimpan(hal):
+        try:
+            tersimpan_(hal)
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError('status simpan: ' + str(status(hal))) from exc
+
+    def tersimpan_(hal):
         hal.wait_for_function(
             "(document.querySelector('#poli-step-form [data-poli-status]')||{}).textContent"
             " && document.querySelector('#poli-step-form [data-poli-status]').textContent.includes('Tersimpan')",
             timeout=20000)
 
     def kirim(hal):
-        hal.evaluate("document.getElementById('poli-step-form').requestSubmit()")
+        # Tanpa validasi bawaan peramban (pilihan wajib kosong): yang diuji jalur simpan fetch.
+        hal.evaluate("document.getElementById('poli-step-form').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}))")
 
     def prompt(hal):
         return hal.locator('[data-draf-lokal-tawaran]').count()
