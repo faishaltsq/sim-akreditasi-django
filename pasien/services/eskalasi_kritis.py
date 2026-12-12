@@ -16,7 +16,7 @@ from accounts.unit_scope import unit_memuat_kode
 from akreditasi.models import AuditLog
 from pasien.models import OrderPenunjang
 from pasien.professional_care_models import PenugasanDpjpEpisode
-from pasien.services.nilai_kritis import MENIT_ESKALASI, perlu_eskalasi  # noqa: F401
+from pasien.services.nilai_kritis import MENIT_ESKALASI, perlu_eskalasi
 
 UNIT_DOKTER_JAGA = 'IGD'
 UNIT_BEDAH = 'POLI-BEDAH'
@@ -64,11 +64,31 @@ def boleh_eskalasi(user, visit=None):
     return dokter_jaga(user, visit) or kepala_unit_bedah(user)
 
 
-def mungkin_penerima(user):
-    """Apakah ``user`` bisa menjadi penerima eskalasi pada kunjungan mana pun."""
+SEMUA = 'SEMUA'
+
+
+def _hitung_lingkup(user):
+    """Lingkup eskalasi ``user``: ``None``, ``SEMUA``, atau himpunan id kunjungan."""
     if not _aktif(user) or _profil(user) is None:
-        return False
-    return dokter_jaga(user) or kepala_unit_bedah(user) or _pengganti_aktif(user).exists()
+        return None
+    if kepala_unit_bedah(user) or dokter_jaga(user):
+        return SEMUA
+    ids = frozenset(_pengganti_aktif(user).values_list('visit_id', flat=True))
+    return ids or None
+
+
+def lingkup_penerima(user, request=None):
+    """Lingkup penerima, dihitung sekali per ``request`` bila diberikan."""
+    if request is None:
+        return _hitung_lingkup(user)
+    if not hasattr(request, '_lingkup_eskalasi_kritis'):
+        request._lingkup_eskalasi_kritis = _hitung_lingkup(user)
+    return request._lingkup_eskalasi_kritis
+
+
+def mungkin_penerima(user, request=None):
+    """Apakah ``user`` bisa menjadi penerima eskalasi pada kunjungan mana pun."""
+    return lingkup_penerima(user, request) is not None
 
 
 def _order_bedah_kritis():
@@ -76,35 +96,55 @@ def _order_bedah_kritis():
         OrderPenunjang.objects
         .filter(is_critical_value=True, kunjungan__unit_kerja__code=UNIT_BEDAH)
         .exclude(status='BATAL')
-        .select_related('kunjungan__pasien', 'critical_followup_by__profile')
+        .select_related('kunjungan__pasien')
     )
 
 
-def antrean_eskalasi(user, sekarang):
-    """Order kritis Bedah yang perlu eskalasi dan belum ditindaklanjuti untuk ``user``."""
-    if not mungkin_penerima(user):
-        return []
-    calon = (_order_bedah_kritis()
-             .filter(critical_ack_at__isnull=True, critical_followup_at__isnull=True)
-             .order_by('critical_found_at', 'pk'))
-    hasil = [o for o in calon if perlu_eskalasi(o, sekarang) and boleh_eskalasi(user, o.kunjungan)]
-    return hasil[:BATAS_PANEL]
+def _batasi(qs, lingkup):
+    return qs if lingkup == SEMUA else qs.filter(kunjungan_id__in=lingkup)
 
 
-def riwayat_tindak_lanjut(user, sekarang):
+def _qs_antrean(user, sekarang, request=None):
+    lingkup = lingkup_penerima(user, request)
+    if lingkup is None:
+        return None
+    batas = sekarang - timedelta(minutes=MENIT_ESKALASI)
+    qs = _order_bedah_kritis().filter(
+        critical_ack_at__isnull=True, critical_followup_at__isnull=True,
+        critical_readback_at__isnull=True, critical_found_at__lte=batas)
+    return _batasi(qs, lingkup).order_by('critical_found_at', 'pk')
+
+
+def antrean_eskalasi(user, sekarang, request=None):
+    """Order kritis Bedah yang perlu eskalasi dan belum ditindaklanjuti untuk ``user``.
+
+    Satu query berbasis himpunan; syaratnya sama dengan ``perlu_eskalasi``.
+    """
+    qs = _qs_antrean(user, sekarang, request)
+    return [] if qs is None else list(qs[:BATAS_PANEL])
+
+
+def jumlah_antrean(user, sekarang, request=None):
+    qs = _qs_antrean(user, sekarang, request)
+    return 0 if qs is None else min(qs.count(), BATAS_PANEL)
+
+
+def riwayat_tindak_lanjut(user, sekarang, request=None):
     """Tindak lanjut 24 jam terakhir yang boleh dilihat ``user``, terbaru dulu."""
-    if not mungkin_penerima(user):
+    lingkup = lingkup_penerima(user, request)
+    if lingkup is None:
         return []
     batas = sekarang - timedelta(hours=JAM_RIWAYAT)
-    calon = (_order_bedah_kritis()
-             .filter(critical_followup_at__gte=batas).order_by('-critical_followup_at', '-pk'))
-    return [o for o in calon if boleh_eskalasi(user, o.kunjungan)][:BATAS_PANEL]
+    qs = (_order_bedah_kritis().filter(critical_followup_at__gte=batas)
+          .select_related('critical_followup_by__profile')
+          .order_by('-critical_followup_at', '-pk'))
+    return list(_batasi(qs, lingkup)[:BATAS_PANEL])
 
 
 @transaction.atomic
 def tindak_lanjuti(order, actor, sekarang):
     """Catat tindak lanjut eskalasi; idempoten, penindak pertama dipertahankan."""
-    terkunci = (OrderPenunjang.objects.select_for_update()
+    terkunci = (OrderPenunjang.objects.select_for_update(of=('self',))
                 .select_related('kunjungan__unit_kerja').filter(pk=order.pk).first())
     if (terkunci is None or terkunci.kunjungan is None
             or not boleh_eskalasi(actor, terkunci.kunjungan)):

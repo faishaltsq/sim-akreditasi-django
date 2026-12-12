@@ -10,4 +10,4 @@ def lencana_peringatan_kritis(context):
     """Lencana topbar; hanya dirender untuk calon penerima eskalasi."""
     request = context.get('request')
     user = getattr(request, 'user', None)
-    return {'tampil': mungkin_penerima(user)}
+    return {'tampil': mungkin_penerima(user, request)}

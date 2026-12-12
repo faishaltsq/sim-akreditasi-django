@@ -27,17 +27,17 @@ def _peran(user):
 @require_GET
 @never_cache
 def peringatan_kritis(request):
-    if not eskalasi_kritis.mungkin_penerima(request.user):
+    if not eskalasi_kritis.mungkin_penerima(request.user, request):
         raise PermissionDenied('Panel ini khusus dokter jaga dan Kepala Unit Bedah.')
     sekarang = timezone.now()
-    riwayat = eskalasi_kritis.riwayat_tindak_lanjut(request.user, sekarang)
+    riwayat = eskalasi_kritis.riwayat_tindak_lanjut(request.user, sekarang, request)
     for order in riwayat:
         pencatat = order.critical_followup_by
         profil = getattr(pencatat, 'profile', None)
         order.pencatat_nama = (profil.full_name if profil and profil.full_name else pencatat.username)
         order.pencatat_peran = _peran(pencatat)
     return render(request, 'pasien/peringatan_kritis.html', {
-        'antrean': eskalasi_kritis.antrean_eskalasi(request.user, sekarang),
+        'antrean': eskalasi_kritis.antrean_eskalasi(request.user, sekarang, request),
         'riwayat': riwayat,
         'menit': eskalasi_kritis.MENIT_ESKALASI,
     })
@@ -64,5 +64,5 @@ def peringatan_kritis_tindak(request):
 @require_GET
 @never_cache
 def peringatan_kritis_hitung(request):
-    jumlah = len(eskalasi_kritis.antrean_eskalasi(request.user, timezone.now()))
+    jumlah = eskalasi_kritis.jumlah_antrean(request.user, timezone.now(), request)
     return JsonResponse({'jumlah': jumlah})

@@ -36,7 +36,7 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
     pemberi = _teks(pemberi, 150)
     if not pemberi:
         raise WorkflowValidation({'pemberi': ['Nama pemberi persetujuan wajib diisi.']})
-    order = OrderPenunjang.objects.select_for_update().select_related(
+    order = OrderPenunjang.objects.select_for_update(of=('self',)).select_related(
         'kunjungan', 'catalogue_item').get(pk=order.pk)
     item = order.catalogue_item
     if item is None or not item.butuh_consent:
