@@ -1305,9 +1305,69 @@ def _konteks_penunjang(user, visit, can_fill):
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
     if poli.service_line == 'RAJAL_BEDAH':
+        konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
+        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
         from klinis.services.poli_bedah_seed import bundel_bedah
         konteks['bundel'] = bundel_bedah()
     return konteks
+
+
+def _kembali_penunjang(pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7')
+
+
+def _pesan_validasi(request, exc):
+    for pesan in exc.errors.values():
+        for baris in pesan:
+            messages.error(request, baris)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_non_katalog(request, pk):
+    """Order penunjang di luar katalog (Task 5.4); hanya DPJP episode, tidak ditagih."""
+    from .ibs_views import _kunjungan_bedah
+    from .services import penunjang_eksternal
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    try:
+        penunjang_eksternal.buat_order_non_katalog(
+            visit, request.user, request.POST.get('nama'), request.POST.get('jenis'),
+            request.POST.get('alasan'), request.POST.get('tujuan_eksternal', ''))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    else:
+        messages.success(request, 'Order non-katalog tersimpan dan tidak ditagih.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_eksternal(request, pk):
+    """Catat hasil penunjang dari luar RS beserta lampiran privat (Task 5.4); tidak ditagih."""
+    from datetime import date
+    from .ibs_views import _kunjungan_bedah
+    from .services import penunjang_eksternal
+
+    visit, workflow = _kunjungan_bedah(request, pk, tulis=True)
+    authorize_step(request.user, visit, 7, 'fill')
+    try:
+        tanggal = date.fromisoformat(request.POST.get('tanggal', ''))
+    except ValueError:
+        tanggal = None
+    try:
+        penunjang_eksternal.catat_hasil_eksternal(
+            visit, request.user, request.POST.get('nama'), request.POST.get('asal'), tanggal,
+            request.POST.get('ringkasan'), request.FILES.get('berkas'), workflow=workflow)
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    else:
+        messages.success(request, 'Hasil eksternal tercatat dan tidak ditagih.')
+    return _kembali_penunjang(pk)
 
 
 @login_required

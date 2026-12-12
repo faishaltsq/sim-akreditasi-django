@@ -135,6 +135,15 @@ def daftar_order(visit, dengan_hasil=False):
             'tarif_per_penjamin': _tarif_per_penjamin(order.catalogue_item, hari),
             'komponen': label_komponen(tarif_kunjungan),
         }
+        if order.non_katalog or order.hasil_eksternal:
+            baris.update({
+                'non_katalog': order.non_katalog,
+                'hasil_eksternal': order.hasil_eksternal,
+                'tujuan_eksternal': order.get_tujuan_eksternal_display(),
+                'asal_eksternal': order.asal_eksternal,
+                'tanggal_hasil_luar': order.tanggal_hasil_luar,
+                'ringkasan_hasil_luar': order.ringkasan_hasil_luar,
+            })
         if dengan_hasil:
             baris['hasil'] = [dict(b, tren_teks=tren_teks(b['tren'])) for b in tampilan_hasil(order)]
         hasil.append(baris)

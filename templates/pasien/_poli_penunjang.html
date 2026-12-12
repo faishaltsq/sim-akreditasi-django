@@ -119,10 +119,16 @@
     <tbody>
       {% for order in penunjang.orders %}
       <tr>
-        <td>{{ order.nama }}</td>
+        <td>{{ order.nama }}
+          {% if order.hasil_eksternal %}<strong class="pj-badge pj-badge--neutral">Hasil eksternal</strong>
+          <small>{{ order.asal_eksternal }}{% if order.tanggal_hasil_luar %}, {{ order.tanggal_hasil_luar|date:"d/m/Y" }}{% endif %}</small>
+          {% if order.ringkasan_hasil_luar %}<small>{{ order.ringkasan_hasil_luar }}</small>{% endif %}
+          {% elif order.non_katalog %}<strong class="pj-badge pj-badge--neutral">Non-katalog</strong>
+          {% if order.tujuan_eksternal %}<small>{{ order.tujuan_eksternal }}</small>{% endif %}{% endif %}
+        </td>
         <td>{{ order.prioritas }}</td>
         <td>{{ order.status }}</td>
-        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% else %}belum ditagih{% endif %}</td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}
           <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0" }}</div>
@@ -153,4 +159,50 @@
       {% endfor %}
     </tbody>
   </table>
+  {% if penunjang.poli.service_line == 'RAJAL_BEDAH' %}
+  {% if penunjang.can_non_katalog %}
+  <form class="pj-penunjang__eksternal" method="post" data-poli-non-katalog
+        action="{% url 'pasien:poli_penunjang_non_katalog' kunjungan.pk %}">
+    {% csrf_token %}
+    <h4 class="pj-penunjang__subtitle">Order non-katalog atau rujuk luar</h4>
+    <p class="pj-field__hint">Order ini tidak ditagih oleh sistem.</p>
+    <label class="pj-field__label" for="nk-nama">Nama pemeriksaan</label>
+    <input class="form-control" id="nk-nama" name="nama" maxlength="255" required>
+    <label class="pj-field__label" for="nk-jenis">Jenis</label>
+    <select class="form-select" id="nk-jenis" name="jenis">
+      <option value="LAB">Laboratorium</option>
+      <option value="RADIOLOGI">Radiologi</option>
+      <option value="LAINNYA" selected>Penunjang lainnya</option>
+    </select>
+    <label class="pj-field__label" for="nk-tujuan">Tujuan</label>
+    <select class="form-select" id="nk-tujuan" name="tujuan_eksternal">
+      <option value="">Tidak dirujuk keluar</option>
+      <option value="LAB_LUAR">Lab Luar</option>
+      <option value="RS_LAIN">RS Lain</option>
+    </select>
+    <label class="pj-field__label" for="nk-alasan">Alasan atau indikasi</label>
+    <textarea class="form-control" id="nk-alasan" name="alasan" rows="2" maxlength="4000" required></textarea>
+    <div class="pj-actions"><button type="submit" class="btn btn-primary">Simpan order non-katalog</button></div>
+  </form>
+  {% endif %}
+  {% if penunjang.can_hasil_eksternal %}
+  <form class="pj-penunjang__eksternal" method="post" enctype="multipart/form-data" data-poli-hasil-eksternal
+        action="{% url 'pasien:poli_penunjang_eksternal' kunjungan.pk %}">
+    {% csrf_token %}
+    <h4 class="pj-penunjang__subtitle">Hasil eksternal dari pasien</h4>
+    <p class="pj-field__hint">Hasil luar disimpan sebagai lampiran privat, tanpa bendera H/L, tanpa nilai kritis, dan tidak ditagih.</p>
+    <label class="pj-field__label" for="he-nama">Nama pemeriksaan</label>
+    <input class="form-control" id="he-nama" name="nama" maxlength="255" required>
+    <label class="pj-field__label" for="he-asal">Asal hasil (lab atau RS)</label>
+    <input class="form-control" id="he-asal" name="asal" maxlength="200" required>
+    <label class="pj-field__label" for="he-tanggal">Tanggal hasil</label>
+    <input class="form-control" id="he-tanggal" name="tanggal" type="date" required>
+    <label class="pj-field__label" for="he-ringkasan">Ringkasan hasil</label>
+    <textarea class="form-control" id="he-ringkasan" name="ringkasan" rows="2" maxlength="4000"></textarea>
+    <label class="pj-field__label" for="he-berkas">Berkas (PDF, PNG, atau JPEG, maks 10 MB)</label>
+    <input class="form-control" id="he-berkas" name="berkas" type="file" accept=".pdf,.png,.jpg,.jpeg" required>
+    <div class="pj-actions"><button type="submit" class="btn btn-primary">Simpan hasil eksternal</button></div>
+  </form>
+  {% endif %}
+  {% endif %}
 </section>

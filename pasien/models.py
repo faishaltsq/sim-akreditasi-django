@@ -1308,6 +1308,18 @@ class OrderPenunjang(models.Model):
     #: menahan penghapusan baris tagihan yang sudah menjadi bukti penagihan.
     billing_item           = models.OneToOneField(
         'BillingItem', null=True, blank=True, on_delete=models.PROTECT, related_name='order_penunjang')
+    #: Task 5.4 (Poli Bedah): order di luar katalog atau hasil luar yang dibawa
+    #: pasien. Keduanya tidak pernah ditagih; hasil luar bukan hasil lab RS.
+    TUJUAN_EKSTERNAL_CHOICES = [('LAB_LUAR', 'Lab Luar'), ('RS_LAIN', 'RS Lain')]
+    non_katalog            = models.BooleanField('Order Non-Katalog', default=False)
+    hasil_eksternal        = models.BooleanField('Hasil Eksternal', default=False)
+    tujuan_eksternal       = models.CharField('Tujuan Eksternal', max_length=10, blank=True,
+                                              choices=TUJUAN_EKSTERNAL_CHOICES)
+    asal_eksternal         = models.CharField('Asal Hasil Eksternal', max_length=200, blank=True)
+    tanggal_hasil_luar     = models.DateField('Tanggal Hasil Luar', null=True, blank=True)
+    ringkasan_hasil_luar   = models.TextField('Ringkasan Hasil Luar', blank=True)
+    lampiran_eksternal     = models.ForeignKey(
+        'LampiranAsesmen', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     created_at             = models.DateTimeField(auto_now_add=True)
 
     class Meta:
