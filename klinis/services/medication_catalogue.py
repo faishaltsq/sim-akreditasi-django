@@ -19,6 +19,23 @@ def product_snapshot(product):
         'ingredients':[{'ingredient_code':i.ingredient_code,'nama':i.nama,'strength':str(i.strength),'unit':i.unit} for i in product.ingredients.all()]}
 
 
+def _produk_layak(category):
+    """Produk yang boleh diresepkan: aktif, direview, bersumber, generik dan kelas aktif, sesuai ``kind``."""
+    return ProdukFarmasi.objects.select_related('generik__kelas').filter(
+        active=True, reviewed_by__isnull=False, generik__active=True, generik__kelas__active=True,
+        kind=category).exclude(source_version='')
+
+
+def cari_produk(query, *, kind='OBAT', batas=15):
+    """Pencarian produk datar (lintas generik) menurut kode atau nama; snapshot, urut ``kode``."""
+    if kind not in ('OBAT', 'BMHP') or len(query) > 200 or batas < 1:
+        raise ValueError('Parameter pencarian produk tidak valid.')
+    qs = _produk_layak(kind)
+    if query:
+        qs = qs.filter(Q(kode__icontains=query) | Q(nama__icontains=query))
+    return [product_snapshot(p) for p in qs.order_by('kode')[:batas]]
+
+
 def medication_choices(actor, *, visit, kind, parent_id=None, query='', page=1, level='class', formulary=''):
     if kind not in ('OBAT','RACIKAN','BMHP') or level not in ('class','generic','product') or page < 1 or len(query)>200:
         raise ValueError('Parameter katalog obat tidak valid.')
@@ -28,8 +45,7 @@ def medication_choices(actor, *, visit, kind, parent_id=None, query='', page=1, 
     elif level=='generic':
         qs=GenerikObat.objects.filter(active=True,kelas_id=parent_id,kelas__active=True,kelas__kind=category)
     else:
-        qs=ProdukFarmasi.objects.select_related('generik__kelas').filter(active=True,reviewed_by__isnull=False,
-            generik_id=parent_id,generik__active=True,generik__kelas__active=True,kind=category).exclude(source_version='')
+        qs=_produk_layak(category).filter(generik_id=parent_id)
         if formulary:
             if formulary not in ('FORNAS','RS'):
                 raise ValueError('Formularium tidak valid.')

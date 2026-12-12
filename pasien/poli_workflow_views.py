@@ -442,6 +442,23 @@ def poli_asuhan_master(request, pk):
 @login_required
 @require_GET
 @never_cache
+def poli_resep_cari(request, pk):
+    """Cari produk obat untuk e-resep Poli Bedah; menulis resep adalah kewenangan DPJP episode (K1, ADR-11)."""
+    from .ibs_views import _kunjungan_bedah
+    from klinis.services.medication_catalogue import cari_produk
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    q = request.GET.get('q', '').strip()
+    if not q or len(q) > 200:
+        return JsonResponse({'results': []})
+    return JsonResponse({'results': cari_produk(q)})
+
+
+@login_required
+@require_GET
+@never_cache
 def poli_asuhan_usulan(request, pk):
     """Usulan SLKI dan SIKI dari pemetaan 3S untuk satu kode SDKI; hanya baca, hak pengisi Langkah 9.
 

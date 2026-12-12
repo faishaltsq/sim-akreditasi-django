@@ -298,6 +298,14 @@
         {% endif %}
       </div>
 
+      {% if bedah and can_prescribe %}
+      <div class="poli-rx-cari">
+        <label for="poli-rx-cari">Cari obat</label>
+        <input type="search" id="poli-rx-cari" data-poli-rx-cari data-url="{% url 'pasien:poli_resep_cari' pk=kunjungan.pk %}" maxlength="200" autocomplete="off" placeholder="Kode atau nama obat">
+        <ul class="poli-rx-cari-hasil" data-poli-rx-cari-hasil aria-live="polite"></ul>
+      </div>
+      {% endif %}
+
       <table class="poli-rx-table">
         <thead>
           <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>Hari</th><th>Rute</th><th></th></tr>
