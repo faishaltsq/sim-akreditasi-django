@@ -7,17 +7,24 @@ membuat ``migrate`` pada database baru gagal. Kasus yang tercatat:
 ``no such column: akreditasi_indikatormutu.rencana_aksi`` — kolom itu baru ada
 di ``0027``, sementara seed-nya berjalan di ``0023``.
 
-Seed-nya dipindah ke sini supaya berjalan setelah seluruh skema siap. Kedua
-command bersifat idempotent (``update_or_create``), jadi aman dijalankan pada
-database yang sudah berisi data.
+Seed-nya dipindah ke sini, tetapi memindahkannya ke migrasi ``0041`` saja
+belum cukup: migrasi sesudahnya (mis. ``insidenkeselamatan.kunjungan``,
+``indikatormutu.dasar_pemikiran``) tetap menambah kolom yang dipakai model
+hidup, sehingga ``migrate`` pada database kosong masih gagal di sini. Karena
+itu ``run_seeds`` hanya mendaftarkan receiver ``post_migrate`` sekali-jalan;
+sinyal itu dikirim setelah seluruh rencana migrasi diterapkan, saat skema
+sudah lengkap. Kedua command bersifat idempotent (``update_or_create``), jadi
+aman dijalankan pada database yang sudah berisi data.
 """
 
 import sys
 
 from django.core.management import call_command
 from django.db import migrations
+from django.db.models.signals import post_migrate
 
 SEEDS = ('seed_indikator_mutu_renstra', 'seed_demo_data')
+DISPATCH_UID = 'akreditasi.0041_seed_indikator_mutu_renstra.seed_setelah_migrate'
 
 
 def run_seeds(apps, schema_editor):
@@ -25,8 +32,15 @@ def run_seeds(apps, schema_editor):
     # hanya memperlambat dan tidak dipakai assertion mana pun.
     if 'test' in sys.argv:
         return
-    for name in SEEDS:
-        call_command(name, verbosity=0)
+
+    def seed_setelah_migrate(sender, **kwargs):
+        post_migrate.disconnect(dispatch_uid=DISPATCH_UID)
+        for name in SEEDS:
+            call_command(name, verbosity=0)
+
+    post_migrate.connect(
+        seed_setelah_migrate, dispatch_uid=DISPATCH_UID, weak=False,
+    )
 
 
 def noop(apps, schema_editor):
