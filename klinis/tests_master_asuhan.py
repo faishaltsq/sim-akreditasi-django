@@ -79,6 +79,30 @@ class SeedTest(TestCase):
         self.assertEqual(MasterIdnt.objects.count(), 1)
         self.assertTrue(MasterIdnt.objects.get().perlu_verifikasi)
 
+    def test_seed_ulang_tidak_menimpa_baris_terverifikasi_manusia(self):
+        f = berkas_sementara([{'jenis': 'PENYEBAB', 'kode': 'C9', 'label': 'Asli', 'sumber': 'PCNE uji'}])
+        jalankan('seed_master_drp', f)
+        g = berkas_sementara([{'kode': 'NB-9', 'domain': 'NB', 'label': 'Asli', 'sumber': 'uji'}])
+        jalankan('seed_master_idnt', g)
+        MasterDrp.objects.update(label='Edit manual', sumber='Sumber manual', perlu_verifikasi=False)
+        MasterIdnt.objects.update(label='Edit manual', sumber='Sumber manual', perlu_verifikasi=False)
+        jalankan('seed_master_drp', berkas_sementara([{'jenis': 'PENYEBAB', 'kode': 'C9', 'label': 'Dari fixture', 'sumber': 'PCNE baru'}]))
+        jalankan('seed_master_idnt', berkas_sementara([{'kode': 'NB-9', 'domain': 'NB', 'label': 'Dari fixture', 'sumber': 'baru'}]))
+        drp = MasterDrp.objects.get()
+        self.assertEqual((drp.label, drp.sumber, drp.perlu_verifikasi), ('Edit manual', 'Sumber manual', False))
+        idnt = MasterIdnt.objects.get()
+        self.assertEqual((idnt.label, idnt.sumber, idnt.perlu_verifikasi), ('Edit manual', 'Sumber manual', False))
+
+    def test_seed_ulang_memperbarui_baris_belum_diverifikasi(self):
+        jalankan('seed_master_drp', berkas_sementara([{'jenis': 'MASALAH', 'kode': 'P9', 'label': 'Lama', 'sumber': 'PCNE uji'}]))
+        jalankan('seed_master_drp', berkas_sementara([{'jenis': 'MASALAH', 'kode': 'P9', 'label': 'Baru', 'sumber': 'PCNE uji v2'}]))
+        drp = MasterDrp.objects.get()
+        self.assertEqual((drp.label, drp.sumber, drp.perlu_verifikasi), ('Baru', 'PCNE uji v2', True))
+        jalankan('seed_master_idnt', berkas_sementara([{'kode': 'NI-9', 'domain': 'NI', 'label': 'Lama', 'sumber': 'uji'}]))
+        jalankan('seed_master_idnt', berkas_sementara([{'kode': 'NI-9', 'domain': 'NI', 'label': 'Baru', 'sumber': 'uji v2'}]))
+        idnt = MasterIdnt.objects.get()
+        self.assertEqual((idnt.label, idnt.sumber, idnt.perlu_verifikasi), ('Baru', 'uji v2', True))
+
     def test_seed_tidak_menimpa_aktif_manual(self):
         f = berkas_sementara([{'jenis': 'PENYEBAB', 'kode': 'C9', 'label': 'A', 'sumber': 'PCNE uji'}])
         jalankan('seed_master_drp', f)
