@@ -259,6 +259,7 @@ class DaftarPeriksaTest(IbsBase):
     def lengkapi(self, jadwal):
         catat_consent(jadwal, self.dpjp_b, 'BEDAH', CONSENT)
         catat_site_marking(jadwal, self.dpjp_b, '')
+        self.asesmen_final(jadwal)
         simpan_daftar_periksa(jadwal, self.nurse_b, {b['kode']: True for b in butir_daftar_periksa(jadwal)
                                                       if not b['otomatis']})
 
@@ -342,6 +343,7 @@ class DaftarPeriksaHttpTest(IbsHttpBase):
         self.client.force_login(self.dpjp_b)
         self.client.post(self.url('ibs_consent', 'BEDAH'), CONSENT)
         self.client.post(self.url('ibs_site_marking'), {'catatan': 'Ditandai'})
+        self.asesmen_final(jadwal)
         manual = {b['kode']: 'on' for b in butir_daftar_periksa(jadwal) if not b['otomatis']}
         self.client.post(self.url('ibs_daftar_periksa'), manual)
         res = self.client.post(self.url('ibs_daftar_periksa'), {**manual, 'finalkan': '1'})

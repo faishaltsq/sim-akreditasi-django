@@ -8,15 +8,16 @@ bertumpuk dilaporkan di ``bentrok_elektif`` supaya dapat dijadwalkan ulang oleh 
 from datetime import datetime, timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
 from akreditasi.models import AuditLog
 from pasien import poli_registry
 from pasien.ibs_models import (
-    ANESTESI_CHOICES, DARAH_CHOICES, JENIS_OK_CHOICES, SISI_CHOICES, STATUS_AKTIF,
-    ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah,
+    ANESTESI_CHOICES, DARAH_CHOICES, JENIS_OK_CHOICES, KATEGORI_OPERASI_CHOICES, SISI_CHOICES,
+    STATUS_AKTIF,
+    AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah,
 )
 from pasien.models import KunjunganPasien
 
@@ -62,6 +63,12 @@ def _bersihkan(visit, workflow, data):
         if nilai not in pilihan:
             galat[kolom] = ['Pilih salah satu pilihan yang tersedia.']
         bersih[kolom] = nilai
+    kategori = data.get('kategori_operasi') or ''
+    if kategori and kategori not in {k for k, _ in KATEGORI_OPERASI_CHOICES}:
+        galat['kategori_operasi'] = ['Pilih Mayor, Sedang, atau Minor.']
+    bersih['kategori_operasi'] = kategori
+    for kolom in ('asisten_operator', 'dokter_anestesi'):
+        bersih[kolom] = (data.get(kolom) or '').strip()[:150]
     sisi = data.get('sisi') or ''
     if sisi and sisi not in {k for k, _ in SISI_CHOICES}:
         galat['sisi'] = ['Pilih Kanan, Kiri, atau Bilateral.']
@@ -125,6 +132,31 @@ def _periksa_slot(visit, bersih):
     return bentrok_elektif
 
 
+def nomor_surat_berikut(tahun):
+    """Nomor surat pengantar operasi berikutnya, ``SPO-BED-{TAHUN}-{NNNN}``; jadwal batal tetap memegang nomornya."""
+    awalan = f'SPO-BED-{tahun}-'
+    terakhir = (JadwalOperasi.objects.filter(nomor_surat__startswith=awalan)
+                .order_by('-nomor_surat').values_list('nomor_surat', flat=True).first())
+    return f'{awalan}{(int(terakhir[len(awalan):]) + 1) if terakhir else 1:04d}'
+
+
+def _buat_dengan_nomor(visit, user, bersih):
+    """Buat jadwal dengan nomor surat baru; balapan nomor diulang dalam savepoint (maksimal 5 kali)."""
+    tahun = timezone.localdate().year
+    for percobaan in range(5):
+        try:
+            with transaction.atomic():
+                return JadwalOperasi.objects.create(
+                    kunjungan=visit, status='TERJADWAL', dibuat_oleh=user,
+                    nomor_surat=nomor_surat_berikut(tahun), **bersih)
+        except IntegrityError as exc:
+            if 'nomor_surat' not in str(exc) and 'unik_nomor_surat_operasi' not in str(exc):
+                raise
+            if percobaan == 4:
+                raise
+    raise AssertionError('tidak tercapai')
+
+
 @transaction.atomic
 def buat_jadwal(visit, user, data):
     """Buat jadwal operasi untuk satu kunjungan Bedah, beserta tiket turunannya."""
@@ -140,8 +172,7 @@ def buat_jadwal(visit, user, data):
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
     bersih = _bersihkan(visit, workflow, data)
     bentrok = _periksa_slot(visit, bersih)
-    jadwal = JadwalOperasi.objects.create(kunjungan=visit, status='TERJADWAL',
-                                          dibuat_oleh=user, **bersih)
+    jadwal = _buat_dengan_nomor(visit, user, bersih)
     if jadwal.anestesi != 'LOKAL':
         KonsulPraAnestesi.objects.create(jadwal=jadwal)
     if jadwal.kebutuhan_darah != 'TIDAK_ADA':
@@ -286,8 +317,13 @@ def butir_daftar_periksa(jadwal):
     if jadwal.sisi:
         butir.append(otomatis('SITE_MARKING', 'Site marking lokasi operasi sudah dilakukan',
                               jadwal.site_marking_at is not None))
+    asesmen = AsesmenPraBedah.objects.filter(jadwal=jadwal).first() if jadwal.pk else None
+    butir.append(otomatis('ASESMEN_PRA_BEDAH', 'Asesmen pra-bedah ditandatangani DPJP',
+                          asesmen is not None and asesmen.dpjp_at is not None))
     butir.append(centang('PUASA_DIPENUHI', 'Puasa sesuai instruksi'))
     butir.append(centang('HASIL_PRAOP', 'Hasil penunjang pra-operasi tersedia'))
+    butir.append(centang('AKSES_IV', 'Akses IV terpasang'))
+    butir.append(centang('PROTESA_DILEPAS', 'Pelepasan protesa/perhiasan'))
     if jadwal.obat_dihentikan:
         butir.append(centang('OBAT_DIHENTIKAN', 'Obat rutin dihentikan sesuai instruksi'))
     if jadwal.anestesi != 'LOKAL':
@@ -332,3 +368,13 @@ def finalkan_daftar_periksa(jadwal, user):
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='JadwalOperasi',
                             object_repr=f'Jadwal operasi #{jadwal.pk}', detail='Daftar periksa final')
     return jadwal
+
+
+KODE_CHECKLIST_SURAT = ('CONSENT_BEDAH', 'ASESMEN_PRA_BEDAH', 'HASIL_PRAOP', 'PUASA_DIPENUHI',
+                        'AKSES_IV', 'DARAH_SIAP', 'PROTESA_DILEPAS')
+
+
+def checklist_surat(jadwal):
+    """Tujuh butir checklist surat pengantar (DOC-BED-02), diambil dari daftar periksa yang sama dengan IBS."""
+    butir = {b['kode']: b for b in butir_daftar_periksa(jadwal)}
+    return [butir[k] for k in KODE_CHECKLIST_SURAT if k in butir]

@@ -13,6 +13,7 @@ from accounts.models import UserProfile
 from pasien.ibs_models import ConsentOperasi
 from pasien.models import IgdAssessmentWorkflow
 from pasien.services import poli_rbac
+from pasien.services.asesmen_pra_bedah import simpan_asesmen, tandatangani
 from pasien.services.ibs import (
     butir_daftar_periksa, buat_jadwal, catat_consent, catat_site_marking,
     finalkan_daftar_periksa, simpan_daftar_periksa,
@@ -165,6 +166,8 @@ class AkunUjiBedahTest(BedahRbacBase):
         consent = catat_consent(jadwal, self.uji, 'BEDAH', CONSENT)
         self.assertIsInstance(consent, ConsentOperasi)
         catat_site_marking(jadwal, self.uji, '')
+        asesmen = simpan_asesmen(jadwal, self.uji, {'kesimpulan': 'LAIK'})
+        tandatangani(asesmen, self.uji, 'DPJP')
         simpan_daftar_periksa(jadwal, self.uji, {b['kode']: True for b in butir_daftar_periksa(jadwal)
                                                   if not b['otomatis']})
         finalkan_daftar_periksa(jadwal, self.uji)
