@@ -5,7 +5,9 @@ Berkas Pusat Berkas adalah ``EvidenceFile`` induk (``kelompok`` terisi,
 menunjuk ke berkas Pusat Berkas, mengikuti pola ``link_existing_doc``.
 Penyimpanan memakai ``upload_to_supabase_storage`` seperti unggah bukti biasa.
 """
+import logging
 import os
+import types
 import uuid
 
 from .dokumen_parser import (
@@ -19,6 +21,8 @@ KELOMPOK = [k for k, _ in EvidenceFile.KELOMPOK_CHOICES]
 KELOMPOK_BAWAAN = 'REGULASI'
 ROLE_KELOLA = ('SUPER_ADMIN', 'ADMIN_RS', 'KOORDINATOR_POKJA')
 PANJANG_NAMA = 250
+
+logger = logging.getLogger(__name__)
 
 
 class BerkasDitolak(Exception):
@@ -41,6 +45,37 @@ def bisa_kelola(user):
     if user.is_superuser:
         return True
     return user.profile.role in ROLE_KELOLA
+
+
+#: Tab Pusat Berkas: (kode_tab, label, kelompok, sumber_regulasi).
+TAB = (
+    ('REGULASI_EKSTERNAL', 'Regulasi Eksternal', 'REGULASI', 'EKSTERNAL'),
+    ('REGULASI_INTERNAL', 'Regulasi Internal', 'REGULASI', 'INTERNAL'),
+    ('PEDOMAN', 'Pedoman', 'PEDOMAN', ''),
+    ('SOP', 'SOP', 'SOP', ''),
+)
+TAB_BAWAAN = 'REGULASI_INTERNAL'
+TAB_KODE = {t[0]: t for t in TAB}
+#: Parameter lama ``kelompok`` dipetakan ke tab (REGULASI lama = internal).
+_TAB_LAMA = {'REGULASI': 'REGULASI_INTERNAL', 'PEDOMAN': 'PEDOMAN', 'SOP': 'SOP'}
+
+
+def tab_valid(nilai, bawaan=TAB_BAWAAN):
+    return nilai if nilai in TAB_KODE else bawaan
+
+
+def tab_dari_permintaan(data):
+    """Tab dari parameter ``tab``; bila tak ada, dari parameter lama ``kelompok``."""
+    if data.get('tab') in TAB_KODE:
+        return data['tab']
+    return _TAB_LAMA.get(data.get('kelompok'), TAB_BAWAAN)
+
+
+def tab_untuk_berkas(kelompok, sumber):
+    """Tab yang memuat berkas; REGULASI bersumber kosong masuk tab internal."""
+    if kelompok == 'REGULASI':
+        return 'REGULASI_EKSTERNAL' if sumber == 'EKSTERNAL' else 'REGULASI_INTERNAL'
+    return _TAB_LAMA.get(kelompok, TAB_BAWAAN)
 
 
 def kelompok_valid(nilai, bawaan=KELOMPOK_BAWAAN):
@@ -82,7 +117,7 @@ def _ukuran(file_obj):
     return f"{file_obj.size / 1024:.0f} KB"
 
 
-def unggah_berkas(file_obj, kelompok, user):
+def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
     """Simpan satu berkas sebagai dokumen Pusat Berkas.
 
     Metadata hanya usulan: status selalu PERLU_KONFIRMASI, nomor dan tanggal
@@ -106,6 +141,7 @@ def unggah_berkas(file_obj, kelompok, user):
     ef = EvidenceFile.objects.create(
         requirement=None,
         kelompok=kelompok,
+        sumber_regulasi=sumber_regulasi if kelompok == 'REGULASI' else '',
         # Berkas lokal hanya lewat FileField (diakses lewat tampilan unduh),
         # bukan lewat URL media publik; berkas cloud lewat URL penyimpanan.
         file=None if simpan.get('is_cloud') else simpan.get('path', ''),
@@ -179,3 +215,50 @@ def tautkan_ke_requirement(induk, requirement, user):
         object_repr=f"{requirement.standard_item.code} - {salinan.file_name}",
         detail=f"Menautkan berkas Pusat Berkas ({induk.kelompok}) ke EP")
     return salinan, True
+
+
+def _indikator_pengganti(berkas):
+    """Objek mirip indikator mutu agar mesin usulan EP dapat dipakai ulang."""
+    return types.SimpleNamespace(
+        nama_indikator=nama_tampil(berkas.file_name), numerator='',
+        denominator='', unit=None, jenis='', kode_indikator='')
+
+
+def usulkan_ep(berkas, user, n=5, boleh=None):
+    """Usulan EP untuk berkas Pusat Berkas: AI bila menyala, selain itu leksikal.
+
+    Hanya mengembalikan usulan; tidak membuat tautan. ``boleh`` (opsional) adalah
+    callable ``boleh(ep) -> bool`` dari pemanggil (view) untuk cakupan EP
+    pengguna; disaring SEBELUM dipangkas ke ``n``. Tiap elemen: ep, code, skor,
+    alasan, sumber (LEXICAL atau AI).
+    """
+    from . import ai_service, ep_sync
+    ind = _indikator_pengganti(berkas)
+
+    def _saring(daftar):
+        return [u for u in daftar if boleh is None or boleh(u['ep'])][:n]
+
+    try:
+        hasil = ai_service.generate_ep_rekomendasi(user, ind)
+        data = hasil.get('data') or {}
+        sumber = 'AI' if data.get('sumber') == 'AI' else 'LEXICAL'
+        usulan = []
+        for r in data.get('rekomendasi') or []:
+            ep = ep_sync.resolve_ep_by_code(r.get('ep_code'))
+            if ep is None:
+                continue
+            usulan.append({
+                'ep': ep, 'code': ep.code, 'skor': float(r.get('confidence') or 0),
+                'alasan': r.get('alasan') or 'Kecocokan kata dengan teks EP.',
+                'sumber': sumber,
+            })
+        usulan = _saring(usulan)
+        if usulan:
+            return usulan
+    except Exception:
+        logger.exception('Usulan EP lewat AI gagal; memakai kecocokan kata.')
+    kolam = n if boleh is None else max(n * 10, 50)
+    return _saring([{
+        'ep': k['ep'], 'code': k['code'], 'skor': float(k['skor']),
+        'alasan': 'Kecocokan kata dengan teks EP.', 'sumber': 'LEXICAL',
+    } for k in ep_sync.lexical_top(ind, kolam)])

@@ -1,0 +1,38 @@
+[
+ {
+  "kunci": "alur-pasien-asuhan-klinis",
+  "kelompok": "SOP",
+  "file_name": "SPO Alur Pasien dan Asuhan Klinis Poli Bedah.pdf",
+  "judul": "Alur Pasien & Asuhan Klinis",
+  "paragraf": [
+   "SPO di poliklinik spesialis bedah disusun agar setiap langkah asuhan klinis, keselamatan pasien, dan dukungan operasional berjalan seragam dan terukur.",
+   "Penerimaan dan pemanggilan pasien sesuai nomor antrean serta verifikasi identitas pasien.",
+   "Skrining awal, pengukuran tanda-tanda vital, anamnesis/pengkajian keperawatan dan medis, serta pengisian Catatan Perkembangan Pasien Terintegrasi (CPPT) pada rekam medis.",
+   "Konsultasi dokter spesialis bedah, penetapan diagnosis, rencana terapi operatif maupun non-operatif, penerbitan resep, serta penjadwalan kontrol, pemeriksaan penunjang, rujukan, atau rawat inap/tindakan operasi."
+  ]
+ },
+ {
+  "kunci": "tindakan-minor-keselamatan",
+  "kelompok": "SOP",
+  "file_name": "SPO Tindakan Bedah Minor dan Keselamatan Pasien Poli Bedah.pdf",
+  "judul": "Tindakan Bedah Minor & Keselamatan Pasien",
+  "paragraf": [
+   "SPO di poliklinik spesialis bedah disusun agar setiap langkah asuhan klinis, keselamatan pasien, dan dukungan operasional berjalan seragam dan terukur.",
+   "Persiapan pasien dan pemberian informed consent sebelum tindakan bedah minor (seperti wound toilet/perawatan luka, debridement, insisi abses, eksisi, sirkumsisi, atau angkat jahitan).",
+   "Identifikasi pasien, penandaan lokasi operasi (site marking) bila relevan, komunikasi efektif, serta pencegahan risiko jatuh dan infeksi terkait layanan kesehatan.",
+   "Edukasi pra- dan pascatindakan serta discharge instruction tertulis (perawatan luka di rumah, tanda bahaya infeksi/perdarahan, jadwal kontrol, dan penggunaan obat)."
+  ]
+ },
+ {
+  "kunci": "ppi-alkes-logistik-darurat",
+  "kelompok": "SOP",
+  "file_name": "SPO PPI, Alat Kesehatan, Logistik dan Kondisi Darurat Poli Bedah.pdf",
+  "judul": "PPI, Alat Kesehatan, Logistik & Kondisi Darurat",
+  "paragraf": [
+   "SPO di poliklinik spesialis bedah disusun agar setiap langkah asuhan klinis, keselamatan pasien, dan dukungan operasional berjalan seragam dan terukur.",
+   "Kebersihan tangan, penggunaan Alat Pelindung Diri (APD), dekontaminasi permukaan ruang pemeriksaan/tindakan, serta pengelolaan limbah medis tajam dan infeksius.",
+   "Penyiapan, sterilisasi/CSSD, penyimpanan (prinsip FIFO/FEFO dan pengecekan kedaluwarsa), pencatatan pemakaian BMHP/alkes, serta kalibrasi/pemeliharaan alat medis.",
+   "Penanganan kegawatdaruratan/perburukan kondisi pasien di poli bedah (stabilisasi awal dan transfer cepat ke IGD/ruang tindakan/kamar operasi), pelaporan insiden keselamatan pasien, serta penanganan gangguan SIMRS (down system)."
+  ]
+ }
+]

@@ -6,8 +6,8 @@ name: Operasi Produksi
 #   dan draf regulasi Poli Spesialis Bedah. Semua seed aman diulang.
 # - seed-icd9-poli-bedah: memuat 21 kode ICD-9-CM acuan tindakan Bedah lalu menautkannya
 #   ke master tindakan (tabel MasterIcd9 produksi kosong).
-# - seed-poli-bedah-v23: seed idempoten plan Poli Bedah v2.3 sisa (indikator mutu unit; fase berikutnya
-#   menambah seed-nya di langkah yang sama). Aman diulang.
+# - seed-poli-bedah-v23: seed idempoten plan Poli Bedah v2.3 sisa (indikator mutu unit, tautan regulasi
+#   eksternal, draf SPO Bedah; fase berikutnya menambah seed-nya di langkah yang sama). Aman diulang.
 # - akun-uji-bedah: membuat/memperbarui akun uji DPJP Bedah. Sandi hanya dari secret
 #   AKUN_UJI_PASSWORD (input workflow publik di repo ini, jangan dipakai untuk sandi).
 # - lengkapi-katalog-2024(-dry-run): menambah EP STARKES 2024 yang absen dari
@@ -112,9 +112,24 @@ jobs:
 
       - name: Seed Poli Bedah v2.3 (sisa gap)
         if: inputs.operasi == 'seed-poli-bedah-v23'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          SUPABASE_STORAGE_SERVICE_KEY: ${{ secrets.SUPABASE_STORAGE_SERVICE_KEY }}
         run: |
           set -euo pipefail
-          python manage.py seed_indikator_unit_bedah
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_KEY}" ]; then
+            echo "::error::Secret SUPABASE_URL/SUPABASE_KEY belum ada; draf SPO butuh penyimpanan Supabase."
+            exit 1
+          fi
+          # Tiap seed berdiri sendiri: kegagalan satu seed tidak menghentikan yang lain.
+          gagal=0
+          for c in seed_indikator_unit_bedah seed_tautan_regulasi_eksternal seed_draf_spo_poli_bedah; do
+            echo "== $c"
+            python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }
+          done
+          exit $gagal
 
       - name: Siapkan akun uji DPJP Bedah
         if: inputs.operasi == 'akun-uji-bedah'

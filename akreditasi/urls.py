@@ -56,6 +56,8 @@ urlpatterns = [
 
     # Pusat Berkas: regulasi, pedoman, SOP
     path('pusat-berkas/', pusat_berkas_views.pusat_berkas, name='pusat_berkas'),
+    path('pusat-berkas/kelengkapan/', pusat_berkas_views.pusat_berkas_kelengkapan, name='pusat_berkas_kelengkapan'),
+    path('pusat-berkas/kelengkapan/tautkan/', pusat_berkas_views.pusat_berkas_kelengkapan_tautkan, name='pusat_berkas_kelengkapan_tautkan'),
     path('pusat-berkas/unggah/', pusat_berkas_views.pusat_berkas_unggah, name='pusat_berkas_unggah'),
     path('pusat-berkas/<int:pk>/sunting/', pusat_berkas_views.pusat_berkas_sunting, name='pusat_berkas_sunting'),
     path('pusat-berkas/<int:pk>/unduh/', pusat_berkas_views.pusat_berkas_unduh, name='pusat_berkas_unduh'),

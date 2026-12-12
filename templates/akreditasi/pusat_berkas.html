@@ -12,14 +12,49 @@
 <div class="container-fluid p-0">
 
     <ul class="nav nav-tabs mb-3" aria-label="Kelompok dokumen">
-        {% for kode, label in kelompok_pilihan %}
+        {% for kode, label, _k, _s in tab_pilihan %}
         <li class="nav-item">
-            <a class="nav-link{% if kode == kelompok %} active{% endif %}"
-               href="{% url 'akreditasi:pusat_berkas' %}?kelompok={{ kode }}"
-               {% if kode == kelompok %}aria-current="page"{% endif %}>{{ label }}</a>
+            <a class="nav-link{% if kode == tab %} active{% endif %}"
+               href="{% url 'akreditasi:pusat_berkas' %}?tab={{ kode }}"
+               {% if kode == tab %}aria-current="page"{% endif %}>{{ label }}</a>
         </li>
         {% endfor %}
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'akreditasi:pusat_berkas_kelengkapan' %}">Kelengkapan Dokumen Unit Poli Bedah</a>
+        </li>
     </ul>
+
+    {% if tab == 'REGULASI_EKSTERNAL' %}
+    <section class="panel mb-3" aria-labelledby="tautanJudul">
+        <div class="panel-head">
+            <div>
+                <h2 id="tautanJudul">Tautan regulasi eksternal</h2>
+                <span class="small text-muted">Rujukan ke sumber resmi. Regulasi yang dicabut tetap ditampilkan beserta penggantinya.</span>
+            </div>
+        </div>
+        <div class="panel-body">
+            {% if tautan_eksternal %}
+            <ul class="list-unstyled mb-0">
+                {% for t in tautan_eksternal %}
+                <li id="tautan-{{ t.pk }}" class="py-2{% if not forloop.last %} border-bottom{% endif %}">
+                    <div class="fw-semibold">
+                        {% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.judul }}</a>{% else %}{{ t.judul }}{% endif %}
+                        {% if t.status == 'DICABUT' %}<span class="badge text-bg-danger ms-1">Dicabut</span>{% endif %}
+                    </div>
+                    <div class="small text-muted">
+                        {{ t.nomor }}
+                        {% if t.keterangan %} &middot; {{ t.keterangan }}{% endif %}
+                        {% if t.pengganti %} &middot; Digantikan oleh <a href="#tautan-{{ t.pengganti.pk }}">{{ t.pengganti.nomor }}</a>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-muted mb-0">Belum ada tautan regulasi eksternal.</p>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
 
     {% if boleh_kelola %}
     <section class="panel mb-3" aria-labelledby="unggahJudul">
@@ -27,7 +62,7 @@
         <div class="panel-body">
             <form method="post" action="{% url 'akreditasi:pusat_berkas_unggah' %}" enctype="multipart/form-data" class="row g-2 align-items-end">
                 {% csrf_token %}
-                <input type="hidden" name="kelompok" value="{{ kelompok }}">
+                <input type="hidden" name="tab" value="{{ tab }}">
                 <div class="col-12 col-md-9">
                     <label class="form-label" for="berkasPusat">Pilih satu atau beberapa berkas</label>
                     <input type="file" id="berkasPusat" name="berkas" multiple required class="form-control form-control-sm"
@@ -51,7 +86,7 @@
     <section class="panel mb-3" aria-label="Pencarian">
         <div class="panel-body">
             <form method="get" class="row g-2 align-items-end">
-                <input type="hidden" name="kelompok" value="{{ kelompok }}">
+                <input type="hidden" name="tab" value="{{ tab }}">
                 <div class="col-12 col-md-9">
                     <label class="form-label" for="cariPusat">Cari nama atau nomor dokumen</label>
                     <input type="search" id="cariPusat" name="q" value="{{ q }}" class="form-control form-control-sm">
@@ -140,6 +175,11 @@
                             {% if boleh_kelola %}
                             <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_sunting' d.f.pk %}">Sunting</a>
                             <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_tautan' d.f.pk %}">Tautkan EP</a>
+                            <form method="post" action="{% url 'akreditasi:pusat_berkas_tautan' d.f.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="aksi" value="usulkan">
+                                <button type="submit" class="btn btn-xs btn-outline-primary">Usulkan EP</button>
+                            </form>
                             {% endif %}
                         </td>
                     </tr>
