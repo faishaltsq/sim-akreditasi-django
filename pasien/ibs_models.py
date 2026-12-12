@@ -213,3 +213,28 @@ class ConsentOperasi(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['jadwal', 'jenis'],
                                                name='unik_consent_operasi_per_jenis')]
+
+
+class TandaTanganConsent(models.Model):
+    """Tanda tangan kanvas pada consent operasi; byte PNG disimpan di baris (tabel ber-RLS).
+
+    Satu baris per consent dan penanda. Paling banyak satu tanda tangan PASIEN atau WALI per
+    consent (dijaga ``UniqueConstraint`` bersyarat), ditambah satu SAKSI.
+    """
+    PENANDA_CHOICES = [('PASIEN', 'Pasien'), ('WALI', 'Wali'), ('SAKSI', 'Saksi')]
+
+    consent = models.ForeignKey(ConsentOperasi, on_delete=models.CASCADE, related_name='ttd')
+    penanda = models.CharField(max_length=10, choices=PENANDA_CHOICES)
+    gambar = models.BinaryField(editable=False)
+    sha256 = models.CharField(max_length=64)
+    ukuran = models.PositiveIntegerField()
+    dicatat_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+                                     on_delete=models.SET_NULL, related_name='+')
+    dicatat_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['consent', 'penanda'], name='unik_ttd_consent_per_penanda'),
+            models.UniqueConstraint(fields=['consent'], condition=models.Q(penanda__in=['PASIEN', 'WALI']),
+                                    name='unik_ttd_consent_pasien_atau_wali'),
+        ]

@@ -12,7 +12,7 @@ from akreditasi.models import RumahSakitProfile
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
 from pasien.poli_workflow_views import require_poli_rollout
-from pasien.services import asesmen_pra_bedah, ibs
+from pasien.services import asesmen_pra_bedah, ibs, ttd_consent
 from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
 from pasien.services.poli_bedah_alur import instruksi_pra_operasi
 from pasien.services.poli_rbac import authorize_step
@@ -101,6 +101,7 @@ def ibs_consent(request, pk, jenis):
         raise Http404
     data = {k: request.POST.get(k, '') for k in
             ('penandatangan_nama', 'hubungan', 'pemberi_info', 'saksi_nama')}
+    data.update({k: request.POST.get(k, '') for k in ('ttd_pasien_wali', 'ttd_penanda', 'ttd_saksi')})
     data['penolakan'] = request.POST.get('penolakan') == 'on'
     return _aksi(request, pk, lambda j: ibs.catat_consent(j, request.user, jenis, data))
 
@@ -209,4 +210,5 @@ def ibs_consent_cetak(request, pk, jenis):
         'judul': ('FORMULIR PERSETUJUAN TINDAKAN (INFORMED CONSENT)' if jenis == 'BEDAH'
                   else 'FORMULIR PERSETUJUAN ANESTESI (INFORMED CONSENT)'),
         'consent': consent,
+        'ttd_consent': ttd_consent.ttd_cetak(consent),
     })

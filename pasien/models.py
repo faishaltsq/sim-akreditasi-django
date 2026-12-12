@@ -2517,7 +2517,7 @@ class ConsentPenunjang(models.Model):
         return f'Consent order #{self.order_id} oleh {self.pemberi}'
 
 
-from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
+from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah, TandaTanganConsent  # noqa: E402,F401
 from .tindakan_models import (  # noqa: E402,F401
     MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,
     TindakanPoliMaster,

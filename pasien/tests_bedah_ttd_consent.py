@@ -249,7 +249,7 @@ class HakAksesDanCetakTest(TtdConsentBase):
 
 class LayarConsentTest(TtdConsentBase):
     def test_layar_consent_memuat_dua_kanvas_dengan_label_dan_tombol_hapus(self):
-        self.jadwal_siap()
+        self.jadwal_siap(anestesi='GA')
         html = self.langkah9()
         for jenis in ('BEDAH', 'ANESTESI'):
             self.assertIn(f'data-poli-ibs-consent="{jenis}"', html)
