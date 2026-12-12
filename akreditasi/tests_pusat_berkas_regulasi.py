@@ -5,6 +5,7 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from akreditasi import pusat_berkas as pb
@@ -269,6 +270,53 @@ class SeedTautanRegulasiTest(TestCase):
         for t in TautanRegulasiEksternal.objects.all():
             self.assertEqual((t.url, t.keterangan), ('', 'tautan belum diverifikasi'))
 
+    def _seed_lulus(self):
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu(PETA_LOLOS), url_kmk_1596=URL_UJI_1596)
+
+    def test_seed_ulang_gagal_mempertahankan_url_yang_pernah_lulus(self):
+        self._seed_lulus()
+        hasil = pbr.seed_tautan_regulasi(
+            ambil=ambil_palsu({}), url_kmk_1596=URL_UJI_1596)
+        for t in TautanRegulasiEksternal.objects.all():
+            self.assertNotEqual(t.url, '', t.nomor)
+            self.assertEqual(t.keterangan, '', t.nomor)
+        pp47 = TautanRegulasiEksternal.objects.get(nomor='PP 47/2021')
+        self.assertEqual(pp47.url, URL_PP47)
+        baris = {h['nomor']: h for h in hasil}['PP 47/2021']
+        self.assertFalse(baris['terverifikasi'])
+        self.assertIn('URL lama dipertahankan', baris['catatan'])
+
+    def test_seed_ulang_tanpa_jaringan_mempertahankan_url(self):
+        self._seed_lulus()
+        pbr.seed_tautan_regulasi(url_kmk_1596=URL_UJI_1596, tanpa_jaringan=True)
+        pp28 = TautanRegulasiEksternal.objects.get(nomor='PP 28/2024')
+        self.assertEqual((pp28.url, pp28.keterangan), (URL_PP28, ''))
+
+    def test_belum_pernah_lulus_lalu_gagal_tetap_kosong_dengan_keterangan(self):
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}), url_kmk_1596=URL_UJI_1596)
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}), url_kmk_1596=URL_UJI_1596)
+        for t in TautanRegulasiEksternal.objects.all():
+            self.assertEqual((t.url, t.keterangan), ('', 'tautan belum diverifikasi'))
+
+    def test_seed_ulang_tetap_memperbarui_judul_status_dan_pengganti(self):
+        self._seed_lulus()
+        TautanRegulasiEksternal.objects.filter(nomor='PP 47/2021').update(
+            judul='lama', status='BERLAKU', pengganti=None)
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}), url_kmk_1596=URL_UJI_1596)
+        pp47 = TautanRegulasiEksternal.objects.get(nomor='PP 47/2021')
+        self.assertEqual(pp47.judul, 'PP 47/2021 tentang Penyelenggaraan Bidang Perumahsakitan')
+        self.assertEqual(pp47.status, 'DICABUT')
+        self.assertEqual(pp47.pengganti.nomor, 'PP 28/2024')
+        self.assertEqual(pp47.url, URL_PP47)
+
+    def test_url_isian_admin_tidak_dihapus_seed_ulang_gagal(self):
+        TautanRegulasiEksternal.objects.create(
+            nomor='HK.01.07/MENKES/1596/2024', judul='x', url='https://admin.invalid/k',
+            keterangan='')
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}))
+        k = TautanRegulasiEksternal.objects.get(nomor='HK.01.07/MENKES/1596/2024')
+        self.assertEqual((k.url, k.keterangan), ('https://admin.invalid/k', ''))
+
     def test_perintah_tanpa_jaringan_tidak_menyentuh_jaringan(self):
         out = StringIO()
         call_command('seed_tautan_regulasi_eksternal', '--tanpa-jaringan', stdout=out)
@@ -331,6 +379,61 @@ class KelengkapanUnitTest(PusatBerkasBase):
         self.assertEqual(len(hasil), 4)
         self.assertEqual({b['status'] for b in hasil}, {'BELUM'})
         self.assertTrue(all(b['berkas'] == [] for b in hasil))
+
+    def _konfirmasi(self, f):
+        r = self.masuk(self.admin).post(
+            reverse('akreditasi:pusat_berkas_sunting', args=[f.pk]),
+            {'aksi': 'konfirmasi', 'nomor_dokumen': '1/I/2026'})
+        self.assertEqual(r.status_code, 302)
+
+    def test_berkas_dikonfirmasi_lewat_sunting_menghasilkan_ada(self):
+        f = self._induk(status='DRAFT', status_metadata='PERLU_KONFIRMASI')
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'DRAF')
+        self._konfirmasi(f)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'ADA')
+
+    def test_perlu_konfirmasi_menghasilkan_draf(self):
+        f = self._induk(status='DRAFT', status_metadata='PERLU_KONFIRMASI')
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'DRAF')
+
+    def test_review_tanpa_konfirmasi_menghasilkan_draf(self):
+        f = self._induk(status='REVIEW', status_metadata='PERLU_KONFIRMASI')
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'DRAF')
+
+    def test_valid_walau_perlu_konfirmasi_menghasilkan_ada(self):
+        f = self._induk(status='VALID', status_metadata='PERLU_KONFIRMASI')
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'ADA')
+
+    def test_satu_draf_satu_dikonfirmasi_menghasilkan_ada(self):
+        a = self._induk('a.pdf', 'DRAFT', status_metadata='PERLU_KONFIRMASI')
+        b = self._induk('b.pdf', 'DRAFT', status_metadata='PERLU_KONFIRMASI')
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', a, self.admin)
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', b, self.admin)
+        self._konfirmasi(b)
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'ADA')
+
+    def test_halaman_memuat_baris_bantuan_status(self):
+        r = self.masuk(self.admin).get(reverse('akreditasi:pusat_berkas_kelengkapan'))
+        self.assertContains(
+            r, 'Ada: berkas tertaut sudah dikonfirmasi lewat Sunting. Draf: berkas tertaut '
+               'belum dikonfirmasi. Belum: belum ada berkas tertaut.')
+
+    def test_lepas_tautan_yang_tidak_ada_menampilkan_info_bukan_sukses(self):
+        f = self._induk()
+        r = self._tautkan(self.admin, 'KREDENSIAL', f.pk, aksi='lepas')
+        pesan = [(m.level_tag, str(m)) for m in get_messages(r.wsgi_request)]
+        self.assertEqual(pesan, [('info', 'Tidak ada tautan untuk dilepas.')])
+
+    def test_lepas_tautan_yang_ada_menampilkan_sukses(self):
+        f = self._induk()
+        self._tautkan(self.admin, 'KREDENSIAL', f.pk)
+        r = self._tautkan(self.admin, 'KREDENSIAL', f.pk, aksi='lepas')
+        pesan = [(m.level_tag, str(m)) for m in get_messages(r.wsgi_request)]
+        self.assertEqual(pesan[-1], ('success', 'Tautan dilepas.'))
 
     def test_berkas_draft_menghasilkan_draf(self):
         pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', self._induk(status='DRAFT'), self.admin)
@@ -574,3 +677,48 @@ class UsulanEpTest(PusatBerkasBase):
         self.assertContains(r, 'Usulkan EP')
         daftar = self.masuk(self.admin).get(reverse('akreditasi:pusat_berkas') + '?tab=REGULASI_INTERNAL')
         self.assertContains(daftar, 'name="aksi" value="usulkan"')
+
+
+class AdminTautanRegulasiTest(TestCase):
+    """Temuan 3: admin tautan regulasi; URL isian admin dianggap terverifikasi."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth.models import User
+        cls.su = User.objects.create_superuser('su_reg', 'su@rs.id', 'pass123')
+
+    def setUp(self):
+        self.client.force_login(self.su)
+        self.t = TautanRegulasiEksternal.objects.create(
+            nomor='HK.01.07/MENKES/1596/2024', judul='KMK 1596', url='',
+            keterangan=pbr.KETERANGAN_BELUM, urutan=4)
+
+    def _simpan(self, **data):
+        isi = {'judul': 'KMK 1596', 'nomor': self.t.nomor, 'url': '', 'status': 'BERLAKU',
+               'pengganti': '', 'keterangan': self.t.keterangan, 'urutan': 4}
+        isi.update(data)
+        url = reverse('admin:akreditasi_tautanregulasieksternal_change', args=[self.t.pk])
+        r = self.client.post(url, isi)
+        self.assertEqual(r.status_code, 302, getattr(r, 'context', None) and r.context['adminform'].errors)
+        self.t.refresh_from_db()
+
+    def test_changelist_dapat_dibuka(self):
+        r = self.client.get(reverse('admin:akreditasi_tautanregulasieksternal_changelist'))
+        self.assertEqual(r.status_code, 200)
+
+    def test_mengisi_url_mengosongkan_catatan_belum_diverifikasi(self):
+        self._simpan(url='https://contoh.invalid/k')
+        self.assertEqual((self.t.url, self.t.keterangan), ('https://contoh.invalid/k', ''))
+
+    def test_mengosongkan_url_mengembalikan_catatan(self):
+        self.t.url = 'https://contoh.invalid/k'
+        self.t.keterangan = ''
+        self.t.save()
+        self._simpan(url='', keterangan='')
+        self.assertEqual((self.t.url, self.t.keterangan), ('', pbr.KETERANGAN_BELUM))
+
+    def test_seed_ulang_gagal_tidak_menghapus_url_isian_admin(self):
+        self._simpan(url='https://contoh.invalid/k')
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}))
+        self.t.refresh_from_db()
+        self.assertEqual((self.t.url, self.t.keterangan), ('https://contoh.invalid/k', ''))

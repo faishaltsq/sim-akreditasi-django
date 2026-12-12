@@ -1,7 +1,8 @@
 """Tautan regulasi eksternal Pusat Berkas: verifikasi URL dan seed idempoten.
 
 Setiap URL dibuka dan judul halamannya diperiksa sebelum disimpan. URL yang
-gagal diverifikasi disimpan kosong dengan keterangan ``tautan belum diverifikasi``.
+gagal diverifikasi disimpan kosong dengan keterangan ``tautan belum diverifikasi``,
+kecuali baris itu sudah punya URL (lolos sebelumnya atau diisi admin): URL lama dipertahankan.
 Pengambil URL (``ambil``) disuntikkan agar tes tidak menyentuh jaringan.
 """
 import re
@@ -58,21 +59,24 @@ def seed_tautan_regulasi(ambil=requests.get, url_kmk_1596='', tanpa_jaringan=Fal
     baris = {}
     for urutan, d in enumerate(DATA_REGULASI, start=1):
         calon = d['url'] or (url_kmk_1596 or '').strip()
-        url, catatan = '', 'tanpa URL'
+        lulus, catatan = False, 'tanpa URL'
         if calon and not tanpa_jaringan:
-            sah, catatan = periksa_tautan(calon, d['token'], ambil=ambil)
-            if sah:
-                url = calon
+            lulus, catatan = periksa_tautan(calon, d['token'], ambil=ambil)
         elif tanpa_jaringan:
             catatan = 'tanpa jaringan'
+        lama = TautanRegulasiEksternal.objects.filter(nomor=d['nomor']).first()
+        defaults = {'judul': d['judul'], 'status': d['status'], 'urutan': urutan}
+        if lulus:
+            defaults.update(url=calon, keterangan='')
+        elif lama is not None and lama.url:
+            # Hanya pemeriksaan yang lulus menulis URL; URL lama tidak dihapus.
+            catatan = f'{catatan}; URL lama dipertahankan'
+        else:
+            defaults.update(url='', keterangan=KETERANGAN_BELUM)
         obj, _ = TautanRegulasiEksternal.objects.update_or_create(
-            nomor=d['nomor'],
-            defaults={
-                'judul': d['judul'], 'status': d['status'], 'url': url,
-                'keterangan': '' if url else KETERANGAN_BELUM, 'urutan': urutan,
-            })
+            nomor=d['nomor'], defaults=defaults)
         baris[d['nomor']] = obj
-        hasil.append({'nomor': d['nomor'], 'url': url, 'terverifikasi': bool(url),
+        hasil.append({'nomor': d['nomor'], 'url': obj.url, 'terverifikasi': lulus,
                       'catatan': catatan})
     for d in DATA_REGULASI:
         pengganti = baris.get(d['pengganti'])
@@ -101,7 +105,13 @@ KODE_KELENGKAPAN = frozenset(k['kode'] for k in KATEGORI_KELENGKAPAN)
 
 
 def status_kelengkapan(unit_kode='POLI-BEDAH'):
-    """Status per kategori, hanya dari tautan manual: ADA, DRAF (semua berkas draft), BELUM."""
+    """Status per kategori, hanya dari tautan manual.
+
+    ADA: ada berkas tertaut yang metadatanya sudah dikonfirmasi lewat Sunting
+    (``status_metadata == 'DIKONFIRMASI'``) atau berstatus ``VALID``.
+    DRAF: ada berkas tertaut tetapi tidak satu pun memenuhi syarat itu.
+    BELUM: tidak ada berkas tertaut.
+    """
     tautan = (TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
               .select_related('berkas').order_by('ditautkan_at', 'pk'))
     per_kategori = {}
@@ -112,7 +122,7 @@ def status_kelengkapan(unit_kode='POLI-BEDAH'):
         berkas = per_kategori.get(k['kode'], [])
         if not berkas:
             status = 'BELUM'
-        elif any(b.status != 'DRAFT' for b in berkas):
+        elif any(b.status_metadata == 'DIKONFIRMASI' or b.status == 'VALID' for b in berkas):
             status = 'ADA'
         else:
             status = 'DRAF'

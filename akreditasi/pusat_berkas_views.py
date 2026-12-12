@@ -284,8 +284,10 @@ def pusat_berkas_kelengkapan_tautkan(request):
         raise Http404('Berkas tidak valid.')
     f = _berkas_pusat(berkas_id)
     if request.POST.get('aksi') == 'lepas':
-        pbr.lepas_kelengkapan(UNIT_KELENGKAPAN, kategori, f)
-        messages.success(request, 'Tautan dilepas.')
+        if pbr.lepas_kelengkapan(UNIT_KELENGKAPAN, kategori, f) > 0:
+            messages.success(request, 'Tautan dilepas.')
+        else:
+            messages.info(request, 'Tidak ada tautan untuk dilepas.')
     else:
         _t, baru = pbr.tautkan_kelengkapan(UNIT_KELENGKAPAN, kategori, f, request.user)
         if baru:

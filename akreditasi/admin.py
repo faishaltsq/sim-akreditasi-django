@@ -2,8 +2,10 @@ from django.contrib import admin
 from django.utils.html import format_html
 from .models import (
     Framework, UnitKerja, Category, StandardItem,
-    EvidenceReq, QualityRecord, EvidenceFile, AuditLog, RumahSakitProfile
+    EvidenceReq, QualityRecord, EvidenceFile, AuditLog, RumahSakitProfile,
+    TautanRegulasiEksternal,
 )
+from .pusat_berkas_regulasi import KETERANGAN_BELUM
 from .risiko_models import RenstraRoadmap, RenstraFokusItem, IndikatorMutu, InmUnitMapping
 
 
@@ -139,3 +141,18 @@ class InmUnitMappingAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('indikator', 'unit')
+
+
+@admin.register(TautanRegulasiEksternal)
+class TautanRegulasiEksternalAdmin(admin.ModelAdmin):
+    list_display = ['urutan', 'nomor', 'judul', 'status', 'url', 'keterangan']
+    ordering = ['urutan']
+    search_fields = ['nomor', 'judul']
+
+    def save_model(self, request, obj, form, change):
+        # URL isian admin dianggap diverifikasi manusia; kosong berarti belum diverifikasi.
+        if obj.url and obj.keterangan == KETERANGAN_BELUM:
+            obj.keterangan = ''
+        elif not obj.url:
+            obj.keterangan = KETERANGAN_BELUM
+        super().save_model(request, obj, form, change)
