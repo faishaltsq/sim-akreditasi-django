@@ -33,18 +33,27 @@ def _berkas_pusat(pk):
     return get_object_or_404(EvidenceFile, pk=pk, requirement__isnull=True, kelompok__in=pb.KELOMPOK)
 
 
-def _url_daftar(kelompok):
-    return f"{reverse('akreditasi:pusat_berkas')}?kelompok={kelompok}"
+def _url_tab(tab):
+    return f"{reverse('akreditasi:pusat_berkas')}?tab={tab}"
+
+
+def _url_daftar(f):
+    return _url_tab(pb.tab_untuk_berkas(f.kelompok, f.sumber_regulasi))
 
 
 @login_required
 def pusat_berkas(request):
     _wajib_lihat(request.user)
-    kelompok = pb.kelompok_valid(request.GET.get('kelompok'))
+    tab = pb.tab_dari_permintaan(request.GET)
+    _kode, nama_kelompok, kelompok, sumber = next(t for t in pb.TAB if t[0] == tab)
     q = (request.GET.get('q') or '').strip()
     qs = (EvidenceFile.objects.filter(kelompok=kelompok, requirement__isnull=True)
           .prefetch_related('tautan_ep__requirement__standard_item')
           .order_by('-uploaded_at', '-pk'))
+    if kelompok == 'REGULASI':
+        # Berkas lama dan draf seed belum dikelompokkan: tampil di tab internal.
+        qs = qs.filter(Q(sumber_regulasi='EKSTERNAL') if sumber == 'EKSTERNAL'
+                       else Q(sumber_regulasi__in=('INTERNAL', '')))
     if q:
         qs = qs.filter(Q(file_name__icontains=q) | Q(nomor_dokumen__icontains=q))
     daftar = []
@@ -57,9 +66,9 @@ def pusat_berkas(request):
             'ada_isi': bool(f.file_url or f.file),
         })
     return render(request, 'akreditasi/pusat_berkas.html', {
-        'kelompok': kelompok,
-        'kelompok_pilihan': EvidenceFile.KELOMPOK_CHOICES,
-        'nama_kelompok': dict(EvidenceFile.KELOMPOK_CHOICES)[kelompok],
+        'tab': tab,
+        'tab_pilihan': pb.TAB,
+        'nama_kelompok': nama_kelompok,
         'daftar': daftar,
         'q': q,
         'boleh_kelola': pb.bisa_kelola(request.user),
@@ -70,18 +79,25 @@ def pusat_berkas(request):
 @require_POST
 def pusat_berkas_unggah(request):
     _wajib_kelola(request.user)
-    kelompok = request.POST.get('kelompok')
-    if kelompok not in pb.KELOMPOK:
-        messages.error(request, 'Kelompok dokumen tidak valid. Pilih Regulasi, Pedoman, atau SOP.')
-        return redirect('akreditasi:pusat_berkas')
+    kode = request.POST.get('tab')
+    if kode in pb.TAB_KODE:
+        _kode, _label, kelompok, sumber = pb.TAB_KODE[kode]
+    else:
+        # POST lama: kelompok saja (REGULASI tanpa sumber).
+        kelompok, sumber = request.POST.get('kelompok'), ''
+        if kelompok not in pb.KELOMPOK:
+            messages.error(request, 'Kelompok dokumen tidak valid. Pilih Regulasi, Pedoman, atau SOP.')
+            return redirect('akreditasi:pusat_berkas')
+        kode = pb.tab_untuk_berkas(kelompok, sumber)
+    url_balik = _url_tab(kode)
     daftar = request.FILES.getlist('berkas')
     if not daftar:
         messages.error(request, 'Pilih sedikitnya satu berkas untuk diunggah.')
-        return redirect(_url_daftar(kelompok))
+        return redirect(url_balik)
     berhasil = 0
     for file_obj in daftar:
         try:
-            pb.unggah_berkas(file_obj, kelompok, request.user)
+            pb.unggah_berkas(file_obj, kelompok, request.user, sumber)
             berhasil += 1
         except pb.BerkasDitolak as exc:
             messages.error(request, f"{pb.nama_dari_berkas(file_obj.name)}: {exc}")
@@ -90,7 +106,7 @@ def pusat_berkas_unggah(request):
             request,
             f"{berhasil} berkas tersimpan. Nomor dan masa berlaku hanya usulan "
             "dan perlu dikonfirmasi.")
-    return redirect(_url_daftar(kelompok))
+    return redirect(url_balik)
 
 
 class MetadataForm(forms.Form):
@@ -137,7 +153,7 @@ def pusat_berkas_sunting(request, pk):
                 request,
                 'Metadata dikonfirmasi.' if f.status_metadata == 'DIKONFIRMASI'
                 else 'Perubahan disimpan. Metadata masih perlu dikonfirmasi.')
-            return redirect(_url_daftar(f.kelompok))
+            return redirect(_url_daftar(f))
     else:
         form = MetadataForm(initial={
             'file_name': f.file_name, 'nomor_dokumen': f.nomor_dokumen,
@@ -145,7 +161,7 @@ def pusat_berkas_sunting(request, pk):
     return render(request, 'akreditasi/pusat_berkas_sunting.html', {
         'f': f, 'form': form, 'nama': pb.nama_tampil(f.file_name),
         'nama_kelompok': f.get_kelompok_display(),
-        'url_daftar': _url_daftar(f.kelompok),
+        'url_daftar': _url_daftar(f),
     })
 
 
@@ -192,7 +208,7 @@ def pusat_berkas_tautan(request, pk):
             messages.success(request, f"Ditautkan ke {req.standard_item.code}.")
         else:
             messages.info(request, f"Sudah tertaut ke {req.standard_item.code}.")
-        return redirect(_url_daftar(f.kelompok))
+        return redirect(_url_daftar(f))
 
     q = (request.GET.get('q') or '').strip()
     hasil = []
@@ -208,5 +224,5 @@ def pusat_berkas_tautan(request, pk):
                 hasil.append({'ep': it, 'reqs': list(it.evidence_reqs.all())})
     return render(request, 'akreditasi/pusat_berkas_tautan.html', {
         'f': f, 'nama': pb.nama_tampil(f.file_name), 'q': q, 'hasil': hasil,
-        'url_daftar': _url_daftar(f.kelompok),
+        'url_daftar': _url_daftar(f),
     })

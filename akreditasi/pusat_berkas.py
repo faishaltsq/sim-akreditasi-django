@@ -43,6 +43,37 @@ def bisa_kelola(user):
     return user.profile.role in ROLE_KELOLA
 
 
+#: Tab Pusat Berkas: (kode_tab, label, kelompok, sumber_regulasi).
+TAB = (
+    ('REGULASI_EKSTERNAL', 'Regulasi Eksternal', 'REGULASI', 'EKSTERNAL'),
+    ('REGULASI_INTERNAL', 'Regulasi Internal', 'REGULASI', 'INTERNAL'),
+    ('PEDOMAN', 'Pedoman', 'PEDOMAN', ''),
+    ('SOP', 'SOP', 'SOP', ''),
+)
+TAB_BAWAAN = 'REGULASI_INTERNAL'
+TAB_KODE = {t[0]: t for t in TAB}
+#: Parameter lama ``kelompok`` dipetakan ke tab (REGULASI lama = internal).
+_TAB_LAMA = {'REGULASI': 'REGULASI_INTERNAL', 'PEDOMAN': 'PEDOMAN', 'SOP': 'SOP'}
+
+
+def tab_valid(nilai, bawaan=TAB_BAWAAN):
+    return nilai if nilai in TAB_KODE else bawaan
+
+
+def tab_dari_permintaan(data):
+    """Tab dari parameter ``tab``; bila tak ada, dari parameter lama ``kelompok``."""
+    if data.get('tab') in TAB_KODE:
+        return data['tab']
+    return _TAB_LAMA.get(data.get('kelompok'), TAB_BAWAAN)
+
+
+def tab_untuk_berkas(kelompok, sumber):
+    """Tab yang memuat berkas; REGULASI bersumber kosong masuk tab internal."""
+    if kelompok == 'REGULASI':
+        return 'REGULASI_EKSTERNAL' if sumber == 'EKSTERNAL' else 'REGULASI_INTERNAL'
+    return _TAB_LAMA.get(kelompok, TAB_BAWAAN)
+
+
 def kelompok_valid(nilai, bawaan=KELOMPOK_BAWAAN):
     return nilai if nilai in KELOMPOK else bawaan
 
@@ -82,7 +113,7 @@ def _ukuran(file_obj):
     return f"{file_obj.size / 1024:.0f} KB"
 
 
-def unggah_berkas(file_obj, kelompok, user):
+def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
     """Simpan satu berkas sebagai dokumen Pusat Berkas.
 
     Metadata hanya usulan: status selalu PERLU_KONFIRMASI, nomor dan tanggal
@@ -106,6 +137,7 @@ def unggah_berkas(file_obj, kelompok, user):
     ef = EvidenceFile.objects.create(
         requirement=None,
         kelompok=kelompok,
+        sumber_regulasi=sumber_regulasi if kelompok == 'REGULASI' else '',
         # Berkas lokal hanya lewat FileField (diakses lewat tampilan unduh),
         # bukan lewat URL media publik; berkas cloud lewat URL penyimpanan.
         file=None if simpan.get('is_cloud') else simpan.get('path', ''),
