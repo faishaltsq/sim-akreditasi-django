@@ -435,6 +435,36 @@ def isi(keluaran, laporan, base, browser):
         return ok, f'HTTP {r.status}; [data-idle-menit]={n_atribut}; skrip poli-kunci={n_skrip}; lapisan kunci={n_lapisan}'
     uji('k5 Poli Jantung (idle_lock_menit=1): tanpa data-idle-menit dan tanpa poli-kunci.js', pg('dpjp_j'), k5)
 
+    # ============================================================ k6. perangkat tidur (F1)
+    def k6():
+        page = halaman_jam('dpjp', v, 1)
+        sebelum = page.locator('[data-kunci-lapisan]').is_visible()
+        sekarang = page.evaluate('Date.now()')
+        page.clock.set_system_time(sekarang + 120_000)  # Date maju tanpa memicu timer = perangkat tidur
+        page.wait_for_timeout(300)
+        belum = page.locator('[data-kunci-lapisan]').is_visible()
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(300)
+        lewat_visibility = page.locator('[data-kunci-lapisan]').is_visible()
+        d.screenshot(page, keluaran, 'k6_bangun_dari_tidur')
+        page.close()
+        # Tiap sinyal bangun sendiri cukup: pageshow dan focus.
+        hasil = {}
+        for nama, js in (('focus', "window.dispatchEvent(new Event('focus'))"),
+                         ('pageshow', "window.dispatchEvent(new Event('pageshow'))")):
+            pg2 = halaman_jam('dpjp', v, 1)
+            t0 = pg2.evaluate('Date.now()')
+            pg2.clock.set_system_time(t0 + 120_000)
+            pg2.evaluate('() => { ' + js + ' }')
+            pg2.wait_for_timeout(300)
+            hasil[nama] = pg2.locator('[data-kunci-lapisan]').is_visible()
+            pg2.close()
+        ok = (not sebelum) and lewat_visibility and all(hasil.values())
+        return ok, (f'overlay sebelum tidur={sebelum}; setelah Date maju 120 s tanpa sinyal={belum}; '
+                    f'setelah visibilitychange={lewat_visibility}; focus={hasil["focus"]}; pageshow={hasil["pageshow"]}')
+    uji('k6 Perangkat tidur (Date maju 2 menit tanpa timer berbunyi): visibilitychange/focus/pageshow mengunci seketika',
+        pg('dpjp'), k6)
+
     # Kunci idle dimatikan agar halaman yang dibiarkan menunggu (jeda login, tunggu draf) tidak terkunci.
     cfg = SystemConfig.get_solo()
     cfg.idle_lock_menit = 0

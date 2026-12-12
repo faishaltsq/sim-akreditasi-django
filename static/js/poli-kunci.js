@@ -6,6 +6,10 @@
  *
  * Hitung mundur hanya direset oleh aktivitas pengguna (penunjuk, papan ketik,
  * gulir, sentuh). Polling latar lencana nilai kritis bukan aktivitas.
+ *
+ * Perangkat yang tidur menghentikan setTimeout, jadi batas dibandingkan dengan
+ * stempel aktivitas terakhir (Date.now) saat timer berbunyi dan saat halaman
+ * kembali terlihat (visibilitychange, pageshow, focus).
  */
 (function () {
   'use strict';
@@ -26,6 +30,7 @@
   var terkunci = false;
   var pengatur = null;
   var terakhirReset = 0;
+  var terakhirAktif = Date.now();
   var semula = [];
 
   function tampilGalat(teks) {
@@ -62,9 +67,17 @@
     sandi.focus();
   }
 
+  function periksaIdle() {
+    if (terkunci) { return; }
+    if (Date.now() - terakhirAktif >= batasMs) { kunci(); return; }
+    clearTimeout(pengatur);
+    pengatur = setTimeout(periksaIdle, Math.max(1000, batasMs - (Date.now() - terakhirAktif)));
+  }
+
   function jadwalkan() {
     clearTimeout(pengatur);
-    pengatur = setTimeout(kunci, batasMs);
+    terakhirAktif = Date.now();
+    pengatur = setTimeout(periksaIdle, batasMs);
   }
 
   function aktivitas() {
@@ -115,6 +128,11 @@
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (nama) {
     document.addEventListener(nama, aktivitas, { passive: true, capture: true });
   });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'hidden') { periksaIdle(); }
+  });
+  window.addEventListener('pageshow', periksaIdle);
+  window.addEventListener('focus', periksaIdle);
   form.addEventListener('submit', buka);
   jadwalkan();
 })();
