@@ -12,7 +12,8 @@
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
      data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
-     {% if idle_menit %}data-idle-menit="{{ idle_menit }}" data-kunci-url="{% url 'pasien:poli_kunci_buka' %}"{% endif %}>
+     {% if idle_menit %}data-idle-menit="{{ idle_menit }}" data-kunci-url="{% url 'pasien:poli_kunci_buka' %}"{% endif %}
+     {% if draf_kunci %}data-draf-kunci="{{ draf_kunci }}" data-draf-kunjungan="{{ kunjungan.pk }}"{% endif %}>
 
   {% include "pasien/_poli_kritis_badge.html" %}
 
@@ -1072,5 +1073,6 @@
 <script src="{% static 'js/poli-kritis.js' %}"></script>
 {% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
 {% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
+{% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
 {% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
 {% endblock %}

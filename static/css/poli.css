@@ -915,3 +915,19 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .pj-kunci__teks { margin: 0; font-size: .85rem; }
 .pj-kunci__galat { margin: 0; font-size: .85rem; color: var(--danger-ink); }
 .pj-kunci__galat[hidden] { display: none; }
+
+/* Tawaran pemulihan draf lokal terenkripsi (Task 6.3). */
+.pj-draf-lokal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  margin: 0 0 .75rem;
+  padding: .6rem .75rem;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  border: 1px solid var(--warning-line);
+  border-radius: 8px;
+}
+.pj-draf-lokal[hidden] { display: none; }
+.pj-draf-lokal__teks { margin: 0; flex: 1 1 14rem; font-size: .9rem; }

@@ -10,6 +10,7 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 """
 import json
 import re
+import secrets
 
 from django.conf import settings
 from django.contrib import messages
@@ -63,6 +64,26 @@ def _idle_menit(poli):
     from akreditasi.system_models import SystemConfig
 
     return SystemConfig.get_solo().idle_lock_menit
+
+
+#: Kunci sesi untuk draf lokal terenkripsi (Task 6.3).
+DRAF_KUNCI_SESI = 'poli_draf_kunci'
+
+
+def _draf_kunci(request, poli):
+    """Kunci draf lokal per sesi; hanya Poli Bedah, dibuat saat halaman pertama dimuat.
+
+    Batasan S11: draf lokal hanya melindungi data di peramban setelah logout atau
+    sesi berakhir. Ia tidak melindungi dari skrip di halaman yang sama, karena
+    kunci per sesi terlihat oleh JS halaman (kelas paparan sama dengan token CSRF).
+    """
+    if poli.service_line != 'RAJAL_BEDAH':
+        return ''
+    kunci = request.session.get(DRAF_KUNCI_SESI)
+    if not kunci:
+        kunci = secrets.token_urlsafe(32)
+        request.session[DRAF_KUNCI_SESI] = kunci
+    return kunci
 
 
 @login_required
@@ -125,6 +146,7 @@ def poli_workflow(request, pk):
         'dpjp_display': _dpjp_display(visit, workflow),
         **_igd_transfer_context(request.user, visit, role),
         'idle_menit': _idle_menit(poli),
+        'draf_kunci': _draf_kunci(request, poli),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
