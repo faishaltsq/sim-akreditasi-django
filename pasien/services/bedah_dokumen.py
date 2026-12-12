@@ -273,15 +273,15 @@ def _gaya():
 
 
 def _kop(rs, judul, visit, gaya):
-    nama = (rs.name if rs is not None else '') or 'Rumah Sakit'
-    alamat = ' | '.join(b for b in (
+    nama = escape((rs.name if rs is not None else '') or 'Rumah Sakit')
+    alamat = escape(' | '.join(b for b in (
         getattr(rs, 'alamat', ''), getattr(rs, 'kota', ''),
-        f'Telp: {rs.telepon}' if getattr(rs, 'telepon', '') else '') if b)
+        f'Telp: {rs.telepon}' if getattr(rs, 'telepon', '') else '') if b))
     isi = [Paragraph(nama, gaya['hospital'])]
     if alamat:
         isi.append(Paragraph(alamat, gaya['sub2']))
     isi += [Paragraph(judul, gaya['subtitle']),
-            Paragraph(f'No. Kunjungan: <b>{visit.no_kunjungan}</b> | Dicetak: '
+            Paragraph(f'No. Kunjungan: <b>{escape(str(visit.no_kunjungan))}</b> | Dicetak: '
                       f'{datetime.now():%d/%m/%Y %H:%M}', gaya['sub2']),
             HRFlowable(width='100%', thickness=1.2, color=pu.TEAL, spaceAfter=6)]
     return isi
@@ -306,8 +306,35 @@ def _ttd(kiri, kanan, gaya):
     return t
 
 
-def _bangun(judul, visit, rs, bagian, tanda_tangan=('Petugas', 'DPJP')):
-    """Satu PDF A4 dari daftar ``bagian`` = [(judul_bagian, [(label, nilai), ...] | str), ...]."""
+def _ttd_isi(kiri, kanan, gaya):
+    """Blok tanda tangan berisi nama dan timestamp: ``kiri``/``kanan`` = (judul, [(label, nilai), ...])."""
+    def sel(blok):
+        judul, baris = blok
+        garis = ''.join(f'<br/>{label}: {escape(str(nilai))}' for label, nilai in baris)
+        return Paragraph(f'<b>{judul}</b>{garis}<br/><br/><br/>( ______________________ )', gaya['value'])
+
+    t = Table([[sel(kiri), sel(kanan)]], colWidths=[85 * mm, 80 * mm])
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return t
+
+
+def _aman(isi):
+    """Escape terpusat nilai dinamis: nilai baris ``(label, nilai)`` atau isi teks bebas.
+
+    Label dan judul bagian ditulis kode sendiri (boleh memuat ``&amp;``) sehingga tidak di-escape;
+    pemanggil tidak boleh meng-escape nilai sendiri agar tidak ganda.
+    """
+    if isinstance(isi, str):
+        return escape(isi)
+    return [(label, escape(str(nilai)) if nilai is not None else '-') for label, nilai in isi]
+
+
+def _bangun(judul, visit, rs, bagian, tanda_tangan=('Petugas', 'DPJP'), ttd_isi=None):
+    """Satu PDF A4 dari daftar ``bagian`` = [(judul_bagian, [(label, nilai), ...] | str), ...].
+
+    Semua nilai dinamis di ``bagian`` di-escape di sini. ``ttd_isi`` = ``(kiri, kanan)`` opsional
+    pengganti blok tanda tangan kosong.
+    """
     gaya = _gaya()
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
@@ -315,10 +342,14 @@ def _bangun(judul, visit, rs, bagian, tanda_tangan=('Petugas', 'DPJP')):
     story = _kop(rs, judul, visit, gaya)
     for judul_bagian, isi in bagian:
         story.append(pu._section_header(judul_bagian, gaya))
+        isi = _aman(isi)
         story.append(pu._text_box(isi, gaya) if isinstance(isi, str) else pu._kv_table(isi, gaya))
         story.append(Spacer(1, 3 * mm))
     story.append(Spacer(1, 4 * mm))
-    story.append(_ttd(tanda_tangan[0], f'{tanda_tangan[1]}: {visit.dpjp or "DPJP"}', gaya))
+    if ttd_isi is not None:
+        story.append(_ttd_isi(ttd_isi[0], ttd_isi[1], gaya))
+    else:
+        story.append(_ttd(tanda_tangan[0], f'{tanda_tangan[1]}: {escape(str(visit.dpjp or "DPJP"))}', gaya))
     doc.build(story)
     return buf.getvalue()
 
@@ -370,16 +401,90 @@ def _rujukan(visit, workflow, rs):
     ], ('Dokter yang Merujuk', 'DPJP'))
 
 
+def _ya_tidak(nilai, kosong='Belum dinilai'):
+    return kosong if nilai is None else ('Ya' if nilai else 'Tidak')
+
+
+def _pilihan(pilihan, kode):
+    """Label pilihan dari konstanta model; ``≥`` diganti ``>=`` karena font bawaan PDF tidak memilikinya."""
+    return _kosong(dict(pilihan).get(kode, kode), '-').replace('≥', '>=')
+
+
+def _nama_user(user):
+    return (user.get_full_name() or user.get_username()) if user is not None else '-'
+
+
+def _asesmen_model_bagian(a, draf):
+    from pasien import ibs_models as im
+
+    komorbid = [dict(im.KOMORBID_CHOICES).get(k, k) for k in (a.komorbid or [])]
+    if a.komorbid_lain:
+        komorbid.append(a.komorbid_lain)
+    if a.riwayat_operasi_ada:
+        riwayat = ', '.join(b for b in (a.riwayat_operasi_jenis, a.riwayat_operasi_tahun) if b) or 'Ya'
+    else:
+        riwayat = _ya_tidak(a.riwayat_operasi_ada)
+    komplikasi = _pilihan(im.KOMPLIKASI_ANESTESI_CHOICES, a.riwayat_komplikasi)
+    if a.riwayat_komplikasi_lain:
+        komplikasi = f'{komplikasi}: {a.riwayat_komplikasi_lain}'
+    waktu = '%d/%m/%Y %H:%M'
+    gcs = (f'E{_kosong(a.gcs_e)} V{_kosong(a.gcs_v)} M{_kosong(a.gcs_m)}')
+    return [
+        ('B. RIWAYAT, KOMORBID, STATUS PUASA &amp; TANDA VITAL', [
+            ('Riwayat operasi/anestesi', riwayat),
+            ('Komplikasi anestesi sebelumnya', komplikasi),
+            ('Komorbid', ', '.join(komorbid) or '-'),
+            ('Alergi', _kosong(_label('alergi_status_bedah', draf[3].get('alergi_status_bedah')))),
+            ('Antikoagulan / antiplatelet', _kosong(_label('antikoagulan_status', draf[3].get('antikoagulan_status')))),
+            ('Makan padat terakhir', _tgl(a.puasa_padat_terakhir, waktu)),
+            ('Cairan bening terakhir', _tgl(a.puasa_cair_terakhir, waktu)),
+            ('Memenuhi syarat puasa', _ya_tidak(a.puasa_memenuhi)),
+            ('Tanda vital', _ttv_teks(draf[4]))]),
+        ('C. PEMERIKSAAN FISIK &amp; PENILAIAN PRA-ANESTESI', [
+            ('GCS', gcs),
+            ('Jalan napas paten', _ya_tidak(a.jalan_napas_paten)),
+            ('Mallampati', _pilihan(im.MALLAMPATI_CHOICES, a.mallampati)),
+            ('Gigi palsu / perhiasan', _pilihan(im.GIGI_PALSU_CHOICES, a.gigi_palsu_perhiasan)),
+            ('Bunyi jantung', _pilihan(im.BUNYI_JANTUNG_CHOICES, a.bunyi_jantung)),
+            ('Suara napas', _pilihan(im.SUARA_NAPAS_CHOICES, a.suara_napas)),
+            ('METs', _pilihan(im.METS_CHOICES, a.mets)),
+            ('Riwayat mudah memar/perdarahan', _ya_tidak(a.riwayat_perdarahan)),
+            ('Caprini (risiko VTE)', _pilihan(im.CAPRINI_CHOICES, a.caprini))]),
+        ('D. PENUNJANG &amp; KESIMPULAN', [
+            ('Hb', _kosong(a.lab_hb)), ('Leukosit', _kosong(a.lab_leukosit)),
+            ('Trombosit', _kosong(a.lab_trombosit)), ('GDS', _kosong(a.lab_gds)),
+            ('PT / APTT / INR', _kosong(a.lab_pt_aptt_inr)), ('Ur / Cr', _kosong(a.lab_ur_cr)),
+            ('EKG / Ro / USG', _kosong(a.lab_penunjang_teks)),
+            ('Klasifikasi ASA', _pilihan(im.ASA_CHOICES, a.asa)),
+            ('Kesimpulan', _pilihan(im.KESIMPULAN_PRABEDAH_CHOICES, a.kesimpulan)),
+            ('Rencana persiapan', _kosong(a.rencana_persiapan))]),
+    ]
+
+
 def _asesmen_pra_bedah(visit, workflow, rs):
+    from pasien.ibs_models import AsesmenPraBedah
+
     draf = {n: _draf(workflow, n) for n in range(1, 11)}
     diagnosis, kode = _diagnosis(visit, workflow)
     jadwal = _jadwal(visit)
-    return _bangun('ASESMEN PRA-BEDAH (PRE-OPERATIVE ASSESSMENT)', visit, rs, [
-        ('A. IDENTITAS PASIEN &amp; KUNJUNGAN', _identitas(visit) + [
-            ('Unit asal', _unit_asal(visit)),
-            ('Diagnosis pra-operasi', diagnosis + (f' (ICD-10: {kode})' if kode else '')),
-            ('Rencana tindakan', jadwal.tindakan_nama if jadwal is not None else 'Belum ada jadwal operasi'),
-            ('Sisi', _kosong(_label('lateralitas_diagnosis', draf[8].get('lateralitas_diagnosis'))))]),
+    asesmen = (AsesmenPraBedah.objects.select_related('pengkaji', 'dpjp').filter(jadwal=jadwal).first()
+               if jadwal is not None else None)
+    identitas = ('A. IDENTITAS PASIEN &amp; KUNJUNGAN', _identitas(visit) + [
+        ('Unit asal', _unit_asal(visit)),
+        ('Diagnosis pra-operasi', diagnosis + (f' (ICD-10: {kode})' if kode else '')),
+        ('Rencana tindakan', jadwal.tindakan_nama if jadwal is not None else 'Belum ada jadwal operasi'),
+        ('Sisi', _kosong(_label('lateralitas_diagnosis', draf[8].get('lateralitas_diagnosis'))))])
+    judul = 'ASESMEN PRA-BEDAH (PRE-OPERATIVE ASSESSMENT)'
+    if asesmen is not None:
+        waktu = '%d/%m/%Y %H:%M'
+        return _bangun(judul, visit, rs, [identitas, *_asesmen_model_bagian(asesmen, draf)],
+                       ttd_isi=(('Pengkaji', [('Nama pengkaji', _nama_user(asesmen.pengkaji)),
+                                              ('Timestamp', _tgl(asesmen.pengkaji_at, waktu))]),
+                                ('DPJP', [('Nama DPJP', _nama_user(asesmen.dpjp)),
+                                          ('Timestamp', _tgl(asesmen.dpjp_at, waktu))])))
+    identitas[1].append(('Status asesmen', 'Asesmen pra-bedah belum diisi'))
+    return _bangun(judul, visit, rs, [
+        identitas,
         ('B. ANAMNESIS TERFOKUS &amp; TANDA VITAL', [
             ('Keluhan dan riwayat', _kosong(draf[3].get('anamnesis_rps'))),
             ('Alergi', _kosong(_label('alergi_status_bedah', draf[3].get('alergi_status_bedah')))),
@@ -436,16 +541,16 @@ def bangun_laporan_tindakan(tindakan, visit, rs):
             ('Tindakan', tindakan.master.nama),
             ('Kode ICD-9-CM', f'{tindakan.icd9.kode}, {tindakan.icd9.nama}' if tindakan.icd9_id else kosong),
             ('Sisi', _kosong(tindakan.get_sisi_display() if tindakan.sisi else '', kosong)),
-            ('Regio tubuh', escape(_kosong(tindakan.regio, kosong))),
+            ('Regio tubuh', _kosong(tindakan.regio, kosong)),
             ('Jumlah tindakan / lesi', str(tindakan.jumlah_lesi)),
             ('Tanggal dicatat', _tgl(tindakan.created_at, '%d/%m/%Y %H:%M'))]),
         ('3. MINI TIME-OUT', timeout),
         ('4. PELAKSANA', [
             ('Pelaksana', tindakan.get_pelaksana_display()),
-            ('Supervisor', escape(_kosong(tindakan.supervisor_nama, kosong)))]),
+            ('Supervisor', _kosong(tindakan.supervisor_nama, kosong))]),
         ('5. BMHP TERPAKAI', bmhp or [('BMHP', 'Tidak ada')]),
         ('6. PESANAN PATOLOGI ANATOMI', pa),
-        ('7. CATATAN', escape(_kosong(tindakan.catatan, kosong))),
+        ('7. CATATAN', _kosong(tindakan.catatan, kosong)),
     ], ('Pelaksana Tindakan', 'DPJP'))
 
 
@@ -459,11 +564,11 @@ def bangun_laporan_insiden(insiden, visit, rs):
             ('Jenis insiden', insiden.get_jenis_insiden_display()),
             ('Tanggal kejadian', _tgl(insiden.tanggal_kejadian)),
             ('Waktu kejadian', waktu),
-            ('Lokasi', escape(insiden.lokasi_kejadian)),
+            ('Lokasi', insiden.lokasi_kejadian),
             ('Tingkat keparahan', insiden.get_tingkat_keparahan_display()),
             ('Pasien terpapar', 'Ya' if insiden.pasien_terpapar else 'Tidak')]),
-        ('3. DESKRIPSI KEJADIAN', escape(_kosong(insiden.deskripsi_kejadian, kosong))),
-        ('4. TINDAKAN SEGERA', escape(_kosong(insiden.tindakan_segera, kosong))),
+        ('3. DESKRIPSI KEJADIAN', _kosong(insiden.deskripsi_kejadian, kosong)),
+        ('4. TINDAKAN SEGERA', _kosong(insiden.tindakan_segera, kosong)),
         ('5. STATUS INVESTIGASI', [('Status', insiden.get_status_investigasi_display())]),
     ], ('Pelapor', 'DPJP'))
 
@@ -511,8 +616,8 @@ def bangun_rm_lengkap(visit, workflow, rs):
             if tampil:
                 baris.append((item.label or item.name, tampil))
         if baris:
-            bagian.append((f'Langkah {nomor}: {spec.title}'.replace('&', '&amp;'), baris))
+            bagian.append((escape(f'Langkah {nomor}: {spec.title}'), baris))
     for judul, baris in cppt_terverifikasi(visit):
-        bagian.append((f'CPPT {judul}'.replace('&', '&amp;'), baris))
+        bagian.append((escape(f'CPPT {judul}'), baris))
     return _bangun('REKAM MEDIS RAWAT JALAN LENGKAP POLI BEDAH', visit, rs, bagian,
                    ('Petugas Rekam Medis', 'DPJP'))

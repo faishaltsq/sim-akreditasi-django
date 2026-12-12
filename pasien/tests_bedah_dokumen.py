@@ -342,3 +342,104 @@ class BuktiEpKondisionalTest(DokumenBedahBase):
         from pasien.services import ibs
         from pasien.tests_ibs_models import data_jadwal
         return ibs.buat_jadwal(self.visit_b, self.dpjp_b, data_jadwal(tanggal_operasi=tanggal))
+
+
+class AsesmenPraBedahPdfTest(DokumenBedahBase):
+    """Task 2.4: PDF asesmen pra-bedah membaca model terstruktur DOC-BED-01."""
+
+    def _jadwal(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from pasien.services import ibs
+        from pasien.tests_ibs_models import data_jadwal
+        self.isi_langkah_1_sampai_9(klasifikasi='OPERASI_ELEKTIF', rencana='ELEKTIF_BOOKING_IBS')
+        return ibs.buat_jadwal(self.visit_b, self.dpjp_b,
+                               data_jadwal(tanggal_operasi=timezone.localdate() + timedelta(days=5)))
+
+    def _asesmen(self, jadwal, **tambahan):
+        from datetime import datetime, timezone as dt_tz
+        from pasien.ibs_models import AsesmenPraBedah
+        data = dict(
+            jadwal=jadwal, riwayat_operasi_ada=True, riwayat_operasi_jenis='Apendektomi',
+            riwayat_operasi_tahun='2015', riwayat_komplikasi='MUAL_MUNTAH',
+            komorbid=['HIPERTENSI', 'DM'], gcs_e=4, gcs_v=5, gcs_m=6, jalan_napas_paten=True,
+            mallampati='II', gigi_palsu_perhiasan='YA_DILEPAS', bunyi_jantung='NORMAL',
+            suara_napas='VESIKULER', mets='GTE4', riwayat_perdarahan=False, caprini='SEDANG',
+            lab_hb='13,2', lab_leukosit='8.100', lab_trombosit='250.000', lab_gds='110',
+            lab_pt_aptt_inr='12/30/1,0', lab_ur_cr='30/0,9', lab_penunjang_teks='EKG sinus ritme',
+            asa='III', kesimpulan='LAIK_CATATAN', rencana_persiapan='Hentikan aspirin tiga hari.',
+            puasa_padat_terakhir=datetime(2026, 12, 12, 17, 30, tzinfo=dt_tz.utc),
+            puasa_cair_terakhir=datetime(2026, 12, 12, 20, 0, tzinfo=dt_tz.utc), puasa_memenuhi=True,
+            pengkaji=self.nurse_b, pengkaji_at=datetime(2026, 12, 12, 2, 49, tzinfo=dt_tz.utc),
+            dpjp=self.dpjp_b, dpjp_at=datetime(2026, 12, 12, 3, 15, tzinfo=dt_tz.utc))
+        data.update(tambahan)
+        return AsesmenPraBedah.objects.create(**data)
+
+    def test_pdf_memuat_isian_model(self):
+        self._asesmen(self._jadwal())
+        res = self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH'))
+        self.assertEqual(res.status_code, 200)
+        isi = teks(res.content)
+        for kata in ('Mallampati', 'II', 'ASA III', 'Laik dengan catatan', 'Hb', '13,2', 'Apendektomi',
+                     'Hipertensi', 'Diabetes Melitus', '4 METs', 'Hentikan aspirin tiga hari.',
+                     'Caprini', 'Sedang', 'Memenuhi syarat', 'GCS', self.nurse_b.get_full_name()
+                     or self.nurse_b.get_username()):
+            self.assertIn(kata, isi)
+        self.assertNotIn('Asesmen pra-bedah belum diisi', isi)
+
+    def test_tanda_tangan_memuat_nama_dan_waktu_penandatangan(self):
+        self._asesmen(self._jadwal())
+        isi = teks(self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH')).content)
+        self.assertIn('Nama pengkaji', isi)
+        self.assertIn('Timestamp', isi)
+        self.assertIn('12/12/2026 09:49', isi)
+        self.assertIn('12/12/2026 10:15', isi)
+        self.assertIn(self.dpjp_b.get_full_name() or self.dpjp_b.get_username(), isi)
+        # jam puasa juga WIB (UTC 17:30 -> 00:30 hari berikutnya)
+        self.assertIn('13/12/2026 00:30', isi)
+
+    def test_tanpa_model_memakai_data_langkah_dan_tanda_belum_diisi(self):
+        self.siapkan_ranap()
+        isi = teks(self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH')).content)
+        self.assertIn('Asesmen pra-bedah belum diisi', isi)
+        self.assertIn('Hernia inguinalis', isi)
+        self.assertIn('Benjolan perut kanan bawah.', isi)
+
+    def test_ketersediaan_dokumen_tidak_berubah(self):
+        self.siapkan_ranap()
+        wf = self.workflow_b()
+        sebelum = {d['kode']: d['tersedia'] for d in bedah_dokumen.daftar_dokumen(self.visit_b, wf)}
+        self._asesmen(self._jadwal())
+        sesudah = {d['kode']: d['tersedia'] for d in bedah_dokumen.daftar_dokumen(self.visit_b, wf)}
+        self.assertTrue(sebelum['ASESMEN_PRA_BEDAH'])
+        self.assertEqual(sesudah['ASESMEN_PRA_BEDAH'], sebelum['ASESMEN_PRA_BEDAH'])
+
+    def test_kasus_konservatif_tetap_404_walau_tanpa_model(self):
+        self.isi_langkah_1_sampai_9(klasifikasi='KONSERVATIF')
+        self.assertEqual(self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH')).status_code, 404)
+
+    def test_nilai_dinamis_di_escape_nama_pasien_dan_isian_model(self):
+        pasien = self.visit_b.pasien
+        pasien.nama_lengkap = 'Ani & <Budi>'
+        pasien.save()
+        self._asesmen(self._jadwal(), rencana_persiapan='Kurangi <aspirin> & puasa', lab_hb='<10 & rendah')
+        res = self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH'))
+        self.assertEqual(res.status_code, 200)
+        isi = teks(res.content)
+        self.assertIn('Ani & <Budi>', isi)
+        self.assertIn('Kurangi <aspirin> & puasa', isi)
+        self.assertIn('<10 & rendah', isi)
+        self.assertNotIn('&amp;', isi)
+
+    def test_fallback_tanpa_model_nama_pasien_di_escape(self):
+        self.siapkan_ranap()
+        pasien = self.visit_b.pasien
+        pasien.nama_lengkap = 'Ani & <Budi>'
+        pasien.save()
+        res = self.client.get(self.url_pdf('ASESMEN_PRA_BEDAH'))
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('Ani & <Budi>', teks(res.content))
+
+    def workflow_b(self):
+        from pasien.models import IgdAssessmentWorkflow
+        return IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b)
