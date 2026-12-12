@@ -281,3 +281,154 @@ class ConsentAdminTest(ConsentFixture):
         resp = self.client.get(reverse('admin:klinis_itempenunjang_change', args=[self.risiko.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'name="butuh_consent"')
+
+
+class BatalkanOrderBedahTest(ConsentFixture):
+    """Fix wave F2: DPJP membatalkan order DRAFT atau non-katalog terbuka."""
+
+    ALASAN = 'Pasien menolak consent tindakan'
+
+    def non_katalog(self, tujuan=''):
+        from pasien.services import penunjang_eksternal
+        return penunjang_eksternal.buat_order_non_katalog(
+            self.visit_b, self.dpjp_b, nama='Rontgen luar', jenis='RADIOLOGI', alasan='uji', tujuan=tujuan)
+
+    def batal(self, order, user=None, alasan=None, visit=None):
+        return consent_penunjang.batalkan_order_bedah(
+            visit or self.visit_b, order.pk, user or self.dpjp_b, self.ALASAN if alasan is None else alasan)
+
+    def test_draft_menjadi_batal_tanpa_tagihan_dengan_satu_jejak_audit(self):
+        from akreditasi.models import AuditLog
+        order = self.order_risiko()
+        sebelum = AuditLog.objects.filter(model_name='OrderPenunjang').count()
+        hasil = self.batal(order)
+        self.assertEqual(hasil.pk, order.pk)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'BATAL')
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.visit_b).count(), 0)
+        baris = AuditLog.objects.filter(model_name='OrderPenunjang')
+        self.assertEqual(baris.count(), sebelum + 1)
+        terakhir = baris.order_by('-pk').first()
+        self.assertEqual((terakhir.aksi, terakhir.object_repr), ('UPDATE', f'Order #{order.pk}'))
+        self.assertIn(self.ALASAN, terakhir.detail)
+
+    def test_non_katalog_terbuka_tanpa_dan_dengan_tujuan_menjadi_batal(self):
+        for tujuan in ('', 'RS_LAIN'):
+            order = self.non_katalog(tujuan)
+            self.batal(order)
+            order.refresh_from_db()
+            self.assertEqual(order.status, 'BATAL')
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.visit_b).count(), 0)
+
+    def test_order_katalog_diproses_ditolak(self):
+        order = OrderPenunjang.objects.get(pk=self.kirim(self.biasa)['order_ids'][0])
+        self.assertEqual(order.status, 'DIPROSES')
+        with self.assertRaises(WorkflowConflict):
+            self.batal(order)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DIPROSES')
+
+    def test_order_sudah_batal_atau_selesai_ditolak(self):
+        order = self.order_risiko()
+        self.batal(order)
+        with self.assertRaises(WorkflowConflict):
+            self.batal(order)
+
+    def test_alasan_terlalu_pendek_atau_panjang_ditolak(self):
+        order = self.order_risiko()
+        for alasan in ('', '   pendek  ', 'x' * 501):
+            with self.assertRaises(WorkflowValidation) as ctx:
+                self.batal(order, alasan=alasan)
+            self.assertIn('alasan', ctx.exception.errors)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DRAFT')
+
+    def test_peran_selain_dpjp_ditolak(self):
+        order = self.order_risiko()
+        for user in (self.nurse_b, self.dokter_lain, self.kasir_b):
+            with self.assertRaises(PermissionDenied):
+                self.batal(order, user=user)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DRAFT')
+
+    def test_catat_consent_setelah_batal_ditolak(self):
+        order = self.order_risiko()
+        self.batal(order)
+        with self.assertRaises(WorkflowConflict):
+            consent_penunjang.catat_consent(order, self.dpjp_b, 'Budi')
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'BATAL')
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.visit_b).count(), 0)
+
+    def test_order_milik_kunjungan_lain_ditolak(self):
+        lain = self.visit_bedah('QA-BDH-LAIN')
+        asing = OrderPenunjang.objects.create(
+            kunjungan=lain, jenis='LAINNYA', nama_pemeriksaan='Asing', prioritas='RUTIN',
+            status='DIPROSES', non_katalog=True, ordered_by=self.dpjp_b)
+        with self.assertRaises(WorkflowConflict):
+            self.batal(asing)
+        asing.refresh_from_db()
+        self.assertEqual(asing.status, 'DIPROSES')
+
+
+class BatalkanOrderEndpointTest(ConsentFixture):
+    def url(self, order, visit=None):
+        return reverse('pasien:poli_penunjang_batal', args=[(visit or self.visit_b).pk, order.pk])
+
+    def post(self, user, order, visit=None, alasan='Pasien menolak consent'):
+        self.client.force_login(user)
+        return self.client.post(self.url(order, visit), {'alasan': alasan})
+
+    def test_dpjp_membatalkan_draft(self):
+        order = self.order_risiko()
+        self.assertEqual(self.post(self.dpjp_b, order).status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'BATAL')
+
+    def test_perawat_ditolak_403(self):
+        order = self.order_risiko()
+        self.assertEqual(self.post(self.nurse_b, order).status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DRAFT')
+
+    def test_alasan_pendek_tidak_mengubah_order(self):
+        order = self.order_risiko()
+        resp = self.client.force_login(self.dpjp_b) or self.client.post(
+            self.url(order), {'alasan': 'x'}, follow=True)
+        self.assertContains(resp, 'Alasan')
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DRAFT')
+
+    def test_kunjungan_jantung_404(self):
+        order = self.order_risiko()
+        self.assertEqual(self.post(self.dpjp_user, order, visit=self.visit).status_code, 404)
+
+    def test_order_kunjungan_lain_404(self):
+        lain = self.visit_bedah('QA-BDH-LAIN')
+        asing = OrderPenunjang.objects.create(
+            kunjungan=lain, jenis='LAINNYA', nama_pemeriksaan='Asing', prioritas='RUTIN',
+            status='DIPROSES', non_katalog=True, ordered_by=self.dpjp_b)
+        self.assertEqual(self.post(self.dpjp_b, asing).status_code, 404)
+
+    def test_hanya_post(self):
+        order = self.order_risiko()
+        self.client.force_login(self.dpjp_b)
+        self.assertEqual(self.client.get(self.url(order)).status_code, 405)
+
+    def test_panel_menampilkan_formulir_hanya_bagi_dpjp(self):
+        draft = self.order_risiko()
+        from pasien.services import penunjang_eksternal
+        nk = penunjang_eksternal.buat_order_non_katalog(
+            self.visit_b, self.dpjp_b, nama='Rontgen luar', jenis='RADIOLOGI', alasan='uji', tujuan='')
+        katalog = OrderPenunjang.objects.get(pk=self.kirim(self.biasa)['order_ids'][0])
+        buka = lambda user: self.client.force_login(user) or self.client.get(
+            reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 7})
+        resp = buka(self.dpjp_b)
+        self.assertContains(resp, self.url(draft))
+        self.assertContains(resp, self.url(nk))
+        self.assertNotContains(resp, self.url(katalog))
+        self.assertContains(resp, 'Alasan, mis. pasien menolak consent')
+        self.assertContains(resp, 'Batalkan order')
+        resp = buka(self.nurse_b)
+        self.assertNotContains(resp, self.url(draft))
+        self.assertNotContains(resp, 'Batalkan order')

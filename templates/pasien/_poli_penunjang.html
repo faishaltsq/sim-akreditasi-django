@@ -141,7 +141,17 @@
             <div class="pj-actions"><button type="submit" class="btn btn-primary">Catat consent</button></div>
           </form>
           {% endif %}
-          {% else %}{{ order.status }}{% endif %}</td>
+          {% else %}{{ order.status }}{% endif %}
+          {% if order.bisa_batal and penunjang.can_consent %}
+          <form class="pj-penunjang__eksternal" method="post" data-poli-batal
+                action="{% url 'pasien:poli_penunjang_batal' kunjungan.pk order.id %}">
+            {% csrf_token %}
+            <label class="pj-field__label" for="bt-alasan-{{ order.id }}">Alasan pembatalan</label>
+            <input class="form-control" id="bt-alasan-{{ order.id }}" name="alasan" minlength="8" maxlength="500"
+                   placeholder="Alasan, mis. pasien menolak consent" required>
+            <div class="pj-actions"><button type="submit" class="btn btn-secondary">Batalkan order</button></div>
+          </form>
+          {% endif %}</td>
         <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}

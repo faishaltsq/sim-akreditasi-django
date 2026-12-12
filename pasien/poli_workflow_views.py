@@ -1450,6 +1450,30 @@ def poli_penunjang_consent(request, pk, order_pk):
 
 
 @login_required
+@require_POST
+@never_cache
+def poli_penunjang_batal(request, pk, order_pk):
+    """Batalkan order DRAFT atau non-katalog terbuka beserta alasannya; hanya DPJP episode."""
+    from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
+    from .services import consent_penunjang
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    try:
+        consent_penunjang.batalkan_order_bedah(visit, order.pk, request.user, request.POST.get('alasan'))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except WorkflowConflict as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Order dibatalkan.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
 @require_GET
 @never_cache
 def poli_penunjang_katalog(request, pk):

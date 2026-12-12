@@ -4,10 +4,13 @@ Order item ``butuh_consent`` lahir DRAFT dan belum ditagih. Hanya dokter DPJP
 episode yang mencatat consent; pada saat itu order pindah ke DIPROSES dan
 ditagih tepat sekali, dalam satu transaksi.
 """
+import json
+
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
-from pasien.models import ConsentPenunjang, OrderPenunjang
+from akreditasi.models import AuditLog
+from pasien.models import ConsentPenunjang, KunjunganPasien, OrderPenunjang
 
 from .igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from .penunjang_billing import charge_order
@@ -20,12 +23,16 @@ def _teks(nilai, batas):
     return nilai.strip()[:batas] if isinstance(nilai, str) else ''
 
 
+def _wajib_dpjp(actor, visit, pesan):
+    profile = getattr(actor, 'profile', None)
+    if getattr(profile, 'profesi', None) not in DOKTER or resolve_role(actor, visit) != DPJP:
+        raise PermissionDenied(pesan)
+
+
 @transaction.atomic
 def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
     """Catat consent, pindahkan order DRAFT ke DIPROSES, lalu tagih sekali."""
-    profile = getattr(actor, 'profile', None)
-    if getattr(profile, 'profesi', None) not in DOKTER or resolve_role(actor, order.kunjungan) != DPJP:
-        raise PermissionDenied('Consent penunjang dicatat oleh dokter DPJP episode.')
+    _wajib_dpjp(actor, order.kunjungan, 'Consent penunjang dicatat oleh dokter DPJP episode.')
     pemberi = _teks(pemberi, 150)
     if not pemberi:
         raise WorkflowValidation({'pemberi': ['Nama pemberi persetujuan wajib diisi.']})
@@ -45,3 +52,32 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
     order.save(update_fields=['status'])
     charge_order(order, user=actor)
     return consent
+
+
+@transaction.atomic
+def batalkan_order_bedah(visit, order_id, actor, alasan):
+    """Batalkan order DRAFT (menunggu consent) atau order non-katalog yang masih terbuka.
+
+    Hanya dokter DPJP episode. Order katalog DIPROSES tetap lewat jalur hasil. Tidak
+    membuat tagihan; satu baris AuditLog mencatat alasan.
+    """
+    _wajib_dpjp(actor, visit, 'Order dibatalkan oleh dokter DPJP episode.')
+    alasan = _teks(alasan, 5000)
+    if not 8 <= len(alasan) <= 500:
+        raise WorkflowValidation({'alasan': ['Alasan pembatalan wajib diisi, 8 sampai 500 karakter.']})
+    KunjunganPasien.objects.select_for_update().get(pk=visit.pk)
+    order = OrderPenunjang.objects.select_for_update().filter(pk=order_id, kunjungan=visit).first()
+    if order is None:
+        raise WorkflowConflict('Order tidak ditemukan pada kunjungan ini.')
+    draft = order.status == 'DRAFT'
+    non_katalog_terbuka = order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES'
+    if not (draft or non_katalog_terbuka) or not order.can_transition_to('BATAL'):
+        raise WorkflowConflict('Hanya order yang menunggu consent atau order non-katalog terbuka yang dapat dibatalkan.')
+    sebelum = order.status
+    order.status = 'BATAL'
+    order.save(update_fields=['status'])
+    AuditLog.objects.create(
+        user=actor, aksi='UPDATE', model_name='OrderPenunjang', object_repr=f'Order #{order.pk}',
+        detail=json.dumps({'before': {'status': sebelum}, 'after': {'status': 'BATAL'},
+                           'alasan_batal': alasan}))
+    return order
