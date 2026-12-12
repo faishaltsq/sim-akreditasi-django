@@ -47,8 +47,12 @@ def periksa_pemilik_sumber(peran, tersimpan, payload):
 
 def gabung_sumber(tersimpan, payload, isi_baru):
     """Gabungkan ``sumber_isian`` per entri: entri yang tidak dikirim dipertahankan."""
-    if 'sumber_isian' not in payload or not isinstance(payload['sumber_isian'], dict):
+    if 'sumber_isian' not in payload:
         return isi_baru
+    if not isinstance(payload['sumber_isian'], dict):
+        # None atau '' berarti tanpa perubahan: kamus tersimpan dipertahankan.
+        lama = (tersimpan or {}).get('sumber_isian')
+        return {**isi_baru, 'sumber_isian': dict(lama)} if lama else isi_baru
     gabungan = dict((tersimpan or {}).get('sumber_isian') or {})
     for nama, nilai in payload['sumber_isian'].items():
         if nilai in (None, ''):
@@ -110,8 +114,14 @@ def terapkan_pes(isi_langkah):
     return {**isi_langkah, 'asuhan_gizi': gizi}
 
 
-def validasi(values):
-    """Galat Langkah 9 asuhan terstruktur: ``{field: [pesan]}`` (kosong bila sah)."""
+def validasi(values, tersimpan=None):
+    """Galat Langkah 9 asuhan terstruktur: ``{field: [pesan]}`` (kosong bila sah).
+
+    ``tersimpan`` adalah isi Langkah 9 sebelum penyimpanan ini. Aturan keanggotaan master
+    dan aturan sumber hanya berlaku untuk nilai dan entri sumber yang berubah; nilai
+    lama dibiarkan (grandfathered) supaya perubahan master atau konfigurasi AI tidak
+    memblokir profesi lain. Aturan bentuk berlaku pada hasil gabungan.
+    """
     from klinis.models import (
         MasterDrp, MasterIdnt, SdkiDiagnosis, SikiIntervensi, SlkiLuaran,
     )
@@ -121,6 +131,8 @@ def validasi(values):
     kelompok = {nama: values.get(nama) or {} for nama in
                 ('asuhan_keperawatan', 'asuhan_gizi', 'asuhan_farmasi')}
     sumber = values.get('sumber_isian') or {}
+    lama = tersimpan or {}
+    sumber_lama = lama.get('sumber_isian') or {}
     #: Isian yang divalidasi terhadap master berisi -> True bila master dipakai.
     memakai_master = {}
 
@@ -134,6 +146,8 @@ def validasi(values):
             return
         master_berisi = daftar_kode.exists()
         memakai_master[nama] = master_berisi
+        if kode == (lama.get(ISIAN_BERSUMBER[nama]) or {}).get(nama):
+            return
         if master_berisi:
             if not daftar_kode.filter(kode=kode).exists():
                 galat(nama, f'Kode tidak ada di master {label_master}.')
@@ -160,6 +174,8 @@ def validasi(values):
             continue
         if not _terisi(kelompok[ISIAN_BERSUMBER[nama]].get(nama)):
             galat('sumber_isian', f'Sumber untuk {nama} ditolak: isian belum diisi.')
+        elif asal == sumber_lama.get(nama):
+            continue
         elif asal == 'AI' and not ai_poli_aktif():
             galat('sumber_isian', 'Bantuan AI belum diaktifkan administrator; pilih Manual atau Master.')
         elif asal == 'MASTER' and memakai_master.get(nama) is False:

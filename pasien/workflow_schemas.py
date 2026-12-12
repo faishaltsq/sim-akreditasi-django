@@ -1306,7 +1306,8 @@ def validate_bedah_rules(step, values, draft=None):
         elif not kosong('tanggal_kontrol_manual'):
             errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
         from pasien.services import asuhan_bedah
-        for nama, pesan in asuhan_bedah.validasi(values).items():
+        for nama, pesan in asuhan_bedah.validasi(
+                values, (draft or {}).get('9')).items():
             errors.setdefault(nama, []).extend(pesan)
     return errors
 

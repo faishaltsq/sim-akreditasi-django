@@ -254,6 +254,63 @@ class KepemilikanSumberTest(Langkah9Asuhan):
         self.assertEqual(str(ctx.exception), 'Isian Rencana terapi hanya dapat diubah DPJP.')
 
 
+class SumberKosongDanWarisanTest(Langkah9Asuhan):
+    def setUp(self):
+        super().setUp()
+        MasterDrp.objects.create(jenis='MASALAH', kode='P1.1', label='Tidak ada efek', sumber='uji')
+        self.idnt_obj = MasterIdnt.objects.create(
+            kode='NI-1.2', domain='NI', label='Asupan oral tidak adekuat', sumber='uji')
+
+    def isi_tiga_profesi(self):
+        self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'},
+                      'sumber_isian': {'sdki_kode': 'MASTER'}}, self.nurse_b)
+        self.simpan9({'asuhan_gizi': {'idnt_kode': 'NI-1.2', 'idnt_etiologi': 'a',
+                                      'idnt_tanda_gejala': 'b'},
+                      'sumber_isian': {'idnt_kode': 'MASTER'}}, self.gizi_b)
+        self.simpan9({'asuhan_farmasi': {'drp_masalah': 'P1.1'},
+                      'sumber_isian': {'drp_masalah': 'MASTER'}}, self.farmasi_b)
+
+    def test_sumber_isian_none_atau_kosong_berarti_tanpa_perubahan(self):
+        self.isi_tiga_profesi()
+        utuh = {'sdki_kode': 'MASTER', 'idnt_kode': 'MASTER', 'drp_masalah': 'MASTER'}
+        for kosong in (None, ''):
+            self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'},
+                          'sumber_isian': kosong}, self.nurse_b)
+            self.assertEqual(self.draft9()['sumber_isian'], utuh)
+
+    def test_sumber_ai_lama_tidak_memblokir_simpan_lain_tetapi_ai_baru_ditolak(self):
+        cfg = SystemConfig.get_solo()
+        cfg.ai_enabled = cfg.ai_enable_poli = True
+        cfg.save()
+        self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'},
+                      'sumber_isian': {'sdki_kode': 'AI'}}, self.nurse_b)
+        cfg.ai_enabled = cfg.ai_enable_poli = False
+        cfg.save()
+        SystemConfig._solo_cache = None
+        self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077', 'slki_kode': 'L.08066'}},
+                     self.nurse_b)
+        self.assertEqual(self.draft9()['sumber_isian'], {'sdki_kode': 'AI'})
+        galat = self.galat9({'sumber_isian': {'slki_kode': 'AI'}}, self.nurse_b)
+        self.assertIn('sumber_isian', galat)
+
+    def test_idnt_teks_bebas_lama_tidak_memblokir_setelah_master_terisi(self):
+        self.idnt_obj.delete()
+        self.simpan9({'asuhan_gizi': {'idnt_kode': 'Teks bebas', 'idnt_etiologi': 'a',
+                                      'idnt_tanda_gejala': 'b'},
+                      'sumber_isian': {'idnt_kode': 'MANUAL'}}, self.gizi_b)
+        MasterIdnt.objects.create(kode='NI-1.2', domain='NI', label='Asupan', sumber='uji')
+        self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'}}, self.nurse_b)
+        self.assertEqual(self.draft9()['asuhan_gizi']['idnt_kode'], 'Teks bebas')
+        galat = self.galat9({'asuhan_gizi': {'idnt_kode': 'NI-9.9', 'idnt_etiologi': 'a',
+                                             'idnt_tanda_gejala': 'b'}}, self.gizi_b)
+        self.assertIn('idnt_kode', galat)
+
+    def test_simpan_jantung_langkah_9_tak_berubah(self):
+        wf = save_step(self.visit.pk, self.nurse, 9, {'cppt_ringkas': 'Kontrol baik'}, 0,
+                       service_line='RAJAL_JANTUNG')
+        self.assertEqual(wf.draft_payload['9'], {'cppt_ringkas': 'Kontrol baik'})
+
+
 class SkemaTest(BedahFixture):
     def test_skema_jantung_tidak_berubah(self):
         nama = {f.name for f in RAJAL_JANTUNG_STEPS[9].fields}
