@@ -133,6 +133,7 @@ fieldset.pj-multi { min-inline-size: 0; }
 .pj-field select,
 .pj-field textarea {
   width: 100%;
+  box-sizing: border-box;
   padding: .45rem .55rem;
   font-size: .875rem;
   color: var(--ink-900);
@@ -241,7 +242,7 @@ fieldset.pj-layer2 > legend {
 }
 .poli-field { display: grid; gap: .2rem; margin-bottom: .6rem; }
 .poli-field > label { font-weight: 600; font-size: .82rem; }
-.poli-field textarea { width: 100%; min-height: 5rem; }
+.poli-field textarea { width: 100%; box-sizing: border-box; min-height: 5rem; }
 .poli-multi { display: flex; flex-wrap: wrap; gap: .25rem 1rem; min-inline-size: 0; padding: .5rem .6rem; margin: 0 0 .6rem; border: 1px solid var(--line-strong); border-radius: 6px; }
 .poli-multi legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
 .poli-multi[data-cppt-tte] { display: grid; justify-items: start; gap: .4rem; }
@@ -930,6 +931,11 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
   border-radius: 8px;
 }
 .pj-draf-lokal[hidden] { display: none; }
+.pj-draf-lokal--peringatan {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
 .pj-draf-lokal__teks { margin: 0; flex: 1 1 14rem; font-size: .9rem; }
 
 /* Kanvas tanda tangan consent operasi (Task 6.4) */
