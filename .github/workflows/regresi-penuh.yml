@@ -110,6 +110,9 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          # Pustaka khusus pengujian: modul tes PDF membaca teks dengan pypdf.
+          # Sengaja tidak ada di requirements.txt (tidak dibutuhkan produksi).
+          pip install pypdf==6.20.1
       - name: Uji ${{ matrix.label }}
         env:
           LABEL: ${{ matrix.label }}
