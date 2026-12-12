@@ -26,6 +26,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-igd/', igd_workflow_views.igd_workflow, name='igd_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/', poli_workflow_views.poli_workflow, name='poli_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/langkah/<int:step>/draft/', poli_workflow_views.poli_workflow_draft, name='poli_workflow_draft'),
+    path('poli/kunci-buka/', poli_workflow_views.poli_kunci_buka, name='poli_kunci_buka'),
     path('kunjungan/<int:pk>/asesmen-poli/aksi/', poli_workflow_views.poli_workflow_action, name='poli_workflow_action'),
     # Task 11: katalog penunjang jantung untuk dropdown Lapis 2.
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/non-katalog/', poli_workflow_views.poli_penunjang_non_katalog, name='poli_penunjang_non_katalog'),

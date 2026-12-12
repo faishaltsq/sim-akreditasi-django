@@ -11,9 +11,12 @@
 <div class="pj-shell" data-poli-root
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
-     data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}">
+     data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
+     {% if idle_menit %}data-idle-menit="{{ idle_menit }}" data-kunci-url="{% url 'pasien:poli_kunci_buka' %}"{% endif %}>
 
   {% include "pasien/_poli_kritis_badge.html" %}
+
+  {% if idle_menit %}{% include "pasien/_poli_kunci_idle.html" %}{% endif %}
 
   <div class="pj-id" data-poli-identity>
     <div class="pj-id__row">
@@ -1068,5 +1071,6 @@
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
 {% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
+{% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
 {% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
 {% endblock %}

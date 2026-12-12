@@ -57,6 +57,39 @@ def _step_or_bad_request(raw, workflow, steps):
 
 
 @login_required
+def _idle_menit(poli):
+    """Menit idle sebelum kunci layar; 0 (tanpa atribut) di luar Poli Bedah atau bila dimatikan."""
+    if poli.service_line != 'RAJAL_BEDAH':
+        return 0
+    from akreditasi.system_models import SystemConfig
+
+    return SystemConfig.get_solo().idle_lock_menit
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_kunci_buka(request):
+    """Verifikasi sandi pengguna sendiri untuk membuka kunci layar idle Poli Bedah.
+
+    Batasan: kunci layar adalah layar privasi sisi klien, bukan batas keamanan
+    server. Sesi Django tetap aktif dan nilai formulir tetap berada di DOM; view
+    ini hanya memeriksa sandi (tanpa login ulang, tanpa mengubah sesi) dan tidak
+    membuka data apa pun. Percobaan dibatasi 5 per 5 menit per pengguna.
+    """
+    if getattr(request.user, 'profile', None) is None:
+        raise PermissionDenied('Profil pengguna tidak ditemukan.')
+    from .services import throttle
+
+    if not throttle.cek('poli-kunci', str(request.user.pk), limit=5, window_detik=300):
+        response = JsonResponse({'ok': False}, status=429)
+        response['Retry-After'] = '300'
+        return response
+    if request.user.check_password(request.POST.get('password', '')):
+        return JsonResponse({'ok': True})
+    return JsonResponse({'ok': False}, status=400)
+
+
 @require_GET
 @never_cache
 def poli_workflow(request, pk):
@@ -91,6 +124,7 @@ def poli_workflow(request, pk):
         'pasien': visit.pasien,
         'dpjp_display': _dpjp_display(visit, workflow),
         **_igd_transfer_context(request.user, visit, role),
+        'idle_menit': _idle_menit(poli),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [

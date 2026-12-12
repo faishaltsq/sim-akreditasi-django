@@ -1,0 +1,12 @@
+{# Lapisan kunci layar idle Poli Bedah (Task 6.2). Tersembunyi sampai poli-kunci.js menampilkannya. #}
+<div class="pj-kunci" data-kunci-lapisan role="dialog" aria-modal="true" aria-labelledby="pj-kunci-judul" hidden>
+  <form class="pj-kunci__kotak" data-kunci-form autocomplete="off">
+    {% csrf_token %}
+    <h2 id="pj-kunci-judul" class="pj-kunci__judul">Layar terkunci</h2>
+    <p class="pj-kunci__teks">Tidak ada aktivitas. Masukkan sandi akun Anda untuk melanjutkan. Isian yang belum disimpan tetap ada.</p>
+    <label for="pj-kunci-sandi">Sandi</label>
+    <input id="pj-kunci-sandi" type="password" name="password" class="form-control" autocomplete="current-password" data-kunci-sandi required>
+    <p class="pj-kunci__galat" data-kunci-galat role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary" data-kunci-buka>Buka kunci</button>
+  </form>
+</div>
