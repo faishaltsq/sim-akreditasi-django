@@ -1299,7 +1299,7 @@ def _konteks_penunjang(user, visit, can_fill):
     konteks = {
         'poli': poli,
         'kartu': kartu_penunjang(visit, poli),
-        'orders': daftar_order(visit),
+        'orders': daftar_order(visit, dengan_hasil=poli.service_line == 'RAJAL_BEDAH'),
         'kategori': kategori_lapis1(poli),
         'bundel': [],
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),

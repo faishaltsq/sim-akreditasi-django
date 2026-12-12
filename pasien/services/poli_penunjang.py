@@ -10,6 +10,7 @@ from klinis.models import ItemPenunjang, TarifPenunjang
 from pasien.models import OrderPenunjang
 
 from .alokasi_tagihan import label_komponen
+from .nilai_rujukan import tampilan_hasil, tren_teks
 from .penunjang_billing import tarif_aktif
 
 KATEGORI_LAPIS1 = (
@@ -114,17 +115,18 @@ def _tarif_per_penjamin(item, hari):
     return hasil
 
 
-def daftar_order(visit):
+def daftar_order(visit, dengan_hasil=False):
+    """Order kunjungan; ``dengan_hasil`` (Poli Bedah) menambah hasil terstruktur dan rujukannya."""
     hari = timezone.localdate()
     hasil = []
     for order in (OrderPenunjang.objects.filter(kunjungan=visit)
-                  .select_related('billing_item', 'catalogue_item', 'kunjungan')
+                  .select_related('billing_item', 'catalogue_item', 'kunjungan__pasien')
                   .order_by('pk')):
         tarif_kunjungan = (
             tarif_aktif(order.catalogue_item, order.kunjungan.penjamin, hari)
             if order.catalogue_item else None
         )
-        hasil.append({
+        baris = {
             'id': order.pk,
             'nama': order.nama_pemeriksaan,
             'prioritas': PRIORITAS_LABELS.get(order.prioritas, order.prioritas),
@@ -132,5 +134,8 @@ def daftar_order(visit):
             'tagihan': _nominal_tagihan(order),
             'tarif_per_penjamin': _tarif_per_penjamin(order.catalogue_item, hari),
             'komponen': label_komponen(tarif_kunjungan),
-        })
+        }
+        if dengan_hasil:
+            baris['hasil'] = [dict(b, tren_teks=tren_teks(b['tren'])) for b in tampilan_hasil(order)]
+        hasil.append(baris)
     return hasil

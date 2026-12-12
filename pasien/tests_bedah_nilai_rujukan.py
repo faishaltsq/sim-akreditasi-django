@@ -7,7 +7,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
@@ -15,8 +15,10 @@ from openpyxl import Workbook
 from accounts.models import UserProfile
 from akreditasi.models import UnitKerja
 from klinis.models import ItemPenunjang, KategoriPenunjang, NilaiRujukan
-from pasien.models import Pasien
+from pasien.models import OrderPenunjang, Pasien
 from pasien.services import nilai_rujukan as svc
+from pasien.tests_bedah_penunjang_ui import PenunjangBedahFixture
+from pasien.tests_poli_workflow import TEST_STORAGES
 
 HARI_INI = date(2026, 12, 12)
 
@@ -304,3 +306,119 @@ class PengesahanTest(Dasar):
         self.client.post(url, {'action': 'sahkan_terpilih', '_selected_action': [c.pk]})
         c.refresh_from_db()
         self.assertIsNone(c.disahkan_at)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class TrenDanTampilanTest(PenunjangBedahFixture):
+    """Task 5.3: bendera H/L, tren lima hasil, dan tooltip pada panel hasil."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        l1 = KategoriPenunjang.objects.create(kode='trn-k1', nama='K1', level=1)
+        l2 = KategoriPenunjang.objects.create(kode='trn-k2', nama='K2', level=2, parent=l1)
+        l3 = KategoriPenunjang.objects.create(kode='trn-k3', nama='K3', level=3, parent=l2)
+        cls.item_trn = ItemPenunjang.objects.create(
+            kode='TRN-HB', nama='Hemoglobin', group=l3, jenis_order='LAB', source_version='UJI')
+        cls.sekarang = timezone.now()
+
+    def hasil(self, nilai, hari, parameter='HB', visit=None, item=None, selesai=True, satuan='g/dL'):
+        """Satu order SELESAI; ``hari`` = berapa hari yang lalu hasil dicatat."""
+        dibuat = OrderPenunjang.objects.create(
+            kunjungan=visit or self.visit_b, jenis='LAB', nama_pemeriksaan='Hemoglobin',
+            catalogue_item=item or self.item_trn, status='SELESAI' if selesai else 'DIPROSES',
+            parameter_list=[{'parameter': parameter, 'nilai': nilai, 'satuan': satuan}],
+            result_recorded_at=self.sekarang - timedelta(days=hari))
+        # Muat ulang dari DB: tanggal lahir fixture masih berupa teks di instans cache.
+        return OrderPenunjang.objects.select_related('kunjungan__pasien', 'catalogue_item').get(pk=dibuat.pk)
+
+    def rujukan(self, sah=True, **kw):
+        data = dict(item=self.item_trn, parameter='Hb', satuan='g/dL',
+                    batas_bawah=Decimal('12'), batas_atas=Decimal('16'))
+        data.update(kw)
+        if sah:
+            data.setdefault('disahkan_at', timezone.now())
+            data.setdefault('disahkan_oleh', self.reviewer)
+        return NilaiRujukan.objects.create(**data)
+
+    def tren(self, **kw):
+        return svc.tren(self.patient_b, 'TRN-HB', 'HB', self.sekarang, **kw)
+
+    def test_tren_lima_hasil_terbaru_urut_waktu(self):
+        for i, hari in enumerate((6, 5, 4, 3, 2, 1)):
+            self.hasil(str(10 + i), hari)
+        titik = self.tren()['titik']
+        self.assertEqual([t['nilai'] for t in titik], [Decimal('11'), Decimal('12'), Decimal('13'),
+                                                        Decimal('14'), Decimal('15')])
+        self.assertEqual([t['tanggal'] for t in titik], sorted(t['tanggal'] for t in titik))
+
+    def test_tren_arah_naik_turun_tetap(self):
+        for kedua, arah in (('15', 'NAIK'), ('9', 'TURUN'), ('11.0', 'TETAP')):
+            with self.subTest(arah=arah):
+                OrderPenunjang.objects.all().delete()
+                self.hasil('20', 3)  # titik lama tidak menentukan arah
+                self.hasil('11', 2)
+                self.hasil(kedua, 1)
+                self.assertEqual(self.tren()['arah'], arah)
+
+    def test_tren_hanya_pasien_dan_parameter_sama(self):
+        self.hasil('10', 3)
+        self.hasil('99', 2, parameter='HT')
+        lain = self.visit_bedah('QA-BDH-2')
+        lain.pasien = Pasien.objects.create(no_rm='TRN-LAIN', nama_lengkap='Pasien Lain', jenis_kelamin='L')
+        lain.save()
+        self.hasil('88', 1, visit=lain)
+        self.hasil('77', 1, selesai=False)
+        self.hasil('11', 1)
+        self.assertEqual([t['nilai'] for t in self.tren()['titik']], [Decimal('10'), Decimal('11')])
+
+    def test_tren_kurang_dari_dua_titik_arah_none(self):
+        self.assertEqual(self.tren(), {'titik': [], 'arah': None})
+        self.hasil('10', 1)
+        hasil = self.tren()
+        self.assertEqual(len(hasil['titik']), 1)
+        self.assertIsNone(hasil['arah'])
+
+    def test_tampilan_tanpa_rujukan_tersahkan_menulis_belum_ditetapkan_tanpa_bendera(self):
+        self.rujukan(sah=False)
+        order = self.hasil('1', 1)
+        baris = svc.tampilan_hasil(order)[0]
+        self.assertEqual(baris['rujukan_teks'], 'Nilai rujukan belum ditetapkan lab')
+        self.assertIsNone(baris['bendera'])
+        self.assertEqual(baris['nama'], 'HB')
+        self.assertEqual(baris['satuan'], 'g/dL')
+
+    def test_bendera_rujukan_belum_disahkan_selalu_none(self):
+        self.assertIsNone(svc.bendera(Decimal('1'), self.rujukan(sah=False)))
+        self.assertEqual(svc.bendera(Decimal('1'), self.rujukan()), 'L')
+
+    def test_tampilan_dengan_rujukan_menampilkan_rentang_dan_bendera(self):
+        self.rujukan()
+        for nilai, bendera in (('9,5', 'L'), ('14', None), ('18', 'H')):
+            with self.subTest(nilai=nilai):
+                baris = svc.tampilan_hasil(self.hasil(nilai, 1))[0]
+                self.assertEqual(baris['rujukan_teks'], '12.0 sampai 16.0 g/dL')
+                self.assertEqual(baris['bendera'], bendera)
+                self.assertEqual(baris['nilai'], nilai)
+
+    def test_panel_hasil_bedah_menampilkan_tooltip_dan_tren(self):
+        self.rujukan()
+        self.hasil('13', 3)
+        self.hasil('9', 1)
+        resp = self.buka(self.dpjp_b, self.visit_b)
+        self.assertContains(resp, 'data-rujukan="12.0 sampai 16.0 g/dL"')
+        self.assertContains(resp, 'title="12.0 sampai 16.0 g/dL"')
+        self.assertContains(resp, 'data-tren=')
+        self.assertContains(resp, 'data-bendera="L"')
+
+    def test_panel_jantung_tidak_berubah(self):
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit, jenis='LAB', nama_pemeriksaan='Hemoglobin', status='SELESAI',
+            catalogue_item=self.item_trn, result_recorded_at=self.sekarang,
+            parameter_list=[{'parameter': 'HB', 'nilai': '9', 'satuan': 'g/dL'}])
+        self.rujukan()
+        resp = self.buka(self.dpjp_user, self.visit)
+        self.assertContains(resp, 'data-poli-prefix="kardio-"')
+        self.assertNotContains(resp, 'data-rujukan')
+        self.assertNotContains(resp, 'data-tren')
+        self.assertNotContains(resp, 'data-bendera')
