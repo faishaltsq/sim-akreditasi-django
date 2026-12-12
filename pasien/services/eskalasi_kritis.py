@@ -16,7 +16,7 @@ from accounts.unit_scope import unit_memuat_kode
 from akreditasi.models import AuditLog
 from pasien.models import OrderPenunjang
 from pasien.professional_care_models import PenugasanDpjpEpisode
-from pasien.services.nilai_kritis import perlu_eskalasi
+from pasien.services.nilai_kritis import MENIT_ESKALASI, perlu_eskalasi  # noqa: F401
 
 UNIT_DOKTER_JAGA = 'IGD'
 UNIT_BEDAH = 'POLI-BEDAH'

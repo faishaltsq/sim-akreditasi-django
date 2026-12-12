@@ -51,8 +51,10 @@ class EskalasiKritisTest(BedahFixture):
         cls.dokter_lain = cls._account('dokter_poli_pd', 'DOKTER_SPESIALIS', cls.other_unit)
         cls.kepala_bedah = cls._account('kepala_bedah', 'DOKTER_SPESIALIS', cls.unit_b)
         UserProfile.objects.filter(user=cls.kepala_bedah).update(role='KEPALA_UNIT')
+        cls.kepala_bedah = User.objects.get(pk=cls.kepala_bedah.pk)
         cls.kepala_pd = cls._account('kepala_pd', 'DOKTER_SPESIALIS', cls.other_unit)
         UserProfile.objects.filter(user=cls.kepala_pd).update(role='KEPALA_UNIT')
+        cls.kepala_pd = User.objects.get(pk=cls.kepala_pd.pk)
         cls.staf_bedah = cls._account('staf_bedah_lain', 'DOKTER_SPESIALIS', cls.unit_b)
 
     def kritis(self, menit, visit=None, **kw):
