@@ -1,4 +1,5 @@
 """Task 2.3: form dan layar asesmen pra-bedah (DOC-BED-01) di Langkah 9 Poli Bedah."""
+import re
 from datetime import datetime, timedelta
 
 from django.test import override_settings
@@ -161,6 +162,19 @@ class AsesmenPraBedahHttp(IbsHttpBase):
         res = self.simpan(data_asesmen(gcs_e='9'))
         self.assertEqual(AsesmenPraBedah.objects.count(), 0)
         self.assertEqual(res.status_code, 302)
+
+    def test_pesan_galat_memakai_label_field_bukan_nama_mentah(self):
+        res = self.simpan(data_asesmen(gcs_e='5'))
+        halaman = self.client.get(res['Location']).content.decode()
+        self.assertIn('GCS E:', halaman)
+        self.assertNotIn('gcs_e:', halaman)
+
+    def test_input_gcs_memuat_batas_min_max(self):
+        halaman = self.langkah9()
+        for nama, maks in (('gcs_e', 4), ('gcs_v', 5), ('gcs_m', 6)):
+            tag = re.search(r'<input[^>]*name="%s"[^>]*>' % nama, halaman).group(0)
+            self.assertIn('min="1"', tag)
+            self.assertIn('max="%d"' % maks, tag)
 
     def test_komorbid_di_luar_pilihan_ditolak(self):
         self.simpan(data_asesmen(komorbid=['KARANGAN']))

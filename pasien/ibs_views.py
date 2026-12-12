@@ -132,6 +132,8 @@ def ibs_asesmen_pra_bedah(request, pk):
     form = AsesmenPraBedahForm(request.POST)
     if not form.is_valid():
         for kolom, pesan in form.errors.items():
+            if kolom in form.fields:
+                kolom = form.fields[kolom].label or kolom
             messages.error(request, f'{kolom}: {" ".join(pesan)}')
         return _kembali(pk)
     try:

@@ -1,5 +1,6 @@
 """Form HTML jadwal operasi IBS; hanya mengurai isian, aturan bisnis ada di ``services.ibs``."""
 from django import forms
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from pasien.ibs_models import KOMORBID_CHOICES, AsesmenPraBedah
 
@@ -75,3 +76,12 @@ class AsesmenPraBedahForm(forms.ModelForm):
             'rencana_persiapan': 'Rencana persiapan',
             'puasa_memenuhi': 'Memenuhi syarat puasa (penilaian manual)',
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Batas HTML mengikuti validator model; validasi server tetap berlaku.
+        for nama in ('gcs_e', 'gcs_v', 'gcs_m'):
+            validators = self._meta.model._meta.get_field(nama).validators
+            self.fields[nama].widget.attrs.update(
+                min=max(v.limit_value for v in validators if isinstance(v, MinValueValidator)),
+                max=min(v.limit_value for v in validators if isinstance(v, MaxValueValidator)))

@@ -10,11 +10,11 @@
         .header h2 { margin: 0; font-size: 14pt; }
         .header p { margin: 4px 0 0; font-size: 9pt; color: #444; }
         table.info { width: 100%; border-collapse: collapse; margin: 10px 0; }
-        table.info td { padding: 5px 8px; vertical-align: top; }
-        table.info .label { width: 200px; font-weight: bold; }
+        table.info td { overflow-wrap: anywhere; padding: 5px 8px; vertical-align: top; }
+        table.info .label { width: 200px; max-width: 40%; font-weight: bold; }
         .box-alert { border: 2px solid #c00; padding: 10px; margin: 15px 0; background: #fff5f5; }
-        .ttd-row { display: flex; justify-content: space-between; margin-top: 50px; }
-        .ttd-row div { text-align: center; width: 220px; }
+        .ttd-row { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; margin-top: 50px; }
+        .ttd-row div { text-align: center; flex: 0 1 220px; max-width: 100%; }
         .ttd-row .line { margin-top: 60px; border-top: 1px solid #000; padding-top: 4px; }
         @media print { .no-print { display: none !important; } }
     </style>

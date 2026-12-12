@@ -174,6 +174,14 @@ class SuratOperasiHttpTest(IbsHttpBase):
         self.assertContains(res, 'Dokter Anestesi')
         self.assertContains(res, 'dr. Anestesi Uji')
 
+    def test_blok_tanda_tangan_dapat_membungkus_di_layar_sempit(self):
+        self.jadwal_siap()
+        self.client.force_login(self.dpjp_b)
+        html = self.client.get(self.url('ibs_surat_pengantar')).content.decode()
+        self.assertIn('flex-wrap: wrap', html)
+        self.assertNotIn('width: 220px', html)
+        self.assertIn('max-width: 100%', html)
+
     def test_surat_tanpa_kategori_menulis_belum_ditetapkan(self):
         self.jadwal_siap()
         self.client.force_login(self.dpjp_b)
