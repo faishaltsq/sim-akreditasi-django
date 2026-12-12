@@ -9,7 +9,11 @@ import io
 import logging
 import os
 import types
+import re
 import uuid
+
+import requests
+from django.conf import settings
 
 from .dokumen_parser import (
     PANJANG_MAKS_NOMOR, baca_metadata, teks_halaman_pertama_pdf,
@@ -124,19 +128,27 @@ def ringkasan_berkas(f, anggaran=None):
     ``''`` = tidak ada teks. ``''`` disimpan hanya bila berkas bukan PDF, tanpa teks,
     atau pypdf gagal mem-parse. Kolom tetap ``None`` (dicoba lagi pada permintaan
     berikutnya) bila pypdf tidak terpasang, ukuran di atas batas atau tak terbaca,
-    anggaran permintaan habis, atau storage gagal dibuka/dibaca. Tidak pernah melempar galat.
+    anggaran permintaan habis, atau storage gagal dibuka/dibaca. Berkas cloud (``file`` kosong,
+    ``file_url`` di bucket publik Supabase proyek ini) diunduh dengan batas ukuran yang sama;
+    URL lain tidak pernah diminta. Tidak pernah melempar galat.
     """
     if f.ringkasan_teks is not None:
         return f.ringkasan_teks
-    if not f.file:
-        return ''
+    cloud = not f.file
+    if cloud:
+        if not _url_cloud_sah(f.file_url):
+            return ''
     if not adalah_pdf(f.file_name):
         return _simpan_ringkasan(f, '')
-    try:
-        if f.file.size > RINGKASAN_MAKS_BYTE:
+    if cloud:
+        if _ukuran_byte(f.file_size) > RINGKASAN_MAKS_BYTE:
             return ''
-    except Exception:
-        return ''
+    else:
+        try:
+            if f.file.size > RINGKASAN_MAKS_BYTE:
+                return ''
+        except Exception:
+            return ''
     if anggaran is not None:
         if anggaran['sisa'] <= 0:
             return ''
@@ -145,12 +157,17 @@ def ringkasan_berkas(f, anggaran=None):
         import pypdf  # impor malas: pypdf hanya dibutuhkan di sini
     except ImportError:
         return ''
-    try:
-        with f.file.open('rb') as stream:
-            data = stream.read()
-    except Exception:
-        logger.warning('Berkas %s tidak terbaca dari storage; ringkasan dicoba lagi nanti.', f.pk)
-        return ''
+    if cloud:
+        data = _unduh_cloud(f)
+        if data is None:
+            return ''
+    else:
+        try:
+            with f.file.open('rb') as stream:
+                data = stream.read()
+        except Exception:
+            logger.warning('Berkas %s tidak terbaca dari storage; ringkasan dicoba lagi nanti.', f.pk)
+            return ''
     try:
         reader = pypdf.PdfReader(io.BytesIO(data))
         teks = ' '.join((page.extract_text() or '')
@@ -160,6 +177,52 @@ def ringkasan_berkas(f, anggaran=None):
         logger.warning('Ringkasan berkas %s gagal diekstrak.', f.pk)
         ringkas = ''
     return _simpan_ringkasan(f, ringkas)
+
+
+def _url_cloud_sah(url):
+    """Hanya URL publik bucket Supabase proyek ini yang boleh diminta server (cegah SSRF)."""
+    dasar = (getattr(settings, 'SUPABASE_URL', '') or '').rstrip('/')
+    return bool(dasar and url and url.startswith(f'{dasar}/storage/v1/object/public/'))
+
+
+def _ukuran_byte(teks):
+    """``EvidenceFile.file_size`` berupa teks seperti '1.2 MB'; tak terbaca dianggap melewati batas."""
+    cocok = re.fullmatch(r'\s*([\d.,]+)\s*(KB|MB|GB|B)?\s*', teks or '', re.IGNORECASE)
+    if not cocok:
+        return RINGKASAN_MAKS_BYTE + 1
+    try:
+        angka = float(cocok.group(1).replace(',', '.'))
+    except ValueError:
+        return RINGKASAN_MAKS_BYTE + 1
+    satuan = {'B': 1, 'KB': 1024, 'MB': 1024 ** 2, 'GB': 1024 ** 3}[(cocok.group(2) or 'B').upper()]
+    return int(angka * satuan)
+
+
+def _unduh_cloud(f):
+    """Byte berkas cloud, atau None (kegagalan sementara atau melewati batas; kolom tetap None)."""
+    try:
+        resp = requests.get(f.file_url, timeout=5, stream=True)
+        try:
+            if resp.status_code != 200:
+                return None
+            panjang = resp.headers.get('Content-Length')
+            if panjang and panjang.isdigit() and int(panjang) > RINGKASAN_MAKS_BYTE:
+                return None
+            potongan, total = [], 0
+            for bagian in resp.iter_content(chunk_size=64 * 1024):
+                total += len(bagian)
+                if total > RINGKASAN_MAKS_BYTE:
+                    return None
+                potongan.append(bagian)
+            return b''.join(potongan)
+        finally:
+            resp.close()
+    except requests.RequestException:
+        logger.warning('Berkas cloud %s tidak terunduh; ringkasan dicoba lagi nanti.', f.pk)
+        return None
+    except Exception:
+        logger.warning('Berkas cloud %s gagal dibaca; ringkasan dicoba lagi nanti.', f.pk)
+        return None
 
 
 def _simpan_ringkasan(f, ringkas):

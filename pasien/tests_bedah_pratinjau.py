@@ -288,6 +288,109 @@ class PratinjauBerkasTest(PratinjauBase):
         self.assertNotIn('data-poli-pratinjau', html)
 
 
+BASE_CLOUD = 'https://proj.supabase.co'
+URL_CLOUD = f'{BASE_CLOUD}/storage/v1/object/public/uploads/pusat-berkas/spo-cloud.pdf'
+
+
+def respons_cloud(isi, status=200, panjang=None):
+    """Tiruan respons ``requests.get(..., stream=True)``."""
+    r = mock.MagicMock()
+    r.status_code = status
+    r.headers = {} if panjang is None else {'Content-Length': str(panjang)}
+    r.iter_content.side_effect = lambda chunk_size=8192: iter(
+        [isi[i:i + chunk_size] for i in range(0, len(isi), chunk_size)])
+    return r
+
+
+@override_settings(SUPABASE_URL=BASE_CLOUD)
+class PratinjauCloudTest(PratinjauBase):
+    """Fix wave F1: berkas cloud (file=None, file_url terisi) tetap mendapat ringkasan."""
+
+    def cloud(self, judul='SPO Cloud', url=URL_CLOUD, ukuran='1.2 MB'):
+        return EvidenceFile.objects.create(
+            requirement=self.req(judul), file=None, file_url=url, file_name='spo-cloud.pdf',
+            file_size=ukuran, status='VALID', nomor_dokumen='SPO/9/2026', berlaku_sampai=date(2027, 1, 31))
+
+    def get_patch(self, **kw):
+        return mock.patch.object(pb.requests, 'get', **kw)
+
+    def test_pdf_cloud_diekstrak_disimpan_dan_panggilan_kedua_tanpa_jaringan(self):
+        f = self.cloud()
+        with self.get_patch(return_value=respons_cloud(buat_pdf(KALIMAT * 10))) as get:
+            pertama = self.cari('cloud').json()['hasil'][0]['ringkasan']
+            kedua = self.cari('cloud').json()['hasil'][0]['ringkasan']
+        self.assertTrue(pertama.startswith('Prosedur cuci tangan bedah'))
+        self.assertEqual(pertama, kedua)
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(get.call_args.args[0], URL_CLOUD)
+        self.assertEqual(get.call_args.kwargs['timeout'], 5)
+        self.assertTrue(get.call_args.kwargs['stream'])
+        f.refresh_from_db()
+        self.assertEqual(f.ringkasan_teks, pertama)
+
+    def test_url_di_luar_awalan_storage_tidak_diminta(self):
+        for url in ('#', 'https://situs-lain.example/storage/v1/object/public/x.pdf',
+                    'http://169.254.169.254/latest/meta-data', BASE_CLOUD + '/storage/v1/object/sign/x.pdf'):
+            f = self.cloud(url=url)
+            with self.get_patch() as get:
+                self.assertEqual(pb.ringkasan_berkas(f), '')
+            get.assert_not_called()
+            f.refresh_from_db()
+            self.assertIsNone(f.ringkasan_teks)
+
+    @override_settings(SUPABASE_URL='')
+    def test_supabase_url_kosong_tidak_diminta(self):
+        f = self.cloud()
+        with self.get_patch() as get:
+            self.assertEqual(pb.ringkasan_berkas(f), '')
+        get.assert_not_called()
+
+    def test_timeout_dan_404_membiarkan_none_endpoint_tetap_200(self):
+        import requests
+        f = self.cloud()
+        for kw in ({'side_effect': requests.Timeout('lambat')},
+                   {'return_value': respons_cloud(b'', status=404)}):
+            with self.get_patch(**kw):
+                res = self.cari('cloud')
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
+            f.refresh_from_db()
+            self.assertIsNone(f.ringkasan_teks)
+
+    def test_file_size_di_atas_batas_tidak_memanggil_jaringan(self):
+        f = self.cloud(ukuran='6.0 MB')
+        with self.get_patch() as get:
+            res = self.cari('cloud')
+        self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
+        get.assert_not_called()
+        f.refresh_from_db()
+        self.assertIsNone(f.ringkasan_teks)
+
+    def test_isi_stream_melebihi_batas_atau_content_length_besar_membiarkan_none(self):
+        f = self.cloud()
+        with mock.patch.object(pb, 'RINGKASAN_MAKS_BYTE', 100):
+            for resp in (respons_cloud(b'x' * 500), respons_cloud(b'x' * 10, panjang=500)):
+                with self.get_patch(return_value=resp):
+                    self.assertEqual(pb.ringkasan_berkas(f), '')
+                f.refresh_from_db()
+                self.assertIsNone(f.ringkasan_teks)
+
+    def test_tiga_berkas_cloud_dalam_satu_permintaan_dua_unduhan(self):
+        for i in range(3):
+            self.cloud(f'SPO Cloud {i}', url=f'{BASE_CLOUD}/storage/v1/object/public/u/c{i}.pdf')
+        with self.get_patch(return_value=respons_cloud(buat_pdf(KALIMAT * 5))) as get:
+            hasil = [r['ringkasan'] for r in self.cari('cloud').json()['hasil']]
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(sorted(bool(x) for x in hasil), [False, True, True])
+
+    def test_galat_parse_cloud_disimpan_kosong(self):
+        f = self.cloud()
+        with self.get_patch(return_value=respons_cloud(b'bukan pdf')):
+            self.assertEqual(pb.ringkasan_berkas(f), '')
+        f.refresh_from_db()
+        self.assertEqual(f.ringkasan_teks, '')
+
+
 @override_settings(STORAGES=TEST_STORAGES)
 class BrosurBedahTest(BedahFixture):
     def setUp(self):
