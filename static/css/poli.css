@@ -938,3 +938,17 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .pj-ttd-consent__pad { margin: 0; display: flex; flex-direction: column; gap: .35rem; flex: 1 1 240px; max-width: 420px; }
 .pj-ttd-consent canvas { display: block; width: 100%; height: auto; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); touch-action: none; cursor: crosshair; }
 .pj-ttd-consent button { min-height: 48px; }
+
+/* Cek rujukan BPJS (Poli Bedah) */
+.poli-cek-rujukan { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; margin: 0 0 1rem; }
+.poli-cek-rujukan__baris { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.poli-cek-rujukan__baris .form-control { flex: 1 1 14rem; max-width: 22rem; }
+.poli-cek-rujukan__hasil { margin-top: .5rem; font-size: .875rem; }
+.poli-cek-rujukan__hasil[data-ok="1"] .poli-cek-rujukan__pesan { color: var(--success-ink); }
+.poli-cek-rujukan__hasil[data-ok="0"] .poli-cek-rujukan__pesan { color: var(--danger-ink); }
+.poli-cek-rujukan__data { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .75rem; margin: .35rem 0 0; }
+.poli-cek-rujukan__data dt { font-weight: 600; color: var(--ink-700); }
+.poli-cek-rujukan__data dd { margin: 0; }
+@media (max-width: 768px) {
+  .poli-cek-rujukan__baris .form-control, .poli-cek-rujukan__baris .btn { min-height: 44px; }
+}

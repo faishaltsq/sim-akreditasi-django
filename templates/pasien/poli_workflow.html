@@ -128,6 +128,20 @@
     </dl>
     {% endif %}
 
+    {% if cek_rujukan %}
+    <section class="poli-cek-rujukan" aria-labelledby="poli-cek-rujukan-heading" data-poli-cek-rujukan data-url="{{ cek_rujukan.url }}">
+      <h3 id="poli-cek-rujukan-heading" class="h6">Cek rujukan BPJS</h3>
+      <p class="poli-hint">Ketik nomor rujukan lalu periksa ke BPJS. Hasil hanya ditampilkan dan tidak disimpan.</p>
+      <div class="poli-cek-rujukan__baris">
+        <label for="poli-cek-rujukan-input" class="visually-hidden">Nomor rujukan</label>
+        <input id="poli-cek-rujukan-input" type="text" class="form-control form-control-sm" maxlength="30"
+               autocomplete="off" inputmode="text" data-poli-cek-rujukan-input>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-cek-rujukan-tombol>Cek rujukan</button>
+      </div>
+      <div class="poli-cek-rujukan__hasil" role="status" aria-live="polite" data-poli-cek-rujukan-hasil></div>
+    </section>
+    {% endif %}
+
     {% if show_toolbar %}
       {% include "pasien/_poli_input_toolbar.html" %}
     {% endif %}
@@ -1071,7 +1085,7 @@
 <script src="{% static 'js/poli-edukasi-ttd.js' %}"></script>
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
-{% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script><script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
+{% if bedah or cek_rujukan %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}{% if bedah %}<script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
 {% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
 {% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
 {% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}

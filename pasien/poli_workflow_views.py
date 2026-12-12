@@ -9,6 +9,7 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 ``IGD_WORKFLOW_ENABLED`` ketika episode belum punya workflow.
 """
 import json
+import logging
 import re
 import secrets
 
@@ -29,6 +30,8 @@ from .services.igd_assessment_workflow import (
 from .services.poli_rbac import (
     DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Kelompok panel asuhan Bedah -> nama field Langkah 9 pada skema.
 _KELOMPOK_ASUHAN = {'keperawatan': 'asuhan_keperawatan', 'gizi': 'asuhan_gizi',
@@ -198,6 +201,7 @@ def poli_workflow(request, pk):
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, visit, step, values, can_fill, role),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
+        'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step, poli),
         'registrasi': (
@@ -534,6 +538,58 @@ def poli_pratinjau_berkas(request, pk):
         'url_unduh': f.get_download_url if (f.file_url or f.file) else '',
     } for f in daftar[:8]]
     return JsonResponse({'hasil': hasil})
+
+
+#: Nomor rujukan diketik manual; hanya alfanumerik 8 sampai 30 karakter. Nomor
+#: ditempel ke jalur VClaim (``/Rujukan/Peserta/{nomor}``), jadi garis miring
+#: dan karakter khusus tidak boleh sampai ke sana.
+_POLA_NO_RUJUKAN = re.compile(r'[A-Za-z0-9]{8,30}')
+_CEK_RUJUKAN_DIBATASI = 'Terlalu banyak pengecekan rujukan. Coba lagi satu menit lagi.'
+_CEK_RUJUKAN_GALAT = 'Pengecekan rujukan ke BPJS belum berhasil. Coba lagi nanti atau periksa nomor secara manual.'
+
+
+def _cek_rujukan_context(poli, visit, role):
+    """Tombol Cek rujukan: hanya Poli Bedah, peran pengisi, dan mode BPJS aktif (predikat sama dengan APM)."""
+    from .services import bpjs_vclaim
+
+    if poli.service_line != 'RAJAL_BEDAH' or role not in FILL_ROLES[9]:
+        return None
+    if not (bpjs_vclaim._is_live_mode() or bpjs_vclaim.simulation_allowed()):
+        return None
+    return {'url': reverse('pasien:poli_cek_rujukan', args=[visit.pk])}
+
+
+def _json_cek(ok, pesan, data=None, status=200):
+    return JsonResponse({'ok': ok, 'pesan': pesan, 'data': data}, status=status)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_cek_rujukan(request, pk):
+    """Validasi nomor rujukan BPJS yang diketik manual; hasil hanya ditampilkan, tidak disimpan ke kunjungan."""
+    from .ibs_views import _kunjungan_bedah
+    from .services import bpjs_vclaim, throttle
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=False)
+    if resolve_role(request.user, visit) not in FILL_ROLES[9]:
+        raise PermissionDenied
+    if not throttle.cek('cek-rujukan', str(request.user.pk), limit=10, window_detik=60):
+        return _json_cek(False, _CEK_RUJUKAN_DIBATASI, status=429)
+    nomor = (request.POST.get('no_rujukan') or '').strip()
+    if not _POLA_NO_RUJUKAN.fullmatch(nomor):
+        return _json_cek(False, 'Nomor rujukan harus 8 sampai 30 huruf atau angka, tanpa spasi atau tanda baca.',
+                         status=400)
+    try:
+        hasil = bpjs_vclaim.validasi_rujukan(nomor)
+    except Exception as exc:  # noqa: BLE001 - galat bridging apa pun tidak boleh menjadi 500
+        # Nomor rujukan dan pesan galat (memuat jalur API) sengaja tidak dicatat.
+        logger.warning('Cek rujukan BPJS gagal: %s (kunjungan %s)', type(exc).__name__, visit.pk)
+        return _json_cek(False, _CEK_RUJUKAN_GALAT)
+    data = {kunci: nilai for kunci, nilai in (hasil or {}).items() if kunci != 'raw'}
+    if data.get('ditemukan'):
+        return _json_cek(True, 'Rujukan ditemukan. Hasil hanya ditampilkan dan tidak disimpan ke kunjungan.', data)
+    return _json_cek(False, data.get('alasan') or 'Rujukan tidak ditemukan.', data)
 
 
 @login_required
