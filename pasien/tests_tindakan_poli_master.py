@@ -55,7 +55,8 @@ class TindakanBase(IbsBase, PenunjangBedahFixture):
     def data(self, master_kode='perawatan-luka-sederhana', **tambahan):
         data = {'permintaan_id': str(uuid.uuid4()), 'master_kode': master_kode, 'pelaksana': 'DPJP',
                 'sisi': 'KANAN', 'regio': 'Regio antebrakhii', 'jumlah_lesi': 1, 'timeout': dict(TIMEOUT),
-                'bmhp': [], 'kode_icd9': '96.59'}
+                'bmhp': [], 'kode_icd9': '96.59',
+                'informed_consent': True}
         data.update(tambahan)
         return data
 

@@ -102,6 +102,8 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
         <input id="tnd-{{ o.master.kode }}-lesi" name="jumlah_lesi" type="number" min="1" value="1">
       </div>
 
+      <label><input type="checkbox" name="informed_consent"{% if o.master.invasif %} required{% endif %}> Informed consent diberikan sebelum tindakan</label>
+
       {% if o.master.invasif %}
       <fieldset data-poli-timeout class="pj-grid">
         <legend>Mini time-out poli (SKP 4)</legend>

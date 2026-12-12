@@ -392,7 +392,8 @@ class PanelDanHttpTest(TagihanBase):
     def test_pa_dan_void_lewat_form(self):
         self.penjamin('UMUM')
         self.post_simpan(master_kode='insisi-drainase-abses', kode_icd9='86.04', sisi='KANAN',
-                         timeout_pasien='on', timeout_tindakan='on', timeout_sisi='on', timeout_alat='on')
+                         timeout_pasien='on', timeout_tindakan='on', timeout_sisi='on', timeout_alat='on',
+                         informed_consent='on')
         t = self.visit_b.tindakan_bedah_poli.get()
         self.assertEqual(t.tindakan_asesmen.financial_status, 'POSTED')
         self.beri_hak_void()

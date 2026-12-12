@@ -29,6 +29,7 @@ def _data_dari_post(post):
         'jumlah_lesi': post.get('jumlah_lesi', '1'),
         'catatan': post.get('catatan', ''),
         'timeout': {nama: post.get(f'timeout_{nama}') == 'on' for nama in ('pasien', 'tindakan', 'sisi', 'alat')},
+        'informed_consent': post.get('informed_consent') == 'on',
         'bmhp': bmhp,
         'kirim_pa': post.get('kirim_pa') == 'on',
         'pa_item': post.get('pa_item', ''),
