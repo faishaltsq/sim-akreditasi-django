@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from akreditasi.models import UnitKerja
 from klinis.models import ItemPenunjang, TarifPenunjang
-from pasien.models import BillingItem, ConsentPenunjang, OrderPenunjang
+from pasien.models import BillingItem, ConsentPenunjang, IgdAssessmentWorkflow, OrderPenunjang
 from pasien.services import consent_penunjang
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from pasien.services.penunjang_billing import charge_batch, charge_order
@@ -41,10 +41,15 @@ class ConsentFixture(PenunjangBedahFixture):
             TarifPenunjang.objects.create(item=item, penjamin='UMUM', nominal=Decimal('50000'),
                                           valid_from=timezone.localdate() - timedelta(days=1))
 
-    def kirim(self, *items, visit=None, user=None):
+    def workflow(self, visit, line):
+        return IgdAssessmentWorkflow.objects.get_or_create(
+            kunjungan=visit, defaults={'service_line': line})[0]
+
+    def kirim(self, *items, visit=None, user=None, line='RAJAL_BEDAH'):
+        visit = visit or self.visit_b
         data = {'items': [{'item_id': i.pk, 'prioritas': 'RUTIN', 'indication': 'Pra-operasi',
                            'preparation': {'specimen': 'darah'}} for i in items]}
-        return order_batch(visit or self.visit_b, None, user or self.dpjp_b, data)
+        return order_batch(visit, self.workflow(visit, line), user or self.dpjp_b, data)
 
     def order_risiko(self, visit=None):
         ids = self.kirim(self.risiko, visit=visit)['order_ids']
@@ -148,11 +153,30 @@ class ConsentServisTest(ConsentFixture):
                                             butuh_consent=False).first()
         TarifPenunjang.objects.create(item=item, penjamin='UMUM', nominal=Decimal('70000'),
                                       valid_from=timezone.localdate() - timedelta(days=1))
-        ids = self.kirim(item, visit=self.visit, user=self.dpjp_user)['order_ids']
+        ids = self.kirim(item, visit=self.visit, user=self.dpjp_user, line='RAJAL_JANTUNG')['order_ids']
         order = OrderPenunjang.objects.get(pk=ids[0])
         self.assertEqual(order.status, 'DIPROSES')
         self.assertIsNotNone(order.billing_item)
         self.assertFalse(ConsentPenunjang.objects.exists())
+
+    def test_igd_item_butuh_consent_langsung_diproses_dan_ditagih(self):
+        igd = self.visit_bedah('QA-IGD-CONSENT')
+        ids = self.kirim(self.risiko, visit=igd, line='IGD')['order_ids']
+        order = OrderPenunjang.objects.get(pk=ids[0])
+        self.assertEqual(order.status, 'DIPROSES')
+        self.assertEqual(BillingItem.objects.filter(kunjungan=igd).count(), 1)
+        self.assertFalse(ConsentPenunjang.objects.exists())
+
+    def test_jantung_item_butuh_consent_langsung_diproses_dan_ditagih(self):
+        item = ItemPenunjang.objects.filter(kode__startswith='kardio-', active=True).first()
+        ItemPenunjang.objects.filter(pk=item.pk).update(butuh_consent=True)
+        item.refresh_from_db()
+        TarifPenunjang.objects.create(item=item, penjamin='UMUM', nominal=Decimal('70000'),
+                                      valid_from=timezone.localdate() - timedelta(days=1))
+        ids = self.kirim(item, visit=self.visit, user=self.dpjp_user, line='RAJAL_JANTUNG')['order_ids']
+        order = OrderPenunjang.objects.get(pk=ids[0])
+        self.assertEqual(order.status, 'DIPROSES')
+        self.assertEqual(BillingItem.objects.filter(kunjungan=self.visit).count(), 1)
 
 
 class ConsentEndpointTest(ConsentFixture):

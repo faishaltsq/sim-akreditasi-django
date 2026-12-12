@@ -4,6 +4,7 @@ from django.utils import timezone
 from klinis.services.penunjang_catalogue import resolve_items, item_snapshot
 from pasien.models import OrderPenunjang
 from .igd_assessment_workflow import WorkflowValidation
+from .poli_bedah_alur import _bedah
 
 
 def order_batch(visit, workflow, user, data):
@@ -50,8 +51,9 @@ def order_batch(visit, workflow, user, data):
             jenis=item.jenis_order,nama_pemeriksaan=item.nama,prioritas=priority,catatan_klinis=indication.strip(),
             preparation=preparation,diagnosis=diagnosis,ordered_by=user,destination_id=item.destination_id,
             dokter_pengirim=user.get_full_name() or user.username,
-            # Task 5.5: item berisiko menunggu consent DPJP, belum diproses dan belum ditagih.
-            **({'status':'DRAFT'} if item.butuh_consent else {})))
+            # Task 5.5: hanya di Poli Bedah (satu-satunya yang punya jalur consent), item berisiko
+            # menunggu consent DPJP, belum diproses dan belum ditagih. IGD/Jantung tetap seperti biasa.
+            **({'status':'DRAFT'} if item.butuh_consent and _bedah(workflow) else {})))
     orders=[OrderPenunjang.objects.create(**fields) for fields in prepared]
     # F4.6: tagihan diturunkan dari order katalog. Item tanpa TarifPenunjang
     # tidak menagih (ADR-4/ADR-10) — order tetap sah, tagihan menyusul.
