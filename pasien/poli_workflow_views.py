@@ -353,7 +353,6 @@ def _asuhan_context(poli, visit, step, values, can_fill, role):
     asuhan = {
         'ai_aktif': ai_poli_aktif(),
         'master_url': reverse('pasien:poli_asuhan_master', args=[visit.pk]),
-        'sdki_url': reverse('pasien:api_sdki'),
         'usulan_url': reverse('pasien:poli_asuhan_usulan', args=[visit.pk]),
         'master_kosong': {j: asuhan_bedah.master_kosong(j) for j in asuhan_bedah.JENIS_MASTER},
         'sumber': ringkas['sumber'],

@@ -185,13 +185,15 @@ def validasi(values, tersimpan=None):
 
 
 #: Jenis daftar master yang dapat dicari panel.
-JENIS_MASTER = ('idnt', 'drp_masalah', 'drp_penyebab')
+JENIS_MASTER = ('sdki', 'idnt', 'drp_masalah', 'drp_penyebab')
 BATAS_MASTER = 15
 
 
 def _master_qs(jenis):
-    from klinis.models import MasterDrp, MasterIdnt
+    from klinis.models import MasterDrp, MasterIdnt, SdkiDiagnosis
 
+    if jenis == 'sdki':
+        return SdkiDiagnosis.objects.all()
     if jenis == 'idnt':
         return MasterIdnt.objects.filter(aktif=True)
     return MasterDrp.objects.filter(
@@ -213,8 +215,10 @@ def cari_master(jenis, q=''):
     kosong = master_kosong(jenis)
     q = (q or '').strip()
     if q:
-        qs = qs.filter(Q(kode__icontains=q) | Q(label__icontains=q))
-    baris = [{'kode': b.kode, 'label': b.label, 'perlu_verifikasi': b.perlu_verifikasi}
+        qs = qs.filter(Q(kode__icontains=q) | Q(**{'nama__icontains' if jenis == 'sdki'
+                                                   else 'label__icontains': q}))
+    baris = [{'kode': b.kode, 'label': b.nama if jenis == 'sdki' else b.label,
+              'perlu_verifikasi': False if jenis == 'sdki' else b.perlu_verifikasi}
              for b in qs.order_by('kode')[:BATAS_MASTER]]
     return baris, kosong
 

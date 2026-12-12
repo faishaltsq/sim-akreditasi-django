@@ -6,7 +6,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from akreditasi.system_models import SystemConfig
-from klinis.models import MasterDrp, MasterIdnt
+from klinis.models import MasterDrp, MasterIdnt, SdkiDiagnosis
 from pasien.models import IgdAssessmentWorkflow
 from pasien.tests_bedah_asuhan import Master3S
 from pasien.tests_bedah_dokumen import DokumenBedahBase, teks
@@ -114,6 +114,15 @@ class PanelTampilTest(AsuhanUiBase):
         self.assertNotIn('Master IDNT belum diisi', isi)
         self.assertNotIn('Master DRP belum diisi', self.buka9(self.farmasi_b).content.decode())
 
+    def test_master_sdki_kosong_menampilkan_pesan_dan_isian_manual(self):
+        isi = self.buka9(self.nurse_b).content.decode()
+        self.assertNotIn('Master SDKI belum diisi', isi)
+        self.assertNotIn('api/sdki', isi)
+        SdkiDiagnosis.objects.all().delete()
+        isi = self.buka9(self.nurse_b).content.decode()
+        self.assertIn('Master SDKI belum diisi', isi)
+        self.assertIn('name="asuhan_keperawatan.sdki_kode"', isi)
+
     def test_kelompok_milik_profesi_lain_hanya_baca_dengan_nama(self):
         self.isi_asuhan()
         isi = self.buka9(self.gizi_b).content.decode()
@@ -171,6 +180,32 @@ class EndpointMasterTest(AsuhanUiBase):
         self.assertEqual([x['kode'] for x in masalah], ['P1.2'])
         self.assertEqual([x['kode'] for x in penyebab], ['C1.1'])
         self.assertEqual(penyebab[0]['perlu_verifikasi'], False)
+
+    def test_jenis_sdki_membaca_tabel_master_saja(self):
+        SdkiDiagnosis.objects.create(kode='D.0001', nama='Bersihan Jalan Napas Tidak Efektif')
+        data = self.minta(self.nurse_b, jenis='sdki').json()
+        self.assertEqual(sorted(x['kode'] for x in data['hasil']), ['D.0001', 'D.0077'])
+        self.assertFalse(data['master_kosong'])
+        self.assertEqual(set(data['hasil'][0]), {'kode', 'label', 'perlu_verifikasi'})
+        nama = self.minta(self.nurse_b, jenis='sdki', q='nyeri').json()['hasil']
+        self.assertEqual([(x['kode'], x['label']) for x in nama], [('D.0077', 'Nyeri Akut')])
+        kode = self.minta(self.nurse_b, jenis='sdki', q='D.0001').json()['hasil']
+        self.assertEqual([x['kode'] for x in kode], ['D.0001'])
+        # Kode hardcoded api_sdki yang tidak ada di tabel tidak muncul.
+        self.assertEqual(self.minta(self.nurse_b, jenis='sdki', q='D.0008').json()['hasil'], [])
+
+    def test_jenis_sdki_dibatasi_15_baris(self):
+        for i in range(20):
+            SdkiDiagnosis.objects.create(kode=f'D.9{i:03d}', nama=f'Diagnosis {i}')
+        self.assertEqual(len(self.minta(self.nurse_b, jenis='sdki').json()['hasil']), 15)
+
+    def test_jenis_sdki_kasir_403(self):
+        self.assertEqual(self.minta(self.kasir_b, jenis='sdki').status_code, 403)
+
+    def test_master_sdki_kosong_daftar_kosong(self):
+        SdkiDiagnosis.objects.all().delete()
+        self.assertEqual(self.minta(self.nurse_b, jenis='sdki').json(),
+                         {'hasil': [], 'master_kosong': True})
 
     def test_master_kosong_mengembalikan_daftar_kosong(self):
         self.assertEqual(self.minta(self.gizi_b, jenis='idnt').json(),

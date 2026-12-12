@@ -5,7 +5,7 @@ yang berisi kontrol. Kelompok lain tampil baca-saja dengan nama di samping kode.
 {% endcomment %}
 <section class="pj-asuhan" aria-labelledby="poli-asuhan-heading" data-poli-asuhan
          data-ai-aktif="{% if asuhan.ai_aktif %}1{% else %}0{% endif %}"
-         data-master-url="{{ asuhan.master_url }}" data-sdki-url="{{ asuhan.sdki_url }}"
+         data-master-url="{{ asuhan.master_url }}"
          data-usulan-url="{{ asuhan.usulan_url }}">
   <h3 id="poli-asuhan-heading">Asuhan terstruktur</h3>
   <p class="poli-hint">Isian bertanda perlu verifikasi berasal dari master yang belum ditinjau. Kelompok milik profesi lain hanya dapat dibaca.</p>
@@ -15,6 +15,9 @@ yang berisi kontrol. Kelompok lain tampil baca-saja dengan nama di samping kode.
   <fieldset class="pj-multi" data-poli-asuhan-grup="keperawatan">
     <legend>{{ grup.label }}</legend>
     {% if grup.bisa %}
+    {% if asuhan.master_kosong.sdki %}
+    <p class="poli-hint" data-poli-asuhan-master-kosong="sdki">Master SDKI belum diisi; ketik kode dan nama diagnosis keperawatan.</p>
+    {% endif %}
     <div class="pj-field">
       <label class="pj-field__label" for="poli-asuhan-sdki">Diagnosis keperawatan (SDKI)</label>
       <input type="text" id="poli-asuhan-sdki" name="asuhan_keperawatan.sdki_kode" value="{{ grup.nilai.sdki_kode|default:'' }}"

@@ -12,11 +12,10 @@
 
   var aiAktif = root.getAttribute('data-ai-aktif') === '1';
   var masterUrl = root.getAttribute('data-master-url') || '';
-  var sdkiUrl = root.getAttribute('data-sdki-url') || '';
   var usulanUrl = root.getAttribute('data-usulan-url') || '';
 
-  // Isian berdaftar master -> jenis pencarian di server. SDKI memakai api_sdki.
-  var JENIS_MASTER = { idnt_kode: 'idnt', drp_masalah: 'drp_masalah', drp_penyebab: 'drp_penyebab' };
+  // Isian berdaftar master -> jenis pencarian di server (satu endpoint untuk semuanya).
+  var JENIS_MASTER = { sdki_kode: 'sdki', idnt_kode: 'idnt', drp_masalah: 'drp_masalah', drp_penyebab: 'drp_penyebab' };
   // kode -> {nama, perlu} per isian, diisi dari daftar yang terakhir dimuat.
   var katalog = {};
   var urutan = {};
@@ -58,7 +57,6 @@
 
   function urlSaran(nama, q) {
     var enc = encodeURIComponent(q);
-    if (nama === 'sdki_kode') { return sdkiUrl ? sdkiUrl + '?q=' + enc : ''; }
     return masterUrl ? masterUrl + '?jenis=' + JENIS_MASTER[nama] + '&q=' + enc : '';
   }
 
@@ -67,7 +65,7 @@
     katalog[nama] = {};
     if (daftar) { daftar.innerHTML = ''; }
     baris.forEach(function (b) {
-      var nilai = b.nama !== undefined ? b.nama : b.label;
+      var nilai = b.label;
       var perlu = !!b.perlu_verifikasi;
       katalog[nama][b.kode] = { nama: nilai || '', perlu: perlu };
       if (!daftar) { return; }
