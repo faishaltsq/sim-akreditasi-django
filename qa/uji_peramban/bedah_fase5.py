@@ -747,8 +747,10 @@ def isi(keluaran, laporan, base, browser):
                 if ukur[0] > ukur[1]:
                     lebar_lebih = pd.evaluate(
                         """() => { const w = document.documentElement.clientWidth; const out = [];
+                        const terpotong = e => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+                            const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
                         document.querySelectorAll('body *').forEach(e => { const r = e.getBoundingClientRect();
-                          if (r.right > w + 1 && out.length < 6) out.push(e.tagName + '.' + (e.className || '') + ' kanan=' + Math.round(r.right)); });
+                          if (r.right > w + 1 && out.length < 8 && !terpotong(e)) out.push(e.tagName + '.' + (e.className || '') + ' kanan=' + Math.round(r.right)); });
                         return out; }""")
                 hasil[f'{lebar}/langkah{step}'] = {'scrollWidth': ukur[0], 'clientWidth': ukur[1], 'melebihi': lebar_lebih}
                 if lebar == 375:
