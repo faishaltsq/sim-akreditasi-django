@@ -309,3 +309,102 @@ class TampilanTautanTest(PusatBerkasBase):
             r = self._daftar(tab)
             self.assertNotContains(r, 'PP 47/2021')
             self.assertNotContains(r, 'Tautan regulasi eksternal')
+
+
+class KelengkapanUnitTest(PusatBerkasBase):
+    """Task 3.5: halaman Kelengkapan Dokumen Unit Poli Bedah."""
+
+    def _induk(self, nama='dok.pdf', status='VALID', **kw):
+        kw.setdefault('kelompok', 'SOP')
+        return EvidenceFile.objects.create(file_name=nama, status=status, **kw)
+
+    def _status(self):
+        return {b['kode']: b for b in pbr.status_kelengkapan()}
+
+    def _tautkan(self, user, kategori, berkas_id, aksi='tautkan'):
+        return self.masuk(user).post(
+            reverse('akreditasi:pusat_berkas_kelengkapan_tautkan'),
+            {'kategori': kategori, 'berkas_id': berkas_id, 'aksi': aksi})
+
+    def test_tanpa_tautan_semua_kategori_belum(self):
+        hasil = pbr.status_kelengkapan()
+        self.assertEqual(len(hasil), 4)
+        self.assertEqual({b['status'] for b in hasil}, {'BELUM'})
+        self.assertTrue(all(b['berkas'] == [] for b in hasil))
+
+    def test_berkas_draft_menghasilkan_draf(self):
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', self._induk(status='DRAFT'), self.admin)
+        hasil = self._status()
+        self.assertEqual(hasil['KREDENSIAL']['status'], 'DRAF')
+        self.assertEqual(hasil['FORMULIR_RM']['status'], 'BELUM')
+
+    def test_berkas_valid_menghasilkan_ada(self):
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'FORMULIR_RM', self._induk(), self.admin)
+        self.assertEqual(self._status()['FORMULIR_RM']['status'], 'ADA')
+
+    def test_campuran_draft_dan_valid_menghasilkan_ada(self):
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'LOGBOOK_INVENTARIS', self._induk('a.pdf', 'DRAFT'), self.admin)
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'LOGBOOK_INVENTARIS', self._induk('b.pdf', 'VALID'), self.admin)
+        hasil = self._status()['LOGBOOK_INVENTARIS']
+        self.assertEqual(hasil['status'], 'ADA')
+        self.assertEqual(len(hasil['berkas']), 2)
+
+    def test_label_dan_contoh_isi_persis_docx(self):
+        hasil = {b['kode']: b for b in pbr.status_kelengkapan()}
+        self.assertEqual(hasil['KREDENSIAL']['label'], 'Dokumen Kredensial & Legalitas SDM')
+        self.assertIn('Bukti STR, SIP, SPK, dan RKK aktif', hasil['KREDENSIAL']['contoh'])
+        self.assertEqual(
+            [b['label'] for b in pbr.status_kelengkapan()],
+            [lbl for _k, lbl in TautanKelengkapanUnit.KATEGORI_CHOICES])
+        self.assertEqual(
+            pbr.KATEGORI_KELENGKAPAN[3]['contoh'],
+            'Rekap indikator mutu unit (misalnya waktu tunggu rawat jalan, kepatuhan identifikasi, '
+            'kepatuhan informed consent atau site marking), laporan insiden keselamatan pasien, '
+            'dan evaluasi kepatuhan SPO.')
+
+    def test_hanya_pengelola_dapat_menautkan(self):
+        f = self._induk()
+        self.assertEqual(self._tautkan(self.staf, 'KREDENSIAL', f.pk).status_code, 403)
+        self.assertEqual(TautanKelengkapanUnit.objects.count(), 0)
+        url = reverse('akreditasi:pusat_berkas_kelengkapan')
+        self.assertEqual(self.masuk(self.staf).get(url).status_code, 200)
+        self.assertEqual(self.masuk(self.tanpa_profil).get(url).status_code, 403)
+        r = self._tautkan(self.admin, 'KREDENSIAL', f.pk)
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(TautanKelengkapanUnit.objects.count(), 1)
+        self.assertEqual(self.masuk(self.admin).get(
+            reverse('akreditasi:pusat_berkas_kelengkapan_tautkan')).status_code, 405)
+
+    def test_tautan_ke_berkas_ep_salinan_ditolak(self):
+        salinan = self._induk(requirement=self.req)
+        self.assertEqual(self._tautkan(self.admin, 'KREDENSIAL', salinan.pk).status_code, 404)
+        self.assertEqual(TautanKelengkapanUnit.objects.count(), 0)
+        self.assertEqual(self._tautkan(self.admin, 'NGAWUR', self._induk().pk).status_code, 404)
+
+    def test_tautan_ganda_tidak_digandakan(self):
+        f = self._induk()
+        _t, baru = pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        _t, baru2 = pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', f, self.admin)
+        self.assertTrue(baru)
+        self.assertFalse(baru2)
+        self.assertEqual(TautanKelengkapanUnit.objects.count(), 1)
+
+    def test_lepas_tautan_mengembalikan_belum(self):
+        f = self._induk()
+        self._tautkan(self.admin, 'KREDENSIAL', f.pk)
+        self._tautkan(self.admin, 'KREDENSIAL', f.pk, aksi='lepas')
+        self.assertEqual(self._status()['KREDENSIAL']['status'], 'BELUM')
+        self.assertTrue(EvidenceFile.objects.filter(pk=f.pk).exists())
+
+    def test_halaman_menampilkan_tiga_status_dengan_lencana(self):
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'KREDENSIAL', self._induk('sk.pdf', 'VALID'), self.admin)
+        pbr.tautkan_kelengkapan('POLI-BEDAH', 'FORMULIR_RM', self._induk('form.pdf', 'DRAFT'), self.admin)
+        r = self.masuk(self.admin).get(reverse('akreditasi:pusat_berkas_kelengkapan'))
+        self.assertContains(r, 'badge-status-ada', count=1)
+        self.assertContains(r, 'badge-status-draf', count=1)
+        self.assertContains(r, 'badge-status-belum', count=2)
+        self.assertContains(r, 'Dokumen Kredensial &amp; Legalitas SDM')
+        self.assertContains(r, 'sk.pdf')
+        self.assertContains(r, 'name="aksi" value="tautkan"', count=4)
+        r2 = self.masuk(self.staf).get(reverse('akreditasi:pusat_berkas_kelengkapan'))
+        self.assertNotContains(r2, 'name="aksi"')

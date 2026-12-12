@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from . import catalogue
 from . import pusat_berkas as pb
+from . import pusat_berkas_regulasi as pbr
 from .dokumen_parser import PANJANG_MAKS_NOMOR
 from .models import (
     AuditLog, EvidenceFile, EvidenceReq, StandardItem, TautanRegulasiEksternal,
@@ -233,3 +234,49 @@ def pusat_berkas_tautan(request, pk):
         'f': f, 'nama': pb.nama_tampil(f.file_name), 'q': q, 'hasil': hasil,
         'url_daftar': _url_daftar(f),
     })
+
+
+UNIT_KELENGKAPAN = 'POLI-BEDAH'
+
+
+@login_required
+def pusat_berkas_kelengkapan(request):
+    _wajib_lihat(request.user)
+    boleh_kelola = pb.bisa_kelola(request.user)
+    pilihan = []
+    if boleh_kelola:
+        pilihan = list(EvidenceFile.objects
+                       .filter(requirement__isnull=True, kelompok__in=pb.KELOMPOK)
+                       .order_by('file_name', 'pk'))
+    return render(request, 'akreditasi/pusat_berkas_kelengkapan.html', {
+        'tab': 'KELENGKAPAN',
+        'tab_pilihan': pb.TAB,
+        'kategori': pbr.status_kelengkapan(UNIT_KELENGKAPAN),
+        'boleh_kelola': boleh_kelola,
+        'pilihan_berkas': pilihan,
+    })
+
+
+@login_required
+@require_POST
+def pusat_berkas_kelengkapan_tautkan(request):
+    _wajib_lihat(request.user)
+    _wajib_kelola(request.user)
+    kategori = request.POST.get('kategori', '')
+    if kategori not in pbr.KODE_KELENGKAPAN:
+        raise Http404('Kategori tidak dikenal.')
+    try:
+        berkas_id = int(request.POST.get('berkas_id', ''))
+    except (TypeError, ValueError):
+        raise Http404('Berkas tidak valid.')
+    f = _berkas_pusat(berkas_id)
+    if request.POST.get('aksi') == 'lepas':
+        pbr.lepas_kelengkapan(UNIT_KELENGKAPAN, kategori, f)
+        messages.success(request, 'Tautan dilepas.')
+    else:
+        _t, baru = pbr.tautkan_kelengkapan(UNIT_KELENGKAPAN, kategori, f, request.user)
+        if baru:
+            messages.success(request, 'Berkas ditautkan.')
+        else:
+            messages.info(request, 'Berkas sudah tertaut.')
+    return redirect('akreditasi:pusat_berkas_kelengkapan')

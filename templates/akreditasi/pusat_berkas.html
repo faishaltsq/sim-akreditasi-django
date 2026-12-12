@@ -19,6 +19,9 @@
                {% if kode == tab %}aria-current="page"{% endif %}>{{ label }}</a>
         </li>
         {% endfor %}
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'akreditasi:pusat_berkas_kelengkapan' %}">Kelengkapan Dokumen Unit Poli Bedah</a>
+        </li>
     </ul>
 
     {% if tab == 'REGULASI_EKSTERNAL' %}

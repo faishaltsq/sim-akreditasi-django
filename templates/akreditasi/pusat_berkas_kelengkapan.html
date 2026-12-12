@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Pusat Berkas: Kelengkapan Dokumen Unit Poli Bedah | ARIMA{% endblock %}
+{% block page_title %}Pusat Berkas{% endblock %}
+{% block page_subtitle %}Status dihitung hanya dari berkas yang ditautkan secara manual, bukan dari kemiripan nama.{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:matriks_pdca' %}">Akreditasi</a></li>
+<li class="current" aria-current="page">Pusat Berkas</li>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid p-0">
+
+    <ul class="nav nav-tabs mb-3" aria-label="Kelompok dokumen">
+        {% for kode, label, _k, _s in tab_pilihan %}
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'akreditasi:pusat_berkas' %}?tab={{ kode }}">{{ label }}</a>
+        </li>
+        {% endfor %}
+        <li class="nav-item">
+            <a class="nav-link active" aria-current="page" href="{% url 'akreditasi:pusat_berkas_kelengkapan' %}">Kelengkapan Dokumen Unit Poli Bedah</a>
+        </li>
+    </ul>
+
+    {% for k in kategori %}
+    <section class="panel mb-3" aria-labelledby="kat-{{ k.kode }}">
+        <div class="panel-head">
+            <div>
+                <h2 id="kat-{{ k.kode }}">{{ k.label }}</h2>
+                <span class="small text-muted">{{ k.contoh }}</span>
+            </div>
+            {% if k.status == 'ADA' %}
+            <span class="badge text-bg-success badge-status-ada">ADA</span>
+            {% elif k.status == 'DRAF' %}
+            <span class="badge text-bg-warning badge-status-draf">DRAF</span>
+            {% else %}
+            <span class="badge text-bg-secondary badge-status-belum">BELUM</span>
+            {% endif %}
+        </div>
+        <div class="p-3">
+            {% if k.berkas %}
+            <ul class="list-unstyled mb-3">
+                {% for b in k.berkas %}
+                <li class="d-flex align-items-center gap-2 mb-1">
+                    <span style="overflow-wrap:anywhere;">{{ b.file_name }}</span>
+                    <span class="small text-muted">{{ b.get_status_display }}</span>
+                    {% if boleh_kelola %}
+                    <form method="post" action="{% url 'akreditasi:pusat_berkas_kelengkapan_tautkan' %}" class="d-inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="kategori" value="{{ k.kode }}">
+                        <input type="hidden" name="berkas_id" value="{{ b.pk }}">
+                        <input type="hidden" name="aksi" value="lepas">
+                        <button type="submit" class="btn btn-xs btn-outline-danger">Lepas</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="small text-muted mb-2">Belum ada berkas tertaut.</p>
+            {% endif %}
+            {% if boleh_kelola %}
+            <form method="post" action="{% url 'akreditasi:pusat_berkas_kelengkapan_tautkan' %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="kategori" value="{{ k.kode }}">
+                <input type="hidden" name="aksi" value="tautkan">
+                <select name="berkas_id" class="form-select form-select-sm" aria-label="Berkas untuk {{ k.label }}" required>
+                    <option value="">Pilih berkas Pusat Berkas</option>
+                    {% for f in pilihan_berkas %}
+                    <option value="{{ f.pk }}">{{ f.file_name }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-primary">Tautkan</button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+    {% endfor %}
+</div>
+{% endblock %}

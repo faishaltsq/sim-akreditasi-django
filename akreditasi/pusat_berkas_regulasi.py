@@ -8,7 +8,7 @@ import re
 
 import requests
 
-from .models import TautanRegulasiEksternal
+from .models import EvidenceFile, TautanKelengkapanUnit, TautanRegulasiEksternal
 
 KETERANGAN_BELUM = 'tautan belum diverifikasi'
 TIMEOUT_DETIK = 15
@@ -80,3 +80,55 @@ def seed_tautan_regulasi(ambil=requests.get, url_kmk_1596='', tanpa_jaringan=Fal
             baris[d['nomor']].pengganti = pengganti
             baris[d['nomor']].save(update_fields=['pengganti'])
     return hasil
+
+
+#: Kolom "Contoh Isi / Fungsi di Poli Bedah" (kutipan docx v2.3). Label diambil dari
+#: ``TautanKelengkapanUnit.KATEGORI_CHOICES`` agar tidak ada salinan kedua.
+_CONTOH_KELENGKAPAN = {
+    'KREDENSIAL': 'Bukti STR, SIP, SPK, dan RKK aktif bagi dokter spesialis bedah serta perawat pelaksana.',
+    'FORMULIR_RM': ('Lembar skrining, asesmen awal, CPPT, lembar informed consent tindakan, '
+                    'formulir permintaan penunjang, dan lembar edukasi/kontrol.'),
+    'LOGBOOK_INVENTARIS': ('Logbook pemakaian alkes/BMHP, kartu stok/pemantauan kedaluwarsa, '
+                           'jadwal pembersihan/sterilisasi alat, dan daftar inventaris ruang.'),
+    'MUTU_KESELAMATAN': ('Rekap indikator mutu unit (misalnya waktu tunggu rawat jalan, '
+                         'kepatuhan identifikasi, kepatuhan informed consent atau site marking), '
+                         'laporan insiden keselamatan pasien, dan evaluasi kepatuhan SPO.'),
+}
+KATEGORI_KELENGKAPAN = tuple(
+    {'kode': kode, 'label': label, 'contoh': _CONTOH_KELENGKAPAN[kode]}
+    for kode, label in TautanKelengkapanUnit.KATEGORI_CHOICES)
+KODE_KELENGKAPAN = frozenset(k['kode'] for k in KATEGORI_KELENGKAPAN)
+
+
+def status_kelengkapan(unit_kode='POLI-BEDAH'):
+    """Status per kategori, hanya dari tautan manual: ADA, DRAF (semua berkas draft), BELUM."""
+    tautan = (TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
+              .select_related('berkas').order_by('ditautkan_at', 'pk'))
+    per_kategori = {}
+    for t in tautan:
+        per_kategori.setdefault(t.kategori, []).append(t.berkas)
+    hasil = []
+    for k in KATEGORI_KELENGKAPAN:
+        berkas = per_kategori.get(k['kode'], [])
+        if not berkas:
+            status = 'BELUM'
+        elif any(b.status != 'DRAFT' for b in berkas):
+            status = 'ADA'
+        else:
+            status = 'DRAF'
+        hasil.append({**k, 'status': status, 'berkas': berkas})
+    return hasil
+
+
+def tautkan_kelengkapan(unit_kode, kategori, berkas, user):
+    """Tautkan ``berkas`` ke kategori; kembalikan ``(tautan, baru)`` tanpa menggandakan."""
+    return TautanKelengkapanUnit.objects.get_or_create(
+        unit_kode=unit_kode, kategori=kategori, berkas=berkas,
+        defaults={'ditautkan_oleh': user})
+
+
+def lepas_kelengkapan(unit_kode, kategori, berkas):
+    """Lepas tautan (berkas tidak dihapus); kembalikan jumlah tautan yang dilepas."""
+    jumlah, _ = TautanKelengkapanUnit.objects.filter(
+        unit_kode=unit_kode, kategori=kategori, berkas=berkas).delete()
+    return jumlah
