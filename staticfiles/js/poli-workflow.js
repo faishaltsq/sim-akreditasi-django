@@ -327,6 +327,8 @@
           applyVersion(result.data.version);
           applyDerived(result.data.derived);
           setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
+          // Draf lokal terenkripsi (poli-draf-lokal.js) dihapus setelah simpan sukses.
+          stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan'));
           return;
         }
         if (result.status === 409) {
@@ -341,6 +343,8 @@
           (reason || result.data.error || 'Gagal menyimpan.'), true);
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
+        // Draf lokal ditawarkan kembali saat peramban online lagi.
+        stepForm.dispatchEvent(new CustomEvent('poli:draf-gagal-kirim'));
       });
     });
   }
