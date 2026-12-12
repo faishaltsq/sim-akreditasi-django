@@ -1306,6 +1306,7 @@ def _konteks_penunjang(user, visit, can_fill):
     }
     if poli.service_line == 'RAJAL_BEDAH':
         konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
+        konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
         konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
         konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
             non_katalog=True, status='DIPROSES', hasil_eksternal=False).exclude(tujuan_eksternal='')
@@ -1379,6 +1380,32 @@ def poli_penunjang_eksternal(request, pk):
         _pesan_validasi(request, exc)
     else:
         messages.success(request, 'Hasil eksternal tercatat dan tidak ditagih.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_consent(request, pk, order_pk):
+    """Catat consent penunjang berisiko (Task 5.5); hanya DPJP episode."""
+    from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
+    from .services import consent_penunjang
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    try:
+        consent_penunjang.catat_consent(
+            order, request.user, request.POST.get('pemberi'),
+            request.POST.get('hubungan', ''), request.POST.get('saksi', ''))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except WorkflowConflict as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
     return _kembali_penunjang(pk)
 
 

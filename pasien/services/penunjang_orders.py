@@ -49,7 +49,9 @@ def order_batch(visit, workflow, user, data):
         prepared.append(dict(kunjungan=visit,catalogue_item=item,catalogue_snapshot=snapshot,batch_id=batch,
             jenis=item.jenis_order,nama_pemeriksaan=item.nama,prioritas=priority,catatan_klinis=indication.strip(),
             preparation=preparation,diagnosis=diagnosis,ordered_by=user,destination_id=item.destination_id,
-            dokter_pengirim=user.get_full_name() or user.username))
+            dokter_pengirim=user.get_full_name() or user.username,
+            # Task 5.5: item berisiko menunggu consent DPJP, belum diproses dan belum ditagih.
+            **({'status':'DRAFT'} if item.butuh_consent else {})))
     orders=[OrderPenunjang.objects.create(**fields) for fields in prepared]
     # F4.6: tagihan diturunkan dari order katalog. Item tanpa TarifPenunjang
     # tidak menagih (ADR-4/ADR-10) — order tetap sah, tagihan menyusul.

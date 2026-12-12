@@ -24,8 +24,8 @@ class ProductAdmin(admin.ModelAdmin):
 
 @admin.register(ItemPenunjang)
 class AncillaryItemAdmin(admin.ModelAdmin):
-    list_display=('kode','nama','jenis_order','destination','active','reviewed_by')
-    list_filter=('active','jenis_order','destination','group__parent__parent')
+    list_display=('kode','nama','jenis_order','destination','butuh_consent','active','reviewed_by')
+    list_filter=('active','butuh_consent','jenis_order','destination','group__parent__parent')
     list_select_related=('destination','group')
     search_fields=('kode','nama')
     actions=('activate_selected',)

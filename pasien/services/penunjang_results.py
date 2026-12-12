@@ -81,6 +81,11 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
             raise PermissionDenied('Pencatatan hasil dari IGD memerlukan dokter.')
     elif not service_orders(actor).filter(pk=order.pk).exists():
         raise PermissionDenied('Order bukan penugasan layanan Anda.')
+    if order.status=='DRAFT':
+        # Task 5.5: DRAFT hanya keluar lewat catat_consent, bukan lewat pencatatan hasil.
+        item=order.catalogue_item
+        raise WorkflowConflict('Consent penunjang belum dicatat.' if item and item.butuh_consent
+                               else 'Order masih berstatus draft dan belum dapat menerima hasil.')
     # Salinan: dict pemanggil tidak diubah dan kunci bantu (readback_confirmed,
     # parameter_list) tidak boleh sampai ke OperationForm.
     payload=dict(data)

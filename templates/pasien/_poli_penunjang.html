@@ -127,7 +127,21 @@
           {% if order.tujuan_eksternal %}<small>{{ order.tujuan_eksternal }}</small>{% endif %}{% endif %}
         </td>
         <td>{{ order.prioritas }}</td>
-        <td>{{ order.status }}</td>
+        <td>{% if order.menunggu_consent %}<strong class="pj-badge pj-badge--neutral">Menunggu consent</strong>
+          {% if penunjang.can_consent %}
+          <form class="pj-penunjang__eksternal" method="post" data-poli-consent
+                action="{% url 'pasien:poli_penunjang_consent' kunjungan.pk order.id %}">
+            {% csrf_token %}
+            <label class="pj-field__label" for="cs-pemberi-{{ order.id }}">Pemberi persetujuan</label>
+            <input class="form-control" id="cs-pemberi-{{ order.id }}" name="pemberi" maxlength="150" required>
+            <label class="pj-field__label" for="cs-hubungan-{{ order.id }}">Hubungan dengan pasien</label>
+            <input class="form-control" id="cs-hubungan-{{ order.id }}" name="hubungan" maxlength="50">
+            <label class="pj-field__label" for="cs-saksi-{{ order.id }}">Saksi</label>
+            <input class="form-control" id="cs-saksi-{{ order.id }}" name="saksi" maxlength="150">
+            <div class="pj-actions"><button type="submit" class="btn btn-primary">Catat consent</button></div>
+          </form>
+          {% endif %}
+          {% else %}{{ order.status }}{% endif %}</td>
         <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}

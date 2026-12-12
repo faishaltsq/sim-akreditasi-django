@@ -2494,6 +2494,23 @@ class BuktiEdukasi(models.Model):
     def __str__(self):
         return f'Bukti edukasi {self.kunjungan.no_kunjungan} ({self.cap_waktu:%d/%m/%Y %H:%M})'
 
+class ConsentPenunjang(models.Model):
+    """Consent pemeriksaan penunjang berisiko (Task 5.5); satu per order, dicatat DPJP."""
+    order = models.OneToOneField(OrderPenunjang, on_delete=models.CASCADE, related_name='consent')
+    pemberi = models.CharField('Pemberi Persetujuan', max_length=150)
+    hubungan = models.CharField('Hubungan dengan Pasien', max_length=50, blank=True)
+    saksi = models.CharField('Saksi', max_length=150, blank=True)
+    diberikan_at = models.DateTimeField('Waktu Persetujuan', default=timezone.now)
+    dicatat_oleh = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        verbose_name = 'Consent Penunjang'
+        verbose_name_plural = 'Consent Penunjang'
+
+    def __str__(self):
+        return f'Consent order #{self.order_id} oleh {self.pemberi}'
+
+
 from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
 from .tindakan_models import (  # noqa: E402,F401
     MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,

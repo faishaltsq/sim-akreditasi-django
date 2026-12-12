@@ -134,6 +134,8 @@ def daftar_order(visit, dengan_hasil=False):
             'tagihan': _nominal_tagihan(order),
             'tarif_per_penjamin': _tarif_per_penjamin(order.catalogue_item, hari),
             'komponen': label_komponen(tarif_kunjungan),
+            'menunggu_consent': order.status == 'DRAFT' and bool(
+                order.catalogue_item and order.catalogue_item.butuh_consent),
         }
         if order.non_katalog or order.hasil_eksternal:
             baris.update({
