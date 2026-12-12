@@ -18,5 +18,9 @@ pillow==12.3.0
 
 # Only needed to regenerate fixtures/standar_akreditasi_2024.json from the PDF
 # (python manage.py import_instrumen_2024 --pdf-path ...). The normal import
-# path reads the fixture JSON and needs neither this nor pypdf.
+# path reads the fixture JSON and does not need this. (pypdf, di bawah, tetap
+# dipakai produksi untuk ringkasan pratinjau Pusat Berkas.)
 pdfplumber==0.11.10
+
+# Pratinjau berkas Pusat Berkas (Langkah 9); murni Python. Versi sama dengan workflow CI.
+pypdf==6.20.1

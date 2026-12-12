@@ -74,6 +74,10 @@ def charge_order(order, user=None, hari=None):
 
     ``None`` berarti tarif belum ditetapkan; itu bukan kegagalan order.
     """
+    if order.non_katalog or order.hasil_eksternal:
+        return None  # Task 5.4: order luar katalog dan hasil luar tidak pernah ditagih.
+    if order.status == 'DRAFT':
+        return None  # Task 5.5: menunggu consent; ditagih tepat sekali saat consent dicatat.
     item = order.catalogue_item
     tarif = tarif_aktif(item, order.kunjungan.penjamin, hari) if item else None
     nominal = tarif.nominal if tarif else None

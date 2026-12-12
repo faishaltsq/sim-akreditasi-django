@@ -9,6 +9,7 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 ``IGD_WORKFLOW_ENABLED`` ketika episode belum punya workflow.
 """
 import json
+import re
 
 from django.conf import settings
 from django.contrib import messages
@@ -437,6 +438,45 @@ def poli_asuhan_master(request, pk):
         return JsonResponse({'error': 'Jenis master tidak dikenal.'}, status=400)
     baris, kosong = asuhan_bedah.cari_master(jenis, request.GET.get('q', ''))
     return JsonResponse({'hasil': baris, 'master_kosong': kosong})
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_pratinjau_berkas(request, pk):
+    """Pratinjau berkas "Regulasi & SOP" panel kanan Langkah 9 Poli Bedah; hanya baca, tanpa AI.
+
+    Mencari hanya di kumpulan yang sama dengan panel (``regulasi_tertaut``), bukan semua berkas.
+    """
+    from django.db.models import Q
+
+    from akreditasi import pusat_berkas as pb
+    from .ibs_views import _kunjungan_bedah
+    from .services.professional_presentation import regulasi_tertaut
+
+    _kunjungan_bedah(request, pk, tulis=False)
+    if not pb.bisa_lihat(request.user):
+        raise PermissionDenied
+    q = request.GET.get('q', '').strip()[:100]
+    daftar = regulasi_tertaut()
+    if 'id' in request.GET:
+        # Hanya digit ASCII, maksimal 10 karakter; selain itu 400 dengan daftar kosong.
+        if not re.fullmatch(r'[0-9]{1,10}', request.GET['id']):
+            return JsonResponse({'error': 'Parameter id tidak valid.', 'hasil': []}, status=400)
+        daftar = daftar.filter(pk=int(request.GET['id']))
+    if q:
+        daftar = daftar.filter(Q(requirement__title__icontains=q) | Q(file_name__icontains=q)
+                               | Q(nomor_dokumen__icontains=q))
+    anggaran = pb.anggaran_ringkasan()
+    hasil = [{
+        'id': f.pk,
+        'nama': f.requirement.title,
+        'nomor': f.nomor_dokumen,
+        'berlaku_sampai': f.berlaku_sampai.isoformat() if f.berlaku_sampai else '',
+        'ringkasan': pb.ringkasan_berkas(f, anggaran),
+        'url_unduh': f.get_download_url if (f.file_url or f.file) else '',
+    } for f in daftar[:8]]
+    return JsonResponse({'hasil': hasil})
 
 
 @login_required
@@ -1299,15 +1339,138 @@ def _konteks_penunjang(user, visit, can_fill):
     konteks = {
         'poli': poli,
         'kartu': kartu_penunjang(visit, poli),
-        'orders': daftar_order(visit),
+        'orders': daftar_order(visit, dengan_hasil=poli.service_line == 'RAJAL_BEDAH'),
         'kategori': kategori_lapis1(poli),
         'bundel': [],
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
     if poli.service_line == 'RAJAL_BEDAH':
+        konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
+        konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
+        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
+        konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
+            non_katalog=True, status='DIPROSES', hasil_eksternal=False)
         from klinis.services.poli_bedah_seed import bundel_bedah
         konteks['bundel'] = bundel_bedah()
     return konteks
+
+
+def _kembali_penunjang(pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7')
+
+
+def _pesan_validasi(request, exc):
+    for pesan in exc.errors.values():
+        for baris in pesan:
+            messages.error(request, baris)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_non_katalog(request, pk):
+    """Order penunjang di luar katalog (Task 5.4); hanya DPJP episode, tidak ditagih."""
+    from .ibs_views import _kunjungan_bedah
+    from .services import penunjang_eksternal
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    try:
+        penunjang_eksternal.buat_order_non_katalog(
+            visit, request.user, request.POST.get('nama'), request.POST.get('jenis'),
+            request.POST.get('alasan'), request.POST.get('tujuan_eksternal', ''))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    else:
+        messages.success(request, 'Order non-katalog tersimpan dan tidak ditagih.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_eksternal(request, pk):
+    """Catat hasil penunjang dari luar RS beserta lampiran privat (Task 5.4); tidak ditagih."""
+    from datetime import date
+    from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
+    from .services import penunjang_eksternal
+
+    visit, workflow = _kunjungan_bedah(request, pk, tulis=True)
+    authorize_step(request.user, visit, 7, 'fill')
+    try:
+        tanggal = date.fromisoformat(request.POST.get('tanggal', ''))
+    except ValueError:
+        tanggal = None
+    order = None
+    if request.POST.get('order_id'):
+        try:
+            order = OrderPenunjang.objects.filter(pk=int(request.POST['order_id'])).first()
+        except ValueError:
+            order = None
+        if order is None:
+            messages.error(request, 'Order rujukan luar tidak ditemukan.')
+            return _kembali_penunjang(pk)
+    try:
+        penunjang_eksternal.catat_hasil_eksternal(
+            visit, request.user, request.POST.get('nama'), request.POST.get('asal'), tanggal,
+            request.POST.get('ringkasan'), request.FILES.get('berkas'), workflow=workflow, order=order)
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    else:
+        messages.success(request, 'Hasil eksternal tercatat dan tidak ditagih.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_consent(request, pk, order_pk):
+    """Catat consent penunjang berisiko (Task 5.5); hanya DPJP episode."""
+    from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
+    from .services import consent_penunjang
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    try:
+        consent_penunjang.catat_consent(
+            order, request.user, request.POST.get('pemberi'),
+            request.POST.get('hubungan', ''), request.POST.get('saksi', ''))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except WorkflowConflict as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
+    return _kembali_penunjang(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_penunjang_batal(request, pk, order_pk):
+    """Batalkan order DRAFT atau non-katalog terbuka beserta alasannya; hanya DPJP episode."""
+    from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
+    from .services import consent_penunjang
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    if resolve_role(request.user, visit) != DPJP:
+        raise PermissionDenied
+    order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    try:
+        consent_penunjang.batalkan_order_bedah(visit, order.pk, request.user, request.POST.get('alasan'))
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except WorkflowConflict as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Order dibatalkan.')
+    return _kembali_penunjang(pk)
 
 
 @login_required

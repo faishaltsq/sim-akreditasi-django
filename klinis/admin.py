@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from . import expansion_admin
 from . import professional_admin
 from .models import (
@@ -15,6 +15,7 @@ from .models import (
     MasterDrp,
     AturanEpAsesmen,
     AturanEpTindakan,
+    NilaiRujukan,
 )
 
 
@@ -117,3 +118,33 @@ class MasterDrpAdmin(admin.ModelAdmin):
     list_display = ('jenis', 'kode', 'label', 'perlu_verifikasi', 'aktif')
     list_filter = ('jenis', 'perlu_verifikasi', 'aktif')
     search_fields = ('kode', 'label')
+
+
+@admin.register(NilaiRujukan)
+class NilaiRujukanAdmin(admin.ModelAdmin):
+    list_display = ('item', 'parameter', 'jenis_kelamin', 'usia_min_hari', 'usia_maks_hari',
+                    'batas_bawah', 'batas_atas', 'disahkan_oleh', 'disahkan_at')
+    list_filter = ('jenis_kelamin', 'disahkan_at')
+    search_fields = ('item__kode', 'item__nama', 'parameter')
+    readonly_fields = ('disahkan_oleh', 'disahkan_at')
+    actions = ('sahkan_terpilih',)
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None and obj.resmi:
+            return self.readonly_fields + (
+                'item', 'parameter', 'satuan', 'jenis_kelamin', 'usia_min_hari',
+                'usia_maks_hari', 'batas_bawah', 'batas_atas')
+        return self.readonly_fields
+
+    @admin.action(description='Sahkan terpilih')
+    def sahkan_terpilih(self, request, queryset):
+        from pasien.services import nilai_rujukan
+        if not nilai_rujukan.boleh_mengesahkan(request.user):
+            self.message_user(request, 'Hanya kepala unit laboratorium yang dapat mengesahkan.', messages.ERROR)
+            return
+        n = 0
+        for r in queryset:
+            if not r.resmi:
+                nilai_rujukan.sahkan(r, request.user)
+                n += 1
+        self.message_user(request, f'{n} baris rujukan disahkan.', messages.SUCCESS)

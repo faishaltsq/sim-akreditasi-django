@@ -72,6 +72,25 @@ class PanelPenunjangBedahTest(PenunjangBedahFixture):
         self.assertContains(resp, 'data-poli-kartu="ekg"')
         self.assertNotContains(resp, 'data-poli-bundle')
 
+    def _tabel_di_dalam_pembungkus(self, user, visit):
+        OrderPenunjang.objects.create(
+            kunjungan=visit, jenis='LAB', nama_pemeriksaan='Darah rutin', prioritas='RUTIN',
+            status='DIPROSES', ordered_by=user)
+        html = self.buka(user, visit).content.decode()
+        awal = html.index('<div class="pj-table-scroll">')
+        tabel = html.index('<table class="pj-penunjang__table">')
+        self.assertLess(awal, tabel)
+        self.assertLess(tabel, html.index('</table>', tabel))
+        self.assertLess(html.index('</table>', tabel), html.index('</div>', html.index('</table>', tabel)) + 1)
+        # Tidak ada penutup div di antara pembungkus dan tabel.
+        self.assertNotIn('</div>', html[awal:tabel])
+
+    def test_tabel_order_bedah_dibungkus_pj_table_scroll(self):
+        self._tabel_di_dalam_pembungkus(self.dpjp_b, self.visit_b)
+
+    def test_tabel_order_jantung_dibungkus_pj_table_scroll(self):
+        self._tabel_di_dalam_pembungkus(self.dpjp_user, self.visit)
+
     def test_langkah_7_bedah_menampilkan_status_dan_interpretasi(self):
         resp = self.buka(self.dpjp_b, self.visit_b)
         self.assertContains(resp, 'Status pemeriksaan radiologi')

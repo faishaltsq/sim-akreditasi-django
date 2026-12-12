@@ -112,6 +112,7 @@
   {% endif %}
 
   <h4 class="pj-penunjang__subtitle">Order penunjang kunjungan ini</h4>
+  <div class="pj-table-scroll">
   <table class="pj-penunjang__table">
     <thead>
       <tr><th>Pemeriksaan</th><th>Prioritas</th><th>Status</th><th>Tagihan</th><th>Tarif per penjamin</th><th>Komponen</th></tr>
@@ -119,10 +120,40 @@
     <tbody>
       {% for order in penunjang.orders %}
       <tr>
-        <td>{{ order.nama }}</td>
+        <td>{{ order.nama }}
+          {% if order.hasil_eksternal %}<strong class="pj-badge pj-badge--neutral">Hasil eksternal</strong>
+          <small>{{ order.asal_eksternal }}{% if order.tanggal_hasil_luar %}, {{ order.tanggal_hasil_luar|date:"d/m/Y" }}{% endif %}</small>
+          {% if order.ringkasan_hasil_luar %}<small>{{ order.ringkasan_hasil_luar }}</small>{% endif %}
+          {% elif order.non_katalog %}<strong class="pj-badge pj-badge--neutral">Non-katalog</strong>
+          {% if order.tujuan_eksternal %}<small>{{ order.tujuan_eksternal }}</small>{% endif %}{% endif %}
+        </td>
         <td>{{ order.prioritas }}</td>
-        <td>{{ order.status }}</td>
-        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% else %}belum ditagih{% endif %}</td>
+        <td>{% if order.menunggu_consent %}<strong class="pj-badge pj-badge--neutral">Menunggu consent</strong>
+          {% if penunjang.can_consent %}
+          <form class="pj-penunjang__eksternal" method="post" data-poli-consent
+                action="{% url 'pasien:poli_penunjang_consent' kunjungan.pk order.id %}">
+            {% csrf_token %}
+            <label class="pj-field__label" for="cs-pemberi-{{ order.id }}">Pemberi persetujuan</label>
+            <input class="form-control" id="cs-pemberi-{{ order.id }}" name="pemberi" maxlength="150" required>
+            <label class="pj-field__label" for="cs-hubungan-{{ order.id }}">Hubungan dengan pasien</label>
+            <input class="form-control" id="cs-hubungan-{{ order.id }}" name="hubungan" maxlength="50">
+            <label class="pj-field__label" for="cs-saksi-{{ order.id }}">Saksi</label>
+            <input class="form-control" id="cs-saksi-{{ order.id }}" name="saksi" maxlength="150">
+            <div class="pj-actions"><button type="submit" class="btn btn-primary">Catat consent</button></div>
+          </form>
+          {% endif %}
+          {% else %}{{ order.status }}{% endif %}
+          {% if order.bisa_batal and penunjang.can_consent %}
+          <form class="pj-penunjang__eksternal" method="post" data-poli-batal
+                action="{% url 'pasien:poli_penunjang_batal' kunjungan.pk order.id %}">
+            {% csrf_token %}
+            <label class="pj-field__label" for="bt-alasan-{{ order.id }}">Alasan pembatalan</label>
+            <input class="form-control" id="bt-alasan-{{ order.id }}" name="alasan" minlength="8" maxlength="500"
+                   placeholder="Alasan, mis. pasien menolak consent" required>
+            <div class="pj-actions"><button type="submit" class="btn btn-secondary">Batalkan order</button></div>
+          </form>
+          {% endif %}</td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}
           <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0" }}</div>
@@ -132,9 +163,80 @@
         </td>
         <td>{{ order.komponen }}</td>
       </tr>
+      {% if order.hasil %}
+      <tr>
+        <td colspan="6">
+          <ul class="pj-hasil" aria-label="Hasil {{ order.nama }}">
+            {% for h in order.hasil %}
+            <li data-rujukan="{{ h.rujukan_teks }}" data-tren="{{ h.tren_teks }}" data-bendera="{{ h.bendera|default_if_none:'' }}">
+              {{ h.nama }}:
+              <span tabindex="0" title="{{ h.rujukan_teks }}">{{ h.nilai }} {{ h.satuan }}</span>
+              {% if h.bendera %}<strong class="pj-badge pj-badge--danger" aria-label="{% if h.bendera == 'H' %}Tinggi{% else %}Rendah{% endif %}">{{ h.bendera }}</strong>{% endif %}
+              {% if h.tren_teks %}<small>Tren: {{ h.tren_teks }}</small>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </td>
+      </tr>
+      {% endif %}
       {% empty %}
       <tr><td colspan="6">Belum ada order penunjang.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
+  {% if penunjang.poli.service_line == 'RAJAL_BEDAH' %}
+  {% if penunjang.can_non_katalog %}
+  <form class="pj-penunjang__eksternal" method="post" data-poli-non-katalog
+        action="{% url 'pasien:poli_penunjang_non_katalog' kunjungan.pk %}">
+    {% csrf_token %}
+    <h4 class="pj-penunjang__subtitle">Order non-katalog atau rujuk luar</h4>
+    <p class="pj-field__hint">Order ini tidak ditagih oleh sistem.</p>
+    <label class="pj-field__label" for="nk-nama">Nama pemeriksaan</label>
+    <input class="form-control" id="nk-nama" name="nama" maxlength="255" required>
+    <label class="pj-field__label" for="nk-jenis">Jenis</label>
+    <select class="form-select" id="nk-jenis" name="jenis">
+      <option value="LAB">Laboratorium</option>
+      <option value="RADIOLOGI">Radiologi</option>
+      <option value="LAINNYA" selected>Penunjang lainnya</option>
+    </select>
+    <label class="pj-field__label" for="nk-tujuan">Tujuan</label>
+    <select class="form-select" id="nk-tujuan" name="tujuan_eksternal">
+      <option value="">Tidak dirujuk keluar</option>
+      <option value="LAB_LUAR">Lab Luar</option>
+      <option value="RS_LAIN">RS Lain</option>
+    </select>
+    <label class="pj-field__label" for="nk-alasan">Alasan atau indikasi</label>
+    <textarea class="form-control" id="nk-alasan" name="alasan" rows="2" maxlength="4000" required></textarea>
+    <div class="pj-actions"><button type="submit" class="btn btn-primary">Simpan order non-katalog</button></div>
+  </form>
+  {% endif %}
+  {% if penunjang.can_hasil_eksternal %}
+  <form class="pj-penunjang__eksternal" method="post" enctype="multipart/form-data" data-poli-hasil-eksternal
+        action="{% url 'pasien:poli_penunjang_eksternal' kunjungan.pk %}">
+    {% csrf_token %}
+    <h4 class="pj-penunjang__subtitle">Hasil eksternal dari pasien</h4>
+    <p class="pj-field__hint">Hasil luar disimpan sebagai lampiran privat, tanpa bendera H/L, tanpa nilai kritis, dan tidak ditagih.</p>
+    <label class="pj-field__label" for="he-order">Order non-katalog terbuka</label>
+    <select class="form-select" id="he-order" name="order_id">
+      <option value="">Hasil baru (tanpa order)</option>
+      {% for o in penunjang.rujukan_terbuka %}
+      <option value="{{ o.pk }}">{{ o.nama_pemeriksaan }} ({% if o.tujuan_eksternal %}{{ o.get_tujuan_eksternal_display }}{% else %}tanpa tujuan{% endif %})</option>
+      {% endfor %}
+    </select>
+    <label class="pj-field__label" for="he-nama">Nama pemeriksaan</label>
+    <input class="form-control" id="he-nama" name="nama" maxlength="255" required>
+    <p class="pj-field__hint">Bila memilih order non-katalog, nama pemeriksaan order dipakai.</p>
+    <label class="pj-field__label" for="he-asal">Asal hasil (lab atau RS)</label>
+    <input class="form-control" id="he-asal" name="asal" maxlength="200" required>
+    <label class="pj-field__label" for="he-tanggal">Tanggal hasil</label>
+    <input class="form-control" id="he-tanggal" name="tanggal" type="date" required>
+    <label class="pj-field__label" for="he-ringkasan">Ringkasan hasil</label>
+    <textarea class="form-control" id="he-ringkasan" name="ringkasan" rows="2" maxlength="4000"></textarea>
+    <label class="pj-field__label" for="he-berkas">Berkas (PDF, PNG, atau JPEG, maks 10 MB)</label>
+    <input class="form-control" id="he-berkas" name="berkas" type="file" accept=".pdf,.png,.jpg,.jpeg" required>
+    <div class="pj-actions"><button type="submit" class="btn btn-primary">Simpan hasil eksternal</button></div>
+  </form>
+  {% endif %}
+  {% endif %}
 </section>

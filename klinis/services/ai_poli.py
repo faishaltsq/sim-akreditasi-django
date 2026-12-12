@@ -185,20 +185,25 @@ def brosur_ai(visit, workflow, user):
     """Butir brosur edukasi dari materi edukasi TERPILIH saja."""
     from pasien.services.poli_rbac import authorize_step
     from pasien.services.poli_rencana import nilai_rencana
+    from pasien import schemas_bedah as sb
     from pasien.workflow_schemas import EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS
 
     authorize_step(user, visit, 9, 'fill')
     if not ai_poli_aktif():
         return _gagal(PESAN_NONAKTIF)
-    terpilih = [k for k in (nilai_rencana(getattr(workflow, 'draft_payload', None)).get('edukasi') or [])
-                if k in EDUKASI_KARDIO_CHOICES]
+    if getattr(workflow, 'service_line', None) == sb.RAJAL_BEDAH_SERVICE_LINE:
+        kunci, pilihan, label = 'edukasi_topik_bedah', sb.CHOICES['edukasi_topik_bedah'], sb.LABELS['edukasi_topik_bedah']
+    else:
+        kunci, pilihan, label = 'edukasi', EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABELS
+    terpilih = [k for k in (nilai_rencana(getattr(workflow, 'draft_payload', None)).get(kunci) or [])
+                if k in pilihan]
     if not terpilih:
         return _gagal('Pilih materi edukasi pada Langkah 9 lebih dulu.')
     prompt = (
         'Tulis satu kalimat penjelasan sederhana bahasa Indonesia untuk pasien per materi edukasi. '
         'Hanya materi yang diberikan; jangan menambah materi, dosis, atau tarif. Return JSON '
         '{"butir":[{"kode":"...","teks":"..."}]}. Materi: '
-        + json.dumps([{'kode': k, 'judul': EDUKASI_KARDIO_LABELS[k]} for k in terpilih], ensure_ascii=False))
+        + json.dumps([{'kode': k, 'judul': label[k]} for k in terpilih], ensure_ascii=False))
     data = _panggil(prompt)
     try:
         butir = data['butir']
@@ -211,7 +216,7 @@ def brosur_ai(visit, workflow, user):
             teks = str(baris.get('teks', '')).strip()[:300]
             if not teks:
                 raise ValueError('teks kosong')
-            hasil.append({'kode': baris['kode'], 'judul': EDUKASI_KARDIO_LABELS[baris['kode']], 'teks': teks})
+            hasil.append({'kode': baris['kode'], 'judul': label[baris['kode']], 'teks': teks})
     except Exception:
         return _gagal(PESAN_GAGAL)
     _catat(user, 'Butir brosur edukasi poli jantung')

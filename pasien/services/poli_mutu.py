@@ -243,8 +243,12 @@ def kesiapan_klaim(visit, workflow):
     baris, _total = _tagihan(visit)
     if not baris:
         kurang.append('Belum ada baris tagihan pada kunjungan ini.')
-    for order in visit.order_penunjang.exclude(status='BATAL').filter(billing_item__isnull=True):
+    # Order non-katalog, hasil eksternal, dan DRAFT memang tidak ditagih (by design).
+    for order in visit.order_penunjang.exclude(status='BATAL').filter(
+            billing_item__isnull=True, non_katalog=False, hasil_eksternal=False).exclude(status='DRAFT'):
         kurang.append(f'Order {order.nama_pemeriksaan} belum ditagih (tarif belum ditetapkan).')
+    for order in visit.order_penunjang.filter(status='DRAFT'):
+        kurang.append(f'Order {order.nama_pemeriksaan} menunggu consent.')
     mutu = _verifikasi_cppt(visit)
     if mutu['status'] == 'TERLAMBAT':
         kurang.append('Ada CPPT yang diverifikasi DPJP melewati batas 24 jam.')
