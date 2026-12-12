@@ -343,12 +343,18 @@ def _ibs_context(visit, alur):
     """Form dan status penjadwalan operasi IBS (hanya untuk klasifikasi elektif atau cito)."""
     from pasien import ibs_models as m
     from pasien.models import GeneralConsentRawatInap
+    from .forms_ibs import AsesmenPraBedahForm
+    from .services.asesmen_pra_bedah import usulan_puasa_asesmen
     from .services.ibs import butir_daftar_periksa
 
     jadwal = visit.jadwal_operasi.filter(status='TERJADWAL').first()
     consent = {c.jenis: c for c in jadwal.consent.all()} if jadwal else {}
+    asesmen = m.AsesmenPraBedah.objects.filter(jadwal=jadwal).first() if jadwal else None
     return {
         'jadwal': jadwal,
+        'asesmen': asesmen,
+        'form_asesmen': AsesmenPraBedahForm(instance=asesmen) if jadwal else None,
+        'usulan_puasa': usulan_puasa_asesmen(asesmen) if asesmen else None,
         'butir': butir_daftar_periksa(jadwal) if jadwal else [],
         'terkunci': bool(jadwal and jadwal.daftar_periksa_final_at),
         'consent': consent,
