@@ -390,7 +390,7 @@ def _month_bounds(now):
     end = date(now.year + (now.month == 12), (now.month % 12) + 1, 1)
     return start, end
 
-def _finished_rajal_visits(unit_id, now):
+def _finished_rajal_visits(unit_id, now, service_line=RAJAL_JANTUNG_SERVICE_LINE):
     from pasien.models import KunjunganPasien
 
     start, end = _month_bounds(now)
@@ -398,27 +398,23 @@ def _finished_rajal_visits(unit_id, now):
         KunjunganPasien.objects
         .filter(
             unit_kerja_id=unit_id,
-            igd_workflow__service_line=RAJAL_JANTUNG_SERVICE_LINE,
+            igd_workflow__service_line=service_line,
             igd_workflow__status='FINAL',
             tanggal_kunjungan__gte=start, tanggal_kunjungan__lt=end,
         )
         .prefetch_related('cppt', 'order_penunjang')
     )
 
-def _write_indicator(kode, now, patuh, catatan):
-    """Tulis satu ``CatatanIndikator`` dari daftar ``patuh`` (bool per kasus).
+def _write_indicator_angka(kode, now, numerator, denominator, catatan):
+    """Tulis satu ``CatatanIndikator`` dari angka numerator/denominator bulan ``now``.
 
-    Angka adalah hasil hitung ulang seluruh episode bulan itu, bukan penambahan
-    buta — sehingga finalisasi ulang setelah addendum tidak menggandakan angka.
+    Angka adalah hasil hitung ulang seluruh bulan, bukan penambahan buta.
+    Indikator tidak ada atau denominator <= 0 dilewati (``None``).
     """
     from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu
 
     indikator = IndikatorMutu.objects.filter(kode_indikator=kode).first()
-    if indikator is None:
-        return None
-    denominator = len(patuh)
-    numerator = sum(1 for value in patuh if value)
-    if not denominator:
+    if indikator is None or denominator <= 0:
         return None
     record, _created = CatatanIndikator.objects.update_or_create(
         indikator=indikator, bulan=now.month, tahun=now.year,
@@ -428,6 +424,15 @@ def _write_indicator(kode, now, patuh, catatan):
         },
     )
     return record
+
+def _write_indicator(kode, now, patuh, catatan):
+    """Tulis satu ``CatatanIndikator`` dari daftar ``patuh`` (bool per kasus).
+
+    Angka adalah hasil hitung ulang seluruh episode bulan itu, bukan penambahan
+    buta — sehingga finalisasi ulang setelah addendum tidak menggandakan angka.
+    """
+    return _write_indicator_angka(
+        kode, now, sum(1 for value in patuh if value), len(patuh), catatan)
 
 def _record_unit_indicators(visit, now):
     """F7.7 — umpan indikator PDCA unit Poli Jantung untuk bulan berjalan.
@@ -445,8 +450,8 @@ def _record_unit_indicators(visit, now):
     if unit_id is None:
         return {}
     if _is_bedah(getattr(visit, 'igd_workflow', None)):
-        # Belum ada indikator mutu unit Bedah di master; kode tidak dikarang (ledger Fase 6).
-        return {}
+        from pasien.services.indikator_bedah import hitung_indikator_bedah
+        return hitung_indikator_bedah(visit, now)
     selesai = list(_finished_rajal_visits(unit_id, now))
     results = {}
 
