@@ -1,0 +1,138 @@
+name: Regresi Penuh (manual)
+# Regresi penuh per label tes Django, dijalankan manual sebagai gerbang merge
+# tiap fase plan (Poli Bedah v2.3 dan PMKP). Suite `pasien` (sekitar 2.000 tes)
+# terlalu berat untuk laptop pengembang, jadi regresinya dijalankan di server
+# GitHub. Setiap label berjalan di job terpisah secara paralel.
+#
+# Input:
+# - ref: cabang, tag, atau SHA yang sudah ada di GitHub.
+# - labels: label `manage.py test` dipisah spasi, berupa app atau modul,
+#   misalnya `pasien akreditasi` atau `sdm.tests.test_aktivitas`.
+#   Hanya huruf, angka, titik, dan garis bawah yang diterima.
+#
+# Lingkungannya sama dengan Clinical Regression Gate: SQLite (DATABASE_URL
+# tidak di-set), DEBUG bawaan non-produksi, tanpa secret, tanpa akses ke
+# produksi. Job merah berarti ada tes yang gagal, atau label yang tidak
+# mengoleksi satu tes pun.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Cabang, tag, atau SHA yang diuji'
+        required: true
+        type: string
+      labels:
+        description: 'Label tes dipisah spasi'
+        required: false
+        default: 'pasien akreditasi klinis accounts'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: regresi-penuh-${{ inputs.ref }}-${{ inputs.labels }}
+  cancel-in-progress: false
+jobs:
+  siapkan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      labels: ${{ steps.label.outputs.json }}
+    steps:
+      - id: label
+        env:
+          LABELS: ${{ inputs.labels }}
+        run: |
+          set -euo pipefail
+          json='['
+          sep=''
+          for l in $LABELS; do
+            if ! printf '%s' "$l" | grep -Eq '^[A-Za-z0-9_.]+$'; then
+              echo "::error::Label tidak sah: $l"
+              exit 1
+            fi
+            json="${json}${sep}\"${l}\""
+            sep=','
+          done
+          json="${json}]"
+          if [ "$json" = '[]' ]; then
+            echo "::error::Tidak ada label tes."
+            exit 1
+          fi
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+
+  periksa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DJANGO_SECRET_KEY: ci-only-regresi-penuh-key-not-for-production
+      PUBLIC_BASE_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: check dan makemigrations
+        run: |
+          set -euo pipefail
+          echo "Commit: $(git log --oneline -1)" >> "$GITHUB_STEP_SUMMARY"
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+
+  uji:
+    needs: siapkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(needs.siapkan.outputs.labels) }}
+    env:
+      DJANGO_SECRET_KEY: ci-only-regresi-penuh-key-not-for-production
+      PUBLIC_BASE_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Uji ${{ matrix.label }}
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          python manage.py test "$LABEL" --noinput 2>&1 | tee "/tmp/regresi-${LABEL}.log"
+          if ! grep -Eq '^Found [1-9][0-9]* test' "/tmp/regresi-${LABEL}.log"; then
+            echo "::error::Label ${LABEL} tidak mengoleksi satu tes pun."
+            exit 1
+          fi
+      - name: Ringkasan
+        if: always()
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          {
+            echo "### ${LABEL}"
+            grep -E '^(Found [0-9]+ test|Ran [0-9]+ tests|OK|FAILED)' "/tmp/regresi-${LABEL}.log" || echo "(log kosong)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Unggah log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regresi-${{ matrix.label }}
+          path: /tmp/regresi-${{ matrix.label }}.log
+          if-no-files-found: warn
