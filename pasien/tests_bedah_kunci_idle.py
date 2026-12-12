@@ -125,3 +125,57 @@ class KunciBukaTest(KunciIdleBase):
     def test_metode_get_ditolak(self):
         self.client.force_login(self.nurse_b)
         self.assertEqual(self.client.get(reverse('pasien:poli_kunci_buka')).status_code, 405)
+
+
+@override_settings(POLI_BEDAH_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class PengaturanIdleLockTest(KunciIdleBase):
+    def setUp(self):
+        super().setUp()
+        from accounts.models import UserProfile
+        self.admin_sistem = User.objects.create_user('admin_idle', password=SANDI)
+        UserProfile.objects.update_or_create(
+            user=self.admin_sistem, defaults={'role': 'SUPER_ADMIN', 'unit_kerja': self.unit_b})
+
+    def simpan(self, nilai):
+        self.client.force_login(self.admin_sistem)
+        return self.client.post(
+            reverse('accounts:update_system_config'), {'idle_lock_menit': nilai}, follow=True)
+
+    def pesan(self, resp):
+        return [str(m) for m in resp.context['messages']]
+
+    def test_simpan_lima_tampil_di_halaman_bedah(self):
+        self.simpan('5')
+        SystemConfig._solo_cache = None
+        self.assertEqual(SystemConfig.objects.get(pk=1).idle_lock_menit, 5)
+        self.assertContains(self.buka_bedah(), 'data-idle-menit="5"', count=1)
+
+    def test_simpan_nol_mematikan_kunci(self):
+        self.simpan('0')
+        SystemConfig._solo_cache = None
+        self.assertEqual(SystemConfig.objects.get(pk=1).idle_lock_menit, 0)
+        resp = self.buka_bedah()
+        self.assertNotContains(resp, 'data-idle-menit')
+        self.assertNotContains(resp, 'poli-kunci.js')
+
+    def test_nilai_di_luar_rentang_atau_bukan_angka_ditolak_dengan_peringatan(self):
+        for nilai in ('500', 'abc', '121', '-1', ''):
+            with self.subTest(nilai=nilai):
+                resp = self.simpan(nilai)
+                SystemConfig._solo_cache = None
+                self.assertEqual(SystemConfig.objects.get(pk=1).idle_lock_menit, 10)
+                self.assertTrue(
+                    any('Kunci layar idle' in m for m in self.pesan(resp)), self.pesan(resp))
+
+    def test_batas_atas_120_diterima(self):
+        self.simpan('120')
+        SystemConfig._solo_cache = None
+        self.assertEqual(SystemConfig.objects.get(pk=1).idle_lock_menit, 120)
+
+    def test_halaman_pusat_kendali_menampilkan_input_dengan_nilai_saat_ini(self):
+        self.atur_menit(7)
+        self.client.force_login(self.admin_sistem)
+        resp = self.client.get(reverse('accounts:admin_control_center'))
+        self.assertContains(resp, 'name="idle_lock_menit"')
+        self.assertContains(resp, 'value="7"')
+        self.assertContains(resp, 'Kunci layar idle RME Poli Bedah (menit, 0 = nonaktif)')
