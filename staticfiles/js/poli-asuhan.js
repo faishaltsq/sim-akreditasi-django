@@ -15,7 +15,7 @@
   var usulanUrl = root.getAttribute('data-usulan-url') || '';
 
   // Isian berdaftar master -> jenis pencarian di server (satu endpoint untuk semuanya).
-  var JENIS_MASTER = { sdki_kode: 'sdki', idnt_kode: 'idnt', drp_masalah: 'drp_masalah', drp_penyebab: 'drp_penyebab' };
+  var JENIS_MASTER = { sdki_kode: 'sdki', slki_kode: 'slki', siki_kode: 'siki', idnt_kode: 'idnt', drp_masalah: 'drp_masalah', drp_penyebab: 'drp_penyebab' };
   // kode -> {nama, perlu} per isian, diisi dari daftar yang terakhir dimuat.
   var katalog = {};
   var urutan = {};
@@ -76,8 +76,13 @@
     });
   }
 
+  // SLKI dan SIKI dipilih dari usulan 3S (select) atau dicari di master lewat kotak cari.
+  function cariInput(nama) {
+    return root.querySelector('[data-poli-asuhan-cari="' + nama + '"]');
+  }
+
   function muatSaran(nama) {
-    var kotak = isianInput(nama);
+    var kotak = cariInput(nama) || isianInput(nama);
     if (!kotak) { return; }
     var url = urlSaran(nama, kotak.value.trim());
     if (!url) { return; }
@@ -87,7 +92,7 @@
     ambilJson(url).then(function (data) {
       if (nomor !== urutan[nama] || !data) { return; }
       isiSaran(nama, Array.isArray(data) ? data : (data.hasil || []));
-      perbaruiSumber(nama);
+      if (!cariInput(nama)) { perbaruiSumber(nama); }
     });
   }
 
@@ -200,7 +205,33 @@
     kotak.addEventListener('change', function () {
       setSumber(nama, kotak.value ? 'MASTER' : '');
     });
+    var cari = cariInput(nama);
+    if (!cari) { return; }
+    cari.addEventListener('input', function () {
+      clearTimeout(timer[nama]);
+      timer[nama] = setTimeout(function () { muatSaran(nama); }, 250);
+      pilihDariMaster(nama, kotak, cari);
+    });
+    cari.addEventListener('change', function () { pilihDariMaster(nama, kotak, cari); });
   });
+
+  // Kode yang cocok dengan baris master dimasukkan ke select dan bersumber MASTER.
+  function pilihDariMaster(nama, select, cari) {
+    var kode = cari.value.trim();
+    var entri = (katalog[nama] || {})[kode];
+    if (!entri) { return; }
+    var opsi = Array.prototype.filter.call(select.options, function (o) { return o.value === kode; })[0];
+    if (!opsi) {
+      opsi = document.createElement('option');
+      opsi.value = kode;
+      opsi.textContent = kode + (entri.nama ? ' - ' + entri.nama : '');
+      select.appendChild(opsi);
+    }
+    select.value = kode;
+    cari.value = '';
+    setSumber(nama, 'MASTER');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
   Array.prototype.forEach.call(pesBagian, function (kotak) {
     kotak.addEventListener('input', perbaruiPes);
