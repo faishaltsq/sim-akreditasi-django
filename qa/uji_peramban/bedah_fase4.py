@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -304,6 +305,9 @@ def isi(keluaran, laporan, base, browser):
     pesan_login = {}
     for peran, user in (('perawat', A['perawat']), ('gizi', A['gizi']), ('apoteker', A['apoteker']),
                         ('kasir', A['kasir']), ('dpjp', A['dpjp']), ('dpjp_j', A['dpjp_j'])):
+        # Login dibatasi 8 request per 60 detik per IP (GET+POST = 2 request): jeda setelah tiga login.
+        if len(konteks) + len(pesan_login) == 3:
+            time.sleep(62)
         try:
             masuk(peran, user)
         except Exception as exc:  # noqa: BLE001
