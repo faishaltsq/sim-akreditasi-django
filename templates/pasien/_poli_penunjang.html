@@ -191,8 +191,16 @@
     {% csrf_token %}
     <h4 class="pj-penunjang__subtitle">Hasil eksternal dari pasien</h4>
     <p class="pj-field__hint">Hasil luar disimpan sebagai lampiran privat, tanpa bendera H/L, tanpa nilai kritis, dan tidak ditagih.</p>
+    <label class="pj-field__label" for="he-order">Order rujukan luar</label>
+    <select class="form-select" id="he-order" name="order_id">
+      <option value="">Hasil baru (tanpa order)</option>
+      {% for o in penunjang.rujukan_terbuka %}
+      <option value="{{ o.pk }}">{{ o.nama_pemeriksaan }} ({{ o.get_tujuan_eksternal_display }})</option>
+      {% endfor %}
+    </select>
     <label class="pj-field__label" for="he-nama">Nama pemeriksaan</label>
     <input class="form-control" id="he-nama" name="nama" maxlength="255" required>
+    <p class="pj-field__hint">Bila memilih order rujukan luar, nama pemeriksaan order dipakai.</p>
     <label class="pj-field__label" for="he-asal">Asal hasil (lab atau RS)</label>
     <input class="form-control" id="he-asal" name="asal" maxlength="200" required>
     <label class="pj-field__label" for="he-tanggal">Tanggal hasil</label>

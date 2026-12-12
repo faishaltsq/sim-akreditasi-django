@@ -47,10 +47,20 @@ def buat_order_non_katalog(visit, actor, nama, jenis, alasan, tujuan=''):
         ordered_by=actor, dokter_pengirim=actor.get_full_name() or actor.username)
 
 
-def catat_hasil_eksternal(visit, actor, nama, asal, tanggal, ringkasan, berkas, workflow=None):
-    """Catat hasil luar beserta lampiran privat; peran pengisi Langkah 7 (perawat, DPJP)."""
+def catat_hasil_eksternal(visit, actor, nama, asal, tanggal, ringkasan, berkas, workflow=None, order=None):
+    """Catat hasil luar beserta lampiran privat; peran pengisi Langkah 7 (perawat, DPJP).
+
+    ``order`` (opsional) adalah order rujukan luar terbuka milik kunjungan yang sama;
+    bila diberikan, order itu yang diselesaikan dan tidak ada order baru.
+    """
     if resolve_role(actor, visit) not in FILL_ROLES[7]:
         raise PermissionDenied('Hasil eksternal dicatat oleh perawat atau DPJP.')
+    if order is not None and (order.kunjungan_id != visit.pk or not order.non_katalog
+                              or not order.tujuan_eksternal or order.hasil_eksternal
+                              or order.status != 'DIPROSES'):
+        raise WorkflowValidation({'order': ['Pilih order rujukan luar yang masih terbuka pada kunjungan ini.']})
+    if order is not None:
+        nama = order.nama_pemeriksaan
     nama, asal, ringkasan = _teks(nama, 255), _teks(asal, 200), _teks(ringkasan, 4000)
     errors = {}
     if not nama:
@@ -68,11 +78,24 @@ def catat_hasil_eksternal(visit, actor, nama, asal, tanggal, ringkasan, berkas, 
     meta = {'jenis': 'PENUNJANG', 'filename': berkas.name, 'size': berkas.size,
             'sha256': hashlib.sha256(isi).hexdigest()}
     with transaction.atomic():
-        order = OrderPenunjang.objects.create(
-            kunjungan=visit, jenis='LAINNYA', nama_pemeriksaan=nama, prioritas='RUTIN',
-            status='SELESAI', hasil_eksternal=True, asal_eksternal=asal, tanggal_hasil_luar=tanggal,
-            ringkasan_hasil_luar=ringkasan, ordered_by=actor, result_recorded_by=actor, result_recorded_at=timezone.now(),
-            dokter_pengirim=actor.get_full_name() or actor.username)
+        if order is not None:
+            order = OrderPenunjang.objects.select_for_update().get(pk=order.pk)
+            if order.status != 'DIPROSES' or order.hasil_eksternal:
+                raise WorkflowValidation({'order': ['Order rujukan luar sudah tidak terbuka.']})
+            order.status = 'SELESAI'
+            order.hasil_eksternal = True
+            order.asal_eksternal = asal
+            order.tanggal_hasil_luar = tanggal
+            order.ringkasan_hasil_luar = ringkasan
+            order.result_recorded_by = actor
+            order.result_recorded_at = timezone.now()
+            order.save()
+        else:
+            order = OrderPenunjang.objects.create(
+                kunjungan=visit, jenis='LAINNYA', nama_pemeriksaan=nama, prioritas='RUTIN',
+                status='SELESAI', hasil_eksternal=True, asal_eksternal=asal, tanggal_hasil_luar=tanggal,
+                ringkasan_hasil_luar=ringkasan, ordered_by=actor, result_recorded_by=actor,
+                result_recorded_at=timezone.now(), dokter_pengirim=actor.get_full_name() or actor.username)
         hasil = store_attachment(visit, workflow, actor, meta, berkas, order=order)
         order.lampiran_eksternal_id = hasil['attachment_id']
         order.save(update_fields=['lampiran_eksternal'])

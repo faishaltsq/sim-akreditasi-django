@@ -7,6 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
 
+from akreditasi.models import UnitKerja
 from pasien.models import BillingItem, LampiranAsesmen, OrderPenunjang
 from pasien.services import penunjang_eksternal as svc
 from pasien.services.igd_assessment_workflow import WorkflowValidation
@@ -216,3 +217,92 @@ class EndpointEksternalTest(EksternalFixture):
         resp = self.buka(self.dpjp_user, self.visit)
         self.assertNotContains(resp, 'data-poli-non-katalog')
         self.assertNotContains(resp, 'data-poli-hasil-eksternal')
+
+
+@override_settings(STORAGES=TEST_STORAGES, MEDIA_ROOT=MEDIA)
+class RujukanLuarTest(EksternalFixture):
+    """Fix round 1: rujukan luar dan hasil eksternal tidak masuk worklist lab RS."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.unit_lab = UnitKerja.objects.get(code='LAB-BDRS')
+        cls.analis = cls._account('analis_eksternal', 'ANALIS_LAB', cls.unit_lab)
+
+    def nk(self, nama, tujuan, jenis='LAB', visit=None):
+        return svc.buat_order_non_katalog(
+            visit or self.visit_b, self.dpjp_b, nama=nama, jenis=jenis, alasan='uji', tujuan=tujuan)
+
+    def eks(self, **kw):
+        args = dict(nama='Luar', asal='Lab X', tanggal=date(2026, 12, 10), ringkasan='', berkas=berkas())
+        args.update(kw)
+        return svc.catat_hasil_eksternal(self.visit_b, self.nurse_b, **args)
+
+    def test_worklist_tidak_menampilkan_rujukan_luar_dan_hasil_eksternal(self):
+        luar = self.nk('Rujuk luar', 'RS_LAIN', jenis='LAB')
+        dalam = self.nk('Tes internal non-katalog', '', jenis='LAB')
+        ext = self.eks(nama='Hasil luar')
+        ext.jenis = 'LAB'
+        ext.save(update_fields=['jenis'])
+        self.client.force_login(self.analis)
+        resp = self.client.get(reverse('pasien:ancillary_worklist'), {'jenis': 'LAB'})
+        self.assertEqual(resp.status_code, 200)
+        ids = {o.pk for o in resp.context['orders']}
+        self.assertEqual(ids, {dalam.pk})
+        self.assertNotIn(luar.pk, ids)
+        self.assertNotIn(ext.pk, ids)
+        self.assertEqual(resp.context['total_diproses'], 1)
+        self.assertEqual(resp.context['total_selesai'], 0)
+
+    def test_record_result_menolak_rujukan_luar_dan_hasil_eksternal(self):
+        from pasien.services.penunjang_results import record_result
+        from pasien.services.igd_assessment_workflow import WorkflowConflict
+        luar = self.nk('Rujuk luar', 'LAB_LUAR')
+        ext = self.eks()
+        for order in (luar, ext):
+            with self.assertRaisesMessage(WorkflowConflict, 'Hasil rujukan luar dicatat lewat Hasil eksternal.'):
+                record_result(order.pk, self.analis, {'status': 'SELESAI', 'hasil_pemeriksaan': 'x'})
+        luar.refresh_from_db()
+        self.assertEqual(luar.status, 'DIPROSES')
+
+    def test_hasil_eksternal_menutup_order_rujukan_luar_tanpa_order_baru_dan_tagihan(self):
+        luar = self.nk('Rujuk luar', 'RS_LAIN')
+        jumlah, tagihan = OrderPenunjang.objects.count(), BillingItem.objects.count()
+        order = self.eks(order=luar, nama='Diabaikan')
+        self.assertEqual(order.pk, luar.pk)
+        luar.refresh_from_db()
+        self.assertEqual(luar.status, 'SELESAI')
+        self.assertTrue(luar.hasil_eksternal)
+        self.assertTrue(luar.non_katalog)
+        self.assertEqual(luar.asal_eksternal, 'Lab X')
+        self.assertEqual(luar.nama_pemeriksaan, 'Rujuk luar')
+        self.assertIsNotNone(luar.lampiran_eksternal_id)
+        self.assertEqual(OrderPenunjang.objects.count(), jumlah)
+        self.assertEqual(BillingItem.objects.count(), tagihan)
+        self.assertIsNone(luar.billing_item)
+
+    def test_order_yang_ditutup_ditolak_bila_tidak_memenuhi_syarat(self):
+        lain_visit = self.visit_bedah('QA-BDH-LAIN')
+        lain = self.nk('Luar visit lain', 'RS_LAIN', visit=lain_visit)
+        internal = self.nk('Internal', '')
+        selesai = self.nk('Sudah selesai', 'RS_LAIN')
+        self.eks(order=selesai)
+        for order in (lain, internal, selesai):
+            with self.assertRaises(WorkflowValidation):
+                self.eks(order=order)
+        lain.refresh_from_db()
+        self.assertEqual(lain.status, 'DIPROSES')
+        self.assertFalse(lain.hasil_eksternal)
+
+    def test_endpoint_dan_panel_menutup_order_rujukan_luar(self):
+        luar = self.nk('Rujuk luar', 'LAB_LUAR')
+        self.client.force_login(self.nurse_b)
+        resp = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 7})
+        self.assertContains(resp, 'Hasil baru (tanpa order)')
+        self.assertContains(resp, f'value="{luar.pk}"')
+        jumlah = OrderPenunjang.objects.count()
+        self.client.post(reverse('pasien:poli_penunjang_eksternal', args=[self.visit_b.pk]), {
+            'order_id': luar.pk, 'nama': 'x', 'asal': 'Lab X', 'tanggal': '2026-12-10', 'berkas': berkas()})
+        luar.refresh_from_db()
+        self.assertEqual((luar.status, luar.hasil_eksternal), ('SELESAI', True))
+        self.assertEqual(OrderPenunjang.objects.count(), jumlah)

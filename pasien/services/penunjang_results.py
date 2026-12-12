@@ -48,6 +48,12 @@ def service_units(actor):
 
 
 def service_orders(actor,*,read_only=False):
+    # Rujukan luar dan hasil eksternal (Task 5.4) bukan pekerjaan lab/unit RS.
+    return _orders_layanan(actor,read_only=read_only).exclude(hasil_eksternal=True).exclude(
+        non_katalog=True,tujuan_eksternal__gt='')
+
+
+def _orders_layanan(actor,*,read_only=False):
     profile=getattr(actor,'profile',None)
     if (read_only and actor.is_authenticated and actor.is_active and profile and
         (actor.is_superuser or profile.role in ('SUPER_ADMIN','ADMIN_RS','DIREKTUR'))):
@@ -67,6 +73,8 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     workflow=IgdAssessmentWorkflow.objects.select_for_update().filter(kunjungan=visit).first()
     order=OrderPenunjang.objects.select_for_update().get(pk=order_id)
     profile=getattr(actor,'profile',None)
+    if order.hasil_eksternal or (order.non_katalog and order.tujuan_eksternal):
+        raise WorkflowConflict('Hasil rujukan luar dicatat lewat Hasil eksternal.')
     if requesting:
         authorize_visit(visit,actor,write=False,workflow=workflow)
         if not profile or profile.profesi not in DOCTORS or profile.role=='ASESOR':

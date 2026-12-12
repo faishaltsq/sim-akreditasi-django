@@ -1307,6 +1307,8 @@ def _konteks_penunjang(user, visit, can_fill):
     if poli.service_line == 'RAJAL_BEDAH':
         konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
         konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
+        konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
+            non_katalog=True, status='DIPROSES', hasil_eksternal=False).exclude(tujuan_eksternal='')
         from klinis.services.poli_bedah_seed import bundel_bedah
         konteks['bundel'] = bundel_bedah()
     return konteks
@@ -1351,6 +1353,7 @@ def poli_penunjang_eksternal(request, pk):
     """Catat hasil penunjang dari luar RS beserta lampiran privat (Task 5.4); tidak ditagih."""
     from datetime import date
     from .ibs_views import _kunjungan_bedah
+    from .models import OrderPenunjang
     from .services import penunjang_eksternal
 
     visit, workflow = _kunjungan_bedah(request, pk, tulis=True)
@@ -1359,10 +1362,19 @@ def poli_penunjang_eksternal(request, pk):
         tanggal = date.fromisoformat(request.POST.get('tanggal', ''))
     except ValueError:
         tanggal = None
+    order = None
+    if request.POST.get('order_id'):
+        try:
+            order = OrderPenunjang.objects.filter(pk=int(request.POST['order_id'])).first()
+        except ValueError:
+            order = None
+        if order is None:
+            messages.error(request, 'Order rujukan luar tidak ditemukan.')
+            return _kembali_penunjang(pk)
     try:
         penunjang_eksternal.catat_hasil_eksternal(
             visit, request.user, request.POST.get('nama'), request.POST.get('asal'), tanggal,
-            request.POST.get('ringkasan'), request.FILES.get('berkas'), workflow=workflow)
+            request.POST.get('ringkasan'), request.FILES.get('berkas'), workflow=workflow, order=order)
     except WorkflowValidation as exc:
         _pesan_validasi(request, exc)
     else:
