@@ -410,6 +410,8 @@ class TrenDanTampilanTest(PenunjangBedahFixture):
         self.assertContains(resp, 'title="12.0 sampai 16.0 g/dL"')
         self.assertContains(resp, 'data-tren=')
         self.assertContains(resp, 'data-bendera="L"')
+        self.assertRegex(resp.content.decode(),
+                         r'<strong class="pj-badge pj-badge--danger" aria-label="Rendah">L</strong>')
 
     def test_panel_jantung_tidak_berubah(self):
         OrderPenunjang.objects.create(

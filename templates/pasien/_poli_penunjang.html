@@ -140,7 +140,7 @@
             <li data-rujukan="{{ h.rujukan_teks }}" data-tren="{{ h.tren_teks }}" data-bendera="{{ h.bendera|default_if_none:'' }}">
               {{ h.nama }}:
               <span tabindex="0" title="{{ h.rujukan_teks }}">{{ h.nilai }} {{ h.satuan }}</span>
-              {% if h.bendera %}<strong aria-label="{% if h.bendera == 'H' %}Tinggi{% else %}Rendah{% endif %}">{{ h.bendera }}</strong>{% endif %}
+              {% if h.bendera %}<strong class="pj-badge pj-badge--danger" aria-label="{% if h.bendera == 'H' %}Tinggi{% else %}Rendah{% endif %}">{{ h.bendera }}</strong>{% endif %}
               {% if h.tren_teks %}<small>Tren: {{ h.tren_teks }}</small>{% endif %}
             </li>
             {% endfor %}
