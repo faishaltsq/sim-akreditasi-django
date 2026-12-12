@@ -1,0 +1,89 @@
+name: Uji Peramban (manual)
+# Uji peramban Playwright (Python, sinkron) yang dijalankan manual di GitHub
+# Actions, karena laptop pengembang kekurangan memori. Skrip menyalakan
+# `manage.py runserver` sendiri di runner, memakai SQLite baru dengan data dummy
+# buatan skrip, lalu menulis laporan.md dan screenshot ke folder keluaran.
+#
+# Input:
+# - ref: cabang, tag, atau SHA yang sudah ada di GitHub.
+# - skrip: path skrip, harus berbentuk qa/uji_peramban/<nama>.py.
+#
+# Berkas statis: DEBUG bawaan True (DATABASE_URL tidak di-set), sehingga
+# runserver menyajikan statis lewat finders dan {% static %} tidak memakai hash.
+# Tanpa secret, tanpa akses ke produksi.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Cabang, tag, atau SHA yang diuji'
+        required: true
+        type: string
+      skrip:
+        description: 'Path skrip, mis. qa/uji_peramban/asap.py'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: uji-peramban-${{ inputs.ref }}-${{ inputs.skrip }}
+  cancel-in-progress: false
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DJANGO_SECRET_KEY: ci-only-uji-peramban-key-not-for-production
+      PUBLIC_BASE_URL: http://127.0.0.1:8000
+      PYTHONUTF8: '1'
+    steps:
+      - name: Validasi input skrip
+        env:
+          SKRIP: ${{ inputs.skrip }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$SKRIP" | grep -Eq '^qa/uji_peramban/[a-z0-9_]+\.py$'; then
+            echo "::error::Path skrip tidak sah: $SKRIP"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pypdf==6.20.1 playwright==1.66.0
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Migrasi
+        run: python manage.py migrate --noinput
+      - name: Jalankan skrip
+        env:
+          SKRIP: ${{ inputs.skrip }}
+        run: |
+          set -euo pipefail
+          test -f "$SKRIP"
+          python "$SKRIP" --keluaran "$RUNNER_TEMP/uji-peramban"
+      - name: Ringkasan
+        if: always()
+        run: |
+          {
+            echo "Commit: $(git log --oneline -1)"
+            echo
+            if [ -f "$RUNNER_TEMP/uji-peramban/laporan.md" ]; then
+              cat "$RUNNER_TEMP/uji-peramban/laporan.md"
+            else
+              echo "(laporan.md tidak ada)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Unggah artefak
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uji-peramban
+          path: ${{ runner.temp }}/uji-peramban
+          if-no-files-found: warn
