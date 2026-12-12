@@ -277,7 +277,7 @@
 
     {% if step9 %}
     {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}{% include 'pasien/_poli_tindakan_bedah.html' %}{% endif %}{% endif %}
-    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
+    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
       <p class="poli-banner poli-banner--draft" role="status">
@@ -306,7 +306,7 @@
           {% for line in prescription_lines %}
           <tr data-poli-rx-row data-product-id="{{ line.product_id }}">
             <td><input type="radio" name="poli-rx-selected" aria-label="Pilih baris {{ line.nama }}"></td>
-            <td data-poli-rx-name>{{ line.nama }}</td>
+            <td data-poli-rx-name>{{ line.nama }}{% if bedah %}{% if 'HIGH_ALERT' in line.flags %} <span class="pj-flag pj-flag--high-alert" data-flag="HIGH_ALERT">High Alert</span>{% endif %}{% if 'LASA' in line.flags %} <span class="pj-flag pj-flag--lasa" data-flag="LASA">LASA</span>{% endif %}{% endif %}</td>
             <td><input type="text" data-poli-rx-dose value="{{ line.regimen.dose|default:'' }}"></td>
             <td><input type="text" data-poli-rx-dose-unit value="{{ line.regimen.dose_unit|default:'' }}"></td>
             <td><input type="text" data-poli-rx-times value="{{ line.regimen.times_per_day|default:'' }}"></td>

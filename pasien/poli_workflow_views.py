@@ -538,6 +538,7 @@ def _step8_context(request, visit, workflow, step, values):
                 'aturan_pakai': item.aturan_pakai,
                 'jumlah': item.jumlah,
                 'regimen': item.regimen or {},
+                'flags': (item.product_snapshot or {}).get('flags') or [],
             }
             for item in (draft_rx.items.all() if draft_rx else [])
         ],
