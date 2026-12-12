@@ -21,6 +21,38 @@
         {% endfor %}
     </ul>
 
+    {% if tab == 'REGULASI_EKSTERNAL' %}
+    <section class="panel mb-3" aria-labelledby="tautanJudul">
+        <div class="panel-head">
+            <div>
+                <h2 id="tautanJudul">Tautan regulasi eksternal</h2>
+                <span class="small text-muted">Rujukan ke sumber resmi. Regulasi yang dicabut tetap ditampilkan beserta penggantinya.</span>
+            </div>
+        </div>
+        <div class="panel-body">
+            {% if tautan_eksternal %}
+            <ul class="list-unstyled mb-0">
+                {% for t in tautan_eksternal %}
+                <li id="tautan-{{ t.pk }}" class="py-2{% if not forloop.last %} border-bottom{% endif %}">
+                    <div class="fw-semibold">
+                        {% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer">{{ t.judul }}</a>{% else %}{{ t.judul }}{% endif %}
+                        {% if t.status == 'DICABUT' %}<span class="badge text-bg-danger ms-1">Dicabut</span>{% endif %}
+                    </div>
+                    <div class="small text-muted">
+                        {{ t.nomor }}
+                        {% if t.keterangan %} &middot; {{ t.keterangan }}{% endif %}
+                        {% if t.pengganti %} &middot; Digantikan oleh <a href="#tautan-{{ t.pengganti.pk }}">{{ t.pengganti.nomor }}</a>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-muted mb-0">Belum ada tautan regulasi eksternal.</p>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
+
     {% if boleh_kelola %}
     <section class="panel mb-3" aria-labelledby="unggahJudul">
         <div class="panel-head"><h2 id="unggahJudul">Unggah berkas {{ nama_kelompok }}</h2></div>

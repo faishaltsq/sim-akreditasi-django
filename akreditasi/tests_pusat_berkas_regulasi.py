@@ -1,10 +1,14 @@
 """Task 3.1: model sumber regulasi, tautan regulasi eksternal, kelengkapan unit."""
+from io import StringIO
+
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
 from django.urls import reverse
 
 from akreditasi import pusat_berkas as pb
+from akreditasi import pusat_berkas_regulasi as pbr
 from akreditasi.models import (
     EvidenceFile, TautanKelengkapanUnit, TautanRegulasiEksternal,
 )
@@ -129,3 +133,179 @@ class TabUnggahTest(PusatBerkasBase):
             {'tab': 'REGULASI_EKSTERNAL', 'berkas': [berkas('x.pdf')]})
         self.assertEqual(r.status_code, 403)
         self.assertFalse(EvidenceFile.objects.filter(file_name='x.pdf').exists())
+
+
+class _Respons:
+    def __init__(self, status_code=200, text=''):
+        self.status_code = status_code
+        self.text = text
+
+
+def ambil_palsu(peta, default=None):
+    """Pengambil URL palsu: peta url -> (status, judul) atau Exception."""
+    panggilan = []
+
+    def ambil(url, timeout=None):
+        panggilan.append((url, timeout))
+        hasil = peta.get(url, default)
+        if isinstance(hasil, Exception):
+            raise hasil
+        if hasil is None:
+            return _Respons(404, '<title>Halaman tidak ditemukan</title>')
+        status, judul = hasil
+        return _Respons(status, f'<html><head><title>\n  {judul}\n</title></head></html>')
+    ambil.panggilan = panggilan
+    return ambil
+
+
+URL_PP47 = 'https://peraturan.bpk.go.id/Details/161982/pp-no-47-tahun-2021'
+URL_PP28 = 'https://peraturan.bpk.go.id/Details/294077/pp-no-28-tahun-2024'
+URL_KMK1128 = 'https://keslan.kemkes.go.id/view_unduhan/59/kepmenkes-nomor-1128-tahun-2022'
+URL_UJI_1596 = 'https://contoh.invalid/kmk-1596'
+
+PETA_LOLOS = {
+    URL_PP47: (200, 'PP No 47 Tahun 2021 tentang Perumahsakitan'),
+    URL_PP28: (200, 'PP No 28 Tahun 2024 tentang Kesehatan'),
+    URL_KMK1128: (200, 'Kepmenkes Nomor 1128 Tahun 2022'),
+    URL_UJI_1596: (200, 'KMK 1596 Tahun 2024 Standar Akreditasi'),
+}
+
+
+class SeedTautanRegulasiTest(TestCase):
+    """Task 3.3: verifikasi URL dan seed tautan regulasi eksternal."""
+
+    def test_url_lolos_bila_judul_memuat_semua_token(self):
+        ambil = ambil_palsu({URL_PP47: (200, 'PP No 47 Tahun 2021 tentang X')})
+        ok, judul = pbr.periksa_tautan(URL_PP47, ('47', '2021'), ambil=ambil)
+        self.assertTrue(ok)
+        self.assertEqual(judul, 'PP No 47 Tahun 2021 tentang X')
+        self.assertEqual(ambil.panggilan, [(URL_PP47, 15)])
+
+    def test_judul_tanpa_token_gagal(self):
+        ambil = ambil_palsu({URL_PP47: (200, 'Halaman tidak ditemukan')})
+        ok, judul = pbr.periksa_tautan(URL_PP47, ('47', '2021'), ambil=ambil)
+        self.assertFalse(ok)
+        self.assertEqual(judul, 'Halaman tidak ditemukan')
+
+    def test_status_bukan_200_dan_galat_jaringan_gagal(self):
+        ok, _ = pbr.periksa_tautan(
+            URL_PP47, ('47',), ambil=ambil_palsu({URL_PP47: (404, 'PP 47 2021')}))
+        self.assertFalse(ok)
+        ok, alasan = pbr.periksa_tautan(
+            URL_PP47, ('47',), ambil=ambil_palsu({URL_PP47: OSError('putus')}))
+        self.assertFalse(ok)
+        self.assertIn('putus', alasan)
+
+    def test_seed_menulis_empat_baris_dan_pengganti_terikat(self):
+        hasil = pbr.seed_tautan_regulasi(
+            ambil=ambil_palsu(PETA_LOLOS), url_kmk_1596=URL_UJI_1596)
+        self.assertEqual(len(hasil), 4)
+        self.assertEqual(TautanRegulasiEksternal.objects.count(), 4)
+        t = {x.nomor: x for x in TautanRegulasiEksternal.objects.all()}
+        pp47, pp28 = t['PP 47/2021'], t['PP 28/2024']
+        k1128, k1596 = t['HK.01.07/MENKES/1128/2022'], t['HK.01.07/MENKES/1596/2024']
+        self.assertEqual((pp47.status, pp28.status), ('DICABUT', 'BERLAKU'))
+        self.assertEqual((k1128.status, k1596.status), ('DICABUT', 'BERLAKU'))
+        self.assertEqual(pp47.pengganti, pp28)
+        self.assertEqual(k1128.pengganti, k1596)
+        self.assertIsNone(pp28.pengganti)
+        self.assertEqual(pp47.judul, 'PP 47/2021 tentang Penyelenggaraan Bidang Perumahsakitan')
+        self.assertEqual(pp47.url, URL_PP47)
+        self.assertEqual(k1596.url, URL_UJI_1596)
+        self.assertEqual(pp47.keterangan, '')
+        self.assertEqual(
+            list(TautanRegulasiEksternal.objects.values_list('nomor', flat=True)),
+            ['PP 47/2021', 'PP 28/2024', 'HK.01.07/MENKES/1128/2022',
+             'HK.01.07/MENKES/1596/2024'])
+
+    def test_url_gagal_disimpan_kosong_dengan_keterangan(self):
+        peta = dict(PETA_LOLOS)
+        peta[URL_PP28] = (200, 'Halaman tidak ditemukan')
+        peta[URL_KMK1128] = OSError('timeout')
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu(peta), url_kmk_1596=URL_UJI_1596)
+        pp28 = TautanRegulasiEksternal.objects.get(nomor='PP 28/2024')
+        k1128 = TautanRegulasiEksternal.objects.get(nomor='HK.01.07/MENKES/1128/2022')
+        for gagal in (pp28, k1128):
+            self.assertEqual(gagal.url, '')
+            self.assertEqual(gagal.keterangan, 'tautan belum diverifikasi')
+        pp47 = TautanRegulasiEksternal.objects.get(nomor='PP 47/2021')
+        self.assertEqual((pp47.url, pp47.keterangan), (URL_PP47, ''))
+
+    def test_kmk_1596_tanpa_argumen_kosong_dan_tidak_ada_url_bawaan(self):
+        ambil = ambil_palsu(PETA_LOLOS)
+        pbr.seed_tautan_regulasi(ambil=ambil)
+        k = TautanRegulasiEksternal.objects.get(nomor='HK.01.07/MENKES/1596/2024')
+        self.assertEqual((k.url, k.keterangan), ('', 'tautan belum diverifikasi'))
+        self.assertEqual(len(ambil.panggilan), 3)
+        self.assertNotIn('1596', ''.join(u for u, _ in ambil.panggilan))
+
+    def test_kmk_1596_dengan_argumen_diverifikasi_dulu(self):
+        peta = dict(PETA_LOLOS)
+        peta[URL_UJI_1596] = (200, 'Beranda Kemenkes')
+        ambil = ambil_palsu(peta)
+        pbr.seed_tautan_regulasi(ambil=ambil, url_kmk_1596=URL_UJI_1596)
+        self.assertIn(URL_UJI_1596, [u for u, _ in ambil.panggilan])
+        k = TautanRegulasiEksternal.objects.get(nomor='HK.01.07/MENKES/1596/2024')
+        self.assertEqual((k.url, k.keterangan), ('', 'tautan belum diverifikasi'))
+        pbr.seed_tautan_regulasi(
+            ambil=ambil_palsu(PETA_LOLOS), url_kmk_1596=URL_UJI_1596)
+        k.refresh_from_db()
+        self.assertEqual((k.url, k.keterangan), (URL_UJI_1596, ''))
+
+    def test_idempoten(self):
+        for _ in range(2):
+            pbr.seed_tautan_regulasi(
+                ambil=ambil_palsu(PETA_LOLOS), url_kmk_1596=URL_UJI_1596)
+        self.assertEqual(TautanRegulasiEksternal.objects.count(), 4)
+        pp47 = TautanRegulasiEksternal.objects.get(nomor='PP 47/2021')
+        self.assertEqual(pp47.pengganti.nomor, 'PP 28/2024')
+
+    def test_tanpa_jaringan_menyimpan_semua_url_kosong(self):
+        ambil = ambil_palsu(PETA_LOLOS)
+        pbr.seed_tautan_regulasi(
+            ambil=ambil, url_kmk_1596=URL_UJI_1596, tanpa_jaringan=True)
+        self.assertEqual(ambil.panggilan, [])
+        self.assertEqual(TautanRegulasiEksternal.objects.count(), 4)
+        for t in TautanRegulasiEksternal.objects.all():
+            self.assertEqual((t.url, t.keterangan), ('', 'tautan belum diverifikasi'))
+
+    def test_perintah_tanpa_jaringan_tidak_menyentuh_jaringan(self):
+        out = StringIO()
+        call_command('seed_tautan_regulasi_eksternal', '--tanpa-jaringan', stdout=out)
+        self.assertEqual(TautanRegulasiEksternal.objects.count(), 4)
+        self.assertIn('PP 47/2021', out.getvalue())
+
+
+class TampilanTautanTest(PusatBerkasBase):
+    """Task 3.3: panel tautan di tab Regulasi Eksternal."""
+
+    def _daftar(self, tab):
+        return self.masuk(self.admin).get(
+            reverse('akreditasi:pusat_berkas') + f'?tab={tab}')
+
+    def test_halaman_menampilkan_lencana_dicabut_dan_tautan_pengganti(self):
+        pbr.seed_tautan_regulasi(
+            ambil=ambil_palsu(PETA_LOLOS), url_kmk_1596=URL_UJI_1596)
+        r = self._daftar('REGULASI_EKSTERNAL')
+        self.assertContains(r, 'PP 47/2021 tentang Penyelenggaraan Bidang Perumahsakitan')
+        self.assertContains(r, 'Dicabut', count=2)
+        self.assertContains(r, 'Digantikan oleh')
+        self.assertContains(r, f'href="{URL_PP47}"')
+        self.assertContains(r, 'rel="noopener noreferrer"')
+        pengganti = TautanRegulasiEksternal.objects.get(nomor='PP 28/2024')
+        self.assertContains(r, f'href="#tautan-{pengganti.pk}"')
+        self.assertContains(r, f'id="tautan-{pengganti.pk}"')
+
+    def test_tautan_tanpa_url_menampilkan_keterangan_bukan_tautan(self):
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}), tanpa_jaringan=True)
+        r = self._daftar('REGULASI_EKSTERNAL')
+        self.assertContains(r, 'tautan belum diverifikasi', count=4)
+        self.assertNotContains(r, 'peraturan.bpk.go.id')
+        self.assertNotContains(r, 'keslan.kemkes.go.id')
+
+    def test_panel_tidak_muncul_di_tab_lain(self):
+        pbr.seed_tautan_regulasi(ambil=ambil_palsu({}), tanpa_jaringan=True)
+        for tab in ('REGULASI_INTERNAL', 'PEDOMAN', 'SOP'):
+            r = self._daftar(tab)
+            self.assertNotContains(r, 'PP 47/2021')
+            self.assertNotContains(r, 'Tautan regulasi eksternal')

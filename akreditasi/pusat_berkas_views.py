@@ -15,7 +15,9 @@ from django.views.decorators.http import require_POST
 from . import catalogue
 from . import pusat_berkas as pb
 from .dokumen_parser import PANJANG_MAKS_NOMOR
-from .models import AuditLog, EvidenceFile, EvidenceReq, StandardItem
+from .models import (
+    AuditLog, EvidenceFile, EvidenceReq, StandardItem, TautanRegulasiEksternal,
+)
 from .views import _can_modify_ep
 
 
@@ -65,8 +67,13 @@ def pusat_berkas(request):
             'tautan': [t for t in f.tautan_ep.all() if t.requirement_id],
             'ada_isi': bool(f.file_url or f.file),
         })
+    tautan_eksternal = []
+    if tab == 'REGULASI_EKSTERNAL':
+        tautan_eksternal = list(
+            TautanRegulasiEksternal.objects.select_related('pengganti'))
     return render(request, 'akreditasi/pusat_berkas.html', {
         'tab': tab,
+        'tautan_eksternal': tautan_eksternal,
         'tab_pilihan': pb.TAB,
         'nama_kelompok': nama_kelompok,
         'daftar': daftar,
