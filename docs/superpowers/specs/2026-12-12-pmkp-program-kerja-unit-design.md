@@ -78,7 +78,7 @@ Modul baru berada di aplikasi `akreditasi`, berkas berawalan `proker_`:
   - `dokumen.py` dan `render_pdf.py`, `render_docx.py`: generator;
   - `survei.py`;
   - `ai.py`.
-- `proker_views.py` dan `proker_urls.py` di bawah prefiks `/akreditasi/proker/`.
+- `proker_views.py` dan `proker_urls.py` di bawah prefiks `/proker/`. `akreditasi.urls` dipasang di akar (ruling R1).
 - Template di `templates/akreditasi/proker/`.
 
 ### 5.1 Perubahan pada model yang ada
@@ -198,17 +198,34 @@ P9. **Merah 2 bulan berturut-turut.** Dua bulan kalender beruntun berstatus Mera
 - **Saat terdeteksi:** layar monev menampilkan baris "Wajib RTL" dengan tombol POST "Buat RTL". Tombol itu membuat `RencanaTindakLanjut` (pemicu MERAH_2_BULAN) secara idempoten per (program, indikator, bulan kedua).
 - **Insiden:** insiden grading KUNING atau MERAH pada unit dan tahun program memicu RTL dengan pemicu INSIDEN_KUNING_MERAH.
 
-P10. **Profil indikator 20 elemen.** Pemetaan ke field yang sudah ada:
-- judul → `nama_indikator`;
-- dimensi → `dimensi_mutu`;
-- jenis → `jenis`;
-- satuan → `satuan`;
-- numerator dan denominator;
-- target → `target_nilai` dan `TargetIndikator`;
-- formula → `tipe_pengukuran` dan `faktor_pengali`;
-- penanggung jawab → `pj`.
+P10. **Profil indikator 20 elemen.** Daftar dan urutan mengikuti Tahap 6 dokumen persis.
 
-Sisanya memakai field baru (5.1).
+| No | Elemen | Field |
+|---|---|---|
+| 1 | Judul | `nama_indikator` |
+| 2 | Dasar pemikiran | `dasar_pemikiran` (baru) |
+| 3 | Dimensi mutu | `dimensi_mutu` |
+| 4 | Tujuan | `tujuan` (baru) |
+| 5 | Definisi operasional | `definisi_operasional` (baru) |
+| 6 | Jenis indikator | `jenis` |
+| 7 | Satuan pengukuran | `satuan` |
+| 8 | Numerator | `numerator` |
+| 9 | Denominator | `denominator` |
+| 10 | Target pencapaian | `target_nilai` + `TargetIndikator` |
+| 11 | Kriteria inklusi dan eksklusi | Satu elemen dengan dua field baru: `kriteria_inklusi`, `kriteria_eksklusi` |
+| 12 | Formula | `tipe_pengukuran` + `faktor_pengali` (ditampilkan sebagai rumus teks) |
+| 13 | Metode pengumpulan data | `metode_pengumpulan` (baru) |
+| 14 | Sumber data | `sumber_data` (baru) |
+| 15 | Instrumen pengambilan data | `instrumen` (baru) |
+| 16 | Populasi/sampel | `populasi_sampel` (baru) |
+| 17 | Periode pengumpulan data | `periode_pengumpulan` (baru) |
+| 18 | Periode analisis dan pelaporan data | `periode_analisis` (baru) |
+| 19 | Penyajian data | `penyajian_data` (baru) |
+| 20 | Penanggung jawab | `pj` |
+
+- **Field tambahan:** `rujukan_regulasi` berasal dari format "Master Kamus Indikator" dokumen. Field ini tidak dihitung sebagai salah satu dari 20 elemen.
+- **Elemen yang tidak boleh digabung:** numerator dan denominator, serta target dan satuan, tetap terpisah.
+- **Kelengkapan profil:** dihitung dari 20 elemen ini. Elemen 11 dianggap terisi bila salah satu dari kedua field-nya terisi.
 - **Label jenis:** modul PMKP menampilkan label PMK 30/2022, yaitu INM, IMP-RS, dan IMP-Unit, lewat `jenis_standar`. Kode tersimpan tidak berubah.
 - **Target bertahap:** disimpan sebagai `TargetIndikator`.
 
@@ -438,6 +455,61 @@ Gerbang gatekeeping AJUKAN untuk RK-UNIT ditulis pada Fase 1 sebagai fungsi yang
 2. Laporan Mutu masih memakai persetujuan "Komite Mutu", sedangkan dokumen mengasumsikan tanpa komite. Pilihannya: dibiarkan, atau langkahnya diganti menjadi fungsi mutu struktural.
 3. Ambang lampu Pusat Kontrol 90/70 berbeda dengan ambang PMKP 100/85: diseragamkan atau dibiarkan.
 4. Instrumen survei rawat jalan belum ada di dokumen. Survei ini juga dibutuhkan modul Bedah (indikator kepuasan rawat jalan).
+
+## 8a. Ruling manajer atas temuan penulisan plan (2026-12-12)
+
+Teks persis dokumen sumber yang wajib dikutip ada di `docs/sumber/2026-12-12-kutipan-proker-v5.md`:
+- Sumber Data 1–11 dan 5 kelompok data;
+- tabel Tahap 1–10 (urutan stepper);
+- struktur dan hak akses Bab 3;
+- BSC dan PMKP 5 Bab 4;
+- pemetaan 11 Bab (Bab 5);
+- wireframe Bab 6;
+- Master Kamus 5 indikator;
+- instrumen survei.
+
+Daftar ruling:
+
+- **R1.** Prefiks URL modul adalah `/proker/`.
+- **R2.** Lingkup memakai fungsi baru `struktur.turunan_ids(unit)` yang mengikuti `induk_proker` sampai kedalaman berapa pun. `unit_scope_ids` lama tidak diubah.
+- **R3.** Rumus kapasitas berada di `proker_services/kapasitas.py` dengan sensus tengah malam per unit. `sdm.compute_bor` tidak diubah.
+- **R4.** Logika tingkat risiko diangkat menjadi fungsi bebas `tingkat_risiko(skor)` di `risiko_models.py`.
+  - `RisikoUnit.risk_level` memanggil fungsi itu.
+  - Tes risiko yang ada wajib tetap hijau tanpa perubahan harapan.
+- **R5.** Profil 20 elemen mengikuti tabel P10.
+- **R6.** Kutipan persis diambil dari berkas `docs/sumber` di atas.
+- **R7.** `BuktiProker` dibuat di Fase 2. FK pemilik ditambah bertahap di Fase 5 dan 6, dan `CheckConstraint` "tepat satu pemilik" diganti di migrasi fase itu.
+- **R8.** "Otomatis tertaut ke EP":
+  - **Pencerminan bukti:** saat `BuktiProker` diberi EP, sistem membuat salinan `EvidenceFile` yang menunjuk path penyimpanan yang sama (tanpa unggah ulang), mengikuti pola `link_existing_doc`/Pusat Berkas.
+  - **Pemilihan `EvidenceReq`:**
+    - Bila EP hanya punya satu `EvidenceReq`, sistem memilihnya otomatis.
+    - Bila lebih dari satu, pengguna wajib memilih.
+  - **Hasil:** bukti tampil di halaman EP.
+  - **Penghapusan:** menghapus `BuktiProker` tidak menghapus salinan `EvidenceFile` yang sudah dipakai penilaian; salinannya hanya diberi tanda "sumber dihapus".
+- **R9.** Model `BenchmarkIndikator` ditambahkan: indikator, tahun, metode (INTERNAL/RS_SETARA/NASIONAL/PRAKTIK_TERBAIK), nilai (null), sumber, label_anonim, catatan, `sumber_isian`.
+- **R10.** Field `IndikatorMutu.definisi_diubah_at` dipakai untuk pemicu PERUBAHAN_DEFINISI dan diisi di `save()` bila field definisi berubah.
+- **R11.** `dilaporkan_at` baris lama diisi dari `created_at` lewat `RunPython` yang dapat dibalik.
+- **R12.** `teks_pdf(berkas, maks_halaman=20)` ditambahkan di `dokumen_parser` untuk ekstraksi masalah. Fungsi lama tidak berubah.
+- **R13.** Batas survei publik dihitung dari tabel `ResponSurvei` (IP di-hash dengan salt `SECRET_KEY`), bukan cache. IP diambil lewat `extract_client_ip` yang sudah ada.
+- **R14.** Fase 10 wajib menjalankan `petakan_jenjang_proker --dry-run` di produksi lewat workflow ops dan melampirkan hasilnya ke laporan sebelum pemetaan nyata dijalankan.
+- **R15.** Urutan stepper mengikuti tabel "Ringkasan Alur" (Tahap 1–10) di berkas kutipan.
+
+Ruling tambahan dari tinjauan plan hasil revisi:
+
+- **R16.** `definisi_diubah_at` (TB-1) juga terisi saat `save(update_fields=...)` memuat field definisi. Caranya: `definisi_diubah_at` ditambahkan ke `update_fields`. Bila tidak ada field definisi yang ikut, query pembanding dilewati.
+- **R17.** Capaian tahunan yang tidak berasal dari data bulanan (data sebelum sistem dipakai, atau data contoh) disimpan di model `CapaianTahunanManual`, bukan sebagai `CatatanIndikator` palsu. Baris bulanan dibaca lampu (P8/P9), run chart (P18), dan pemicu validasi BARU (P11).
+  - Layanan `capaian_tahun` mendahulukan data bulanan bila ada.
+  - Teks rumus Master Kamus tidak disalin ke field lain. Elemen 12 diturunkan dari `tipe_pengukuran` dan `faktor_pengali`.
+- **R18.** Survei tidak menyimpan nama responden pada mode apa pun (P27). Mode petugas hanya menyimpan No. RM opsional.
+- **R19.** Dimensi mutu 5 indikator contoh [konfirmasi]:
+
+| No | Indikator | Dimensi |
+|---|---|---|
+| 1 | Asesmen awal ≤ 24 jam | `TEPAT_WAKTU` |
+| 2 | Kebersihan tangan | `AMAN` |
+| 3 | Identifikasi pasien | `AMAN` |
+| 4 | Komunikasi SBAR | `AMAN` |
+| 5 | Pelaporan insiden ≤ 2x24 jam | `TEPAT_WAKTU` |
 
 ## 9. Fokus review
 

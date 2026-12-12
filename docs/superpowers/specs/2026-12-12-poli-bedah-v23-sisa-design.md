@@ -159,7 +159,7 @@ B11. **Shadow billing INA-CBGs.**
 B12. **TTE kanvas consent.** Tanda tangan pasien/wali dan saksi digambar di kanvas Pointer Events (memakai pola `poli-input.js`). Hasilnya disimpan sebagai PNG di penyimpanan privat beserta hash SHA-256 dan dicetak di PDF consent.
 
 B13. **Langkah 1.**
-- **SOAP tanpa DPJP:** penyimpanan SOAP diblokir dengan pesan bila episode belum punya `PenugasanDpjpEpisode`. Perawat tetap bisa mengisi Lapis 1.
+- **SOAP tanpa DPJP:** penyimpanan SOAP diblokir dengan pesan bila episode belum punya `PenugasanDpjpEpisode`. Perawat tetap bisa mengisi Lapis 1 (lihat S13: bertentangan dengan ADR-11 butir 4, menunggu keputusan).
 - **Cek rujukan:** tombol "Cek rujukan" memanggil `bpjs_vclaim` yang ada, di balik flag yang sama dengan APM.
 
 B14. **Label.** Dropdown modal "Poli Bedah Umum" diseragamkan menjadi "Poli Spesialis Bedah". Ini minor tertunda dari ledger lama.
@@ -188,6 +188,68 @@ Fase 1–3 tidak saling bergantung dan bisa jalan paralel di worktree terpisah. 
 4. Definisi dokter jaga (B8).
 5. Data dari RS: tarif CBG dan aturan pemetaan (B11), nilai rujukan lab (B7), daftar High Alert/LASA formularium (B6).
 6. Konfirmasi bahwa menampilkan regulasi yang sudah dicabut dengan lencana "Dicabut" sesuai keinginan (B5).
+7. Pengecualian Lapis 1 tanpa DPJP (S13): saat ini semua langkah klinis rawat jalan ditolak sebelum DPJP aktif ditetapkan. Bila perawat perlu mengisi Lapis 1 lebih dulu, aturan ADR-11 perlu diubah khusus Bedah.
+
+## 6a. Ruling manajer atas temuan penulisan plan (2026-12-12)
+
+Teks persis sumber untuk dikutip ada di `docs/sumber/2026-12-12-kutipan-bedah-v23.md`. Isinya meliputi tabel Bab V, DOC-BED-01/02, tabel SPO dan kelengkapan dokumen unit, serta bagian Regulasi.
+
+- **S1. Tugas bersama dengan plan PMKP.**
+  - **Pemilik:** field profil `IndikatorMutu` (13 field profil dan `definisi_diubah_at`) hanya dimiliki plan PMKP, sebagai "Task bersama TB-1" yang berdiri sendiri.
+  - **Fase 1 Bedah:** tidak boleh menulis migrasi field itu. Bila TB-1 belum ada di master saat Fase 1 dimulai, pelaksana mengerjakan TB-1 persis seperti tertulis di plan PMKP, sebagai commit terpisah dan lebih dulu.
+  - **Nomor migrasi:** semua nomor migrasi di kedua plan bersifat sementara. Pelaksana menomori ulang ke nomor bebas berikutnya di master saat eksekusi dan memperbarui `dependencies`.
+- **S2. Consent tindakan (B1 indikator 04).**
+  - **Field baru:** `TindakanBedahPoli.informed_consent` (bool, bawaan False) dan `informed_consent_at` (DateTime, null).
+  - **Validasi:** untuk tindakan invasif, form dan layanan menolak simpan tanpa centang consent.
+  - **Tes lama:** tes yang membuat tindakan invasif diperbarui agar mengirim consent.
+  - **Batasan:** consent dan tindakan dicatat pada pengiriman yang sama, sehingga urutan waktunya tidak dapat dibuktikan lebih jauh. Batasan ini tercatat di profil indikator.
+- **S3. Penyebut indikator 02.** Penyebutnya adalah kunjungan selesai yang waktu tunggunya terukur. Pola ini sama dengan Jantung, yang melewati nilai kosong.
+- **S4. Penyimpanan asuhan terstruktur.** SDKI/SLKI/SIKI, IDNT, dan DRP disimpan di payload Langkah 9 dengan `roles` per kelompok: perawat, dietisien, dan apoteker. Langkah 8 tetap hanya untuk DPJP.
+- **S5. Seed IDNT dan DRP.**
+  - **Sumber:** hanya dari sumber resmi yang dapat dikutip, yaitu Pedoman PAGT Kemenkes/AsDI untuk IDNT dan dokumen PCNE Classification V9.1 untuk DRP. Sumbernya dicatat per baris dengan `perlu_verifikasi=True`.
+  - **Bila sumber tidak dapat diakses saat eksekusi:** seed dikosongkan. UI pengisian manual tetap tersedia, dan hal ini dilaporkan.
+  - **Larangan:** seed tidak boleh ditulis dari ingatan.
+- **S6. Label B14.** Hanya label tampilan yang diubah; nilai opsi tetap.
+- **S7. Seed regulasi B5.**
+  - **URL KMK 1596/2024:** diterima lewat argumen `--url-kmk-1596`, lalu judul halamannya diverifikasi.
+  - **Berkas REGULASI lama:** berkas yang `sumber_regulasi`-nya kosong tampil di tab Regulasi Internal.
+- **S8. Penunjang B7.**
+  - **`NilaiRujukan.parameter`:** ditambahkan karena satu item bisa memuat banyak parameter.
+  - **Gerbang consent penunjang:** order tetap DRAFT, tagihan ditahan, dan `record_result` menolak hasil sampai persetujuan ada.
+- **S9. Checklist pra-operasi B2.** Checklist baru boleh menahan finalisasi daftar periksa jadwal aktif, karena data produksi masih dummy. `kategori_operasi` dibuat opsional, dan helper tes `lengkapi` diperbarui.
+- **S10. Dokter jaga B8.** Dokter jaga adalah pengguna dengan unit berkode `IGD` atau turunannya, atau pemegang `PenugasanDpjpEpisode` berperan SUBSTITUTE pada episode itu. [konfirmasi]
+- **S11. Kunci idle dan draf lokal B9.**
+  - **Cakupan:** hanya halaman RME Poli Bedah.
+  - **Kunci draf:** per sesi dan terlihat oleh JS halaman, kelas paparannya sama dengan token CSRF.
+  - **Batasan:** melindungi draf di peramban setelah logout dan sesi berakhir, bukan dari skrip di halaman yang sama. Batasan ini dicatat.
+- **S12. TTE kanvas B12.** Kanvas tanda tangan tersedia tetapi baru wajib bila flag `POLI_CONSENT_TTD_WAJIB` (bawaan False) dinyalakan, supaya alur consent yang ada tidak putus.
+- **S13. Langkah 1 B13.**
+  - **Blokir SOAP tanpa DPJP:** sudah berlaku di master. `perform_action` dan penyimpanan langkah memanggil `episode_dpjp(visit)` untuk semua jalur rawat jalan (ADR-11 butir 4), jadi task ini menjadi tes pengunci untuk Bedah tanpa perubahan kode. Blokir ini tidak boleh dilonggarkan.
+  - **Lapis 1 tanpa DPJP:** kalimat B13 "Perawat tetap bisa mengisi Lapis 1" bertentangan dengan ADR-11 butir 4, yang menolak semua langkah klinis tanpa DPJP aktif (Jantung dan Bedah, dikunci `pasien.tests_poli_no_doctor`). ADR-11 dipertahankan; pengecualian Lapis 1 tidak dikerjakan sampai pengguna memutuskan (bagian 6).
+  - **"Cek rujukan":** nomor rujukan diinput manual.
+- **S14. Alur lanjutan B10.**
+  - **Penarikan hambatan KE 2:** hanya memakai butir yang ada di skema Bedah. Tiga butir yang tidak ada (bahasa, pendengaran, penglihatan) dilaporkan, tidak ditambahkan diam-diam.
+  - **Hook SKDP:** menerima parameter `user`.
+- **S15. Penerima tiket B10.**
+  - **Konsul Pra-Anestesi:** pengguna dengan unit `KSM-ANESTESI`.
+  - **Permintaan Darah:** pengguna dengan unit `LAB-BDRS` atau turunannya.
+  - **Konfigurasi:** kode diletakkan di konstanta settings `IBS_UNIT_KONSUL_ANESTESI` dan `IBS_UNIT_PERMINTAAN_DARAH`. Kedua kode unit sudah ada di data produksi (`KSM-ANESTESI` per cek 2026-12-08, `LAB-BDRS` per kueri 2026-12-12). [konfirmasi]
+- **S16. Dokumen bukti B3/B4.** Penambahan dokumen terindeks wajib diikuti tes dokumen Bedah dan tes f7 Jantung yang dijalankan ulang tanpa perubahan harapan Jantung.
+- **S17. Dimensi mutu IMU-POLBED.**
+
+| Kode | Dimensi mutu |
+|---|---|
+| 01 | TEPAT_WAKTU |
+| 02 | TEPAT_WAKTU |
+| 03 | AMAN |
+| 04 | BERPUSAT_PASIEN |
+| 05 | EFEKTIF |
+| 06 | AMAN |
+| 07 | AMAN |
+| 08 | BERPUSAT_PASIEN |
+
+  Seed bersifat idempoten: target dan arah hanya diisi saat indikator dibuat, dan tidak menimpa ubahan pengguna.
+- **S18. TTE kanvas untuk pasien/wali dan saksi (B12).** Satu consent menyimpan paling banyak satu tanda tangan PASIEN atau WALI, ditambah satu SAKSI (`ConsentOperasi` sudah punya `saksi_nama`). Bila flag `POLI_CONSENT_TTD_WAJIB` menyala, keduanya wajib.
 
 ## 7. Fokus review
 
