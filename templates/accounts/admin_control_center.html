@@ -444,6 +444,14 @@
                     </div>
                     <div class="form-text small">Indikator kuning &amp; notifikasi akan menyala saat masa berlaku tersisa &le; X hari.</div>
                   </div>
+
+                  <div class="mb-3">
+                    <label class="form-label fw-semibold small text-slate-700">Kunci layar idle RME Poli Bedah (menit, 0 = nonaktif)</label>
+                    <div class="input-group">
+                      <input type="number" class="form-control" name="idle_lock_menit" value="{{ sys_config.idle_lock_menit }}" min="0" max="120">
+                      <span class="input-group-text">Menit Tanpa Aktivitas</span>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="card border-0 shadow-sm rounded-3 p-4 bg-white">
