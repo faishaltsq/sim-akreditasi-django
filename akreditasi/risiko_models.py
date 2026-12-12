@@ -4,6 +4,7 @@ Fase 5 — Insiden Anonim, Indikator Mutu Prioritas (IMP)
 """
 from decimal import Decimal
 from django.db import models
+from django.utils import timezone
 from django.db.models import Q
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator
@@ -687,6 +688,22 @@ class IndikatorMutu(models.Model):
         help_text='Kosong = indikator ini INM kanonik. Terisi = realisasi INM tersebut di satu unit.'
     )
 
+    # Profil indikator (TB-1)
+    dasar_pemikiran = models.TextField('Dasar Pemikiran', blank=True, default='')
+    tujuan = models.TextField('Tujuan', blank=True, default='')
+    definisi_operasional = models.TextField('Definisi Operasional', blank=True, default='')
+    kriteria_inklusi = models.TextField('Kriteria Inklusi', blank=True, default='')
+    kriteria_eksklusi = models.TextField('Kriteria Eksklusi', blank=True, default='')
+    metode_pengumpulan = models.TextField('Metode Pengumpulan Data', blank=True, default='')
+    sumber_data = models.TextField('Sumber Data', blank=True, default='')
+    instrumen = models.TextField('Instrumen Pengambilan Data', blank=True, default='')
+    populasi_sampel = models.TextField('Populasi dan Sampel', blank=True, default='')
+    periode_pengumpulan = models.TextField('Periode Pengumpulan Data', blank=True, default='')
+    periode_analisis = models.TextField('Periode Analisis dan Pelaporan', blank=True, default='')
+    penyajian_data = models.TextField('Penyajian Data', blank=True, default='')
+    rujukan_regulasi = models.TextField('Rujukan Regulasi', blank=True, default='')
+    definisi_diubah_at = models.DateTimeField('Definisi Diubah Pada', null=True, blank=True)
+
     class Meta:
         verbose_name        = 'Indikator Mutu'
         verbose_name_plural = 'Indikator Mutu'
@@ -694,6 +711,30 @@ class IndikatorMutu(models.Model):
 
     def __str__(self):
         return f"[{self.kode_indikator}] {self.nama_indikator}"
+
+    # Field yang membentuk definisi indikator; perubahannya menandai
+    # definisi_diubah_at (dipakai pemicu validasi data).
+    FIELD_DEFINISI = (
+        'definisi_operasional', 'numerator', 'denominator',
+        'tipe_pengukuran', 'faktor_pengali',
+    )
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None and not self._state.adding:
+            update_fields = kwargs.get('update_fields')
+            if update_fields is None:
+                dibandingkan = list(self.FIELD_DEFINISI)
+            else:
+                dibandingkan = [f for f in self.FIELD_DEFINISI if f in update_fields]
+            if dibandingkan:
+                lama = (type(self)._base_manager.filter(pk=self.pk)
+                        .values(*dibandingkan).first())
+                if lama is not None and any(
+                        lama[f] != getattr(self, f) for f in dibandingkan):
+                    self.definisi_diubah_at = timezone.now()
+                    if update_fields is not None:
+                        kwargs['update_fields'] = list(update_fields) + ['definisi_diubah_at']
+        super().save(*args, **kwargs)
 
     @property
     def jenis_standar(self):
