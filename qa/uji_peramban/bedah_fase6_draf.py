@@ -71,6 +71,10 @@ TUNDA_SIMPAN = """(() => { const asli = window.fetch.bind(window);
     return p; }; })();"""
 
 
+def rapat_(isi):
+    return ' '.join((isi or '').split())
+
+
 def siapkan_data():
     from django.contrib.auth.models import User
     from django.core.management import call_command
@@ -288,6 +292,49 @@ def isi(keluaran, laporan, base, browser):
         return ok, (f'pulihkan: sebelum={sebelum!r} sesudah=marker:{sesudah == marker}; '
                     f'rekaman setelah Buang={ada_setelah_buang}; prompt setelah muat ulang={prompt_lagi}')
     butir('d. Pulihkan mengembalikan nilai; Buang menghapus rekaman dan prompt tidak muncul lagi', item_d)
+
+    # ---------------------------------------------------------------- e (F2)
+    def item_e():
+        from pasien.models import IgdAssessmentWorkflow
+        from pasien.services.igd_assessment_workflow import save_step
+
+        from django.contrib.auth.models import User
+
+        hal = ctx.new_page()
+        d.PengumpulGalat(hal)
+        bersih(hal)
+        marker = 'LAMAN' + uuid.uuid4().hex[:10]
+        hal.fill(KOLOM, marker)
+        hal.wait_for_timeout(2200)
+        versi_tulis = int(hal.get_attribute('[data-poli-root]', 'data-version'))
+        # Kolega menyimpan langkah yang sama: versi di server naik.
+        perawat = User.objects.get(username='uji.perawat.bedah')
+        wf = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
+        save_step(visit.pk, perawat, 7, {'penunjang_catatan': 'USG abdomen. Ulang kolega.'}, wf.version,
+                  service_line='RAJAL_BEDAH')
+        buka(hal)
+        hal.wait_for_selector('[data-draf-lokal-tawaran]', timeout=8000)
+        versi_baru = int(hal.get_attribute('[data-poli-root]', 'data-version'))
+        usang = hal.locator('[data-draf-lokal-usang]').count()
+        teks = rapat_(hal.inner_text('[data-draf-lokal-tawaran]'))
+        fokus_buang = hal.evaluate("() => document.activeElement && document.activeElement.hasAttribute('data-draf-lokal-buang')")
+        ada_pulihkan = hal.locator('[data-draf-lokal-pulihkan]').count()
+        d.screenshot(hal, keluaran, 'e_draf_usang')
+        # Kontrol: tanpa kenaikan versi, tawaran normal (varian peringatan tidak muncul).
+        hal.click('[data-draf-lokal-buang]')
+        hal.fill(KOLOM, marker + 'B')
+        hal.wait_for_timeout(2200)
+        buka(hal)
+        hal.wait_for_selector('[data-draf-lokal-tawaran]', timeout=8000)
+        normal = hal.locator('[data-draf-lokal-usang]').count() == 0
+        hal.evaluate(JS_KOSONGKAN)
+        hal.close()
+        ok = (versi_baru > versi_tulis and usang == 1 and 'versi yang lebih baru' in teks and fokus_buang
+              and ada_pulihkan == 1 and normal)
+        return ok, (f'versi saat ditulis={versi_tulis}, versi halaman kini={versi_baru}; varian peringatan={usang}; '
+                    f'fokus di Buang={fokus_buang}; tombol Pulihkan={ada_pulihkan}; teks={teks!r}; '
+                    f'tawaran normal pada versi sama={normal}')
+    butir('e. Draf versi lama saat server sudah naik versi: varian peringatan, fokus di Buang, Pulihkan tetap ada; versi sama tetap normal', item_e)
 
     galat = pengumpul.ambil_dan_kosongkan()
     laporan.tambah_catatan('Galat konsol halaman utama: ' + (' | '.join(galat) if galat else 'tidak ada'))
