@@ -50,10 +50,20 @@ class AsesmenPraBedahModelTest(IbsBase):
                             kesimpulan='X').full_clean()
         self.assertTrue({'asa', 'mallampati', 'caprini', 'kesimpulan'} <= set(ctx.exception.message_dict))
 
-    def test_tanpa_field_puasa_sumber_tunggal_jadwal(self):
-        nama = {f.name for f in AsesmenPraBedah._meta.get_fields()}
-        self.assertFalse({n for n in nama if n.startswith('puasa')})
-        self.assertIn('puasa_padat_jam', {f.name for f in JadwalOperasi._meta.get_fields()})
+    def test_field_puasa_asesmen_dan_instruksi_jadwal_dua_data_berbeda(self):
+        for nama in ('puasa_padat_terakhir', 'puasa_cair_terakhir', 'puasa_memenuhi'):
+            with self.subTest(nama=nama):
+                f = AsesmenPraBedah._meta.get_field(nama)
+                self.assertTrue(f.null and f.blank)
+        self.assertEqual(AsesmenPraBedah._meta.get_field('puasa_padat_terakhir').verbose_name,
+                         'Waktu makan padat terakhir')
+        self.assertEqual(AsesmenPraBedah._meta.get_field('puasa_cair_terakhir').verbose_name,
+                         'Waktu cairan bening terakhir')
+        self.assertEqual(AsesmenPraBedah._meta.get_field('puasa_memenuhi').verbose_name,
+                         'Memenuhi syarat puasa')
+        self.assertIsNone(AsesmenPraBedah(jadwal=self.jadwal).puasa_memenuhi)
+        jadwal = {f.name for f in JadwalOperasi._meta.get_fields()}
+        self.assertTrue({'puasa_padat_jam', 'puasa_cair_jam'} <= jadwal)
 
     def test_nomor_surat_unik_bila_terisi(self):
         visit_lain = self.pasien_lain('QA-POLI-BEDAH-3')

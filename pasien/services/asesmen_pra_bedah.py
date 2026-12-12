@@ -1,8 +1,9 @@
 """Asesmen pra-bedah terstruktur (DOC-BED-01 bagian B sampai D) dan usulan status puasa.
 
 Penulisan hanya oleh DPJP atau perawat episode. Tanda tangan DPJP (hanya DPJP aktif episode,
-ADR-11) mengunci asesmen. Status puasa tidak disimpan di asesmen: sumbernya
-``JadwalOperasi.puasa_*``, dan butir daftar periksa ``PUASA_DIPENUHI`` tetap manual.
+ADR-11) mengunci asesmen. Asesmen menyimpan waktu asupan terakhir dan centang manual
+``puasa_memenuhi`` (tidak pernah diturunkan dari usulan). ``JadwalOperasi.puasa_*`` (teks instruksi)
+dan butir daftar periksa ``PUASA_DIPENUHI`` tidak disentuh.
 """
 from datetime import datetime
 
@@ -75,6 +76,9 @@ def simpan_asesmen(jadwal, user, data):
         data['komorbid'] = _periksa_komorbid(data)
     for kolom, nilai in data.items():
         setattr(asesmen, kolom, nilai)
+    if not baru:
+        # Isian berubah: tanda tangan pengkaji sebelumnya tidak lagi mewakili isi, harus diulang.
+        asesmen.pengkaji, asesmen.pengkaji_at = None, None
     asesmen.full_clean()
     asesmen.save()
     AuditLog.objects.create(
@@ -119,6 +123,8 @@ def usulan_puasa(jadwal, padat_terakhir, cair_terakhir):
     rencana = timezone.make_aware(datetime.combine(jadwal.tanggal_operasi, jadwal.jam_mulai))
 
     def selisih(waktu):
+        if waktu and timezone.is_naive(waktu):
+            waktu = timezone.make_aware(waktu)
         return (rencana - waktu).total_seconds() / 3600 if waktu else None
 
     cair, padat = selisih(cair_terakhir), selisih(padat_terakhir)
@@ -129,3 +135,8 @@ def usulan_puasa(jadwal, padat_terakhir, cair_terakhir):
         alasan.append(f'Makan padat terakhir kurang dari {PUASA_PADAT_MIN_JAM} jam sebelum jadwal.')
     memenuhi = None if cair is None or padat is None else not alasan
     return {'padat_jam': padat, 'cair_jam': cair, 'memenuhi': memenuhi, 'alasan': alasan}
+
+
+def usulan_puasa_asesmen(asesmen):
+    """Usulan puasa dari waktu asupan terakhir yang tersimpan di asesmen."""
+    return usulan_puasa(asesmen.jadwal, asesmen.puasa_padat_terakhir, asesmen.puasa_cair_terakhir)

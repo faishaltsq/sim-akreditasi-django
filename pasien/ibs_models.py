@@ -124,7 +124,8 @@ def _gcs(maks):
 class AsesmenPraBedah(models.Model):
     """Isian terstruktur DOC-BED-01 bagian B sampai D untuk satu jadwal operasi.
 
-    Status puasa tidak disimpan di sini: sumber tunggalnya ``JadwalOperasi.puasa_*``.
+    Data puasa di sini adalah waktu asupan terakhir pasien dan centang manual "memenuhi syarat"
+    (berbeda dari ``JadwalOperasi.puasa_*``, yang hanya teks instruksi dari form penjadwalan).
     Kategori Caprini hanya kategori, tanpa kalkulator skor. Nilai laboratorium berupa teks bebas
     agar sistem tidak mengarang rentang rujukan.
     """
@@ -158,6 +159,9 @@ class AsesmenPraBedah(models.Model):
     asa = models.CharField(max_length=3, choices=ASA_CHOICES, blank=True)
     kesimpulan = models.CharField(max_length=14, choices=KESIMPULAN_PRABEDAH_CHOICES, blank=True)
     rencana_persiapan = models.TextField(blank=True)
+    puasa_padat_terakhir = models.DateTimeField('Waktu makan padat terakhir', null=True, blank=True)
+    puasa_cair_terakhir = models.DateTimeField('Waktu cairan bening terakhir', null=True, blank=True)
+    puasa_memenuhi = models.BooleanField('Memenuhi syarat puasa', null=True, blank=True)
     pengkaji = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                  on_delete=models.SET_NULL, related_name='+')
     pengkaji_at = models.DateTimeField(null=True, blank=True)

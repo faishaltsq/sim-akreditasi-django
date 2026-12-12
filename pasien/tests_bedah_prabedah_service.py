@@ -7,7 +7,7 @@ from django.utils import timezone
 from akreditasi.models import AuditLog
 from pasien.ibs_models import AsesmenPraBedah
 from pasien.services.asesmen_pra_bedah import (
-    PUASA_CAIR_MIN_JAM, PUASA_PADAT_MIN_JAM, simpan_asesmen, tandatangani, usulan_puasa,
+    PUASA_CAIR_MIN_JAM, PUASA_PADAT_MIN_JAM, simpan_asesmen, tandatangani, usulan_puasa, usulan_puasa_asesmen,
 )
 from pasien.services.ibs import batalkan_jadwal
 from pasien.tests_ibs_models import IbsBase
@@ -62,6 +62,24 @@ class UsulanPuasaTest(PrabedahBase):
         self.assertIsNone(hasil['memenuhi'])
         self.assertIsNone(hasil['cair_jam'])
 
+    def test_usulan_datetime_naive_sama_dengan_aware(self):
+        r = self.rencana()
+        aware = usulan_puasa(self.jadwal, r - timedelta(hours=7), r - timedelta(hours=3))
+        naive = usulan_puasa(self.jadwal, (r - timedelta(hours=7)).replace(tzinfo=None),
+                             (r - timedelta(hours=3)).replace(tzinfo=None))
+        self.assertEqual(naive, aware)
+        self.assertIs(naive['memenuhi'], True)
+
+    def test_usulan_puasa_asesmen_memakai_field_asesmen(self):
+        r = self.rencana()
+        a = simpan_asesmen(self.jadwal, self.nurse_b, {
+            'puasa_padat_terakhir': r - timedelta(hours=5), 'puasa_cair_terakhir': r - timedelta(hours=3)})
+        hasil = usulan_puasa_asesmen(a)
+        self.assertEqual(hasil, usulan_puasa(self.jadwal, a.puasa_padat_terakhir, a.puasa_cair_terakhir))
+        self.assertIs(hasil['memenuhi'], False)
+        kosong = AsesmenPraBedah(jadwal=self.jadwal)
+        self.assertIsNone(usulan_puasa_asesmen(kosong)['memenuhi'])
+
     def test_usulan_tidak_menulis_apa_pun(self):
         r = self.rencana()
         usulan_puasa(self.jadwal, r - timedelta(hours=1), r - timedelta(hours=1))
@@ -73,13 +91,35 @@ class UsulanPuasaTest(PrabedahBase):
 class SimpanAsesmenTest(PrabedahBase):
     def test_centang_memenuhi_tetap_manual(self):
         r = self.rencana()
-        self.assertIs(usulan_puasa(self.jadwal, r - timedelta(hours=1), r - timedelta(hours=1))['memenuhi'], False)
-        simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'II'})
+        padat, cair = r - timedelta(hours=8), r - timedelta(hours=3)
+        self.assertIs(usulan_puasa(self.jadwal, padat, cair)['memenuhi'], True)
+        a = simpan_asesmen(self.jadwal, self.nurse_b,
+                           {'puasa_padat_terakhir': padat, 'puasa_cair_terakhir': cair})
+        a.refresh_from_db()
+        self.assertEqual((a.puasa_padat_terakhir, a.puasa_cair_terakhir), (padat, cair))
+        self.assertIsNone(a.puasa_memenuhi)
         self.jadwal.refresh_from_db()
         self.assertEqual((self.jadwal.puasa_padat_jam, self.jadwal.puasa_cair_jam), ('', ''))
         self.assertNotIn('PUASA_DIPENUHI', self.jadwal.daftar_periksa)
-        with self.assertRaises(ValidationError):
-            simpan_asesmen(self.jadwal, self.nurse_b, {'puasa_memenuhi': True})
+
+    def test_puasa_memenuhi_dari_input_pengguna(self):
+        for nilai in (True, False, None):
+            with self.subTest(nilai=nilai):
+                simpan_asesmen(self.jadwal, self.nurse_b, {'puasa_memenuhi': nilai})
+                self.assertIs(AsesmenPraBedah.objects.get().puasa_memenuhi, nilai)
+        self.jadwal.refresh_from_db()
+        self.assertEqual((self.jadwal.puasa_padat_jam, self.jadwal.puasa_cair_jam), ('', ''))
+        self.assertNotIn('PUASA_DIPENUHI', self.jadwal.daftar_periksa)
+
+    def test_instruksi_puasa_jadwal_tidak_berubah_setelah_simpan(self):
+        from pasien.ibs_models import JadwalOperasi
+        JadwalOperasi.objects.filter(pk=self.jadwal.pk).update(puasa_padat_jam='22:00', puasa_cair_jam='04:00')
+        r = self.rencana()
+        simpan_asesmen(self.jadwal, self.nurse_b, {
+            'puasa_padat_terakhir': r - timedelta(hours=9), 'puasa_cair_terakhir': r - timedelta(hours=4),
+            'puasa_memenuhi': True})
+        self.jadwal.refresh_from_db()
+        self.assertEqual((self.jadwal.puasa_padat_jam, self.jadwal.puasa_cair_jam), ('22:00', '04:00'))
 
     def test_simpan_membuat_lalu_memperbarui_dan_mengaudit(self):
         a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'II', 'komorbid': ['HIPERTENSI', 'DM']})
@@ -134,6 +174,23 @@ class TandaTanganTest(PrabedahBase):
         self.assertIsNotNone(a.pengkaji_at)
         a = tandatangani(a, self.dpjp_b, 'PENGKAJI')
         self.assertEqual(a.pengkaji, self.dpjp_b)
+
+    def test_ubah_setelah_ttd_pengkaji_mengosongkan_ttd_pengkaji(self):
+        a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'II'})
+        a = tandatangani(a, self.nurse_b, 'PENGKAJI')
+        self.assertEqual(a.pengkaji, self.nurse_b)
+        a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'III'})
+        a.refresh_from_db()
+        self.assertIsNone(a.pengkaji)
+        self.assertIsNone(a.pengkaji_at)
+        self.assertIsNone(a.dpjp_at)
+        a = tandatangani(a, self.dpjp_b, 'PENGKAJI')
+        self.assertEqual(a.pengkaji, self.dpjp_b)
+
+    def test_simpan_tanpa_ttd_pengkaji_tidak_mengubah_apa_pun_pada_ttd(self):
+        a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'II'})
+        a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'III'})
+        self.assertIsNone(a.pengkaji)
 
     def test_peran_tidak_dikenal_atau_kasir_ditolak(self):
         a = simpan_asesmen(self.jadwal, self.nurse_b, {'asa': 'II'})
