@@ -107,11 +107,34 @@ class PenyimpananTest(TtdConsentBase):
         self.assertEqual(consent.saksi_nama, 'Ns. Saksi Uji')
         self.assertEqual(bytes(consent.ttd.get(penanda='SAKSI').gambar), self.raw_sk)
 
-    def test_catat_ulang_tanpa_ttd_baru_mempertahankan_ttd_lama(self):
+    def test_catat_ulang_tanpa_gambar_menghapus_semua_ttd(self):
         jadwal = self.jadwal_siap()
         self.catat(jadwal, **self.ttd)
-        consent = self.catat(jadwal, saksi_nama='Ns. Pengganti')
-        self.assertEqual(consent.ttd.count(), 2)
+        consent = self.catat(jadwal)
+        self.assertEqual(consent.ttd.count(), 0)
+
+    def test_perubahan_penandatangan_saksi_atau_penolakan_tidak_mewarisi_gambar_lama(self):
+        jadwal = self.jadwal_siap()
+        for nama, ubah in (('penandatangan', {'penandatangan_nama': 'Wali Baru'}),
+                           ('hubungan', {'hubungan': 'ANAK'}),
+                           ('saksi', {'saksi_nama': 'Ns. Pengganti'}),
+                           ('penolakan', {'penolakan': True})):
+            with self.subTest(nama):
+                self.assertEqual(self.catat(jadwal, **self.ttd).ttd.count(), 2)
+                consent = self.catat(jadwal, **ubah)
+                self.assertEqual(consent.ttd.count(), 0)
+
+    def test_catat_ulang_hanya_saksi_membuang_ttd_pasien_lama(self):
+        jadwal = self.jadwal_siap()
+        self.catat(jadwal, **self.ttd)
+        consent = self.catat(jadwal, ttd_saksi=self.url_sk)
+        self.assertEqual(list(consent.ttd.values_list('penanda', flat=True)), ['SAKSI'])
+
+    def test_catat_ulang_hanya_pasien_membuang_ttd_saksi_lama(self):
+        jadwal = self.jadwal_siap()
+        self.catat(jadwal, **self.ttd)
+        consent = self.catat(jadwal, ttd_pasien_wali=self.url_pw, ttd_penanda='PASIEN')
+        self.assertEqual(list(consent.ttd.values_list('penanda', flat=True)), ['PASIEN'])
 
 
 class PengaturanWajibTest(TtdConsentBase):
@@ -225,9 +248,12 @@ class HakAksesDanCetakTest(TtdConsentBase):
         self.assertEqual(TandaTanganConsent.objects.count(), 0)
 
     def test_cetak_consent_memuat_gambar_tanda_tangan(self):
-        self.catat(**self.ttd)
+        jadwal = self.jadwal_siap(anestesi='GA')
+        for jenis in ('BEDAH', 'ANESTESI'):
+            self.catat(jadwal, jenis=jenis, **self.ttd)
         self.client.force_login(self.dpjp_b)
-        for url in self.cetak_urls():
+        for jenis in ('BEDAH', 'ANESTESI'):
+            url = self.url('ibs_consent_cetak', jenis)
             res = self.client.get(url)
             self.assertEqual(res.status_code, 200, url)
             html = res.content.decode()
@@ -238,8 +264,15 @@ class HakAksesDanCetakTest(TtdConsentBase):
     def test_cetak_tanpa_ttd_tidak_memuat_gambar(self):
         self.catat()
         self.client.force_login(self.dpjp_b)
-        for url in self.cetak_urls():
-            self.assertNotContains(self.client.get(url), '<img src="data:image')
+        self.assertNotContains(self.client.get(self.url('ibs_consent_cetak', 'BEDAH')), '<img src="data:image')
+
+    def test_cetak_consent_poli_umum_tidak_memuat_ttd_consent_operasi(self):
+        self.catat(**self.ttd)
+        self.assertEqual(TandaTanganConsent.objects.count(), 2)
+        self.client.force_login(self.dpjp_b)
+        res = self.client.get(self.url('poli_consent_cetak'))
+        self.assertEqual(res.status_code, 200)
+        self.assertNotContains(res, 'data:image/png;base64')
 
     def test_cetak_wali_diberi_label_wali(self):
         self.catat(**{**self.ttd, 'ttd_penanda': 'WALI'})

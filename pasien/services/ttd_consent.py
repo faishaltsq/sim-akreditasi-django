@@ -59,7 +59,8 @@ def simpan_ttd(consent, actor, penanda, data_url):
 def siapkan(data):
     """Validasi tanda tangan dari ``data`` catat_consent; ``({penanda: (byte, sha)}, galat)``.
 
-    Kanvas kosong (string kosong) berarti tidak ada tanda tangan yang dikirim.
+    Kanvas kosong (string kosong) berarti tidak ada tanda tangan yang dikirim. Tidak menulis
+    apa pun: semua gambar divalidasi lebih dulu supaya kegagalan tidak mengubah baris lama.
     """
     galat, hasil = {}, {}
     pasien_wali = (data.get('ttd_pasien_wali') or '').strip()
@@ -87,17 +88,12 @@ def siapkan(data):
 
 
 def terapkan(consent, actor, hasil):
-    """Tulis tanda tangan hasil ``siapkan`` dalam transaksi pemanggil; mengganti yang lama.
+    """Tulis tanda tangan hasil ``siapkan`` dalam transaksi pemanggil.
 
-    Mengirim PASIEN/WALI menggantikan keduanya; mengirim SAKSI menggantikan SAKSI. Penanda yang
-    tidak dikirim dibiarkan.
+    Mencatat ulang consent mengganti seluruh set tanda tangannya dengan yang dikirim POST ini;
+    bila tidak ada yang dikirim, tidak ada tanda tangan yang tersisa.
     """
-    if not hasil:
-        return
-    ganti = set(hasil)
-    if ganti & set(PENANDA_UTAMA):
-        ganti |= set(PENANDA_UTAMA)
-    consent.ttd.filter(penanda__in=ganti).delete()
+    consent.ttd.all().delete()
     for penanda, (raw, sha) in hasil.items():
         _baris(consent, actor, penanda, raw, sha).save()
 

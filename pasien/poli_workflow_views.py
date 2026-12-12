@@ -1227,17 +1227,7 @@ def poli_consent_cetak(request, pk):
         'actions': actions or context['consent_actions'],
         'selected_action': actions[0] if actions else None,
         'rencana': rencana,
-        'ttd_consent': _ttd_consent_kunjungan(visit, request.GET.get('jenis', 'BEDAH')),
     })
-
-
-def _ttd_consent_kunjungan(visit, jenis):
-    """Tanda tangan consent operasi terbaru kunjungan (Poli Bedah), untuk formulir cetak."""
-    from .ibs_models import ConsentOperasi
-    from .services import ttd_consent
-    consent = (ConsentOperasi.objects.filter(jadwal__kunjungan=visit, jenis=jenis)
-               .exclude(jadwal__status='BATAL').order_by('-jadwal__pk').first())
-    return ttd_consent.ttd_cetak(consent)
 
 
 def _antrean_rawat_jalan_url():
