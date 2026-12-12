@@ -174,6 +174,12 @@ def isi(keluaran, laporan, base, browser):
             " && document.querySelector('#poli-step-form [data-poli-status]').textContent.includes('Tersimpan')",
             timeout=20000)
 
+    def isi_wajib(hal):
+        # Isian wajib server untuk Langkah 8 supaya simpan sukses (nilai sama dengan data uji Fase 5).
+        hal.select_option(FORM + ' [name="lateralitas_diagnosis"]', 'KANAN')
+        hal.select_option(FORM + ' [name="status_kepastian_diagnosis"]', 'DIAGNOSIS_KERJA')
+        hal.select_option(FORM + ' [name="klasifikasi_urgensi_bedah"]', 'KONSERVATIF')
+
     def kirim(hal):
         # Tanpa validasi bawaan peramban (pilihan wajib kosong): yang diuji jalur simpan fetch.
         hal.evaluate("document.getElementById('poli-step-form').dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}))")
@@ -208,6 +214,9 @@ def isi(keluaran, laporan, base, browser):
         d.PengumpulGalat(hal)
         bersih(hal)
         marker = 'BERSIH' + uuid.uuid4().hex[:10]
+        isi_wajib(hal)
+        hal.wait_for_timeout(3500)  # tulis draf dari pilihan di atas (deriveKey lambat) selesai dulu
+        hal.evaluate(JS_KOSONGKAN)
         hal.fill(KOLOM, marker)
         hal.wait_for_timeout(1200)
         kirim(hal)
@@ -230,6 +239,9 @@ def isi(keluaran, laporan, base, browser):
         bersih(hal)
         a = 'MARKA' + uuid.uuid4().hex[:8]
         b = 'MARKB' + uuid.uuid4().hex[:8]
+        isi_wajib(hal)
+        hal.wait_for_timeout(1500)
+        hal.evaluate(JS_KOSONGKAN)
         hal.fill(KOLOM, a)
         kirim(hal)
         hal.wait_for_timeout(400)
