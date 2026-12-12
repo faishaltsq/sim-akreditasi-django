@@ -1,6 +1,8 @@
 """Task 2.5: surat pengantar operasi DOC-BED-02 bernomor SPO-BED, kategori, tim, checklist tujuh butir."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from unittest import mock
+
 from django.utils import timezone
 
 from pasien.ibs_models import JadwalOperasi
@@ -68,6 +70,47 @@ class NomorSuratTest(IbsBase):
     def test_kategori_kosong_sah(self):
         jadwal = self.jadwalkan()
         self.assertEqual(jadwal.kategori_operasi, '')
+
+
+class UlangNomorBentrokTest(IbsBase):
+    """Loop ulang ``_buat_dengan_nomor``: bentrok nomor diulang, galat lain dan percobaan ke-5 diteruskan."""
+
+    def setUp(self):
+        super().setUp()
+        self.klasifikasi('OPERASI_ELEKTIF')
+        pertama = self.jadwalkan()
+        ibs.batalkan_jadwal(pertama, self.dpjp_b, 'uji')
+        self.terpakai = pertama.nomor_surat
+        self.asli = ibs.nomor_surat_berikut
+
+    def test_bentrok_pertama_diulang_dengan_nomor_baru(self):
+        panggilan = []
+
+        def berikut(tahun):
+            panggilan.append(tahun)
+            return self.terpakai if len(panggilan) == 1 else self.asli(tahun)
+
+        with mock.patch.object(ibs, 'nomor_surat_berikut', side_effect=berikut):
+            jadwal = self.jadwalkan()
+        self.assertEqual(len(panggilan), 2)
+        self.assertNotEqual(jadwal.nomor_surat, self.terpakai)
+        self.assertEqual(jadwal.nomor_surat, f'SPO-BED-{TAHUN}-0002')
+        self.assertEqual(JadwalOperasi.objects.count(), 2)
+
+    def test_bentrok_di_semua_percobaan_diteruskan_setelah_lima_kali(self):
+        with mock.patch.object(ibs, 'nomor_surat_berikut', return_value=self.terpakai) as berikut:
+            with self.assertRaises(IntegrityError):
+                self.jadwalkan()
+        self.assertEqual(berikut.call_count, 5)
+        self.assertEqual(JadwalOperasi.objects.count(), 1)
+
+    def test_galat_integritas_lain_diteruskan_tanpa_ulang(self):
+        with mock.patch.object(ibs, 'nomor_surat_berikut',
+                               side_effect=IntegrityError('melanggar other_constraint')) as berikut:
+            with self.assertRaises(IntegrityError):
+                self.jadwalkan()
+        self.assertEqual(berikut.call_count, 1)
+        self.assertEqual(JadwalOperasi.objects.count(), 1)
 
 
 class DaftarPeriksaAsesmenTest(IbsBase):
