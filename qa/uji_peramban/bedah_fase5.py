@@ -593,6 +593,7 @@ def isi(keluaran, laporan, base, browser):
         pilihan = pn.eval_on_selector_all('#he-order option', 'os => os.map(o => [o.value, o.textContent.trim()])')
         ada = [t for v, t in pilihan if v == str(rad.pk)]
         pn.select_option('#he-order', str(rad.pk))
+        pn.fill('#he-nama', 'Diabaikan karena order dipilih')
         pn.fill('#he-asal', 'Klinik Radiologi Uji')
         pn.fill('#he-tanggal', '2026-12-11')
         pn.fill('#he-ringkasan', 'Foto toraks dibawa pasien (uji).')
