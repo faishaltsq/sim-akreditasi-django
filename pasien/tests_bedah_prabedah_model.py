@@ -69,6 +69,11 @@ class AsesmenPraBedahModelTest(IbsBase):
         visit_lain = self.pasien_lain('QA-POLI-BEDAH-3')
         self.klasifikasi('OPERASI_ELEKTIF', visit_lain)
         kedua = self.jadwalkan(kunjungan=visit_lain)
+        # buat_jadwal memberi nomor otomatis (SPO-BED-...); kosongkan dulu agar tes keunikan
+        # nomor kosong tetap berlaku.
+        JadwalOperasi.objects.filter(pk__in=[self.jadwal.pk, kedua.pk]).update(nomor_surat='')
+        self.jadwal.refresh_from_db()
+        kedua.refresh_from_db()
         self.assertEqual(self.jadwal.nomor_surat, '')
         self.assertEqual(kedua.nomor_surat, '')  # dua jadwal nomor kosong boleh
         JadwalOperasi.objects.filter(pk=self.jadwal.pk).update(nomor_surat='001/BEDAH/XII/2026')
