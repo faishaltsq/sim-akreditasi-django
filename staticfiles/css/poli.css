@@ -888,3 +888,30 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 @media (min-width: 900px) {
   .poli-form-grid.pj-grid, fieldset.pj-grid[data-poli-bmhp] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Lapisan kunci layar idle Poli Bedah (Task 6.2): menutupi seluruh layar, di atas topbar. */
+.pj-kunci {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--surface);
+}
+.pj-kunci[hidden] { display: none; }
+.pj-kunci__kotak {
+  display: grid;
+  gap: .6rem;
+  width: min(24rem, 100%);
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink-700);
+}
+.pj-kunci__judul { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--ink-900); }
+.pj-kunci__teks { margin: 0; font-size: .85rem; }
+.pj-kunci__galat { margin: 0; font-size: .85rem; color: var(--danger-ink); }
+.pj-kunci__galat[hidden] { display: none; }
