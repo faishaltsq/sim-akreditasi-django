@@ -1,6 +1,7 @@
 """Impor nilai rujukan laboratorium dari Excel. Baris masuk belum disahkan."""
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from openpyxl import load_workbook
@@ -55,6 +56,7 @@ class Command(BaseCommand):
         idx = {k: header.index(k) for k in KOLOM}
         item_map = {i.kode: i for i in ItemPenunjang.objects.all()}
         dibuat, dilewati = [], []
+        ada = {tuple(getattr(r, k) for k in NilaiRujukan.KOLOM_TERKUNCI) for r in NilaiRujukan.objects.all()}
         for no, row in enumerate(rows[1:], start=2):
             if not any(c not in (None, '') for c in row):
                 continue
@@ -69,14 +71,25 @@ class Command(BaseCommand):
                 dilewati.append((no, kode, f'jk tidak valid: {jk}'))
                 continue
             try:
-                dibuat.append(NilaiRujukan(
+                baru = NilaiRujukan(
                     item=item, parameter=_teks(ambil['parameter']), satuan=_teks(ambil['satuan']),
                     jenis_kelamin=jk, usia_min_hari=_bulat(ambil['usia_min_hari'], 0),
                     usia_maks_hari=_bulat(ambil['usia_maks_hari'], None),
                     batas_bawah=_desimal(ambil['batas_bawah']), batas_atas=_desimal(ambil['batas_atas']),
-                    sumber=_teks(ambil['sumber'])))
+                    sumber=_teks(ambil['sumber']))
+                baru.clean()
+            except ValidationError as exc:
+                dilewati.append((no, kode, '; '.join(exc.messages)))
+                continue
             except (ValueError, InvalidOperation) as exc:
                 dilewati.append((no, kode, str(exc)))
+                continue
+            kunci = tuple(getattr(baru, k) for k in NilaiRujukan.KOLOM_TERKUNCI)
+            if kunci in ada:
+                dilewati.append((no, kode, 'duplikat'))
+                continue
+            ada.add(kunci)
+            dibuat.append(baru)
         if not opts['dry_run']:
             with transaction.atomic():
                 NilaiRujukan.objects.bulk_create(dibuat)

@@ -2,6 +2,9 @@
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import PermissionDenied
+from django.utils import timezone
+
 
 def pilih_rujukan(item, parameter, pasien, pada: date):
     """Pilih baris rujukan resmi yang cocok; ``None`` bila tidak ada.
@@ -39,3 +42,32 @@ def bendera(nilai: Decimal, rujukan):
     if rujukan.batas_atas is not None and nilai > rujukan.batas_atas:
         return 'H'
     return None
+
+
+def boleh_mengesahkan(user) -> bool:
+    """Superuser, atau KEPALA_UNIT yang rantai unit kerjanya memuat kode berisi ``LAB``."""
+    if not getattr(user, 'is_authenticated', False):
+        return False
+    if user.is_superuser:
+        return True
+    profile = getattr(user, 'profile', None)
+    if profile is None or profile.role != 'KEPALA_UNIT':
+        return False
+    unit = profile.unit_kerja
+    while unit:
+        if unit.code and 'LAB' in unit.code.upper():
+            return True
+        unit = unit.parent
+    return False
+
+
+def sahkan(rujukan, user):
+    """Sahkan satu baris rujukan. ``PermissionDenied`` bila bukan peran berwenang."""
+    if not boleh_mengesahkan(user):
+        raise PermissionDenied('Hanya kepala unit laboratorium yang dapat mengesahkan nilai rujukan.')
+    if rujukan.resmi:
+        return rujukan
+    rujukan.disahkan_oleh = user
+    rujukan.disahkan_at = timezone.now()
+    rujukan.save()
+    return rujukan

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -97,6 +99,32 @@ class NilaiRujukan(models.Model):
     @property
     def resmi(self):
         return bool(self.disahkan_at and self.disahkan_oleh_id)
+
+    # Kolom yang membentuk nilai rujukan; terkunci setelah baris disahkan.
+    KOLOM_TERKUNCI = ('item_id', 'parameter', 'satuan', 'jenis_kelamin', 'usia_min_hari',
+                      'usia_maks_hari', 'batas_bawah', 'batas_atas')
+
+    def clean(self):
+        super().clean()
+        for nama in ('batas_bawah', 'batas_atas'):
+            nilai = getattr(self, nama)
+            if nilai is not None and not Decimal(nilai).is_finite():
+                raise ValidationError(f'{nama} harus berupa angka berhingga.')
+        if self.batas_bawah is None and self.batas_atas is None:
+            raise ValidationError('Baris rujukan memerlukan sedikitnya satu batas.')
+        if self.batas_bawah is not None and self.batas_atas is not None and self.batas_bawah > self.batas_atas:
+            raise ValidationError('Batas bawah tidak boleh melebihi batas atas.')
+        if self.usia_maks_hari is not None and self.usia_maks_hari < self.usia_min_hari:
+            raise ValidationError('Usia maksimum tidak boleh kurang dari usia minimum.')
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if self.pk:
+            lama = NilaiRujukan.objects.filter(pk=self.pk).first()
+            if lama is not None and lama.resmi and any(
+                    getattr(lama, k) != getattr(self, k) for k in self.KOLOM_TERKUNCI):
+                raise ValidationError('Baris rujukan yang sudah disahkan tidak dapat diubah; buat baris baru.')
+        super().save(*args, **kwargs)
 
 
 class TarifPenunjang(models.Model):

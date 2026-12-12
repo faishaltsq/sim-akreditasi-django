@@ -5,11 +5,15 @@ from io import StringIO
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 
+from accounts.models import UserProfile
+from akreditasi.models import UnitKerja
 from klinis.models import ItemPenunjang, KategoriPenunjang, NilaiRujukan
 from pasien.models import Pasien
 from pasien.services import nilai_rujukan as svc
@@ -146,7 +150,7 @@ class ImporTests(Dasar):
         ])
         keluar = self.jalankan(path, '--dry-run')
         self.assertEqual(NilaiRujukan.objects.count(), 0)
-        self.assertIn('2', keluar)
+        self.assertIn('DRY-RUN: 2 baris diimpor (belum disahkan), 0 dilewati.', keluar)
         self.jalankan(path)
         self.assertEqual(NilaiRujukan.objects.count(), 2)
         for r in NilaiRujukan.objects.all():
@@ -167,3 +171,136 @@ class ImporTests(Dasar):
         self.assertEqual(NilaiRujukan.objects.count(), 1)
         self.assertEqual(NilaiRujukan.objects.get().item, self.item)
         self.assertIn('LAB-GAIB', keluar)
+
+    def test_baris_batas_terbalik_dilewati_dan_dilaporkan(self):
+        path = self.buat_xlsx([
+            ['LAB-HB', 'Hb', 'g/dL', 'SEMUA', 0, None, 20, 10, 's'],
+            ['LAB-HB', 'Hb', 'g/dL', 'L', 0, None, 10, 20, 's'],
+        ])
+        keluar = self.jalankan(path)
+        self.assertEqual(NilaiRujukan.objects.count(), 1)
+        self.assertEqual(NilaiRujukan.objects.get().jenis_kelamin, 'L')
+        self.assertIn('Baris 2 dilewati', keluar)
+        self.assertIn('1 baris diimpor (belum disahkan), 1 dilewati.', keluar)
+
+    def test_baris_usia_terbalik_dan_tanpa_batas_dilewati(self):
+        path = self.buat_xlsx([
+            ['LAB-HB', 'Hb', 'g/dL', 'SEMUA', 100, 50, 1, 2, 's'],
+            ['LAB-HB', 'Hb', 'g/dL', 'SEMUA', 0, None, None, None, 's'],
+        ])
+        keluar = self.jalankan(path)
+        self.assertEqual(NilaiRujukan.objects.count(), 0)
+        self.assertIn('Baris 2 dilewati', keluar)
+        self.assertIn('Baris 3 dilewati', keluar)
+
+    def test_impor_dua_kali_tidak_menggandakan_baris(self):
+        path = self.buat_xlsx([['LAB-HB', 'Hb', 'g/dL', 'L', 0, None, 13.5, 17.5, 's']])
+        self.jalankan(path)
+        keluar = self.jalankan(path)
+        self.assertEqual(NilaiRujukan.objects.count(), 1)
+        self.assertIn('duplikat', keluar)
+        self.assertIn('0 baris diimpor (belum disahkan), 1 dilewati.', keluar)
+
+    def test_duplikat_dalam_satu_lembar_dilewati(self):
+        baris = ['LAB-HB', 'Hb', 'g/dL', 'L', 0, None, 13.5, 17.5, 's']
+        self.jalankan(self.buat_xlsx([baris, baris]))
+        self.assertEqual(NilaiRujukan.objects.count(), 1)
+
+    def test_jk_tidak_sah_dilewati(self):
+        path = self.buat_xlsx([['LAB-HB', 'Hb', 'g/dL', 'X', 0, None, 1, 2, 's']])
+        keluar = self.jalankan(path)
+        self.assertEqual(NilaiRujukan.objects.count(), 0)
+        self.assertIn('jk tidak valid', keluar)
+
+
+class ValidasiModelTests(Dasar):
+    def test_batas_terbalik_ditolak_saat_simpan(self):
+        with self.assertRaises(ValidationError):
+            self.baris(sah=False, batas_bawah=Decimal('5'), batas_atas=Decimal('1'))
+        self.assertEqual(NilaiRujukan.objects.count(), 0)
+
+    def test_usia_maks_di_bawah_min_ditolak(self):
+        with self.assertRaises(ValidationError):
+            self.baris(sah=False, usia_min_hari=10, usia_maks_hari=5)
+
+    def test_tanpa_batas_sama_sekali_ditolak(self):
+        with self.assertRaises(ValidationError):
+            self.baris(sah=False, batas_bawah=None, batas_atas=None)
+
+    def test_tak_hingga_dan_nan_ditolak(self):
+        for nilai in (Decimal('Infinity'), Decimal('NaN')):
+            with self.assertRaises(ValidationError):
+                NilaiRujukan(item=self.item, batas_bawah=Decimal('1'), batas_atas=nilai).clean()
+
+    def test_batas_sama_diperbolehkan(self):
+        r = self.baris(sah=False, batas_bawah=Decimal('3'), batas_atas=Decimal('3'))
+        self.assertIsNotNone(r.pk)
+
+
+class PengesahanTest(Dasar):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.induk = UnitKerja.objects.create(code='INST-LAB', name='Instalasi Laboratorium')
+        cls.sub = UnitKerja.objects.create(code='HEMA', name='Hematologi', parent=cls.induk)
+        cls.igd = UnitKerja.objects.create(code='IGD-X', name='IGD Uji')
+        cls.biasa = cls.pengguna('biasa', 'STAF_NAKES', cls.induk)
+        cls.kepala_lab = cls.pengguna('kepalalab', 'KEPALA_UNIT', cls.sub)
+        cls.kepala_igd = cls.pengguna('kepalaigd', 'KEPALA_UNIT', cls.igd)
+        cls.tanpa_profil = get_user_model().objects.create_user(username='tanpaprofil', password='x')
+        cls.admin = get_user_model().objects.create_superuser(username='su', password='x', email='s@x.id')
+
+    @classmethod
+    def pengguna(cls, nama, role, unit):
+        u = get_user_model().objects.create_user(username=nama, password='x')
+        UserProfile.objects.update_or_create(user=u, defaults={'role': role, 'unit_kerja': unit})
+        return u
+
+    def test_pengguna_biasa_tidak_dapat_mengesahkan(self):
+        r = self.baris(sah=False)
+        for u in (self.biasa, self.kepala_igd, self.tanpa_profil):
+            with self.assertRaises(PermissionDenied):
+                svc.sahkan(r, u)
+        r.refresh_from_db()
+        self.assertIsNone(r.disahkan_at)
+        self.assertIsNone(r.disahkan_oleh)
+
+    def test_pengesahan_mengisi_penandatangan_dan_waktu(self):
+        r = self.baris(sah=False)
+        for u in (self.kepala_lab, self.admin):
+            r = self.baris(sah=False)
+            hasil = svc.sahkan(r, u)
+            hasil.refresh_from_db()
+            self.assertEqual(hasil.disahkan_oleh, u)
+            self.assertIsNotNone(hasil.disahkan_at)
+            self.assertTrue(hasil.resmi)
+
+    def test_batas_baris_tersahkan_tidak_dapat_diubah(self):
+        r = svc.sahkan(self.baris(sah=False), self.kepala_lab)
+        r.batas_atas = Decimal('99')
+        with self.assertRaises(ValidationError):
+            r.save()
+        r.refresh_from_db()
+        self.assertEqual(r.batas_atas, Decimal('2'))
+        r.sumber = 'catatan baru'
+        r.save()
+        r.refresh_from_db()
+        self.assertEqual(r.sumber, 'catatan baru')
+
+    def test_aksi_admin_mengesahkan_massal_hanya_bagi_berwenang(self):
+        a, b = self.baris(sah=False), self.baris(sah=False, parameter='Ht')
+        url = reverse('admin:klinis_nilairujukan_changelist')
+        data = {'action': 'sahkan_terpilih', '_selected_action': [a.pk, b.pk]}
+        self.client.force_login(self.admin)
+        self.client.post(url, data)
+        self.assertEqual(NilaiRujukan.objects.filter(disahkan_oleh=self.admin).count(), 2)
+        c = self.baris(sah=False, parameter='Na')
+        staf = self.biasa
+        staf.is_staff = True
+        staf.save()
+        from django.contrib.auth.models import Permission
+        staf.user_permissions.add(*Permission.objects.filter(content_type__model='nilairujukan'))
+        self.client.force_login(staf)
+        self.client.post(url, {'action': 'sahkan_terpilih', '_selected_action': [c.pk]})
+        c.refresh_from_db()
+        self.assertIsNone(c.disahkan_at)
