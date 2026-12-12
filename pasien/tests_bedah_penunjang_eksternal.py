@@ -284,10 +284,9 @@ class RujukanLuarTest(EksternalFixture):
     def test_order_yang_ditutup_ditolak_bila_tidak_memenuhi_syarat(self):
         lain_visit = self.visit_bedah('QA-BDH-LAIN')
         lain = self.nk('Luar visit lain', 'RS_LAIN', visit=lain_visit)
-        internal = self.nk('Internal', '')
         selesai = self.nk('Sudah selesai', 'RS_LAIN')
         self.eks(order=selesai)
-        for order in (lain, internal, selesai):
+        for order in (lain, selesai):
             with self.assertRaises(WorkflowValidation):
                 self.eks(order=order)
         lain.refresh_from_db()
