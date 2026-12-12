@@ -6,6 +6,7 @@ menunjuk ke berkas Pusat Berkas, mengikuti pola ``link_existing_doc``.
 Penyimpanan memakai ``upload_to_supabase_storage`` seperti unggah bukti biasa.
 """
 import os
+import types
 import uuid
 
 from .dokumen_parser import (
@@ -211,3 +212,43 @@ def tautkan_ke_requirement(induk, requirement, user):
         object_repr=f"{requirement.standard_item.code} - {salinan.file_name}",
         detail=f"Menautkan berkas Pusat Berkas ({induk.kelompok}) ke EP")
     return salinan, True
+
+
+def _indikator_pengganti(berkas):
+    """Objek mirip indikator mutu agar mesin usulan EP dapat dipakai ulang."""
+    return types.SimpleNamespace(
+        nama_indikator=nama_tampil(berkas.file_name), numerator='',
+        denominator='', unit=None, jenis='', kode_indikator='')
+
+
+def usulkan_ep(berkas, user, n=5):
+    """Usulan EP untuk berkas Pusat Berkas: AI bila menyala, selain itu leksikal.
+
+    Hanya mengembalikan usulan; tidak membuat tautan. Pemeriksaan cakupan EP
+    pengguna dilakukan pemanggil (view). Tiap elemen: ep, code, skor, alasan,
+    sumber (LEXICAL atau AI).
+    """
+    from . import ai_service, ep_sync
+    ind = _indikator_pengganti(berkas)
+    try:
+        hasil = ai_service.generate_ep_rekomendasi(user, ind)
+        data = hasil.get('data') or {}
+        sumber = 'AI' if data.get('sumber') == 'AI' else 'LEXICAL'
+        usulan = []
+        for r in (data.get('rekomendasi') or [])[:n]:
+            ep = ep_sync.resolve_ep_by_code(r.get('ep_code'))
+            if ep is None:
+                continue
+            usulan.append({
+                'ep': ep, 'code': ep.code, 'skor': float(r.get('confidence') or 0),
+                'alasan': r.get('alasan') or 'Kecocokan kata dengan teks EP.',
+                'sumber': sumber,
+            })
+        if usulan:
+            return usulan
+    except Exception:
+        pass
+    return [{
+        'ep': k['ep'], 'code': k['code'], 'skor': float(k['skor']),
+        'alasan': 'Kecocokan kata dengan teks EP.', 'sumber': 'LEXICAL',
+    } for k in ep_sync.lexical_top(ind, n)]

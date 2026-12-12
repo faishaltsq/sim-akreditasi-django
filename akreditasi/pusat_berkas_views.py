@@ -203,7 +203,18 @@ def pusat_berkas_tautan(request, pk):
     _wajib_lihat(request.user)
     _wajib_kelola(request.user)
     f = _berkas_pusat(pk)
-    if request.method == 'POST':
+    usulan = None
+    if request.method == 'POST' and request.POST.get('aksi') == 'usulkan':
+        usulan = []
+        for u in pb.usulkan_ep(f, request.user):
+            if _can_modify_ep(request.user, u['ep']):
+                u['reqs'] = list(u['ep'].evidence_reqs.all())
+                usulan.append(u)
+        AuditLog.objects.create(
+            user=request.user, aksi='UPDATE', model_name='EvidenceFile',
+            object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}",
+            detail=f"Meminta usulan EP ({usulan[0]['sumber'] if usulan else 'tanpa hasil'}); tautan belum dibuat")
+    elif request.method == 'POST':
         try:
             req_id = int(request.POST.get('req_id', ''))
         except (TypeError, ValueError):
@@ -232,6 +243,7 @@ def pusat_berkas_tautan(request, pk):
                 hasil.append({'ep': it, 'reqs': list(it.evidence_reqs.all())})
     return render(request, 'akreditasi/pusat_berkas_tautan.html', {
         'f': f, 'nama': pb.nama_tampil(f.file_name), 'q': q, 'hasil': hasil,
+        'usulan': usulan,
         'url_daftar': _url_daftar(f),
     })
 

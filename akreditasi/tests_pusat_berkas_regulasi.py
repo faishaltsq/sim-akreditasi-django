@@ -10,7 +10,7 @@ from django.urls import reverse
 from akreditasi import pusat_berkas as pb
 from akreditasi import pusat_berkas_regulasi as pbr
 from akreditasi.models import (
-    EvidenceFile, TautanKelengkapanUnit, TautanRegulasiEksternal,
+    EvidenceFile, EvidenceReq, StandardItem, TautanKelengkapanUnit, TautanRegulasiEksternal,
 )
 from akreditasi.tests_pusat_berkas import PusatBerkasBase, berkas
 
@@ -408,3 +408,132 @@ class KelengkapanUnitTest(PusatBerkasBase):
         self.assertContains(r, 'name="aksi" value="tautkan"', count=4)
         r2 = self.masuk(self.staf).get(reverse('akreditasi:pusat_berkas_kelengkapan'))
         self.assertNotContains(r2, 'name="aksi"')
+
+
+class UsulanEpTest(PusatBerkasBase):
+    """Task 3.6: usulan EP setelah unggah. Hanya lewat POST; tautan hanya
+    setelah konfirmasi lewat POST req_id yang sudah ada."""
+
+    def setUp(self):
+        super().setUp()
+        from akreditasi import ep_sync
+        ep_sync.clear_ep_index()
+        self.addCleanup(ep_sync.clear_ep_index)
+        # EP dengan kata langka agar tidak kalah oleh katalog seed.
+        self.ep = StandardItem.objects.create(
+            category=self.ep.category, sub_standard='TKRS 1', sub_title='Kriopreservasi',
+            code='TKRS-PB-U1',
+            description='Rumah sakit menetapkan kebijakan kriopreservasi zigot xenotransplantasi.')
+        self.req = EvidenceReq.objects.create(
+            standard_item=self.ep, category_type='R', title='SK Direktur uji')
+        self.induk = EvidenceFile.objects.create(
+            file_name='Kebijakan Kriopreservasi Zigot Xenotransplantasi.pdf', kelompok='REGULASI',
+            sumber_regulasi='INTERNAL', status='DRAFT')
+        self.url = reverse('akreditasi:pusat_berkas_tautan', args=[self.induk.pk])
+
+    def _usul(self, user=None):
+        return self.masuk(user or self.admin).post(self.url, {'aksi': 'usulkan'})
+
+    def test_usulan_leksikal_saat_ai_mati(self):
+        hasil = pb.usulkan_ep(self.induk, self.admin)
+        self.assertTrue(hasil)
+        self.assertIn(self.ep.code, [h['code'] for h in hasil])
+        for h in hasil:
+            self.assertEqual(h['sumber'], 'LEXICAL')
+            self.assertIsInstance(h['skor'], float)
+            self.assertTrue(h['alasan'])
+        self.assertEqual(EvidenceFile.objects.filter(induk=self.induk).count(), 0)
+
+    def test_usulan_memakai_ai_bila_menyala_dan_tetap_leksikal_saat_gagal(self):
+        from unittest.mock import patch
+        ai = {'success': True, 'ai_terpakai': True, 'error': None, 'data': {
+            'sumber': 'AI', 'rekomendasi': [
+                {'ep_code': self.ep.code, 'confidence': 0.8, 'alasan': 'Isi dokumen sejalan.'},
+                {'ep_code': 'KODE-TIDAK-ADA', 'confidence': 0.9, 'alasan': 'palsu'},
+            ]}}
+        with patch('akreditasi.ai_service.generate_ep_rekomendasi', return_value=ai) as m:
+            hasil = pb.usulkan_ep(self.induk, self.admin)
+        self.assertEqual(m.call_count, 1)
+        self.assertEqual([h['code'] for h in hasil], [self.ep.code])
+        self.assertEqual(hasil[0]['sumber'], 'AI')
+        self.assertEqual(hasil[0]['skor'], 0.8)
+        self.assertEqual(hasil[0]['alasan'], 'Isi dokumen sejalan.')
+        self.assertEqual(hasil[0]['ep'], self.ep)
+        # Layanan AI melempar galat: tetap leksikal, tidak pecah.
+        with patch('akreditasi.ai_service.generate_ep_rekomendasi', side_effect=RuntimeError('mati')):
+            hasil = pb.usulkan_ep(self.induk, self.admin)
+        self.assertIn(self.ep.code, [h['code'] for h in hasil])
+        self.assertEqual({h['sumber'] for h in hasil}, {'LEXICAL'})
+
+    def test_get_usulan_tidak_membuat_tautan_tidak_memanggil_ai_dan_tidak_mencatat(self):
+        from unittest.mock import patch
+        from akreditasi.models import AuditLog
+        sebelum = AuditLog.objects.count()
+        with patch('akreditasi.ai_service.generate_ep_rekomendasi') as m:
+            r = self.masuk(self.admin).get(self.url, {'usulan': '1', 'aksi': 'usulkan'})
+        self.assertEqual(r.status_code, 200)
+        m.assert_not_called()
+        self.assertEqual(EvidenceFile.objects.filter(induk=self.induk).count(), 0)
+        self.assertEqual(AuditLog.objects.count(), sebelum)
+        self.assertNotContains(r, self.ep.code)
+
+    def test_post_usulan_menampilkan_ep_skor_dan_tombol_tautkan_tanpa_membuat_tautan(self):
+        r = self._usul()
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, self.ep.code)
+        self.assertContains(r, 'SK Direktur uji')
+        self.assertContains(r, f'name="req_id" value="{self.req.pk}"')
+        self.assertContains(r, 'Tautkan')
+        self.assertContains(r, 'Kecocokan kata')
+        self.assertEqual(EvidenceFile.objects.filter(induk=self.induk).count(), 0)
+
+    def test_usulan_hanya_ep_dalam_cakupan_unit_pengguna(self):
+        from unittest.mock import patch
+        with patch('akreditasi.pusat_berkas_views._can_modify_ep', return_value=False):
+            r = self._usul()
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, self.ep.code)
+        self.assertContains(r, 'Tidak ada usulan EP')
+
+    def test_pengguna_non_pengelola_tidak_dapat_meminta_usulan(self):
+        self.assertEqual(self._usul(self.staf).status_code, 403)
+        self.assertEqual(self._usul(self.tanpa_profil).status_code, 403)
+
+    def test_usulan_ai_dicatat_di_audit_hanya_lewat_post(self):
+        from akreditasi.models import AuditLog
+        sebelum = AuditLog.objects.filter(model_name='EvidenceFile', detail__icontains='usulan').count()
+        self._usul()
+        sesudah = AuditLog.objects.filter(model_name='EvidenceFile', detail__icontains='usulan').count()
+        self.assertEqual(sesudah, sebelum + 1)
+
+    def test_tautan_baru_hanya_setelah_post_konfirmasi(self):
+        self._usul()
+        self.assertEqual(EvidenceFile.objects.filter(induk=self.induk).count(), 0)
+        r = self.masuk(self.admin).post(self.url, {'req_id': self.req.pk})
+        self.assertEqual(r.status_code, 302)
+        salinan = EvidenceFile.objects.filter(induk=self.induk)
+        self.assertEqual(salinan.count(), 1)
+        self.assertEqual(salinan.get().requirement, self.req)
+
+    def test_berkas_tanpa_teks_tetap_diusulkan_dari_nama(self):
+        kosong = EvidenceFile.objects.create(
+            file_name='Kriopreservasi Zigot Xenotransplantasi.docx', kelompok='SOP', status='DRAFT')
+        hasil = pb.usulkan_ep(kosong, self.admin)
+        self.assertIn(self.ep.code, [h['code'] for h in hasil])
+
+    def test_unggahan_pdf_rusak_tetap_tersimpan_dan_usulan_tidak_galat(self):
+        r = self.unggah([berkas('Regulasi Rusak.pdf', isi=b'%PDF-1.4 bukan pdf sungguhan')])
+        self.assertEqual(r.status_code, 200)
+        f = EvidenceFile.objects.get(file_name='Regulasi Rusak.pdf')
+        self.assertEqual(f.nomor_dokumen, '')
+        r2 = self.masuk(self.admin).post(
+            reverse('akreditasi:pusat_berkas_tautan', args=[f.pk]), {'aksi': 'usulkan'})
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(EvidenceFile.objects.filter(induk=f).count(), 0)
+
+    def test_tombol_usulkan_ep_ada_di_halaman_tautan_dan_daftar_sebagai_form_post(self):
+        r = self.masuk(self.admin).get(self.url)
+        self.assertContains(r, 'name="aksi" value="usulkan"')
+        self.assertContains(r, 'Usulkan EP')
+        daftar = self.masuk(self.admin).get(reverse('akreditasi:pusat_berkas') + '?tab=REGULASI_INTERNAL')
+        self.assertContains(daftar, 'name="aksi" value="usulkan"')

@@ -175,6 +175,11 @@
                             {% if boleh_kelola %}
                             <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_sunting' d.f.pk %}">Sunting</a>
                             <a class="btn btn-xs btn-outline-primary" href="{% url 'akreditasi:pusat_berkas_tautan' d.f.pk %}">Tautkan EP</a>
+                            <form method="post" action="{% url 'akreditasi:pusat_berkas_tautan' d.f.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="aksi" value="usulkan">
+                                <button type="submit" class="btn btn-xs btn-outline-primary">Usulkan EP</button>
+                            </form>
                             {% endif %}
                         </td>
                     </tr>
