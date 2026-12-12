@@ -41,6 +41,19 @@
   var pengatur = null;
   var perluTawar = false;
   var tawaran = null;
+  // Semua tulis dan hapus rekaman lewat satu rantai janji supaya berlaku sesuai
+  // urutan permintaan. "generasi" naik tiap rekaman dibatalkan (hapus); tulis
+  // yang dimulai sebelumnya dilewati. "urutan" membuat hanya tulis terbaru yang
+  // dipakai bila enkripsi beberapa simpan selesai tidak berurutan.
+  var rantai = Promise.resolve();
+  var generasi = 0;
+  var urutan = 0;
+
+  function antri(kerja) {
+    var p = rantai.then(kerja);
+    rantai = p.then(function () {}, function () {});
+    return p;
+  }
 
   function bukaDb() {
     return new Promise(function (selesai, gagal) {
@@ -129,13 +142,26 @@
   }
 
   function hapus() {
-    return transaksi('readwrite', function (store) { return store.delete(KUNCI_REKAMAN); });
+    return antri(function () {
+      return transaksi('readwrite', function (store) { return store.delete(KUNCI_REKAMAN); });
+    });
+  }
+
+  function batalkan() {
+    generasi += 1;
+    if (pengatur) { window.clearTimeout(pengatur); pengatur = null; }
+    return hapus();
   }
 
   function simpan() {
+    var g = generasi;
+    var u = (urutan += 1);
     var teks = JSON.stringify(kumpulkan());
     return enkripsi(teks).then(function (rekaman) {
-      return transaksi('readwrite', function (store) { return store.put(rekaman, KUNCI_REKAMAN); });
+      return antri(function () {
+        if (g !== generasi || u !== urutan) { return; }
+        return transaksi('readwrite', function (store) { return store.put(rekaman, KUNCI_REKAMAN); });
+      });
     });
   }
 
@@ -170,7 +196,7 @@
     });
     buang.addEventListener('click', function () {
       tutupTawaran();
-      hapus().catch(function () {});
+      batalkan().catch(function () {});
     });
     tawaran.appendChild(teks);
     tawaran.appendChild(pulih);
@@ -201,11 +227,17 @@
     }, JEDA_MS);
   });
 
-  form.addEventListener('poli:draf-tersimpan', function () {
+  form.addEventListener('poli:draf-tersimpan', function (event) {
     if (pengatur) { window.clearTimeout(pengatur); pengatur = null; }
+    if (event.detail && event.detail.kotor) {
+      // Ada ketikan setelah permintaan simpan dikirim: server belum memuatnya,
+      // jadi rekaman dipertahankan dan diperbarui dengan keadaan formulir kini.
+      simpan().catch(senyap);
+      return;
+    }
     perluTawar = false;
     tutupTawaran();
-    hapus().catch(senyap);
+    batalkan().catch(senyap);
   });
 
   form.addEventListener('poli:draf-gagal-kirim', function () {

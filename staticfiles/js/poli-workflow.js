@@ -324,11 +324,13 @@
       post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
         if (result.ok) {
           savedChanges = sending;
+          // kotor: ada ketikan setelah permintaan dikirim; draf lokal harus dipertahankan.
+          var kotor = changes !== savedChanges;
           applyVersion(result.data.version);
           applyDerived(result.data.derived);
           setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
           // Draf lokal terenkripsi (poli-draf-lokal.js) dihapus setelah simpan sukses.
-          stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan'));
+          stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan', { detail: { kotor: kotor } }));
           return;
         }
         if (result.status === 409) {
