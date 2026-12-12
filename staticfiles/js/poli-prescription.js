@@ -274,6 +274,26 @@
     return rowsBody.querySelector('[data-poli-rx-row][data-product-id="' + productId + '"]');
   }
 
+  // Lencana keselamatan obat (daftar milik RS lewat admin ProdukFarmasi).
+  // Hanya dirender bila wadah resep membawa penanda dari template Poli Bedah.
+  var FLAG_BADGES = [
+    { flag: 'HIGH_ALERT', cls: 'pj-flag--high-alert', label: 'High Alert' },
+    { flag: 'LASA', cls: 'pj-flag--lasa', label: 'LASA' }
+  ];
+
+  function appendFlagBadges(cell, flags) {
+    if (!rxSection.hasAttribute('data-poli-rx-flags')) return;
+    FLAG_BADGES.forEach(function (badge) {
+      if ((flags || []).indexOf(badge.flag) === -1) return;
+      var span = document.createElement('span');
+      span.className = 'pj-flag ' + badge.cls;
+      span.setAttribute('data-flag', badge.flag);
+      span.textContent = badge.label;
+      cell.appendChild(document.createTextNode(' '));
+      cell.appendChild(span);
+    });
+  }
+
   function makeRow(product) {
     var tr = document.createElement('tr');
     tr.setAttribute('data-poli-rx-row', '');
@@ -288,6 +308,7 @@
       '<td><input type="text" data-poli-rx-route></td>' +
       '<td><button type="button" class="btn btn-sm btn-outline-danger" data-poli-rx-remove aria-label="Hapus baris">×</button></td>';
     tr.querySelector('[data-poli-rx-name]').textContent = product.name;
+    appendFlagBadges(tr.querySelector('[data-poli-rx-name]'), product.flags);
     tr.querySelector('[data-poli-rx-dose-unit]').value = product.unit || '';
     tr.querySelector('[data-poli-rx-route]').value = (product.routes && product.routes[0]) || '';
     return tr;
