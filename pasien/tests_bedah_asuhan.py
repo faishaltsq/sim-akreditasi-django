@@ -204,6 +204,56 @@ class SumberIsianTest(Langkah9Asuhan):
         self.assertIn('sumber_isian', galat)
 
 
+class KepemilikanSumberTest(Langkah9Asuhan):
+    def siapkan(self):
+        MasterIdnt.objects.create(kode='NI-1.2', domain='NI', label='Asupan oral tidak adekuat',
+                                  sumber='uji')
+        self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'},
+                      'sumber_isian': {'sdki_kode': 'MASTER'}}, self.nurse_b)
+
+    def gizi_isi(self):
+        return {'idnt_kode': 'NI-1.2', 'idnt_etiologi': 'a', 'idnt_tanda_gejala': 'b'}
+
+    def test_simpan_gizi_tidak_menghapus_sumber_perawat(self):
+        self.siapkan()
+        self.simpan9({'asuhan_gizi': self.gizi_isi(),
+                      'sumber_isian': {'idnt_kode': 'MASTER'}}, self.gizi_b)
+        self.assertEqual(self.draft9()['sumber_isian'],
+                         {'sdki_kode': 'MASTER', 'idnt_kode': 'MASTER'})
+
+    def test_kamus_penuh_tak_berubah_tetap_sah(self):
+        self.siapkan()
+        self.simpan9({'asuhan_gizi': self.gizi_isi(),
+                      'sumber_isian': {'sdki_kode': 'MASTER', 'idnt_kode': 'MASTER'}}, self.gizi_b)
+        self.assertEqual(self.draft9()['sumber_isian']['sdki_kode'], 'MASTER')
+
+    def test_mengubah_sumber_milik_profesi_lain_ditolak(self):
+        self.siapkan()
+        with self.assertRaises(PermissionDenied):
+            self.simpan9({'sumber_isian': {'sdki_kode': 'MANUAL'}}, self.gizi_b)
+        with self.assertRaises(PermissionDenied):
+            self.simpan9({'sumber_isian': {'drp_masalah': 'MANUAL'}}, self.nurse_b)
+        self.assertEqual(self.draft9()['sumber_isian'], {'sdki_kode': 'MASTER'})
+
+    def test_aturan_tetap_berlaku_pada_hasil_gabungan(self):
+        self.siapkan()
+        galat = self.galat9({'sumber_isian': {'siki_kode': 'MASTER'}}, self.nurse_b)
+        self.assertIn('sumber_isian', galat)
+
+    def test_pesan_penolakan_menyebut_peran_pemilik(self):
+        with self.assertRaises(PermissionDenied) as ctx:
+            self.simpan9({'asuhan_keperawatan': {'sdki_kode': 'D.0077'}}, self.gizi_b)
+        self.assertIn('hanya dapat diubah Perawat atau DPJP', str(ctx.exception))
+        with self.assertRaises(PermissionDenied) as ctx:
+            self.simpan9({'asuhan_gizi': {'idnt_kode': 'x'}}, self.nurse_b)
+        self.assertIn('hanya dapat diubah Gizi atau DPJP', str(ctx.exception))
+
+    def test_pesan_isian_khusus_dpjp_tetap(self):
+        with self.assertRaises(PermissionDenied) as ctx:
+            self.simpan9({'rencana_terapi': 'x'}, self.nurse_b)
+        self.assertEqual(str(ctx.exception), 'Isian Rencana terapi hanya dapat diubah DPJP.')
+
+
 class SkemaTest(BedahFixture):
     def test_skema_jantung_tidak_berubah(self):
         nama = {f.name for f in RAJAL_JANTUNG_STEPS[9].fields}

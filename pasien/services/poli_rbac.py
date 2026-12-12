@@ -84,6 +84,16 @@ STEP_ACCESS = {'fill': FILL_ROLES, 'read': READ_ROLES, 'verify': VERIFY_ROLES}
 ACTION_LABELS = {'fill': 'mengisi', 'read': 'membaca', 'verify': 'memverifikasi'}
 
 
+_NAMA_PESAN = {PERAWAT: 'Perawat', DPJP: 'DPJP', FARMASI: 'Farmasi', GIZI: 'Gizi',
+               FISIOTERAPI: 'Fisioterapi'}
+
+
+def peran_pesan(roles):
+    """Daftar peran untuk pesan penolakan, DPJP di akhir: ``Perawat atau DPJP``."""
+    urut = sorted(roles, key=lambda r: (r == DPJP, _NAMA_PESAN.get(r, r)))
+    return ' atau '.join(_NAMA_PESAN.get(r, r) for r in urut)
+
+
 def active_dpjp_assignments(visit, user=None, on=None):
     """Penugasan DPJP aktif untuk episode ini (opsional disaring per akun).
 

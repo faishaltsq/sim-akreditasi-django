@@ -16,6 +16,51 @@ ISIAN_BERSUMBER = {
 }
 
 
+def _pemilik():
+    from pasien.services.poli_rbac import DPJP, FARMASI, GIZI, PERAWAT
+    return {
+        'sdki_kode': frozenset({PERAWAT, DPJP}), 'slki_kode': frozenset({PERAWAT, DPJP}),
+        'siki_kode': frozenset({PERAWAT, DPJP}), 'idnt_kode': frozenset({GIZI, DPJP}),
+        'drp_masalah': frozenset({FARMASI, DPJP}), 'drp_penyebab': frozenset({FARMASI, DPJP}),
+    }
+
+
+def periksa_pemilik_sumber(peran, tersimpan, payload):
+    """Tolak perubahan entri ``sumber_isian`` milik profesi lain (entri tak berubah lolos)."""
+    from django.core.exceptions import PermissionDenied
+
+    from pasien.services.poli_rbac import peran_pesan
+
+    lama = (tersimpan or {}).get('sumber_isian') or {}
+    baru = payload.get('sumber_isian')
+    if not isinstance(baru, dict):
+        return
+    pemilik = _pemilik()
+    for nama, nilai in baru.items():
+        if (nilai or None) == (lama.get(nama) or None):
+            continue
+        boleh = pemilik.get(nama)
+        if boleh is not None and peran not in boleh:
+            raise PermissionDenied(
+                f'Sumber isian {nama} hanya dapat diubah {peran_pesan(boleh)}.')
+
+
+def gabung_sumber(tersimpan, payload, isi_baru):
+    """Gabungkan ``sumber_isian`` per entri: entri yang tidak dikirim dipertahankan."""
+    if 'sumber_isian' not in payload or not isinstance(payload['sumber_isian'], dict):
+        return isi_baru
+    gabungan = dict((tersimpan or {}).get('sumber_isian') or {})
+    for nama, nilai in payload['sumber_isian'].items():
+        if nilai in (None, ''):
+            gabungan.pop(nama, None)
+        else:
+            gabungan[nama] = nilai
+    hasil = {**isi_baru, 'sumber_isian': gabungan}
+    if not gabungan:
+        hasil.pop('sumber_isian')
+    return hasil
+
+
 def _terisi(nilai):
     return nilai not in (None, '', [], {})
 
