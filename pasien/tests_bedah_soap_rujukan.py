@@ -125,7 +125,9 @@ class KunciDpjpBedahTest(BedahSoapFixture):
 
 
 NOMOR = 'RJ0123456789'
-HASIL = {'mode': 'LIVE', 'ditemukan': True, 'no_rujukan': NOMOR, 'nama_peserta': 'PESERTA UJI'}
+NO_KARTU = '0001234567890'
+HASIL = {'mode': 'LIVE', 'ditemukan': True, 'no_rujukan': NOMOR, 'nama_peserta': 'PESERTA UJI',
+         'no_kartu': NO_KARTU}
 PATCH_VALIDASI = 'pasien.services.bpjs_vclaim.validasi_rujukan'
 
 
@@ -135,6 +137,7 @@ class CekRujukanTest(BedahSoapFixture):
     def setUpTestData(cls):
         super().setUpTestData()
         cls.visit_r = cls.visit_bedah('QA65-RUJ-1', dpjp=1)
+        Pasien.objects.filter(pk=cls.visit_r.pasien_id).update(no_bpjs=NO_KARTU)
 
     def url(self, visit=None):
         return reverse('pasien:poli_cek_rujukan', args=[(visit or self.visit_r).pk])
@@ -187,6 +190,76 @@ class CekRujukanTest(BedahSoapFixture):
         self.assertEqual(corpus['data']['nama_peserta'], 'PESERTA UJI')
         self.assertTrue(corpus['pesan'])
         self.assertTidakMenyimpan()
+
+    def test_cek_rujukan_kartu_cocok_dengan_spasi_dinormalisasi(self):
+        hasil = dict(HASIL, no_kartu=' 000 1234567890 ')
+        with mock.patch(PATCH_VALIDASI, return_value=hasil):
+            res = self.kirim()
+        self.assertTrue(res.json()['ok'])
+        self.assertEqual(res.json()['data']['nama_peserta'], 'PESERTA UJI')
+
+    def test_cek_rujukan_kartu_tidak_cocok_tanpa_identitas_dan_diagnosis(self):
+        hasil = dict(HASIL, no_kartu='9999999999999', nama_diagnosa_awal='DIAGNOSIS RAHASIA',
+                     nama_poli_tujuan='POLI X')
+        with mock.patch(PATCH_VALIDASI, return_value=hasil):
+            res = self.kirim()
+        self.assertEqual(res.status_code, 200)
+        corpus = res.json()
+        self.assertFalse(corpus['ok'])
+        self.assertIn('bukan milik pasien ini', corpus['pesan'])
+        mentah = res.content.decode()
+        for rahasia in ('PESERTA UJI', 'DIAGNOSIS RAHASIA', '9999999999999', 'POLI X', NO_KARTU):
+            self.assertNotIn(rahasia, mentah)
+        for kunci in ('nama_peserta', 'no_kartu', 'nama_diagnosa_awal', 'nama_poli_tujuan',
+                      'nama_ppk_rujukan', 'nama_ppk_tujuan'):
+            self.assertNotIn(kunci, corpus['data'] or {})
+
+    def test_cek_rujukan_pasien_tanpa_bpjs_tanpa_identitas(self):
+        Pasien.objects.filter(pk=self.visit_r.pasien_id).update(no_bpjs='')
+        with mock.patch(PATCH_VALIDASI, return_value=dict(HASIL, nama_diagnosa_awal='DIAGNOSIS RAHASIA')):
+            res = self.kirim()
+        corpus = res.json()
+        self.assertFalse(corpus['ok'])
+        self.assertIn('belum tercatat', corpus['pesan'])
+        mentah = res.content.decode()
+        for rahasia in ('PESERTA UJI', 'DIAGNOSIS RAHASIA', NO_KARTU):
+            self.assertNotIn(rahasia, mentah)
+
+    def test_cek_rujukan_data_hanya_kunci_whitelist(self):
+        hasil = dict(HASIL, raw={'x': 1}, catatan='privat', ppk_rujukan='123', no_rujukan=NOMOR,
+                     diagnosa_awal='A01', poli_tujuan_bpjs='BED', jenis_rujukan='FKTP')
+        with mock.patch(PATCH_VALIDASI, return_value=hasil):
+            data = self.kirim().json()['data']
+        boleh = {'nama_peserta', 'no_kartu', 'jenis_rujukan', 'tgl_rujukan', 'nama_ppk_rujukan',
+                 'nama_ppk_tujuan', 'nama_poli_tujuan', 'nama_diagnosa_awal', 'mode'}
+        self.assertLessEqual(set(data), boleh)
+        for kunci in ('raw', 'catatan', 'no_rujukan', 'ppk_rujukan', 'diagnosa_awal', 'poli_tujuan_bpjs'):
+            self.assertNotIn(kunci, data)
+
+    def test_cek_rujukan_tercatat_di_audit_tanpa_nomor_rujukan_dan_kartu(self):
+        from akreditasi.models import AuditLog
+        antara = {'cocok': HASIL,
+                  'tidak_cocok': dict(HASIL, no_kartu='9999999999999'),
+                  'tidak_ditemukan': {'mode': 'LIVE', 'ditemukan': False, 'no_rujukan': NOMOR, 'alasan': 'x'}}
+        for hasil, isi in antara.items():
+            with self.subTest(hasil), mock.patch(PATCH_VALIDASI, return_value=dict(isi)):
+                sebelum = AuditLog.objects.count()
+                self.kirim()
+                self.assertEqual(AuditLog.objects.count(), sebelum + 1)
+                baris = AuditLog.objects.order_by('-pk').first()
+                teks = f'{baris.object_repr} {baris.detail}'
+                self.assertEqual(baris.user, self.nurse)
+                self.assertIn(str(self.visit_r.pk), teks)
+                self.assertIn(hasil, baris.detail)
+                self.assertNotIn(NOMOR, teks)
+                self.assertNotIn(NO_KARTU, teks)
+                self.assertNotIn('9999999999999', teks)
+        with mock.patch(PATCH_VALIDASI, side_effect=RuntimeError('boom')), \
+                self.assertLogs('pasien.poli_workflow_views', level='WARNING'):
+            sebelum = AuditLog.objects.count()
+            self.kirim()
+        self.assertEqual(AuditLog.objects.count(), sebelum + 1)
+        self.assertIn('galat', AuditLog.objects.order_by('-pk').first().detail)
 
     def test_cek_rujukan_tidak_ditemukan_ok_false(self):
         with mock.patch(PATCH_VALIDASI, return_value={'mode': 'LIVE', 'ditemukan': False,

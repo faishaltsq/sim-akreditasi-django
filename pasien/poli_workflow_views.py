@@ -585,11 +585,54 @@ def poli_cek_rujukan(request, pk):
     except Exception as exc:  # noqa: BLE001 - galat bridging apa pun tidak boleh menjadi 500
         # Nomor rujukan dan pesan galat (memuat jalur API) sengaja tidak dicatat.
         logger.warning('Cek rujukan BPJS gagal: %s (kunjungan %s)', type(exc).__name__, visit.pk)
+        _audit_cek_rujukan(request.user, visit, 'galat')
         return _json_cek(False, _CEK_RUJUKAN_GALAT)
-    data = {kunci: nilai for kunci, nilai in (hasil or {}).items() if kunci != 'raw'}
-    if data.get('ditemukan'):
-        return _json_cek(True, 'Rujukan ditemukan. Hasil hanya ditampilkan dan tidak disimpan ke kunjungan.', data)
-    return _json_cek(False, data.get('alasan') or 'Rujukan tidak ditemukan.', data)
+    hasil = hasil or {}
+    if not hasil.get('ditemukan'):
+        _audit_cek_rujukan(request.user, visit, 'tidak_ditemukan')
+        return _json_cek(False, hasil.get('alasan') or 'Rujukan tidak ditemukan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    kartu_pasien = _normalisasi_kartu(visit.pasien.no_bpjs)
+    if not kartu_pasien:
+        _audit_cek_rujukan(request.user, visit, 'pasien_tanpa_bpjs')
+        return _json_cek(False, 'Nomor BPJS pasien belum tercatat, jadi rujukan tidak dapat dicocokkan '
+                                'dan data peserta tidak ditampilkan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    if _normalisasi_kartu(hasil.get('no_kartu')) != kartu_pasien:
+        _audit_cek_rujukan(request.user, visit, 'tidak_cocok')
+        return _json_cek(False, 'Nomor rujukan bukan milik pasien ini. Data peserta tidak ditampilkan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    _audit_cek_rujukan(request.user, visit, 'cocok')
+    return _json_cek(True, 'Rujukan ditemukan. Hasil hanya ditampilkan dan tidak disimpan ke kunjungan.',
+                     _data_cek_rujukan(hasil, identitas=True))
+
+
+#: Kunci hasil VClaim yang boleh keluar ke peramban; sama dengan yang ditampilkan ``poli-bedah.js``.
+_KUNCI_CEK_RUJUKAN = (
+    'nama_peserta', 'no_kartu', 'jenis_rujukan', 'tgl_rujukan', 'nama_ppk_rujukan',
+    'nama_ppk_tujuan', 'nama_poli_tujuan', 'nama_diagnosa_awal', 'mode',
+)
+
+
+def _data_cek_rujukan(hasil, *, identitas):
+    """Whitelist kunci; tanpa ``identitas`` hanya status rujukan (bukan data peserta atau diagnosis)."""
+    boleh = _KUNCI_CEK_RUJUKAN if identitas else ('mode', 'jenis_rujukan', 'tgl_rujukan')
+    return {k: hasil[k] for k in boleh if hasil.get(k)}
+
+
+def _normalisasi_kartu(nilai):
+    return re.sub(r'\s+', '', str(nilai or ''))
+
+
+def _audit_cek_rujukan(user, visit, hasil):
+    """Satu baris audit per cek; sengaja tanpa nomor rujukan dan tanpa nomor kartu."""
+    from akreditasi.models import AuditLog
+
+    AuditLog.objects.create(
+        user=user, aksi='VIEW', model_name='RujukanBpjs',
+        object_repr=f'Cek rujukan kunjungan #{visit.pk}',
+        detail=json.dumps({'kunjungan': visit.pk, 'hasil': hasil}),
+    )
 
 
 @login_required
