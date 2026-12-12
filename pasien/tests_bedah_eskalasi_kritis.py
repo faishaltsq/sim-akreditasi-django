@@ -4,7 +4,9 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
-from django.test import SimpleTestCase, override_settings
+from django.db import connection
+from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -237,3 +239,61 @@ class EskalasiKritisTest(BedahFixture):
             self.client.post(reverse('pasien:peringatan_kritis_tindak'),
                              {'order_id': OrderPenunjang.objects.get().pk})
         kirim.assert_not_called()
+
+
+@override_settings(STORAGES=TEST_STORAGES, POLI_BEDAH_WORKFLOW_ENABLED=True)
+class BiayaQueryEskalasiTest(BedahFixture):
+    """Biaya query lencana dan antrean tidak boleh tumbuh per order (Task 6.1, putaran 1)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.igd = UnitKerja.objects.get_or_create(
+            code='IGD', defaults={'name': 'Instalasi Gawat Darurat', 'level': 2})[0]
+        cls.jaga = cls._account('dokter_igd_q', 'DOKTER_SPESIALIS', cls.igd)
+        cls.pengganti_saja = cls._account('pengganti_q', 'DOKTER_SPESIALIS', cls.other_unit)
+        cls.bukan_penerima = cls._account('bukan_penerima_q', 'DOKTER_SPESIALIS', cls.other_unit)
+
+    def kritis(self, visit=None):
+        return OrderPenunjang.objects.create(
+            kunjungan=visit or self.visit_b, jenis='LAB', nama_pemeriksaan='Darah Lengkap',
+            status='SELESAI', is_critical_value=True, critical_value_catatan='Hb kritis',
+            critical_found_at=timezone.now() - timedelta(minutes=30))
+
+    def jumlah_query(self, user):
+        self.client.force_login(user)
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.get(reverse('pasien:peringatan_kritis_hitung'))
+        self.assertEqual(resp.status_code, 200)
+        return len(ctx), resp.json()['jumlah']
+
+    def test_query_hitung_tidak_tumbuh_per_order_untuk_dokter_igd(self):
+        self.kritis()
+        satu, n1 = self.jumlah_query(self.jaga)
+        self.kritis(), self.kritis()
+        tiga, n3 = self.jumlah_query(self.jaga)
+        self.assertEqual((n1, n3), (1, 3))
+        self.assertEqual(satu, tiga)
+
+    def test_query_hitung_tidak_tumbuh_per_order_untuk_pengganti_saja(self):
+        hari = timezone.localdate()
+        PenugasanDpjpEpisode.objects.create(
+            visit=self.visit_b, doctor=self.pengganti_saja, unit=self.unit_b,
+            assignment_type='SUBSTITUTE', valid_from=hari,
+            valid_until=hari + timedelta(days=3), is_active=True,
+            source_version='TEST-Q', assigned_by=self.admin)
+        self.kritis()
+        satu, n1 = self.jumlah_query(self.pengganti_saja)
+        self.kritis(), self.kritis()
+        tiga, n3 = self.jumlah_query(self.pengganti_saja)
+        self.assertEqual((n1, n3), (1, 3))
+        self.assertEqual(satu, tiga)
+
+    def test_keputusan_lencana_bukan_penerima_paling_banyak_satu_query(self):
+        pengguna = User.objects.select_related('profile__unit_kerja').get(pk=self.bukan_penerima.pk)
+        request = RequestFactory().get('/')
+        request.user = pengguna
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertFalse(ek.mungkin_penerima(pengguna, request))
+            self.assertFalse(ek.mungkin_penerima(pengguna, request))
+        self.assertLessEqual(len(ctx), 1)
