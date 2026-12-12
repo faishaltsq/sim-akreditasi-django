@@ -9,10 +9,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi.models import RumahSakitProfile
-from pasien.forms_ibs import JadwalOperasiForm
-from pasien.ibs_models import JadwalOperasi
+from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
+from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
 from pasien.poli_workflow_views import require_poli_rollout
-from pasien.services import ibs
+from pasien.services import asesmen_pra_bedah, ibs
 from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
 from pasien.services.poli_bedah_alur import instruksi_pra_operasi
 from pasien.services.poli_rbac import authorize_step
@@ -118,6 +118,51 @@ def ibs_daftar_periksa(request, pk):
     return _aksi(request, pk, simpan)
 
 
+# Pemetaan eksplisit segmen URL ke peran layanan (layanan hanya menerima huruf besar).
+_PERAN_ASESMEN = {'pengkaji': asesmen_pra_bedah.PERAN_PENGKAJI, 'dpjp': asesmen_pra_bedah.PERAN_DPJP}
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_asesmen_pra_bedah(request, pk):
+    """Simpan isian asesmen pra-bedah (DOC-BED-01 B-D) untuk jadwal aktif."""
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    jadwal = _jadwal_aktif(visit)
+    form = AsesmenPraBedahForm(request.POST)
+    if not form.is_valid():
+        for kolom, pesan in form.errors.items():
+            if kolom in form.fields:
+                kolom = form.fields[kolom].label or kolom
+            messages.error(request, f'{kolom}: {" ".join(pesan)}')
+        return _kembali(pk)
+    try:
+        asesmen_pra_bedah.simpan_asesmen(jadwal, request.user, form.cleaned_data)
+    except ValidationError as exc:
+        _pesan_galat(request, exc)
+        return _kembali(pk)
+    messages.success(request, 'Asesmen pra-bedah tersimpan. Tanda tangan pengkaji perlu diulang.')
+    return _kembali(pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def ibs_asesmen_tanda_tangan(request, pk, peran):
+    """Tanda tangan pengkaji atau DPJP; tanda tangan DPJP mengunci asesmen."""
+    if peran not in _PERAN_ASESMEN:
+        raise Http404
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=True)
+    asesmen = get_object_or_404(AsesmenPraBedah, jadwal=_jadwal_aktif(visit))
+    try:
+        asesmen_pra_bedah.tandatangani(asesmen, request.user, _PERAN_ASESMEN[peran])
+    except ValidationError as exc:
+        _pesan_galat(request, exc)
+        return _kembali(pk)
+    messages.success(request, 'Tanda tangan asesmen pra-bedah tercatat.')
+    return _kembali(pk)
+
+
 @login_required
 @require_GET
 @never_cache
@@ -134,6 +179,7 @@ def ibs_surat_pengantar(request, pk):
         'rs': RumahSakitProfile.objects.first(),
         'diagnosis': langkah8.get('diagnosa_utama') or visit.diagnosa_masuk,
         'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
+        'checklist': ibs.checklist_surat(jadwal),
     })
 
 

@@ -45,6 +45,13 @@ class IbsBase(Langkah8Bedah):
         self._assign_dpjp(visit, self.dpjp_b)
         return visit
 
+    def asesmen_final(self, jadwal, perawat=None, dpjp=None):
+        """Asesmen pra-bedah bertanda tangan pengkaji dan DPJP lewat layanan asli (syarat finalisasi daftar periksa)."""
+        from pasien.services.asesmen_pra_bedah import simpan_asesmen, tandatangani
+        asesmen = simpan_asesmen(jadwal, perawat or self.nurse_b, {'kesimpulan': 'LAIK'})
+        tandatangani(asesmen, perawat or self.nurse_b, 'PENGKAJI')
+        return tandatangani(asesmen, dpjp or self.dpjp_b, 'DPJP')
+
     def jadwalkan(self, kunjungan=None, user=None, **tambahan):
         return buat_jadwal(kunjungan or self.visit_b, user or self.dpjp_b, data_jadwal(**tambahan))
 
