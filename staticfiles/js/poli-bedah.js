@@ -23,9 +23,9 @@
   function ambil(params, selesai) {
     fetch(url + '?' + new URLSearchParams(params).toString(), {
       credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-    }).then(function (res) { return res.ok ? res.json() : { hasil: [] }; })
-      .then(function (data) { selesai(data.hasil || []); })
-      .catch(function () { selesai([]); });
+    }).then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) { selesai(data ? (data.hasil || []) : [], !!data); })
+      .catch(function () { selesai([], false); });
   }
 
   function kartu(baris) {
@@ -74,11 +74,13 @@
 
   function sorot(event) {
     var li = event.target.closest ? event.target.closest('[data-poli-regulasi]') : null;
-    if (!li || li.getAttribute('data-ringkas-dimuat')) { return; }
-    li.setAttribute('data-ringkas-dimuat', '1');
+    if (!li || li.getAttribute('data-ringkas-dimuat') || li.getAttribute('data-ringkas-memuat')) { return; }
+    li.setAttribute('data-ringkas-memuat', '1');
     var isi = li.querySelector('[data-poli-ringkas-isi]');
-    ambil({ id: li.getAttribute('data-doc-id') }, function (hasil) {
-      if (!isi) { return; }
+    ambil({ id: li.getAttribute('data-doc-id') }, function (hasil, berhasil) {
+      li.removeAttribute('data-ringkas-memuat');
+      if (!isi || !berhasil) { return; }
+      li.setAttribute('data-ringkas-dimuat', '1');
       var baris = hasil[0];
       isi.textContent = baris
         ? (baris.nomor ? baris.nomor + ' · ' : '') + 'berlaku sampai ' + (baris.berlaku_sampai || 'tidak tercatat') +
