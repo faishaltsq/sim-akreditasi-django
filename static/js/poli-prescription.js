@@ -274,6 +274,26 @@
     return rowsBody.querySelector('[data-poli-rx-row][data-product-id="' + productId + '"]');
   }
 
+  // Lencana keselamatan obat (daftar milik RS lewat admin ProdukFarmasi).
+  // Hanya dirender bila wadah resep membawa penanda dari template Poli Bedah.
+  var FLAG_BADGES = [
+    { flag: 'HIGH_ALERT', cls: 'pj-flag--high-alert', label: 'High Alert' },
+    { flag: 'LASA', cls: 'pj-flag--lasa', label: 'LASA' }
+  ];
+
+  function appendFlagBadges(cell, flags) {
+    if (!rxSection.hasAttribute('data-poli-rx-flags')) return;
+    FLAG_BADGES.forEach(function (badge) {
+      if ((flags || []).indexOf(badge.flag) === -1) return;
+      var span = document.createElement('span');
+      span.className = 'pj-flag ' + badge.cls;
+      span.setAttribute('data-flag', badge.flag);
+      span.textContent = badge.label;
+      cell.appendChild(document.createTextNode(' '));
+      cell.appendChild(span);
+    });
+  }
+
   function makeRow(product) {
     var tr = document.createElement('tr');
     tr.setAttribute('data-poli-rx-row', '');
@@ -288,6 +308,7 @@
       '<td><input type="text" data-poli-rx-route></td>' +
       '<td><button type="button" class="btn btn-sm btn-outline-danger" data-poli-rx-remove aria-label="Hapus baris">×</button></td>';
     tr.querySelector('[data-poli-rx-name]').textContent = product.name;
+    appendFlagBadges(tr.querySelector('[data-poli-rx-name]'), product.flags);
     tr.querySelector('[data-poli-rx-dose-unit]').value = product.unit || '';
     tr.querySelector('[data-poli-rx-route]').value = (product.routes && product.routes[0]) || '';
     return tr;
@@ -301,29 +322,97 @@
     }
   });
 
+  // Satu baris per produk: pilihan kedua memperbarui baris yang sama, bukan
+  // menambah baris ganda (S9-L1-19 "satu sumber kebenaran").
+  function pilihProduk(product) {
+    var existing = rowFor(product.id);
+    if (!existing) {
+      rowsBody.appendChild(makeRow(product));
+    }
+    var target = rowFor(product.id);
+    if (target) {
+      var radio = target.querySelector('input[type="radio"]');
+      if (radio) radio.checked = true;
+    }
+    if (!existing) rxTracker.touch();
+    setStatus(rxStatus, existing ? 'Baris diperbarui.' : 'Baris ditambahkan.', false);
+  }
+
   rxSection.querySelectorAll('[data-poli-gdmt-add]').forEach(function (button) {
     button.addEventListener('click', function () {
-      var product = {
+      pilihProduk({
         id: button.getAttribute('data-product-id'),
         name: button.getAttribute('data-product-name'),
         unit: button.getAttribute('data-product-unit'),
         routes: (button.getAttribute('data-product-routes') || '').split(',').filter(Boolean)
-      };
-      // Satu baris per produk: klik kedua memperbarui baris yang sama, bukan
-      // menambah baris ganda (S9-L1-19 "satu sumber kebenaran").
-      var existing = rowFor(product.id);
-      if (!existing) {
-        rowsBody.appendChild(makeRow(product));
-      }
-      var target = rowFor(product.id);
-      if (target) {
-        var radio = target.querySelector('input[type="radio"]');
-        if (radio) radio.checked = true;
-      }
-      if (!existing) rxTracker.touch();
-      setStatus(rxStatus, existing ? 'Baris diperbarui.' : 'Baris ditambahkan.', false);
+      });
     });
   });
+
+  /* ── Pencarian produk e-resep Poli Bedah (Task 4.5) ───────────────────── */
+  // Kotak cari hanya dirender template Poli Bedah untuk DPJP peresep. Semua
+  // teks dari data ditulis lewat textContent; baris dibuat oleh makeRow.
+  var cariInput = rxSection.querySelector('[data-poli-rx-cari]');
+  var cariHasil = rxSection.querySelector('[data-poli-rx-cari-hasil]');
+  if (cariInput && cariHasil) {
+    var cariTimer = null;
+    var cariSeq = 0;
+
+    function cariIsi(rows) {
+      cariHasil.textContent = '';
+      if (!rows.length) {
+        var kosong = document.createElement('li');
+        kosong.className = 'poli-rx-cari-kosong';
+        kosong.textContent = 'Tidak ada obat yang cocok.';
+        cariHasil.appendChild(kosong);
+        return;
+      }
+      rows.forEach(function (row) {
+        var item = document.createElement('li');
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline-secondary';
+        button.setAttribute('data-poli-rx-cari-pilih', String(row.id));
+        var nama = document.createElement('span');
+        nama.className = 'poli-rx-cari-nama';
+        nama.textContent = row.nama || '';
+        button.appendChild(nama);
+        if (row.unit) {
+          var unit = document.createElement('span');
+          unit.className = 'poli-rx-cari-unit';
+          unit.textContent = ' (' + row.unit + ')';
+          button.appendChild(unit);
+        }
+        appendFlagBadges(button, row.flags);
+        button.addEventListener('click', function () {
+          pilihProduk({ id: row.id, name: row.nama, unit: row.unit, routes: row.allowed_routes || [], flags: row.flags || [] });
+        });
+        item.appendChild(button);
+        cariHasil.appendChild(item);
+      });
+    }
+
+    function cariMinta() {
+      var q = (cariInput.value || '').trim();
+      var seq = ++cariSeq;
+      if (!q) { cariHasil.textContent = ''; return; }
+      var url = cariInput.getAttribute('data-url') + '?q=' + encodeURIComponent(q);
+      fetch(url, { credentials: 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) throw new Error('gagal');
+          return response.json();
+        })
+        .then(function (data) { if (seq === cariSeq) cariIsi((data && data.results) || []); })
+        .catch(function () {
+          if (seq === cariSeq) setStatus(rxStatus, 'Pencarian obat gagal.', true);
+        });
+    }
+
+    cariInput.addEventListener('input', function () {
+      if (cariTimer) window.clearTimeout(cariTimer);
+      cariTimer = window.setTimeout(cariMinta, 250);
+    });
+  }
 
   var applyButton = rxSection.querySelector('[data-poli-gdmt-apply]');
   if (applyButton) {

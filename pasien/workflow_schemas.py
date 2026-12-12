@@ -1305,6 +1305,10 @@ def validate_bedah_rules(step, values, draft=None):
                 errors['tanggal_kontrol_manual'] = [galat]
         elif not kosong('tanggal_kontrol_manual'):
             errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
+        from pasien.services import asuhan_bedah
+        for nama, pesan in asuhan_bedah.validasi(
+                values, (draft or {}).get('9')).items():
+            errors.setdefault(nama, []).extend(pesan)
     return errors
 
 
@@ -1483,6 +1487,34 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
         StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
                   roles=frozenset({'DPJP'})),
+        StepField('asuhan_keperawatan', 'group', label='Asuhan keperawatan (SDKI-SLKI-SIKI)',
+                  roles=frozenset({'PERAWAT', 'DPJP'}), layer=2, children=(
+                      StepField('sdki_kode', 'text', label='Diagnosis keperawatan (SDKI)',
+                                max_length=20),
+                      StepField('slki_kode', 'text', label='Luaran (SLKI)', max_length=20),
+                      StepField('siki_kode', 'text', label='Intervensi (SIKI)', max_length=20),
+                  )),
+        StepField('asuhan_gizi', 'group', label='Asuhan gizi (IDNT)',
+                  roles=frozenset({'GIZI', 'DPJP'}), layer=2, children=(
+                      StepField('idnt_kode', 'text', label='Diagnosis gizi (IDNT)', max_length=300),
+                      StepField('idnt_etiologi', 'text', label='Etiologi (E)', max_length=500),
+                      StepField('idnt_tanda_gejala', 'text', label='Tanda dan gejala (S)',
+                                max_length=500),
+                      StepField('idnt_pes', 'text', label='Pernyataan PES (dihitung sistem)',
+                                max_length=1500),
+                  )),
+        StepField('asuhan_farmasi', 'group', label='Asuhan farmasi (DRP PCNE)',
+                  roles=frozenset({'FARMASI', 'DPJP'}), layer=2, children=(
+                      StepField('drp_masalah', 'text', label='Masalah DRP', max_length=300),
+                      StepField('drp_penyebab', 'text', label='Penyebab DRP', max_length=300),
+                      StepField('drp_catatan', 'text', label='Catatan farmasi', max_length=1000),
+                  )),
+        StepField('sumber_isian', 'group', label='Sumber isian asuhan',
+                  roles=frozenset({'PERAWAT', 'GIZI', 'FARMASI', 'DPJP'}), layer=2, children=tuple(
+                      StepField(nama, 'select', label=f'Sumber {nama}',
+                                choices=('MANUAL', 'MASTER', 'AI'))
+                      for nama in ('sdki_kode', 'slki_kode', 'siki_kode', 'idnt_kode',
+                                   'drp_masalah', 'drp_penyebab'))),
     )),
     10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
         StepField('kondisi_akhir_bedah', 'select', label='Kondisi akhir kunjungan',

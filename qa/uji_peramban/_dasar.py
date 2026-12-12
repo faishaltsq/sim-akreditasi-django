@@ -25,6 +25,8 @@ BASE_URL = f'http://{HOST}:{PORT}'
 def setup_django():
     """Panggil django.setup() dengan settings proyek."""
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+    # Playwright sync menjalankan event loop di thread ini; ORM sinkron tetap aman dipakai di sini.
+    os.environ.setdefault('DJANGO_ALLOW_ASYNC_UNSAFE', 'true')
     os.chdir(ROOT)
     import django
     django.setup()

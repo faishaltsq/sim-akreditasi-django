@@ -205,6 +205,47 @@ class Pemetaan3S(models.Model):
         return f"{self.sdki.kode} → {self.slki.kode} → {self.siki.kode}"
 
 
+class MasterIdnt(models.Model):
+    """Terminologi diagnosis gizi IDNT (PAGT). Isi seed hanya dari dokumen resmi; lihat ``sumber``."""
+    DOMAIN_CHOICES = [('NI', 'Intake (NI)'), ('NC', 'Klinis (NC)'), ('NB', 'Perilaku-lingkungan (NB)')]
+
+    kode = models.CharField('Kode IDNT', max_length=12, unique=True)
+    domain = models.CharField('Domain', max_length=2, choices=DOMAIN_CHOICES)
+    label = models.CharField('Label', max_length=300)
+    sumber = models.CharField('Sumber', max_length=200)
+    perlu_verifikasi = models.BooleanField('Perlu verifikasi', default=True)
+    aktif = models.BooleanField('Aktif', default=True)
+
+    class Meta:
+        verbose_name = 'Master IDNT'
+        verbose_name_plural = 'Master IDNT'
+        ordering = ['kode']
+
+    def __str__(self):
+        return f"{self.kode} — {self.label}"
+
+
+class MasterDrp(models.Model):
+    """Klasifikasi masalah dan penyebab DRP menurut PCNE. Isi seed hanya dari dokumen resmi PCNE."""
+    JENIS_CHOICES = [('MASALAH', 'Masalah'), ('PENYEBAB', 'Penyebab')]
+
+    jenis = models.CharField('Jenis', max_length=8, choices=JENIS_CHOICES)
+    kode = models.CharField('Kode', max_length=12)
+    label = models.CharField('Label', max_length=300)
+    sumber = models.CharField('Sumber', max_length=200)
+    perlu_verifikasi = models.BooleanField('Perlu verifikasi', default=True)
+    aktif = models.BooleanField('Aktif', default=True)
+
+    class Meta:
+        verbose_name = 'Master DRP'
+        verbose_name_plural = 'Master DRP'
+        ordering = ['jenis', 'kode']
+        constraints = [models.UniqueConstraint(fields=['jenis', 'kode'], name='uniq_master_drp_jenis_kode')]
+
+    def __str__(self):
+        return f"{self.kode} — {self.label}"
+
+
 class AturanEpAsesmen(models.Model):
     #: Cakupan jalur layanan. Kosong = berlaku untuk semua jalur (perilaku lama,
     #: seluruh baris yang ada sebelum F7). Baris baru POLI-JANTUNG memakai

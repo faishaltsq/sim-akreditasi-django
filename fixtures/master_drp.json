@@ -1,0 +1,338 @@
+[
+ {
+  "jenis": "MASALAH",
+  "kode": "P1",
+  "label": "Treatment effectiveness",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 1 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P2",
+  "label": "Treatment safety",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 1 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P3",
+  "label": "Others",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 1 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P1.1",
+  "label": "No effect of drug treatment despite correct use",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P1.2",
+  "label": "Effect of drug treatment not optimal",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P1.3",
+  "label": "Untreated symptoms or indication",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P2.1",
+  "label": "Adverse drug event (possibly) occurring",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P3.1",
+  "label": "Unnecessary drug-treatment",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "MASALAH",
+  "kode": "P3.2",
+  "label": "Unclear problem/complaint. Further clarification necessary (please use as escape only)",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 1 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 4"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1",
+  "label": "Drug selection",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C2",
+  "label": "Drug form",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3",
+  "label": "Dose selection",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C4",
+  "label": "Treatment duration",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C5",
+  "label": "Dispensing",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6",
+  "label": "Drug use process",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7",
+  "label": "Patient related",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C8",
+  "label": "Patient transfer related",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C9",
+  "label": "Other",
+  "sumber": "PCNE Classification for DRP V9.1, formulir registrasi DRP hlm 2 (kode dan label domain), pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.1",
+  "label": "Inappropriate drug according to guidelines/formulary",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.2",
+  "label": "No indication for drug",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.3",
+  "label": "Inappropriate combination of drugs, or drugs and herbal medications, or drugs and dietary supplements",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.4",
+  "label": "Inappropriate duplication of therapeutic group or active ingredient",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.5",
+  "label": "No or incomplete drug treatment in spite of existing indication",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C1.6",
+  "label": "Too many different drugs/active ingredients prescribed for indication",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C2.1",
+  "label": "Inappropriate drug form/formulation (for this patient)",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3.1",
+  "label": "Drug dose too low",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3.2",
+  "label": "Drug dose of a single active ingredient too high",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3.3",
+  "label": "Dosage regimen not frequent enough",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3.4",
+  "label": "Dosage regimen too frequent",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C3.5",
+  "label": "Dose timing instructions wrong, unclear or missing",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C4.1",
+  "label": "Duration of treatment too short",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C4.2",
+  "label": "Duration of treatment too long",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C5.1",
+  "label": "Prescribed drug not available",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C5.2",
+  "label": "Necessary information not provided or incorrect advice provided",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C5.3",
+  "label": "Wrong drug, strength or dosage advised",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C5.4",
+  "label": "Wrong drug or strength dispensed",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.1",
+  "label": "Inappropriate timing of administration or dosing intervals by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.2",
+  "label": "Drug under-administered by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.3",
+  "label": "Drug over-administered by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.4",
+  "label": "Drug not administered at all by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.5",
+  "label": "Wrong drug administered by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C6.6",
+  "label": "Drug administered via wrong route by a health professional",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.1",
+  "label": "Patient intentionally uses/takes less drug than prescribed or does not take the drug at all for whatever reason",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.2",
+  "label": "Patient uses/takes more drug than prescribed",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.3",
+  "label": "Patient abuses drug (unregulated overuse)",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.4",
+  "label": "Patient decides to use unnecessary drug",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.5",
+  "label": "Patient takes food that interacts",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.6",
+  "label": "Patient stores drug inappropriately",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.7",
+  "label": "Inappropriate timing or dosing intervals",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.8",
+  "label": "Patient unintentionally administers/uses the drug in a wrong way",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.9",
+  "label": "Patient physically unable to use drug/form as directed",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C7.10",
+  "label": "Patient unable to understand instructions properly",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C8.1",
+  "label": "Medication reconciliation problem",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C9.1",
+  "label": "No or inappropriate outcome monitoring (incl. TDM)",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C9.2",
+  "label": "Other cause; specify",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ },
+ {
+  "jenis": "PENYEBAB",
+  "kode": "C9.3",
+  "label": "No obvious cause",
+  "sumber": "PCNE DRP V9.1: label dari formulir registrasi hlm 2 (pcne.org/wp-content/uploads/2026/02/PCNE_classification_V9-1-drp-registration.pdf); kode dari PCNE_classification_V9-1-c.pdf hlm 5-6"
+ }
+]

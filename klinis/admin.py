@@ -11,6 +11,8 @@ from .models import (
     SlkiLuaran,
     SikiIntervensi,
     Pemetaan3S,
+    MasterIdnt,
+    MasterDrp,
     AturanEpAsesmen,
     AturanEpTindakan,
 )
@@ -101,3 +103,17 @@ class AturanEpTindakanAdmin(admin.ModelAdmin):
     search_fields = ('kode', 'sub_standard', 'label')
     list_filter = ('jenis', 'wajib')
     ordering = ('jenis', 'kode', 'urutan')
+
+
+@admin.register(MasterIdnt)
+class MasterIdntAdmin(admin.ModelAdmin):
+    list_display = ('kode', 'domain', 'label', 'perlu_verifikasi', 'aktif')
+    list_filter = ('domain', 'perlu_verifikasi', 'aktif')
+    search_fields = ('kode', 'label')
+
+
+@admin.register(MasterDrp)
+class MasterDrpAdmin(admin.ModelAdmin):
+    list_display = ('jenis', 'kode', 'label', 'perlu_verifikasi', 'aktif')
+    list_filter = ('jenis', 'perlu_verifikasi', 'aktif')
+    search_fields = ('kode', 'label')

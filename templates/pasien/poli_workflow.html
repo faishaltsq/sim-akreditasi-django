@@ -161,6 +161,7 @@
         </div>
       </fieldset>
       {% endif %}
+      {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
       {% if not fields and not langkah_tanpa_isian %}
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
@@ -253,7 +254,11 @@
         <datalist id="poli-dx-kode-saran" data-poli-dx-code-options></datalist>
         <label for="poli-dx-teks">atau diagnosis manual</label>
         <input type="text" id="poli-dx-teks" data-poli-dx-text maxlength="2000">
+        {% if bedah %}
+        <p class="poli-hint" data-poli-dx-gizi hidden>{% if bedah.idnt_kosong %}Master IDNT belum diisi; ketik kode dan nama diagnosis gizi.{% else %}Ketik kode atau nama diagnosis gizi.{% endif %}</p>
+        {% else %}
         <p class="poli-hint" data-poli-dx-gizi hidden>Master IDNT belum tersedia; ketik kode dan nama diagnosis gizi.</p>
+        {% endif %}
         {% if ranah_boleh_medis %}
         <label class="poli-check">
           <input type="checkbox" data-poli-dx-primary
@@ -272,7 +277,7 @@
 
     {% if step9 %}
     {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}{% include 'pasien/_poli_tindakan_bedah.html' %}{% endif %}{% endif %}
-    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
+    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
       <p class="poli-banner poli-banner--draft" role="status">
@@ -293,6 +298,14 @@
         {% endif %}
       </div>
 
+      {% if bedah and can_prescribe %}
+      <div class="poli-rx-cari">
+        <label for="poli-rx-cari">Cari obat</label>
+        <input type="search" id="poli-rx-cari" data-poli-rx-cari data-url="{% url 'pasien:poli_resep_cari' pk=kunjungan.pk %}" maxlength="200" autocomplete="off" placeholder="Kode atau nama obat">
+        <ul class="poli-rx-cari-hasil" data-poli-rx-cari-hasil aria-live="polite"></ul>
+      </div>
+      {% endif %}
+
       <table class="poli-rx-table">
         <thead>
           <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>Hari</th><th>Rute</th><th></th></tr>
@@ -301,7 +314,7 @@
           {% for line in prescription_lines %}
           <tr data-poli-rx-row data-product-id="{{ line.product_id }}">
             <td><input type="radio" name="poli-rx-selected" aria-label="Pilih baris {{ line.nama }}"></td>
-            <td data-poli-rx-name>{{ line.nama }}</td>
+            <td data-poli-rx-name>{{ line.nama }}{% if bedah %}{% if 'HIGH_ALERT' in line.flags %} <span class="pj-flag pj-flag--high-alert" data-flag="HIGH_ALERT">High Alert</span>{% endif %}{% if 'LASA' in line.flags %} <span class="pj-flag pj-flag--lasa" data-flag="LASA">LASA</span>{% endif %}{% endif %}</td>
             <td><input type="text" data-poli-rx-dose value="{{ line.regimen.dose|default:'' }}"></td>
             <td><input type="text" data-poli-rx-dose-unit value="{{ line.regimen.dose_unit|default:'' }}"></td>
             <td><input type="text" data-poli-rx-times value="{{ line.regimen.times_per_day|default:'' }}"></td>
@@ -1055,4 +1068,5 @@
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
 {% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
+{% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
 {% endblock %}

@@ -322,8 +322,13 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
                 continue
             if field.name in payload or any(
                     child.name in payload for child in field.children):
+                if field.roles == frozenset({'DPJP'}):
+                    raise _PermissionDenied(
+                        f'Isian {field.label or field.name} hanya dapat diubah DPJP.')
+                from .poli_rbac import peran_pesan
                 raise _PermissionDenied(
-                    f'Isian {field.label or field.name} hanya dapat diubah DPJP.')
+                    f'Isian {field.label or field.name} hanya dapat diubah '
+                    f'{peran_pesan(field.roles)}.')
     if workflow is not None and workflow.status == 'FINAL':
         raise WorkflowConflict('Asesmen sudah final; gunakan addendum.')
     try:
@@ -339,6 +344,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowValidation(errors)
     previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
     new_step = spec.merge(previous_step, payload, cleaned)
+    if step == 9 and poli.service_line == 'RAJAL_BEDAH':
+        # Pernyataan PES gizi selalu dihitung server; kiriman klien tidak dipercaya.
+        from .asuhan_bedah import gabung_sumber, periksa_pemilik_sumber, terapkan_pes
+        periksa_pemilik_sumber(role, previous_step, payload)
+        new_step = terapkan_pes(gabung_sumber(previous_step, payload, new_step))
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
     rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))
