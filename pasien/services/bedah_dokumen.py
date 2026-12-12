@@ -14,6 +14,7 @@ from xml.sax.saxutils import escape
 
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
+from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.units import mm
@@ -113,6 +114,9 @@ def _kosong(nilai, pengganti='-'):
 
 
 def _tgl(nilai, fmt='%d/%m/%Y'):
+    # Datetime aware (UTC dari basis data) dicetak dalam zona proyek (WIB); date dan datetime naive apa adanya.
+    if isinstance(nilai, datetime) and timezone.is_aware(nilai):
+        nilai = timezone.localtime(nilai)
     return nilai.strftime(fmt) if hasattr(nilai, 'strftime') else (str(nilai) if nilai else '-')
 
 
