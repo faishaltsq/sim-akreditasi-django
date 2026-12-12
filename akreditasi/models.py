@@ -426,6 +426,11 @@ class EvidenceFile(models.Model):
         ('PEDOMAN', 'Pedoman'),
         ('SOP', 'SOP (Prosedur)'),
     ]
+    SUMBER_REGULASI_CHOICES = [
+        ('', 'Belum dikelompokkan'),
+        ('EKSTERNAL', 'Eksternal'),
+        ('INTERNAL', 'Internal'),
+    ]
     STATUS_METADATA_CHOICES = [
         ('', 'Tanpa pembacaan'),
         ('PERLU_KONFIRMASI', 'Perlu dikonfirmasi'),
@@ -447,6 +452,10 @@ class EvidenceFile(models.Model):
     kelompok = models.CharField(
         'Kelompok Pusat Berkas', max_length=10, choices=KELOMPOK_CHOICES, blank=True,
         help_text='Terisi hanya untuk berkas induk di Pusat Berkas.',
+    )
+    sumber_regulasi = models.CharField(
+        'Sumber Regulasi', max_length=10, choices=SUMBER_REGULASI_CHOICES, blank=True,
+        help_text='Bermakna hanya untuk kelompok Regulasi.',
     )
     induk = models.ForeignKey(
         'self', on_delete=models.SET_NULL, null=True, blank=True,
@@ -481,6 +490,60 @@ class EvidenceFile(models.Model):
         if self.file:
             return self.file.url
         return '#'
+
+
+class TautanRegulasiEksternal(models.Model):
+    STATUS_CHOICES = [('BERLAKU', 'Berlaku'), ('DICABUT', 'Dicabut')]
+
+    judul = models.CharField('Judul', max_length=300)
+    nomor = models.CharField('Nomor', max_length=100)
+    url = models.URLField('URL', max_length=500, blank=True)
+    status = models.CharField('Status', max_length=10, choices=STATUS_CHOICES, default='BERLAKU')
+    pengganti = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='menggantikan', verbose_name='Digantikan oleh',
+    )
+    keterangan = models.CharField('Keterangan', max_length=200, blank=True)
+    urutan = models.PositiveIntegerField('Urutan', default=0)
+
+    class Meta:
+        verbose_name = 'Tautan Regulasi Eksternal'
+        verbose_name_plural = 'Tautan Regulasi Eksternal'
+        ordering = ['urutan', 'pk']
+
+    def __str__(self):
+        return f"{self.nomor} - {self.judul}"
+
+
+class TautanKelengkapanUnit(models.Model):
+    KATEGORI_CHOICES = [
+        ('KREDENSIAL', 'Dokumen Kredensial & Legalitas SDM'),
+        ('FORMULIR_RM', 'Formulir & Rekam Medis'),
+        ('LOGBOOK_INVENTARIS', 'Logbook & Daftar Inventaris'),
+        ('MUTU_KESELAMATAN', 'Pencatatan Mutu & Keselamatan'),
+    ]
+
+    unit_kode = models.CharField('Kode Unit', max_length=30)
+    kategori = models.CharField('Kategori Dokumen', max_length=40, choices=KATEGORI_CHOICES)
+    berkas = models.ForeignKey(
+        EvidenceFile, on_delete=models.CASCADE, related_name='kelengkapan_unit')
+    ditautkan_oleh = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+',
+    )
+    ditautkan_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Tautan Kelengkapan Unit'
+        verbose_name_plural = 'Tautan Kelengkapan Unit'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['unit_kode', 'kategori', 'berkas'],
+                name='uniq_kelengkapan_unit_kategori_berkas'),
+        ]
+
+    def __str__(self):
+        return f"{self.unit_kode} / {self.kategori} / {self.berkas_id}"
 
 
 class RumahSakitProfile(models.Model):
