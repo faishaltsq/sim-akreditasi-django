@@ -1,0 +1,237 @@
+"""Task 6.1: eskalasi nilai kritis tanpa read-back ke dokter jaga dan Kepala Unit Bedah."""
+from datetime import timedelta
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import UserProfile
+from accounts.unit_scope import kode_rantai_unit
+from akreditasi.models import UnitKerja
+from pasien.models import OrderPenunjang
+from pasien.professional_care_models import PenugasanDpjpEpisode
+from pasien.services import eskalasi_kritis as ek
+from pasien.tests_bedah_step12 import BedahFixture
+from pasien.tests_poli_workflow import TEST_STORAGES
+
+
+class RantaiUnitTest(SimpleTestCase):
+    class Unit:
+        def __init__(self, pk, code, parent=None):
+            self.pk, self.code, self.parent = pk, code, parent
+
+    def test_rantai_dari_unit_ke_leluhur(self):
+        a = self.Unit(1, 'igd')
+        b = self.Unit(2, 'IGD-TRIASE', a)
+        self.assertEqual(kode_rantai_unit(b), ['IGD-TRIASE', 'IGD'])
+
+    def test_siklus_dan_none_aman(self):
+        a = self.Unit(1, 'A')
+        b = self.Unit(2, 'B', a)
+        a.parent = b
+        self.assertEqual(kode_rantai_unit(b), ['B', 'A'])
+        self.assertEqual(kode_rantai_unit(None), [])
+
+
+@override_settings(STORAGES=TEST_STORAGES, POLI_BEDAH_WORKFLOW_ENABLED=True)
+class EskalasiKritisTest(BedahFixture):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.igd = UnitKerja.objects.get_or_create(
+            code='IGD', defaults={'name': 'Instalasi Gawat Darurat', 'level': 2})[0]
+        cls.igd_anak = UnitKerja.objects.get_or_create(
+            code='IGD-OBS', defaults={'name': 'Observasi IGD', 'level': 3, 'parent': cls.igd})[0]
+        cls.jaga = cls._account('dokter_igd', 'DOKTER_SPESIALIS', cls.igd)
+        cls.jaga_anak = cls._account('dokter_igd_obs', 'DOKTER_UMUM', cls.igd_anak)
+        cls.perawat_igd = cls._account('perawat_igd', 'PERAWAT', cls.igd)
+        cls.dokter_lain = cls._account('dokter_poli_pd', 'DOKTER_SPESIALIS', cls.other_unit)
+        cls.kepala_bedah = cls._account('kepala_bedah', 'DOKTER_SPESIALIS', cls.unit_b)
+        UserProfile.objects.filter(user=cls.kepala_bedah).update(role='KEPALA_UNIT')
+        cls.kepala_pd = cls._account('kepala_pd', 'DOKTER_SPESIALIS', cls.other_unit)
+        UserProfile.objects.filter(user=cls.kepala_pd).update(role='KEPALA_UNIT')
+        cls.staf_bedah = cls._account('staf_bedah_lain', 'DOKTER_SPESIALIS', cls.unit_b)
+
+    def kritis(self, menit, visit=None, **kw):
+        data = dict(
+            kunjungan=visit or self.visit_b, jenis='LAB', nama_pemeriksaan='Darah Lengkap',
+            status='SELESAI', is_critical_value=True, critical_value_catatan='Hb kritis',
+            critical_found_at=timezone.now() - timedelta(minutes=menit))
+        data.update(kw)
+        return OrderPenunjang.objects.create(**data)
+
+    def pengganti(self, user, visit):
+        hari = timezone.localdate()
+        return PenugasanDpjpEpisode.objects.create(
+            visit=visit, doctor=user, unit=visit.unit_kerja, assignment_type='SUBSTITUTE',
+            valid_from=hari, valid_until=hari + timedelta(days=3), is_active=True,
+            source_version='TEST-PENGGANTI', assigned_by=self.admin)
+
+    def antrean(self, user):
+        return ek.antrean_eskalasi(user, timezone.now())
+
+    def test_dokter_unit_igd_atau_turunannya_adalah_dokter_jaga(self):
+        self.assertTrue(ek.dokter_jaga(self.jaga))
+        self.assertTrue(ek.dokter_jaga(self.jaga_anak))
+        self.assertFalse(ek.dokter_jaga(self.dokter_lain))
+        self.assertFalse(ek.dokter_jaga(self.perawat_igd))
+
+    def test_pengganti_episode_adalah_dokter_jaga_hanya_untuk_episode_itu(self):
+        lain = self.visit_bedah('QA-BDH-2')
+        self.pengganti(self.dokter_lain, self.visit_b)
+        self.assertTrue(ek.dokter_jaga(self.dokter_lain, self.visit_b))
+        self.assertFalse(ek.dokter_jaga(self.dokter_lain, lain))
+        self.kritis(20)
+        self.kritis(20, visit=lain)
+        antrean = self.antrean(self.dokter_lain)
+        self.assertEqual([o.kunjungan_id for o in antrean], [self.visit_b.pk])
+
+    def test_belum_15_menit_tidak_masuk_antrean_dokter_jaga(self):
+        self.kritis(14)
+        self.assertEqual(self.antrean(self.jaga), [])
+
+    def test_lewat_15_menit_belum_diakui_masuk_antrean(self):
+        order = self.kritis(16)
+        self.assertEqual([o.pk for o in self.antrean(self.jaga)], [order.pk])
+
+    def test_kunjungan_tanpa_dpjp_aktif_tetap_masuk_antrean(self):
+        tanpa = self.visit_bedah('QA-BDH-NODPJP', dpjp=False)
+        order = self.kritis(30, visit=tanpa)
+        self.assertEqual([o.pk for o in self.antrean(self.jaga)], [order.pk])
+
+    def test_sudah_diakui_dokter_pemilik_tidak_masuk_antrean(self):
+        self.kritis(30, critical_ack_at=timezone.now(), critical_ack_by=self.dpjp_b)
+        self.assertEqual(self.antrean(self.jaga), [])
+
+    def test_sudah_readback_atau_batal_tidak_masuk_antrean(self):
+        self.kritis(30, critical_readback_at=timezone.now())
+        self.kritis(30, status='BATAL')
+        self.assertEqual(self.antrean(self.jaga), [])
+
+    def test_tindak_lanjut_mengisi_waktu_dan_petugas_dan_mengeluarkan_dari_antrean(self):
+        order = self.kritis(20)
+        sekarang = timezone.now()
+        hasil = ek.tindak_lanjuti(order, self.jaga, sekarang)
+        order.refresh_from_db()
+        self.assertEqual(order.critical_followup_at, sekarang)
+        self.assertEqual(order.critical_followup_by, self.jaga)
+        self.assertEqual(hasil.pk, order.pk)
+        self.assertEqual(self.antrean(self.jaga), [])
+
+    def test_bukan_dokter_jaga_antrean_kosong_dan_tindak_lanjut_ditolak(self):
+        order = self.kritis(20)
+        for user in (self.dokter_lain, self.perawat_igd, self.dpjp_b, self.kepala_pd):
+            with self.subTest(user=user.username):
+                self.assertEqual(self.antrean(user), [])
+                with self.assertRaises(PermissionDenied):
+                    ek.tindak_lanjuti(order, user, timezone.now())
+        order.refresh_from_db()
+        self.assertIsNone(order.critical_followup_at)
+
+    def test_kepala_unit_poli_bedah_menerima_dan_kepala_unit_lain_tidak(self):
+        order = self.kritis(20)
+        self.assertTrue(ek.kepala_unit_bedah(self.kepala_bedah))
+        self.assertFalse(ek.kepala_unit_bedah(self.kepala_pd))
+        self.assertFalse(ek.kepala_unit_bedah(self.staf_bedah))
+        self.assertEqual([o.pk for o in self.antrean(self.kepala_bedah)], [order.pk])
+        self.assertEqual(self.antrean(self.kepala_pd), [])
+        ek.tindak_lanjuti(order, self.kepala_bedah, timezone.now())
+        order.refresh_from_db()
+        self.assertEqual(order.critical_followup_by, self.kepala_bedah)
+
+    def test_order_unit_lain_tidak_pernah_tampil(self):
+        self.kritis(30, visit=self.visit)
+        for user in (self.jaga, self.kepala_bedah, self.kepala_pd):
+            self.assertEqual(self.antrean(user), [])
+        order = self.kritis(30, visit=self.visit)
+        with self.assertRaises(PermissionDenied):
+            ek.tindak_lanjuti(order, self.jaga, timezone.now())
+
+    def test_tindak_lanjut_ganda_idempoten(self):
+        order = self.kritis(20)
+        pertama = timezone.now()
+        ek.tindak_lanjuti(order, self.jaga, pertama)
+        ek.tindak_lanjuti(order, self.kepala_bedah, pertama + timedelta(minutes=5))
+        order.refresh_from_db()
+        self.assertEqual(order.critical_followup_at, pertama)
+        self.assertEqual(order.critical_followup_by, self.jaga)
+
+    # --- tampilan ---
+    def hitung(self, user):
+        self.client.force_login(user)
+        resp = self.client.get(reverse('pasien:peringatan_kritis_hitung'))
+        self.assertEqual(resp.status_code, 200)
+        return resp.json()['jumlah']
+
+    def test_lencana_topbar_menghitung_hanya_antrean_penerima(self):
+        self.kritis(20)
+        self.kritis(5)
+        self.assertEqual(self.hitung(self.jaga), 1)
+        self.assertEqual(self.hitung(self.kepala_bedah), 1)
+        self.assertEqual(self.hitung(self.dokter_lain), 0)
+        self.assertEqual(self.hitung(self.kepala_pd), 0)
+
+    def test_lencana_hanya_dirender_untuk_calon_penerima(self):
+        self.client.force_login(self.jaga)
+        self.assertContains(self.client.get(reverse('pasien:peringatan_kritis')), 'data-peringatan-root')
+        self.client.force_login(self.dokter_lain)
+        resp = self.client.get(reverse('pasien:peringatan_kritis'))
+        self.assertEqual(resp.status_code, 403)
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse('akreditasi:dashboard'))
+        self.assertNotContains(resp, 'data-peringatan-root')
+        self.client.force_login(self.jaga)
+        resp = self.client.get(reverse('akreditasi:dashboard'))
+        self.assertContains(resp, 'data-peringatan-root')
+
+    def test_panel_menampilkan_antrean_dan_pencatat(self):
+        order = self.kritis(20)
+        self.client.force_login(self.jaga)
+        resp = self.client.get(reverse('pasien:peringatan_kritis'))
+        self.assertContains(resp, 'Pasien Uji Bedah')
+        self.assertContains(resp, reverse('pasien:peringatan_kritis_tindak'))
+        ek.tindak_lanjuti(order, self.kepala_bedah, timezone.now())
+        resp = self.client.get(reverse('pasien:peringatan_kritis'))
+        self.assertContains(resp, 'Kepala Unit Kerja')
+        self.assertContains(resp, self.kepala_bedah.username)
+
+    def test_tindak_via_post_mencatat_dan_menolak_non_penerima(self):
+        order = self.kritis(20)
+        url = reverse('pasien:peringatan_kritis_tindak')
+        self.client.force_login(self.dokter_lain)
+        self.assertEqual(self.client.post(url, {'order_id': order.pk}).status_code, 403)
+        self.client.force_login(self.kepala_pd)
+        self.assertEqual(self.client.post(url, {'order_id': order.pk}).status_code, 403)
+        order.refresh_from_db()
+        self.assertIsNone(order.critical_followup_at)
+        self.client.force_login(self.jaga)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        resp = self.client.post(url, {'order_id': order.pk})
+        self.assertEqual(resp.status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.critical_followup_by, self.jaga)
+
+    def test_tindak_order_jantung_dan_id_ngawur_ditolak(self):
+        jantung = self.kritis(30, visit=self.visit)
+        url = reverse('pasien:peringatan_kritis_tindak')
+        self.client.force_login(self.jaga)
+        self.assertEqual(self.client.post(url, {'order_id': jantung.pk}).status_code, 403)
+        self.assertEqual(self.client.post(url, {'order_id': 'x'}).status_code, 403)
+        self.assertEqual(self.client.post(url, {'order_id': 999999}).status_code, 403)
+
+    def test_anonim_dialihkan_ke_login(self):
+        resp = self.client.get(reverse('pasien:peringatan_kritis'))
+        self.assertEqual(resp.status_code, 302)
+
+    def test_tidak_ada_pengiriman_whatsapp(self):
+        self.kritis(20)
+        with mock.patch('pasien.services.whatsapp.kirim_pesan_wa') as kirim:
+            self.client.force_login(self.jaga)
+            self.client.get(reverse('pasien:peringatan_kritis'))
+            self.client.get(reverse('pasien:peringatan_kritis_hitung'))
+            self.client.post(reverse('pasien:peringatan_kritis_tindak'),
+                             {'order_id': OrderPenunjang.objects.get().pk})
+        kirim.assert_not_called()

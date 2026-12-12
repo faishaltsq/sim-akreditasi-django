@@ -1,0 +1,68 @@
+"""Panel eskalasi nilai kritis Bedah untuk dokter jaga dan Kepala Unit (Task 6.1).
+
+Panel ini lintas pasien dan penerimanya bukan anggota tim kunjungan, jadi
+gerbangnya bukan ``_kunjungan_bedah``: login, POST + CSRF, ``boleh_eskalasi``
+dan keanggotaan order pada antrean pengguna. Endpoint hanya menulis
+``critical_followup_at/by``.
+"""
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from .models import OrderPenunjang
+from .services import eskalasi_kritis
+
+
+def _peran(user):
+    profil = getattr(user, 'profile', None)
+    return profil.get_role_display() if profil is not None else ''
+
+
+@login_required
+@require_GET
+@never_cache
+def peringatan_kritis(request):
+    if not eskalasi_kritis.mungkin_penerima(request.user):
+        raise PermissionDenied('Panel ini khusus dokter jaga dan Kepala Unit Bedah.')
+    sekarang = timezone.now()
+    riwayat = eskalasi_kritis.riwayat_tindak_lanjut(request.user, sekarang)
+    for order in riwayat:
+        pencatat = order.critical_followup_by
+        profil = getattr(pencatat, 'profile', None)
+        order.pencatat_nama = (profil.full_name if profil and profil.full_name else pencatat.username)
+        order.pencatat_peran = _peran(pencatat)
+    return render(request, 'pasien/peringatan_kritis.html', {
+        'antrean': eskalasi_kritis.antrean_eskalasi(request.user, sekarang),
+        'riwayat': riwayat,
+        'menit': eskalasi_kritis.MENIT_ESKALASI,
+    })
+
+
+@login_required
+@require_POST
+def peringatan_kritis_tindak(request):
+    try:
+        order = OrderPenunjang.objects.filter(pk=int(request.POST.get('order_id', ''))).first()
+    except ValueError:
+        order = None
+    try:
+        if order is None:
+            raise PermissionDenied('Order tidak ditemukan dalam antrean Anda.')
+        eskalasi_kritis.tindak_lanjuti(order, request.user, timezone.now())
+    except PermissionDenied as exc:
+        return JsonResponse({'error': str(exc)}, status=403)
+    messages.success(request, 'Tindak lanjut nilai kritis dicatat.')
+    return redirect('pasien:peringatan_kritis')
+
+
+@login_required
+@require_GET
+@never_cache
+def peringatan_kritis_hitung(request):
+    jumlah = len(eskalasi_kritis.antrean_eskalasi(request.user, timezone.now()))
+    return JsonResponse({'jumlah': jumlah})

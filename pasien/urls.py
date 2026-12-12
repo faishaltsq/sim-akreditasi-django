@@ -11,6 +11,7 @@ from . import professional_views
 from . import pharmacy_views
 from . import ancillary_views
 from . import notifikasi_kritis_views
+from . import peringatan_kritis_views
 
 app_name = 'pasien'
 
@@ -123,6 +124,12 @@ urlpatterns = [
          name='notifikasi_kritis'),
     path('rajal/notifikasi-kritis/<int:pk>/akui/', notifikasi_kritis_views.akui,
          name='notifikasi_kritis_akui'),
+    path('peringatan-kritis/', peringatan_kritis_views.peringatan_kritis,
+         name='peringatan_kritis'),
+    path('peringatan-kritis/tindak/', peringatan_kritis_views.peringatan_kritis_tindak,
+         name='peringatan_kritis_tindak'),
+    path('peringatan-kritis/hitung/', peringatan_kritis_views.peringatan_kritis_hitung,
+         name='peringatan_kritis_hitung'),
     path('rajal/kunjungan/<int:pk>/antrean/', views.rajal_antrean_status, name='rajal_antrean_status'),
     path('rajal/kunjungan/<int:pk>/dpjp/', views.rajal_dpjp_simpan, name='rajal_dpjp_simpan'),
     path('rajal/kunjungan/<int:pk>/longitudinal/', views.rajal_longitudinal, name='rajal_longitudinal'),

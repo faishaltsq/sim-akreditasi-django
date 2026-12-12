@@ -1,0 +1,9 @@
+{% load static %}{% if tampil %}
+<a class="btn btn-sm btn-outline-danger d-flex align-items-center gap-1" href="{% url 'pasien:peringatan_kritis' %}"
+   data-peringatan-root data-peringatan-url="{% url 'pasien:peringatan_kritis_hitung' %}"
+   title="Nilai kritis tanpa read-back lebih dari 15 menit">
+  <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i> Eskalasi kritis
+  <span class="badge text-bg-danger" data-peringatan-count>0</span>
+</a>
+<script src="{% static 'js/peringatan-kritis.js' %}" defer></script>
+{% endif %}
