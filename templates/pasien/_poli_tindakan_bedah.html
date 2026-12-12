@@ -8,6 +8,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
   <p class="poli-hint">Pelaksana divalidasi terhadap kewenangan (RKK). Tindakan invasif wajib mini time-out lengkap. Tarif mengikuti master tarif sesuai penjamin; tanpa tarif master tagihan ditandai belum ditetapkan.</p>
 
   {% if t.daftar %}
+  <div class="pj-table-scroll">
   <table class="pj-penunjang__table" data-poli-tindakan-daftar>
     <caption>Tindakan tercatat</caption>
     <thead>
@@ -54,6 +55,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 
   <h4>Catat tindakan</h4>

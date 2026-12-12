@@ -1,4 +1,6 @@
 """Task 1.4: laporan tindakan bedah minor (PDF) sebagai bukti bab PAB."""
+import re
+from datetime import date, datetime, timezone as dt_tz
 from decimal import Decimal
 
 from django.urls import reverse
@@ -88,3 +90,39 @@ class LaporanTindakanTest(TindakanBase):
         t = self.catat()
         res = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 9})
         self.assertContains(res, self.url(t))
+
+
+class JamWibTest(TindakanBase):
+    def setUp(self):
+        super().setUp()
+        RumahSakitProfile.objects.all().delete()
+        RumahSakitProfile.objects.create(name='RS Contoh Uji Jam', alamat='Jl. Contoh', kota='Kota Uji',
+                                         telepon='021-000')
+        self.client.force_login(self.dpjp_b)
+
+    def test_pdf_mencetak_jam_wib_bukan_utc(self):
+        t = self.catat(**INVASIF)
+        utc = datetime(2026, 12, 12, 2, 49, tzinfo=dt_tz.utc)
+        type(t).objects.filter(pk=t.pk).update(created_at=utc, timeout_at=utc)
+        res = self.client.get(reverse('pasien:bedah_laporan_tindakan_pdf', args=[self.visit_b.pk, t.pk]))
+        isi = teks(res.content)
+        self.assertIn('12/12/2026 09:49', isi)
+        self.assertNotIn('02:49', isi)
+
+    def test_tgl_aware_utc_menjadi_jam_lokal(self):
+        self.assertEqual(bedah_dokumen._tgl(datetime(2026, 12, 12, 2, 49, tzinfo=dt_tz.utc), '%H:%M'), '09:49')
+
+    def test_tgl_date_tidak_berubah(self):
+        self.assertEqual(bedah_dokumen._tgl(date(2026, 12, 12)), '12/12/2026')
+
+    def test_tgl_naive_tidak_error(self):
+        self.assertEqual(bedah_dokumen._tgl(datetime(2026, 12, 12, 2, 49), '%H:%M'), '02:49')
+
+
+class TabelTindakanBergulirTest(TindakanBase):
+    def test_tabel_tindakan_di_dalam_pembungkus_gulir(self):
+        self.catat(**INVASIF)
+        self.client.force_login(self.dpjp_b)
+        res = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 9})
+        self.assertRegex(res.content.decode(),
+                         r'(?s)<div class="[^"]*\bpj-table-scroll\b[^"]*">\s*<table[^>]*data-poli-tindakan-daftar')
