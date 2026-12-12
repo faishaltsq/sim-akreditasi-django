@@ -2482,7 +2482,7 @@ class BuktiEdukasi(models.Model):
     def __str__(self):
         return f'Bukti edukasi {self.kunjungan.no_kunjungan} ({self.cap_waktu:%d/%m/%Y %H:%M})'
 
-from .ibs_models import ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
+from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
 from .tindakan_models import (  # noqa: E402,F401
     MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,
     TindakanPoliMaster,
