@@ -252,7 +252,8 @@ class BiayaQueryEskalasiTest(BedahFixture):
             code='IGD', defaults={'name': 'Instalasi Gawat Darurat', 'level': 2})[0]
         cls.jaga = cls._account('dokter_igd_q', 'DOKTER_SPESIALIS', cls.igd)
         cls.pengganti_saja = cls._account('pengganti_q', 'DOKTER_SPESIALIS', cls.other_unit)
-        cls.bukan_penerima = cls._account('bukan_penerima_q', 'DOKTER_SPESIALIS', cls.other_unit)
+        cls.unit_mandiri = UnitKerja.objects.create(code='UNIT-Q-MANDIRI', name='Unit Mandiri Uji', level=3)
+        cls.bukan_penerima = cls._account('bukan_penerima_q', 'DOKTER_SPESIALIS', cls.unit_mandiri)
 
     def kritis(self, visit=None):
         return OrderPenunjang.objects.create(
@@ -296,4 +297,4 @@ class BiayaQueryEskalasiTest(BedahFixture):
         with CaptureQueriesContext(connection) as ctx:
             self.assertFalse(ek.mungkin_penerima(pengguna, request))
             self.assertFalse(ek.mungkin_penerima(pengguna, request))
-        self.assertLessEqual(len(ctx), 1)
+        self.assertLessEqual(len(ctx), 1, [q['sql'][:120] for q in ctx.captured_queries])
