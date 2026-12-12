@@ -6,6 +6,8 @@ name: Operasi Produksi
 #   dan draf regulasi Poli Spesialis Bedah. Semua seed aman diulang.
 # - seed-icd9-poli-bedah: memuat 21 kode ICD-9-CM acuan tindakan Bedah lalu menautkannya
 #   ke master tindakan (tabel MasterIcd9 produksi kosong).
+# - seed-poli-bedah-v23: seed idempoten plan Poli Bedah v2.3 sisa (indikator mutu unit; fase berikutnya
+#   menambah seed-nya di langkah yang sama). Aman diulang.
 # - akun-uji-bedah: membuat/memperbarui akun uji DPJP Bedah. Sandi hanya dari secret
 #   AKUN_UJI_PASSWORD (input workflow publik di repo ini, jangan dipakai untuk sandi).
 # - lengkapi-katalog-2024(-dry-run): menambah EP STARKES 2024 yang absen dari
@@ -27,6 +29,7 @@ on:
           - impor-instrumen-2024
           - ulang-draf-regulasi-bedah
           - seed-icd9-poli-bedah
+          - seed-poli-bedah-v23
           - akun-uji-bedah
           - lengkapi-katalog-2024-dry-run
           - lengkapi-katalog-2024
@@ -106,6 +109,12 @@ jobs:
           set -euo pipefail
           python manage.py seed_icd9_poli_bedah
           python manage.py seed_tindakan_poli_bedah
+
+      - name: Seed Poli Bedah v2.3 (sisa gap)
+        if: inputs.operasi == 'seed-poli-bedah-v23'
+        run: |
+          set -euo pipefail
+          python manage.py seed_indikator_unit_bedah
 
       - name: Siapkan akun uji DPJP Bedah
         if: inputs.operasi == 'akun-uji-bedah'
