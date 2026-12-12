@@ -43,6 +43,15 @@ def peringatan_kritis(request):
     })
 
 
+def _penerima_order_basi(user, order):
+    """Penerima sah yang order Bedah-nya sudah keluar dari antrean (bukan penolakan akses)."""
+    kunjungan = order.kunjungan
+    unit = kunjungan.unit_kerja if kunjungan is not None else None
+    return (unit is not None and unit.code == eskalasi_kritis.UNIT_BEDAH
+            and order.is_critical_value
+            and eskalasi_kritis.boleh_eskalasi(user, kunjungan))
+
+
 @login_required
 @require_POST
 def peringatan_kritis_tindak(request):
@@ -55,6 +64,11 @@ def peringatan_kritis_tindak(request):
             raise PermissionDenied('Order tidak ditemukan dalam antrean Anda.')
         eskalasi_kritis.tindak_lanjuti(order, request.user, timezone.now())
     except PermissionDenied as exc:
+        if order is not None and _penerima_order_basi(request.user, order):
+            messages.warning(
+                request, 'Order ini tidak lagi ada di antrean eskalasi (mungkin sudah di-read-back, '
+                         'diakui, atau ditindaklanjuti). Daftar di bawah sudah diperbarui.')
+            return redirect('pasien:peringatan_kritis')
         return JsonResponse({'error': str(exc)}, status=403)
     messages.success(request, 'Tindak lanjut nilai kritis dicatat.')
     return redirect('pasien:peringatan_kritis')

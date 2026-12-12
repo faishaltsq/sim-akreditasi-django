@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.contrib.messages import get_messages
 from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test import RequestFactory, SimpleTestCase, override_settings
@@ -226,6 +227,38 @@ class EskalasiKritisTest(BedahFixture):
         self.assertEqual(self.client.post(url, {'order_id': 'x'}).status_code, 403)
         self.assertEqual(self.client.post(url, {'order_id': 999999}).status_code, 403)
 
+    def test_penerima_dengan_order_basi_dialihkan_dengan_pesan_bukan_json(self):
+        """F4: order sudah keluar dari antrean bagi penerima sah: pesan + redirect, bukan JSON 403."""
+        url = reverse('pasien:peringatan_kritis_tindak')
+        self.client.force_login(self.jaga)
+        for nama, order in (
+            ('readback', self.kritis(30, critical_readback_at=timezone.now())),
+            ('ack', self.kritis(30, critical_ack_at=timezone.now(), critical_ack_by=self.dpjp_b)),
+            ('belum15', self.kritis(5)),
+        ):
+            with self.subTest(nama):
+                resp = self.client.post(url, {'order_id': order.pk})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp['Location'], reverse('pasien:peringatan_kritis'))
+                pesan = [str(m) for m in get_messages(resp.wsgi_request)]
+                self.assertTrue(pesan)
+                order.refresh_from_db()
+                self.assertIsNone(order.critical_followup_at)
+
+    def test_penerima_tindak_lanjut_orang_lain_dialihkan_dengan_pesan(self):
+        order = self.kritis(30)
+        ek.tindak_lanjuti(order, self.kepala_bedah, timezone.now())
+        self.client.force_login(self.jaga)
+        resp = self.client.post(reverse('pasien:peringatan_kritis_tindak'), {'order_id': order.pk})
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue([str(m) for m in get_messages(resp.wsgi_request)])
+
+    def test_non_penerima_tetap_403_pada_order_basi(self):
+        order = self.kritis(30, critical_readback_at=timezone.now())
+        self.client.force_login(self.dokter_lain)
+        resp = self.client.post(reverse('pasien:peringatan_kritis_tindak'), {'order_id': order.pk})
+        self.assertEqual(resp.status_code, 403)
+
     def test_anonim_dialihkan_ke_login(self):
         resp = self.client.get(reverse('pasien:peringatan_kritis'))
         self.assertEqual(resp.status_code, 302)
@@ -298,3 +331,39 @@ class BiayaQueryEskalasiTest(BedahFixture):
             self.assertFalse(ek.mungkin_penerima(pengguna, request))
             self.assertFalse(ek.mungkin_penerima(pengguna, request))
         self.assertLessEqual(len(ctx), 1, [q['sql'][:120] for q in ctx.captured_queries])
+
+
+@override_settings(STORAGES=TEST_STORAGES, POLI_BEDAH_WORKFLOW_ENABLED=True)
+class LencanaTidakMenggagalkanHalamanTest(BedahFixture):
+    """F5: lencana topbar tidak pernah menggagalkan render halaman mana pun."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.unit_mandiri = UnitKerja.objects.create(code='UNIT-F5', name='Unit F5', level=3)
+        cls.perawat = cls._account('perawat_f5', 'PERAWAT', cls.unit_mandiri)
+        cls.dokter = cls._account('dokter_f5', 'DOKTER_SPESIALIS', cls.unit_mandiri)
+
+    def test_galat_basis_data_pada_keputusan_lencana_tetap_200_tanpa_lencana(self):
+        self.client.force_login(self.dokter)
+        with mock.patch('pasien.templatetags.peringatan_kritis.mungkin_penerima',
+                        side_effect=RuntimeError('db down')):
+            with self.assertLogs('pasien.templatetags.peringatan_kritis', level='ERROR'):
+                resp = self.client.get(reverse('akreditasi:dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, 'data-peringatan-root')
+
+    def test_non_dokter_tidak_memicu_kueri_penugasan_pengganti(self):
+        pengguna = User.objects.select_related('profile__unit_kerja').get(pk=self.perawat.pk)
+        request = RequestFactory().get('/')
+        request.user = pengguna
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertFalse(ek.mungkin_penerima(pengguna, request))
+        sql = ' '.join(q['sql'].lower() for q in ctx.captured_queries)
+        self.assertNotIn(PenugasanDpjpEpisode._meta.db_table, sql)
+
+    def test_pengguna_tiruan_tidak_menggagalkan_render(self):
+        pengguna = mock.MagicMock()
+        request = RequestFactory().get('/')
+        request.user = pengguna
+        self.assertFalse(ek.mungkin_penerima(pengguna, request))

@@ -48,7 +48,7 @@ def dokter_jaga(user, visit=None):
         return False
     if profil.profesi in PROFESI_DOKTER and unit_memuat_kode(user, UNIT_DOKTER_JAGA):
         return True
-    if visit is None:
+    if visit is None or profil.profesi not in PROFESI_DOKTER:
         return False
     return _pengganti_aktif(user).filter(visit=visit).exists()
 
@@ -73,6 +73,8 @@ def _hitung_lingkup(user):
         return None
     if kepala_unit_bedah(user) or dokter_jaga(user):
         return SEMUA
+    if _profil(user).profesi not in PROFESI_DOKTER:
+        return None  # hanya dokter yang bisa menjadi DPJP pengganti
     ids = frozenset(_pengganti_aktif(user).values_list('visit_id', flat=True))
     return ids or None
 
