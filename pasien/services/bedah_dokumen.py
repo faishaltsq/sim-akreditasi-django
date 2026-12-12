@@ -46,6 +46,11 @@ DOKUMEN_BEDAH = (
     {'kode': 'PENGANTAR_OPERASI', 'judul': 'Surat Pengantar Operasi',
      'route': 'pasien:ibs_surat_pengantar'},
 )
+#: Dokumen per tindakan, di luar tujuh dokumen per kunjungan: tidak masuk ``daftar_dokumen``, hanya
+#: diindeks sebagai bukti bab oleh ``dokumen_bukti_bab``. ``bab`` memakai kode bab katalog.
+DOKUMEN_TAMBAHAN = (
+    {'kode': 'LAPORAN_TINDAKAN', 'judul': 'Laporan Tindakan Bedah Minor', 'bab': ('PAB',)},
+)
 JUDUL = {d['kode']: d['judul'] for d in DOKUMEN_BEDAH}
 DOKUMEN_BARU = tuple(d['kode'] for d in DOKUMEN_BEDAH if d.get('baru'))
 
@@ -194,12 +199,23 @@ def sumber_ada(bab, visit, workflow):
     return False
 
 
+def _tersedia_tambahan(kode, visit, workflow):
+    """Gerbang dokumen tambahan: ``LAPORAN_TINDAKAN`` tersedia bila kunjungan punya tindakan poli."""
+    if kode == 'LAPORAN_TINDAKAN':
+        return visit.tindakan_bedah_poli.exists()
+    return False
+
+
 def dokumen_bukti_bab(visit, workflow):
     """``{bab: [judul dokumen yang tersedia]}`` untuk diindeks ke bukti EP bab terkait."""
     peta = {}
     for item in daftar_dokumen(visit, workflow):
         if item['tersedia']:
             peta.setdefault(item['bab'], []).append(item['judul'])
+    for spec in DOKUMEN_TAMBAHAN:
+        if _tersedia_tambahan(spec['kode'], visit, workflow):
+            for bab in spec['bab']:
+                peta.setdefault(bab, []).append(spec['judul'])
     return peta
 
 
@@ -350,6 +366,48 @@ _BUILDER = {'DISPOSISI_RANAP': _disposisi_ranap, 'RUJUKAN_EKSTERNAL': _rujukan,
 
 def bangun_pdf(kode, visit, workflow, rs):
     return _BUILDER[kode](visit, workflow, rs)
+
+
+def bangun_laporan_tindakan(tindakan, visit, rs):
+    """Laporan satu tindakan bedah minor: bukti pelaksanaan (mini time-out, BMHP, pesanan PA)."""
+    kosong = 'Tidak dicatat'
+    ya_tidak = lambda nilai: 'Ya' if nilai else 'Tidak'  # noqa: E731
+    petugas = tindakan.timeout_oleh
+    nama_petugas = (petugas.get_full_name() or petugas.get_username()) if petugas is not None else kosong
+    if tindakan.invasif:
+        timeout = [
+            ('Benar Pasien', ya_tidak(tindakan.timeout_pasien)),
+            ('Benar Tindakan', ya_tidak(tindakan.timeout_tindakan)),
+            ('Benar Sisi / Lokasi', ya_tidak(tindakan.timeout_sisi)),
+            ('Kesiapan Alat / BMHP', ya_tidak(tindakan.timeout_alat)),
+            ('Waktu mini time-out', _tgl(tindakan.timeout_at, '%d/%m/%Y %H:%M') if tindakan.timeout_at else kosong),
+            ('Petugas mini time-out', nama_petugas)]
+    else:
+        timeout = [('Mini time-out', 'Tidak diwajibkan (tindakan non-invasif)')]
+    bmhp = [(p.produk.nama, f'{p.jumlah.normalize():f}') for p in tindakan.pemakaian.select_related('produk')]
+    pesanan = tindakan.pesanan_pa
+    if pesanan is not None:
+        item = pesanan.catalogue_item.nama if pesanan.catalogue_item_id else kosong
+        pa = [('Pemeriksaan', item), ('Status pesanan', pesanan.get_status_display())]
+    else:
+        pa = [('Pesanan PA', 'Tidak ada')]
+    return _bangun('LAPORAN TINDAKAN BEDAH MINOR', visit, rs, [
+        ('1. IDENTITAS PASIEN', _identitas(visit)),
+        ('2. TINDAKAN', [
+            ('Tindakan', tindakan.master.nama),
+            ('Kode ICD-9-CM', f'{tindakan.icd9.kode}, {tindakan.icd9.nama}' if tindakan.icd9_id else kosong),
+            ('Sisi', _kosong(tindakan.get_sisi_display() if tindakan.sisi else '', kosong)),
+            ('Regio tubuh', _kosong(tindakan.regio, kosong)),
+            ('Jumlah tindakan / lesi', str(tindakan.jumlah_lesi)),
+            ('Tanggal dicatat', _tgl(tindakan.created_at, '%d/%m/%Y %H:%M'))]),
+        ('3. MINI TIME-OUT', timeout),
+        ('4. PELAKSANA', [
+            ('Pelaksana', tindakan.get_pelaksana_display()),
+            ('Supervisor', _kosong(tindakan.supervisor_nama, kosong))]),
+        ('5. BMHP TERPAKAI', bmhp or [('BMHP', 'Tidak ada')]),
+        ('6. PESANAN PATOLOGI ANATOMI', pa),
+        ('7. CATATAN', _kosong(tindakan.catatan, kosong)),
+    ], ('Pelaksana Tindakan', 'DPJP'))
 
 
 # ── RM lengkap (G8) ──────────────────────────────────────────────────────────

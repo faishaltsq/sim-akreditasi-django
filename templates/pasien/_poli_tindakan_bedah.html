@@ -24,6 +24,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
         <td data-poli-tindakan-tagihan>{{ baris.tagihan }}</td>
         <td>{% if x.pesanan_pa %}Pesanan {{ x.pesanan_pa.get_status_display }}{% elif x.master.picu_pa %}Belum dikirim{% else %}Tidak berlaku{% endif %}</td>
         <td>
+          <a href="{% url 'pasien:bedah_laporan_tindakan_pdf' kunjungan.pk x.pk %}" target="_blank" rel="noopener" data-poli-tindakan-laporan>Laporan PDF</a>
           {% if x.master.picu_pa and not x.pesanan_pa %}
           <form method="post" action="{% url 'pasien:tindakan_bedah_pa' kunjungan.pk x.pk %}" class="poli-tindakan-pa">
             {% csrf_token %}

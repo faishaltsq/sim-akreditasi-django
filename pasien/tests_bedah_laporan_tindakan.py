@@ -1,0 +1,90 @@
+"""Task 1.4: laporan tindakan bedah minor (PDF) sebagai bukti bab PAB."""
+from decimal import Decimal
+
+from django.urls import reverse
+
+from akreditasi.models import RumahSakitProfile
+from pasien.models import IgdAssessmentWorkflow
+from pasien.services import bedah_dokumen, tindakan_poli
+from pasien.tests_bedah_dokumen import teks
+from pasien.tests_tindakan_poli_master import TindakanBase
+
+INVASIF = dict(master_kode='insisi-drainase-abses', kode_icd9='86.04')
+EKSISI = dict(master_kode='eksisi-tumor-jinak', kode_icd9='83.39')
+
+
+class LaporanTindakanTest(TindakanBase):
+    def setUp(self):
+        super().setUp()
+        RumahSakitProfile.objects.all().delete()
+        RumahSakitProfile.objects.create(name='RS Contoh Uji Laporan', alamat='Jl. Contoh', kota='Kota Uji',
+                                         telepon='021-000')
+        self.client.force_login(self.dpjp_b)
+
+    def url(self, tindakan, visit=None):
+        return reverse('pasien:bedah_laporan_tindakan_pdf', args=[(visit or self.visit_b).pk, tindakan.pk])
+
+    def test_pdf_memuat_semua_isian_spec(self):
+        t = self.catat(**INVASIF)
+        res = self.client.get(self.url(t))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res['Content-Type'], 'application/pdf')
+        isi = teks(res.content)
+        for butir in ('86.04', 'Benar Pasien', 'Benar Tindakan', 'Benar Sisi', 'Kesiapan Alat', 'Pelaksana',
+                      self.visit_b.pasien.nama_lengkap, 'Regio antebrakhii', 'Kanan'):
+            self.assertIn(butir, isi)
+
+    def test_isian_kosong_bertuliskan_tidak_dicatat(self):
+        t = self.catat(regio='', catatan='', sisi='')
+        isi = teks(self.client.get(self.url(t)).content)
+        self.assertIn('Tidak dicatat', isi)
+
+    def test_pesanan_pa_dan_bmhp_tampil_bila_ada(self):
+        self.isi_stok('kassa', '10')
+        t = self.catat(kirim_pa=True, catatan='Catatan laporan uji.',
+                       bmhp=[{'produk_id': self.produk('kassa').pk, 'jumlah': '3'}], **EKSISI)
+        isi = teks(self.client.get(self.url(t)).content)
+        self.assertIn('Kassa steril', isi)
+        self.assertIn('Catatan laporan uji.', isi)
+        self.assertIn(t.pesanan_pa.get_status_display(), isi)
+        self.assertIn(t.pesanan_pa.catalogue_item.nama, isi)
+
+    def test_tanpa_pesanan_pa_dan_bmhp_tertulis_tidak_ada(self):
+        t = self.catat()
+        isi = teks(self.client.get(self.url(t)).content)
+        self.assertNotIn('Kassa steril', isi)
+        self.assertIn('Tidak ada', isi)
+
+    def test_tindakan_kunjungan_lain_404(self):
+        t = self.catat()
+        lain = self.pasien_lain('QA-LAP-LAIN')
+        res = self.client.get(reverse('pasien:bedah_laporan_tindakan_pdf', args=[lain.pk, t.pk]))
+        self.assertEqual(res.status_code, 404)
+
+    def test_kunjungan_jantung_ditolak(self):
+        t = self.catat()
+        self.client.force_login(self.dpjp_user)
+        res = self.client.get(reverse('pasien:bedah_laporan_tindakan_pdf', args=[self.visit.pk, t.pk]))
+        self.assertEqual(res.status_code, 404)
+
+    def test_tanpa_login_dialihkan(self):
+        t = self.catat()
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url(t)).status_code, 302)
+
+    def test_terindeks_ke_bab_pab_hanya_bila_ada_tindakan(self):
+        wf = IgdAssessmentWorkflow.objects.filter(kunjungan=self.visit_b).first()
+        self.assertNotIn('Laporan Tindakan Bedah Minor',
+                         bedah_dokumen.dokumen_bukti_bab(self.visit_b, wf).get('PAB', []))
+        self.catat()
+        self.assertIn('Laporan Tindakan Bedah Minor', bedah_dokumen.dokumen_bukti_bab(self.visit_b, wf)['PAB'])
+
+    def test_registri_tambahan_tidak_mengubah_tujuh_dokumen(self):
+        self.assertEqual(len(bedah_dokumen.DOKUMEN_BEDAH), 7)
+        self.assertEqual(bedah_dokumen.DOKUMEN_TAMBAHAN[0]['kode'], 'LAPORAN_TINDAKAN')
+        self.assertEqual(bedah_dokumen.DOKUMEN_TAMBAHAN[0]['bab'], ('PAB',))
+
+    def test_tautan_laporan_ada_di_panel_tindakan(self):
+        t = self.catat()
+        res = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 9})
+        self.assertContains(res, self.url(t))

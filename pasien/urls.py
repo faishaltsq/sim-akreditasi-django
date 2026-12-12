@@ -54,6 +54,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/tindakan-bedah/', tindakan_bedah_views.tindakan_simpan, name='tindakan_bedah_simpan'),
     path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/pa/', tindakan_bedah_views.tindakan_pa, name='tindakan_bedah_pa'),
     path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/batal/', tindakan_bedah_views.tindakan_batal, name='tindakan_bedah_batal'),
+    path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/laporan/pdf/', bedah_dokumen_views.bedah_laporan_tindakan_pdf, name='bedah_laporan_tindakan_pdf'),
     # F7.6: bukti pelaksanaan EP per kunjungan (PDF + halaman cetak).
     path('kunjungan/<int:pk>/asesmen-poli/bukti-ep/pdf/', poli_workflow_views.poli_bukti_ep_pdf, name='poli_bukti_ep_pdf'),
     path('kunjungan/<int:pk>/asesmen-poli/bukti-ep/cetak/', poli_workflow_views.poli_bukti_ep_cetak, name='poli_bukti_ep_cetak'),
