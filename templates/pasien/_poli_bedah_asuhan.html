@@ -16,8 +16,8 @@ yang berisi kontrol. Kelompok lain tampil baca-saja dengan nama di samping kode.
     <legend>{{ grup.label }}</legend>
     {% if grup.bisa %}
     {% if asuhan.master_kosong.sdki %}
-    <p class="poli-hint" data-poli-asuhan-master-kosong="sdki">Master SDKI belum diisi; ketik kode dan nama diagnosis keperawatan.</p>
-    {% endif %}
+    <p class="poli-hint" data-poli-asuhan-master-kosong="sdki">Master SDKI belum diisi; hubungi admin untuk mengisi master SDKI/SLKI/SIKI.</p>
+    {% else %}
     <div class="pj-field">
       <label class="pj-field__label" for="poli-asuhan-sdki">Diagnosis keperawatan (SDKI)</label>
       <input type="text" id="poli-asuhan-sdki" name="asuhan_keperawatan.sdki_kode" value="{{ grup.nilai.sdki_kode|default:'' }}"
@@ -29,19 +29,28 @@ yang berisi kontrol. Kelompok lain tampil baca-saja dengan nama di samping kode.
     <div class="pj-field">
       <label class="pj-field__label" for="poli-asuhan-slki">Luaran (SLKI)</label>
       <select id="poli-asuhan-slki" name="asuhan_keperawatan.slki_kode" data-poli-asuhan-isian="slki_kode">
-        <option value="">Pilih luaran</option>
+        <option value="">Pilih usulan luaran</option>
         {% for x in grup.slki_opsi %}<option value="{{ x.kode }}"{% if x.dipilih %} selected{% endif %}>{{ x.kode }}{% if x.nama %} - {{ x.nama }}{% endif %}</option>{% endfor %}
       </select>
+      <label class="pj-field__label" for="poli-asuhan-slki-cari">Cari luaran lain di master SLKI</label>
+      <input type="text" id="poli-asuhan-slki-cari" list="poli-asuhan-slki-saran" autocomplete="off"
+             placeholder="Kode atau nama luaran" data-poli-asuhan-cari="slki_kode">
+      <datalist id="poli-asuhan-slki-saran" data-poli-asuhan-saran="slki_kode"></datalist>
       <input type="hidden" name="sumber_isian.slki_kode" value="{{ asuhan.sumber.slki_kode|default:'' }}" data-poli-asuhan-sumber="slki_kode">
     </div>
     <div class="pj-field">
       <label class="pj-field__label" for="poli-asuhan-siki">Intervensi (SIKI)</label>
       <select id="poli-asuhan-siki" name="asuhan_keperawatan.siki_kode" data-poli-asuhan-isian="siki_kode">
-        <option value="">Pilih intervensi</option>
+        <option value="">Pilih usulan intervensi</option>
         {% for x in grup.siki_opsi %}<option value="{{ x.kode }}"{% if x.dipilih %} selected{% endif %}>{{ x.kode }}{% if x.nama %} - {{ x.nama }}{% endif %}</option>{% endfor %}
       </select>
+      <label class="pj-field__label" for="poli-asuhan-siki-cari">Cari intervensi lain di master SIKI</label>
+      <input type="text" id="poli-asuhan-siki-cari" list="poli-asuhan-siki-saran" autocomplete="off"
+             placeholder="Kode atau nama intervensi" data-poli-asuhan-cari="siki_kode">
+      <datalist id="poli-asuhan-siki-saran" data-poli-asuhan-saran="siki_kode"></datalist>
       <input type="hidden" name="sumber_isian.siki_kode" value="{{ asuhan.sumber.siki_kode|default:'' }}" data-poli-asuhan-sumber="siki_kode">
     </div>
+    {% endif %}
     <p class="poli-hint" data-poli-asuhan-galat="keperawatan" role="status" aria-live="polite"></p>
     {% else %}
     <dl data-poli-asuhan-baca>

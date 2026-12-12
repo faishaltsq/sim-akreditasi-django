@@ -185,15 +185,19 @@ def validasi(values, tersimpan=None):
 
 
 #: Jenis daftar master yang dapat dicari panel.
-JENIS_MASTER = ('sdki', 'idnt', 'drp_masalah', 'drp_penyebab')
+JENIS_MASTER = ('sdki', 'slki', 'siki', 'idnt', 'drp_masalah', 'drp_penyebab')
 BATAS_MASTER = 15
 
 
-def _master_qs(jenis):
-    from klinis.models import MasterDrp, MasterIdnt, SdkiDiagnosis
+#: Master 3S: kolom nama bernama ``nama`` dan tanpa penanda verifikasi.
+_MODEL_3S = ('sdki', 'slki', 'siki')
 
-    if jenis == 'sdki':
-        return SdkiDiagnosis.objects.all()
+
+def _master_qs(jenis):
+    from klinis.models import MasterDrp, MasterIdnt, SdkiDiagnosis, SikiIntervensi, SlkiLuaran
+
+    if jenis in _MODEL_3S:
+        return {'sdki': SdkiDiagnosis, 'slki': SlkiLuaran, 'siki': SikiIntervensi}[jenis].objects.all()
     if jenis == 'idnt':
         return MasterIdnt.objects.filter(aktif=True)
     return MasterDrp.objects.filter(
@@ -215,10 +219,10 @@ def cari_master(jenis, q=''):
     kosong = master_kosong(jenis)
     q = (q or '').strip()
     if q:
-        qs = qs.filter(Q(kode__icontains=q) | Q(**{'nama__icontains' if jenis == 'sdki'
+        qs = qs.filter(Q(kode__icontains=q) | Q(**{'nama__icontains' if jenis in _MODEL_3S
                                                    else 'label__icontains': q}))
-    baris = [{'kode': b.kode, 'label': b.nama if jenis == 'sdki' else b.label,
-              'perlu_verifikasi': False if jenis == 'sdki' else b.perlu_verifikasi}
+    baris = [{'kode': b.kode, 'label': b.nama if jenis in _MODEL_3S else b.label,
+              'perlu_verifikasi': False if jenis in _MODEL_3S else b.perlu_verifikasi}
              for b in qs.order_by('kode')[:BATAS_MASTER]]
     return baris, kosong
 
