@@ -20,6 +20,9 @@ class JadwalOperasiForm(forms.Form):
     puasa_padat_jam = forms.CharField(required=False, max_length=40)
     puasa_cair_jam = forms.CharField(required=False, max_length=40)
     profilaksis_antibiotik = forms.CharField(required=False, max_length=300)
+    kategori_operasi = forms.CharField(required=False, max_length=6)
+    asisten_operator = forms.CharField(required=False, max_length=150)
+    dokter_anestesi = forms.CharField(required=False, max_length=150)
     obat_dihentikan = forms.CharField(required=False, max_length=2000)
     obat_dilanjutkan = forms.CharField(required=False, max_length=2000)
 

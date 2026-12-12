@@ -177,6 +177,7 @@ def ibs_surat_pengantar(request, pk):
         'rs': RumahSakitProfile.objects.first(),
         'diagnosis': langkah8.get('diagnosa_utama') or visit.diagnosa_masuk,
         'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
+        'checklist': ibs.checklist_surat(jadwal),
     })
 
 

@@ -364,6 +364,7 @@ def _ibs_context(visit, alur):
         'hubungan': GeneralConsentRawatInap.HUBUNGAN_CHOICES,
         'jenis_ok': m.JENIS_OK_CHOICES, 'sisi': m.SISI_CHOICES,
         'anestesi': m.ANESTESI_CHOICES, 'darah': m.DARAH_CHOICES,
+        'kategori': m.KATEGORI_OPERASI_CHOICES,
         'urgensi_label': 'Cito' if alur['klasifikasi'] == 'OPERASI_CITO' else 'Elektif',
     }
 

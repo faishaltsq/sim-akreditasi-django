@@ -58,6 +58,21 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
     </div>
     <p class="poli-hint">Anestesi selain lokal membuat tiket konsul pra-anestesi otomatis.</p>
     <div class="pj-field">
+      <label class="pj-field__label" for="ibs-kategori">Kategori operasi (opsional)</label>
+      <select id="ibs-kategori" name="kategori_operasi">
+        <option value="">Belum ditetapkan</option>
+        {% for kode, label in ibs.kategori %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="ibs-asisten">Asisten operator</label>
+      <input id="ibs-asisten" name="asisten_operator" type="text" maxlength="150">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="ibs-dokter-anestesi">Dokter anestesi</label>
+      <input id="ibs-dokter-anestesi" name="dokter_anestesi" type="text" maxlength="150">
+    </div>
+    <div class="pj-field">
       <label class="pj-field__label" for="ibs-darah">Kebutuhan darah</label>
       <select id="ibs-darah" name="kebutuhan_darah">
         {% for kode, label in ibs.darah %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}

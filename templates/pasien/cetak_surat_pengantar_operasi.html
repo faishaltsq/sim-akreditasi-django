@@ -29,6 +29,7 @@
         <h2>SURAT PENGANTAR OPERASI</h2>
         <p>{{ rs.name|default:"Rumah Sakit" }}{% if rs.alamat %}, {{ rs.alamat }}{% endif %}{% if rs.telepon %}, Telp. {{ rs.telepon }}{% endif %}</p>
         <p>Poli Spesialis Bedah, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+        <p>Nomor surat: <strong data-surat-nomor>{{ jadwal.nomor_surat|default:"-" }}</strong></p>
     </div>
 
     <h4>Identitas Pasien</h4>
@@ -46,11 +47,19 @@
         <tr><td class="label">Diagnosis</td><td>{{ diagnosis|default:"-" }}</td></tr>
         <tr><td class="label">Rencana tindakan</td><td>{% if jadwal.tindakan_icd9 %}{{ jadwal.tindakan_icd9.kode }} {% endif %}{{ jadwal.tindakan_nama }}</td></tr>
         <tr><td class="label">Sisi / lokasi</td><td>{{ jadwal.get_sisi_display|default:"-" }}{% if jadwal.lokasi_anatomi %}, {{ jadwal.lokasi_anatomi }}{% endif %}</td></tr>
+        <tr><td class="label">Kategori operasi</td><td>{% if jadwal.kategori_operasi %}Bedah {{ jadwal.get_kategori_operasi_display }}{% else %}Belum ditetapkan{% endif %}</td></tr>
         <tr><td class="label">Urgensi</td><td>{{ jadwal.get_urgensi_display }}</td></tr>
         <tr><td class="label">Tanggal dan jam</td><td>{{ jadwal.tanggal_operasi|date:"d/m/Y" }} {{ jadwal.jam_mulai|time:"H:i" }}, perkiraan {{ jadwal.durasi_menit }} menit</td></tr>
         <tr><td class="label">Kamar operasi</td><td>{{ jadwal.get_jenis_ok_display }}{% if jadwal.ruang_ok %} ({{ jadwal.ruang_ok }}){% endif %}</td></tr>
         <tr><td class="label">Jenis anestesi</td><td>{{ jadwal.get_anestesi_display }}</td></tr>
         <tr><td class="label">Kebutuhan darah</td><td>{{ jadwal.get_kebutuhan_darah_display }}{% if jadwal.darah_kolf %}, {{ jadwal.darah_kolf }} kolf{% endif %}</td></tr>
+    </table>
+
+    <h4>Tim Operasi</h4>
+    <table class="info">
+        <tr><td class="label">Operator (DPJP)</td><td>{{ kunjungan.dpjp|default:"-" }}</td></tr>
+        <tr><td class="label">Asisten operator</td><td>{{ jadwal.asisten_operator|default:"-" }}</td></tr>
+        <tr><td class="label">Dokter Anestesi</td><td>{{ jadwal.dokter_anestesi|default:"-" }}</td></tr>
     </table>
 
     <h4>Persiapan Pra-Bedah</h4>
@@ -60,6 +69,13 @@
         <tr><td class="label">Profilaksis antibiotik</td><td>{{ jadwal.profilaksis_antibiotik|default:"-" }}</td></tr>
         <tr><td class="label">Obat rutin dihentikan</td><td>{{ jadwal.obat_dihentikan|default:"-"|linebreaksbr }}</td></tr>
         <tr><td class="label">Obat rutin dilanjutkan</td><td>{{ jadwal.obat_dilanjutkan|default:"-"|linebreaksbr }}</td></tr>
+    </table>
+
+    <h4>Checklist Pra-Operasi</h4>
+    <table class="info" data-surat-checklist>
+        {% for butir in checklist %}
+        <tr><td class="label" style="width:30px;">{% if butir.terpenuhi %}[x]{% else %}[ ]{% endif %}</td><td>{{ butir.label }}</td></tr>
+        {% endfor %}
     </table>
 
     {% if instruksi_pra_operasi %}
