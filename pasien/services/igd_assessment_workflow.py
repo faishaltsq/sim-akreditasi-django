@@ -339,6 +339,10 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowValidation(errors)
     previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
     new_step = spec.merge(previous_step, payload, cleaned)
+    if step == 9 and poli.service_line == 'RAJAL_BEDAH':
+        # Pernyataan PES gizi selalu dihitung server; kiriman klien tidak dipercaya.
+        from .asuhan_bedah import terapkan_pes
+        new_step = terapkan_pes(new_step)
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
     rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))
