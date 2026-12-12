@@ -206,10 +206,11 @@ def pusat_berkas_tautan(request, pk):
     usulan = None
     if request.method == 'POST' and request.POST.get('aksi') == 'usulkan':
         usulan = []
-        for u in pb.usulkan_ep(f, request.user):
-            if _can_modify_ep(request.user, u['ep']):
-                u['reqs'] = list(u['ep'].evidence_reqs.all())
-                usulan.append(u)
+        for u in pb.usulkan_ep(
+                f, request.user,
+                boleh=lambda ep: _can_modify_ep(request.user, ep)):
+            u['reqs'] = list(u['ep'].evidence_reqs.all())
+            usulan.append(u)
         AuditLog.objects.create(
             user=request.user, aksi='UPDATE', model_name='EvidenceFile',
             object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}",

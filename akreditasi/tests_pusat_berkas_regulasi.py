@@ -465,6 +465,43 @@ class UsulanEpTest(PusatBerkasBase):
         self.assertIn(self.ep.code, [h['code'] for h in hasil])
         self.assertEqual({h['sumber'] for h in hasil}, {'LEXICAL'})
 
+    def test_galat_ai_dicatat_di_log_dan_usulan_tetap_leksikal(self):
+        from unittest.mock import patch
+        with patch('akreditasi.ai_service.generate_ep_rekomendasi', side_effect=RuntimeError('mati')):
+            with self.assertLogs('akreditasi.pusat_berkas', level='ERROR') as cm:
+                hasil = pb.usulkan_ep(self.induk, self.admin)
+        self.assertIn('RuntimeError', '\n'.join(cm.output))
+        self.assertTrue(hasil)
+        self.assertEqual({h['sumber'] for h in hasil}, {'LEXICAL'})
+
+    def _ep_peringkat_bawah(self):
+        from akreditasi import ep_sync
+        for i in range(9):
+            StandardItem.objects.create(
+                category=self.ep.category, sub_standard='TKRS 1', code=f'TKRS-PB-X{i}',
+                sub_title='Kriopreservasi', description=(
+                    'Kebijakan kriopreservasi zigot xenotransplantasi '
+                    + 'tambahan ' * i))
+        ep_sync.clear_ep_index()
+        ind = pb._indikator_pengganti(self.induk)
+        urut = [k['code'] for k in ep_sync.lexical_top(ind, 50)]
+        self.assertGreater(len(urut), 6)
+        return urut[7]
+
+    def test_cakupan_disaring_sebelum_dipangkas_ke_lima(self):
+        target = self._ep_peringkat_bawah()
+        hasil = pb.usulkan_ep(self.induk, self.admin,
+                              boleh=lambda ep: ep.code == target)
+        self.assertEqual([h['code'] for h in hasil], [target])
+
+    def test_view_menampilkan_ep_dalam_cakupan_yang_peringkatnya_di_bawah_lima(self):
+        from unittest.mock import patch
+        target = self._ep_peringkat_bawah()
+        with patch('akreditasi.pusat_berkas_views._can_modify_ep',
+                   side_effect=lambda user, ep: ep.code == target):
+            r = self._usul()
+        self.assertContains(r, target)
+
     def test_get_usulan_tidak_membuat_tautan_tidak_memanggil_ai_dan_tidak_mencatat(self):
         from unittest.mock import patch
         from akreditasi.models import AuditLog

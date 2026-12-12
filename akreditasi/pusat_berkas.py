@@ -5,6 +5,7 @@ Berkas Pusat Berkas adalah ``EvidenceFile`` induk (``kelompok`` terisi,
 menunjuk ke berkas Pusat Berkas, mengikuti pola ``link_existing_doc``.
 Penyimpanan memakai ``upload_to_supabase_storage`` seperti unggah bukti biasa.
 """
+import logging
 import os
 import types
 import uuid
@@ -20,6 +21,8 @@ KELOMPOK = [k for k, _ in EvidenceFile.KELOMPOK_CHOICES]
 KELOMPOK_BAWAAN = 'REGULASI'
 ROLE_KELOLA = ('SUPER_ADMIN', 'ADMIN_RS', 'KOORDINATOR_POKJA')
 PANJANG_NAMA = 250
+
+logger = logging.getLogger(__name__)
 
 
 class BerkasDitolak(Exception):
@@ -221,21 +224,26 @@ def _indikator_pengganti(berkas):
         denominator='', unit=None, jenis='', kode_indikator='')
 
 
-def usulkan_ep(berkas, user, n=5):
+def usulkan_ep(berkas, user, n=5, boleh=None):
     """Usulan EP untuk berkas Pusat Berkas: AI bila menyala, selain itu leksikal.
 
-    Hanya mengembalikan usulan; tidak membuat tautan. Pemeriksaan cakupan EP
-    pengguna dilakukan pemanggil (view). Tiap elemen: ep, code, skor, alasan,
-    sumber (LEXICAL atau AI).
+    Hanya mengembalikan usulan; tidak membuat tautan. ``boleh`` (opsional) adalah
+    callable ``boleh(ep) -> bool`` dari pemanggil (view) untuk cakupan EP
+    pengguna; disaring SEBELUM dipangkas ke ``n``. Tiap elemen: ep, code, skor,
+    alasan, sumber (LEXICAL atau AI).
     """
     from . import ai_service, ep_sync
     ind = _indikator_pengganti(berkas)
+
+    def _saring(daftar):
+        return [u for u in daftar if boleh is None or boleh(u['ep'])][:n]
+
     try:
         hasil = ai_service.generate_ep_rekomendasi(user, ind)
         data = hasil.get('data') or {}
         sumber = 'AI' if data.get('sumber') == 'AI' else 'LEXICAL'
         usulan = []
-        for r in (data.get('rekomendasi') or [])[:n]:
+        for r in data.get('rekomendasi') or []:
             ep = ep_sync.resolve_ep_by_code(r.get('ep_code'))
             if ep is None:
                 continue
@@ -244,11 +252,13 @@ def usulkan_ep(berkas, user, n=5):
                 'alasan': r.get('alasan') or 'Kecocokan kata dengan teks EP.',
                 'sumber': sumber,
             })
+        usulan = _saring(usulan)
         if usulan:
             return usulan
     except Exception:
-        pass
-    return [{
+        logger.exception('Usulan EP lewat AI gagal; memakai kecocokan kata.')
+    kolam = n if boleh is None else max(n * 10, 50)
+    return _saring([{
         'ep': k['ep'], 'code': k['code'], 'skor': float(k['skor']),
         'alasan': 'Kecocokan kata dengan teks EP.', 'sumber': 'LEXICAL',
-    } for k in ep_sync.lexical_top(ind, n)]
+    } for k in ep_sync.lexical_top(ind, kolam)])
