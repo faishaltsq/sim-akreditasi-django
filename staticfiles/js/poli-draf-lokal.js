@@ -14,6 +14,11 @@
  * terlihat oleh JS halaman (kelas paparan sama dengan token CSRF). Cakupan
  * hanya halaman RME Poli Bedah.
  *
+ * Isi cipher teks: {versi, waktu, isian}. "versi" adalah data-version halaman
+ * saat draf ditulis; bila halaman kini bersiklus versi lebih baru (kolega sudah
+ * menyimpan), tawaran pemulihan memakai varian peringatan dan fokus di
+ * "Buang". Rekaman lama berupa larik tanpa versi dianggap lebih tua.
+ *
  * Kaitan dengan poli-workflow.js: peristiwa "poli:draf-tersimpan" (simpan
  * sukses) menghapus rekaman; "poli:draf-gagal-kirim" menandai bahwa peristiwa
  * "online" berikutnya menawarkan pemulihan. Bila IndexedDB atau crypto.subtle
@@ -100,6 +105,8 @@
     }).then(function (buf) { return new TextDecoder().decode(buf); });
   }
 
+  function versiHalaman() { return Number(root.getAttribute('data-version') || 0); }
+
   // Cermin collectFields di poli-workflow.js, tetapi apa adanya per elemen
   // supaya bisa dipulihkan; tidak pernah dikirim ke server.
   function kumpulkan() {
@@ -156,7 +163,7 @@
   function simpan() {
     var g = generasi;
     var u = (urutan += 1);
-    var teks = JSON.stringify(kumpulkan());
+    var teks = JSON.stringify({ versi: versiHalaman(), waktu: Date.now(), isian: kumpulkan() });
     return enkripsi(teks).then(function (rekaman) {
       return antri(function () {
         if (g !== generasi || u !== urutan) { return; }
@@ -170,15 +177,21 @@
     tawaran = null;
   }
 
-  function tampilTawaran(daftar) {
+  function tampilTawaran(daftar, usang) {
     if (tawaran) { return; }
     tawaran = document.createElement('div');
     tawaran.className = 'pj-draf-lokal';
-    tawaran.setAttribute('role', 'status');
+    tawaran.setAttribute('role', usang ? 'alert' : 'status');
     tawaran.setAttribute('data-draf-lokal-tawaran', '');
+    if (usang) {
+      tawaran.classList.add('pj-draf-lokal--peringatan');
+      tawaran.setAttribute('data-draf-lokal-usang', '');
+    }
     var teks = document.createElement('p');
     teks.className = 'pj-draf-lokal__teks';
-    teks.textContent = 'Ada draf lokal yang belum tersimpan ke server untuk langkah ini.';
+    teks.textContent = usang
+      ? 'Ada draf lokal untuk langkah ini, tetapi server sudah memiliki versi yang lebih baru (mungkin disimpan rekan lain). Memulihkan draf akan menimpa isian terbaru di server saat Anda menyimpan.'
+      : 'Ada draf lokal yang belum tersimpan ke server untuk langkah ini.';
     var pulih = document.createElement('button');
     pulih.type = 'button';
     pulih.className = 'btn btn-sm btn-primary';
@@ -202,14 +215,19 @@
     tawaran.appendChild(pulih);
     tawaran.appendChild(buang);
     form.parentNode.insertBefore(tawaran, form);
+    if (usang) { buang.focus(); }
   }
 
   function periksa() {
     return transaksi('readonly', function (store) { return store.get(KUNCI_REKAMAN); }).then(function (rekaman) {
       if (!rekaman) { return; }
       return dekripsi(rekaman).then(function (teks) {
-        var daftar = JSON.parse(teks);
-        if (Array.isArray(daftar)) { tampilTawaran(daftar); }
+        var isi = JSON.parse(teks);
+        var daftar = Array.isArray(isi) ? isi : (isi && isi.isian);
+        if (!Array.isArray(daftar)) { return; }
+        var versi = Array.isArray(isi) ? null : isi.versi;
+        var usang = typeof versi !== 'number' || versi < versiHalaman();
+        tampilTawaran(daftar, usang);
       }, function () {
         // Sesi lain atau pengguna lain: tidak bisa dibuka, buang tanpa suara.
         return hapus();
