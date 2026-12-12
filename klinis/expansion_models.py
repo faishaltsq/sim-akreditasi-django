@@ -51,6 +51,7 @@ class ItemPenunjang(models.Model):
     preparation_schema = models.JSONField(default=dict, blank=True)
     variants = models.JSONField(default=dict, blank=True)
     is_panel = models.BooleanField(default=False)
+    butuh_consent = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['kode']
@@ -64,6 +65,38 @@ class ItemPenunjang(models.Model):
             raise ValidationError('Item harus berada dalam kelompok tingkat 3.')
         if self.active and not (self.source_version and self.reviewed_by_id and self.destination_id):
             raise ValidationError('Aktivasi memerlukan sumber, reviewer dan unit tujuan.')
+
+
+class NilaiRujukan(models.Model):
+    """Nilai rujukan laboratorium per item/parameter, menurut jenis kelamin dan rentang usia (hari).
+
+    Baris berstatus resmi hanya bila ``disahkan_at`` dan ``disahkan_oleh`` terisi.
+    ``parameter`` kosong berarti item tunggal. ``usia_maks_hari`` kosong berarti tanpa batas atas.
+    """
+    JK_CHOICES = [('SEMUA', 'Semua'), ('L', 'Laki-laki'), ('P', 'Perempuan')]
+
+    item = models.ForeignKey(ItemPenunjang, on_delete=models.CASCADE, related_name='nilai_rujukan')
+    parameter = models.CharField(max_length=100, blank=True)
+    satuan = models.CharField(max_length=30, blank=True)
+    jenis_kelamin = models.CharField(max_length=7, choices=JK_CHOICES, default='SEMUA')
+    usia_min_hari = models.PositiveIntegerField(default=0)
+    usia_maks_hari = models.PositiveIntegerField(null=True, blank=True)
+    batas_bawah = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    batas_atas = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    disahkan_oleh = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    disahkan_at = models.DateTimeField(null=True, blank=True)
+    sumber = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['item_id', 'parameter', 'jenis_kelamin', 'usia_min_hari']
+
+    def __str__(self):
+        return f'{self.item_id} {self.parameter} {self.jenis_kelamin} {self.usia_min_hari}-{self.usia_maks_hari}'
+
+    @property
+    def resmi(self):
+        return bool(self.disahkan_at and self.disahkan_oleh_id)
 
 
 class TarifPenunjang(models.Model):
