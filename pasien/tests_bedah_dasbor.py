@@ -39,6 +39,12 @@ class DasborBedahTest(BedahFixture):
         self.assertContains(resp, '>Poli Spesialis Bedah</a>')
         self.assertNotContains(resp, '>Poli Bedah Umum</a>')
 
+    def test_modal_konsul_memakai_label_poli_spesialis_bedah(self):
+        resp = self.dasbor(self.nurse_b, 'POLI_BEDAH')
+        self.assertContains(resp, '<option value="Poli Bedah">Poli Spesialis Bedah</option>', html=False)
+        self.assertNotContains(resp, '>Poli Bedah</option>')
+        self.assertContains(resp, '<option value="Poli Orthopedi">Poli Orthopedi</option>', html=False)
+
 
 class LabelPoliBedahTest(BedahFixture):
     """Keputusan G4: label "Poli Spesialis Bedah"; kode dan poli bedah lain tidak berubah."""
