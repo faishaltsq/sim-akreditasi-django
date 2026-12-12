@@ -442,6 +442,41 @@ def poli_asuhan_master(request, pk):
 @login_required
 @require_GET
 @never_cache
+def poli_pratinjau_berkas(request, pk):
+    """Pratinjau berkas "Regulasi & SOP" panel kanan Langkah 9 Poli Bedah; hanya baca, tanpa AI.
+
+    Mencari hanya di kumpulan yang sama dengan panel (``regulasi_tertaut``), bukan semua berkas.
+    """
+    from django.db.models import Q
+
+    from akreditasi import pusat_berkas as pb
+    from .ibs_views import _kunjungan_bedah
+    from .services.professional_presentation import regulasi_tertaut
+
+    _kunjungan_bedah(request, pk, tulis=False)
+    if not pb.bisa_lihat(request.user):
+        raise PermissionDenied
+    q = request.GET.get('q', '').strip()[:100]
+    daftar = regulasi_tertaut()
+    if request.GET.get('id', '').isdigit():
+        daftar = daftar.filter(pk=int(request.GET['id']))
+    if q:
+        daftar = daftar.filter(Q(requirement__title__icontains=q) | Q(file_name__icontains=q)
+                               | Q(nomor_dokumen__icontains=q))
+    hasil = [{
+        'id': f.pk,
+        'nama': f.requirement.title,
+        'nomor': f.nomor_dokumen,
+        'berlaku_sampai': f.berlaku_sampai.isoformat() if f.berlaku_sampai else '',
+        'ringkasan': pb.ringkasan_berkas(f),
+        'url_unduh': f.get_download_url if (f.file_url or f.file) else '',
+    } for f in daftar[:8]]
+    return JsonResponse({'hasil': hasil})
+
+
+@login_required
+@require_GET
+@never_cache
 def poli_resep_cari(request, pk):
     """Cari produk obat untuk e-resep Poli Bedah; menulis resep adalah kewenangan DPJP episode (K1, ADR-11)."""
     from .ibs_views import _kunjungan_bedah

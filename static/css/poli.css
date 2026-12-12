@@ -831,6 +831,7 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 /* Task 18: ringkasan regulasi saat disorot atau difokus, aksi lampiran. */
 .poli-doc { position: relative; }
 .poli-doc__ringkas { display: none; position: absolute; z-index: 10; left: 0; top: 100%; max-width: 20rem; padding: .5rem .65rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); font-size: .8rem; }
+.poli-pratinjau { margin-bottom: .5rem; }
 .poli-doc:hover .poli-doc__ringkas,
 .poli-doc:focus-within .poli-doc__ringkas { display: block; }
 .poli-doc__aksi { display: flex; flex-wrap: wrap; gap: .75rem; }

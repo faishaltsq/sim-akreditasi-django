@@ -25,10 +25,18 @@ Empat bagian, semuanya dari sumber yang sudah ada:
 
   <section aria-labelledby="poli-reg-heading">
     <h3 id="poli-reg-heading">Regulasi &amp; SOP</h3>
+    {% if bedah %}
+    <div class="poli-pratinjau" data-poli-pratinjau data-url="{% url 'pasien:poli_pratinjau_berkas' kunjungan.pk %}">
+      <label class="poli-hint" for="poli-pratinjau-q">Cari regulasi atau SOP (judul, nama berkas, atau nomor)</label>
+      <input type="search" id="poli-pratinjau-q" class="form-control form-control-sm" maxlength="100"
+             autocomplete="off" data-poli-pratinjau-q>
+      <ul class="poli-doc-list" data-poli-pratinjau-hasil aria-live="polite"></ul>
+    </div>
+    {% endif %}
     {% if step9.right_panel.regulations %}
     <ul class="poli-doc-list">
       {% for doc in step9.right_panel.regulations %}
-      <li class="poli-doc" data-poli-regulasi>
+      <li class="poli-doc" data-poli-regulasi data-doc-id="{{ doc.id }}">
         {% if doc.url %}
         <a href="{{ doc.url }}" target="_blank" rel="noopener" aria-describedby="poli-reg-ringkas-{{ doc.id }}">{{ doc.requirement__title }}</a>
         {% else %}
@@ -40,6 +48,7 @@ Empat bagian, semuanya dari sumber yang sudah ada:
           <strong>{{ doc.requirement__title }}</strong><br>
           Standar {{ doc.requirement__standard_item__code|default:"tidak tercatat" }}<br>
           Versi {{ doc.version }} · {{ doc.file_name }}
+          {% if bedah %}<span class="d-block" data-poli-ringkas-isi></span>{% endif %}
         </span>
       </li>
       {% endfor %}

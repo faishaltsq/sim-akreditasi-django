@@ -287,6 +287,16 @@ def step9_context(visit, workflow, actor, revision=None):
     }
 
 
+def regulasi_tertaut():
+    """Berkas "Regulasi & SOP" panel kanan Langkah 9; dipakai juga oleh pratinjau berkas."""
+    from akreditasi.models import EvidenceFile
+
+    return (EvidenceFile.objects
+            .filter(requirement__category_type='R', status='VALID')
+            .select_related('requirement__standard_item')
+            .order_by('requirement__standard_item__code', 'requirement_id', '-uploaded_at'))
+
+
 def right_panel_context(visit, workflow):
     """Panel kanan (S9-L2-03): regulasi, consent, brosur, unggahan pendukung.
 
@@ -295,8 +305,6 @@ def right_panel_context(visit, workflow):
     SPO) berstatus ``VALID``. Tidak ada perpustakaan dokumen baru yang dibuat
     untuk ini.
     """
-    from akreditasi.models import EvidenceFile
-
     regulations = [
         {
             'id': doc.pk,
@@ -308,10 +316,7 @@ def right_panel_context(visit, workflow):
             # Kosong bila berkas belum ada: lebih baik teks daripada tautan mati.
             'url': doc.get_download_url if (doc.file_url or doc.file) else '',
         }
-        for doc in EvidenceFile.objects
-        .filter(requirement__category_type='R', status='VALID')
-        .select_related('requirement__standard_item')
-        .order_by('requirement__standard_item__code', 'requirement_id', '-uploaded_at')
+        for doc in regulasi_tertaut()
     ]
     from .poli_rencana import nilai_rencana
 

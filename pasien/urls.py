@@ -36,6 +36,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/ai/<str:jenis>/', poli_workflow_views.poli_ai_saran, name='poli_ai_saran'),
     path('kunjungan/<int:pk>/resep/cari/', poli_workflow_views.poli_resep_cari, name='poli_resep_cari'),
     path('kunjungan/<int:pk>/asuhan/master/', poli_workflow_views.poli_asuhan_master, name='poli_asuhan_master'),
+    path('kunjungan/<int:pk>/pratinjau-berkas/', poli_workflow_views.poli_pratinjau_berkas, name='poli_pratinjau_berkas'),
     path('kunjungan/<int:pk>/asuhan/usulan/', poli_workflow_views.poli_asuhan_usulan, name='poli_asuhan_usulan'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/pdf/', poli_workflow_views.poli_edukasi_pdf, name='poli_edukasi_pdf'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/ekspor/', poli_workflow_views.poli_edukasi_ekspor, name='poli_edukasi_ekspor'),

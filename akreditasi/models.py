@@ -463,6 +463,8 @@ class EvidenceFile(models.Model):
     )
     nomor_dokumen = models.CharField('Nomor Dokumen', max_length=100, blank=True)
     berlaku_sampai = models.DateField('Berlaku Sampai', null=True, blank=True)
+    # Cache pratinjau (300 karakter pertama). None = belum diekstrak, '' = tidak ada teks.
+    ringkasan_teks = models.TextField(null=True, blank=True, editable=False)
     sumber_pembacaan = models.CharField(
         'Sumber Pembacaan', max_length=10, choices=SUMBER_PEMBACAAN_CHOICES, blank=True)
     status_metadata = models.CharField(

@@ -104,6 +104,39 @@ def adalah_pdf(file_name):
     return (file_name or '').lower().endswith('.pdf')
 
 
+RINGKASAN_PANJANG = 300
+RINGKASAN_MAKS_HALAMAN = 3
+
+
+def ringkasan_berkas(f):
+    """300 karakter pertama teks PDF (maks 3 halaman), tanpa AI.
+
+    Diekstrak malas pada pratinjau pertama lalu disimpan di ``ringkasan_teks``:
+    ``None`` = belum diekstrak, ``''`` = tidak ada teks. Galat baca atau parse
+    disimpan ``''``; bila pypdf tidak terpasang kolom tetap ``None``.
+    """
+    if f.ringkasan_teks is not None:
+        return f.ringkasan_teks
+    if not (f.file and adalah_pdf(f.file_name)):
+        return ''
+    try:
+        import pypdf  # impor malas: pypdf hanya dibutuhkan di sini
+    except ImportError:
+        return ''
+    try:
+        with f.file.open('rb') as stream:
+            reader = pypdf.PdfReader(stream)
+            teks = ' '.join((page.extract_text() or '')
+                            for page in reader.pages[:RINGKASAN_MAKS_HALAMAN])
+        ringkas = ' '.join(teks.split())[:RINGKASAN_PANJANG]
+    except Exception:
+        logger.warning('Ringkasan berkas %s gagal diekstrak.', f.pk)
+        ringkas = ''
+    f.ringkasan_teks = ringkas
+    f.save(update_fields=['ringkasan_teks'])
+    return ringkas
+
+
 def _nama_simpan(nama):
     """Nama aman untuk penyimpanan, dipendekkan agar jalur berkas tidak terlalu panjang."""
     aman = sanitize_filename(nama)
