@@ -600,6 +600,48 @@ def _nilai_tampil(item, nilai):
     return _label(item.name, nilai) if item.choices else str(nilai)
 
 
+#: Isian Langkah 9 yang dicetak di bagian "Asuhan Terstruktur" (bernama), bukan sebagai kamus mentah.
+_ASUHAN_TERSTRUKTUR = ('asuhan_keperawatan', 'asuhan_gizi', 'asuhan_farmasi', 'sumber_isian')
+_SUMBER_LABEL = {'MANUAL': 'Manual', 'MASTER': 'Master', 'AI': 'Saran AI'}
+_SUMBER_ISIAN_LABEL = {
+    'sdki_kode': 'SDKI', 'slki_kode': 'SLKI', 'siki_kode': 'SIKI', 'idnt_kode': 'IDNT',
+    'drp_masalah': 'Masalah DRP', 'drp_penyebab': 'Penyebab DRP',
+}
+
+
+def _kode_nama(entri):
+    """``kode - nama``; tanpa nama di master dicetak kodenya apa adanya."""
+    if not entri:
+        return ''
+    nama = entri.get('nama') or ''
+    teks = f'{entri["kode"]} - {nama}' if nama else str(entri['kode'])
+    return teks + (' (perlu verifikasi)' if entri.get('perlu_verifikasi') else '')
+
+
+def asuhan_terstruktur_baris(draf9):
+    """Baris cetak asuhan Langkah 9 dengan nama dari master; kosong bila belum ada isian."""
+    from pasien.services import asuhan_bedah
+
+    r = asuhan_bedah.ringkasan(draf9)
+    sumber = '; '.join(
+        f'{_SUMBER_ISIAN_LABEL[n]}: {_SUMBER_LABEL.get(a, a)}'
+        for n, a in r['sumber'].items() if n in _SUMBER_ISIAN_LABEL and a)
+    baris = [
+        ('Diagnosis keperawatan (SDKI)', _kode_nama(r['keperawatan']['sdki'])),
+        ('Luaran (SLKI)', _kode_nama(r['keperawatan']['slki'])),
+        ('Intervensi (SIKI)', _kode_nama(r['keperawatan']['siki'])),
+        ('Diagnosis gizi (IDNT)', _kode_nama(r['gizi']['idnt'])),
+        ('Etiologi (E)', r['gizi']['etiologi']),
+        ('Tanda dan gejala (S)', r['gizi']['tanda_gejala']),
+        ('Pernyataan PES', r['gizi']['pes']),
+        ('Masalah DRP', _kode_nama(r['farmasi']['masalah'])),
+        ('Penyebab DRP', _kode_nama(r['farmasi']['penyebab'])),
+        ('Catatan farmasi', r['farmasi']['catatan']),
+        ('Sumber isian', sumber),
+    ]
+    return [(label, nilai) for label, nilai in baris if nilai]
+
+
 def bangun_rm_lengkap(visit, workflow, rs):
     """Seluruh langkah terisi ditambah CPPT SOAP/ADIME yang sudah terverifikasi."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
@@ -610,13 +652,15 @@ def bangun_rm_lengkap(visit, workflow, rs):
         baris = []
         for item in spec.fields:
             nilai = draf.get(item.name)
-            if nilai in (None, '', [], {}):
+            if nilai in (None, '', [], {}) or (nomor == 9 and item.name in _ASUHAN_TERSTRUKTUR):
                 continue
             tampil = _nilai_tampil(item, nilai)
             if tampil:
                 baris.append((item.label or item.name, tampil))
         if baris:
             bagian.append((escape(f'Langkah {nomor}: {spec.title}'), baris))
+        if nomor == 9 and (asuhan := asuhan_terstruktur_baris(draf)):
+            bagian.append(('Asuhan Terstruktur (Langkah 9)', asuhan))
     for judul, baris in cppt_terverifikasi(visit):
         bagian.append((escape(f'CPPT {judul}'), baris))
     return _bangun('REKAM MEDIS RAWAT JALAN LENGKAP POLI BEDAH', visit, rs, bagian,

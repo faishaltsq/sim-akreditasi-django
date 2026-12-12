@@ -182,3 +182,86 @@ def validasi(values, tersimpan=None):
             galat('sumber_isian',
                   f'Master untuk {nama} masih kosong; isian hanya dapat bersumber Manual.')
     return errors
+
+
+#: Jenis daftar master yang dapat dicari panel.
+JENIS_MASTER = ('idnt', 'drp_masalah', 'drp_penyebab')
+BATAS_MASTER = 15
+
+
+def _master_qs(jenis):
+    from klinis.models import MasterDrp, MasterIdnt
+
+    if jenis == 'idnt':
+        return MasterIdnt.objects.filter(aktif=True)
+    return MasterDrp.objects.filter(
+        aktif=True, jenis='MASALAH' if jenis == 'drp_masalah' else 'PENYEBAB')
+
+
+def master_kosong(jenis):
+    """True bila master jenis itu belum punya baris aktif (panel jatuh ke isian manual)."""
+    return not _master_qs(jenis).exists()
+
+
+def cari_master(jenis, q=''):
+    """``(baris, master_kosong)`` untuk pencarian panel; maksimal ``BATAS_MASTER`` baris aktif."""
+    from django.db.models import Q
+
+    if jenis not in JENIS_MASTER:
+        raise ValueError('Jenis master tidak dikenal.')
+    qs = _master_qs(jenis)
+    kosong = master_kosong(jenis)
+    q = (q or '').strip()
+    if q:
+        qs = qs.filter(Q(kode__icontains=q) | Q(label__icontains=q))
+    baris = [{'kode': b.kode, 'label': b.label, 'perlu_verifikasi': b.perlu_verifikasi}
+             for b in qs.order_by('kode')[:BATAS_MASTER]]
+    return baris, kosong
+
+
+def _nama(model, kode, atribut):
+    if not _terisi(kode):
+        return None
+    nama = model.objects.filter(kode=kode).values_list(atribut, flat=True).first()
+    return {'kode': kode, 'nama': nama or ''}
+
+
+def ringkasan(isi_langkah):
+    """Isian asuhan Langkah 9 dengan nama dari master, untuk layar baca-saja dan cetak.
+
+    Nama kosong berarti kode tidak ditemukan di master (mis. teks bebas saat master kosong).
+    """
+    from klinis.models import (
+        MasterDrp, MasterIdnt, SdkiDiagnosis, SikiIntervensi, SlkiLuaran,
+    )
+
+    kep = isi_langkah.get('asuhan_keperawatan') or {}
+    gizi = isi_langkah.get('asuhan_gizi') or {}
+    far = isi_langkah.get('asuhan_farmasi') or {}
+
+    def drp(jenis, kode):
+        if not _terisi(kode):
+            return None
+        baris = MasterDrp.objects.filter(jenis=jenis, kode=kode).first()
+        return {'kode': kode, 'nama': baris.label if baris else '',
+                'perlu_verifikasi': bool(baris and baris.perlu_verifikasi)}
+
+    return {
+        'keperawatan': {
+            'sdki': _nama(SdkiDiagnosis, kep.get('sdki_kode'), 'nama'),
+            'slki': _nama(SlkiLuaran, kep.get('slki_kode'), 'nama'),
+            'siki': _nama(SikiIntervensi, kep.get('siki_kode'), 'nama'),
+        },
+        'gizi': {
+            'idnt': _nama(MasterIdnt, gizi.get('idnt_kode'), 'label'),
+            'etiologi': gizi.get('idnt_etiologi') or '',
+            'tanda_gejala': gizi.get('idnt_tanda_gejala') or '',
+            'pes': gizi.get('idnt_pes') or '',
+        },
+        'farmasi': {
+            'masalah': drp('MASALAH', far.get('drp_masalah')),
+            'penyebab': drp('PENYEBAB', far.get('drp_penyebab')),
+            'catatan': far.get('drp_catatan') or '',
+        },
+        'sumber': dict(isi_langkah.get('sumber_isian') or {}),
+    }

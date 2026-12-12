@@ -1,0 +1,138 @@
+{% comment %}
+Panel asuhan terstruktur Langkah 9 Poli Bedah: keperawatan (SDKI-SLKI-SIKI), gizi (IDNT/PES), farmasi (DRP).
+Param: ``asuhan`` (konteks). Berada di dalam formulir langkah; hanya kelompok milik peran pengguna
+yang berisi kontrol. Kelompok lain tampil baca-saja dengan nama di samping kode.
+{% endcomment %}
+<section class="pj-asuhan" aria-labelledby="poli-asuhan-heading" data-poli-asuhan
+         data-ai-aktif="{% if asuhan.ai_aktif %}1{% else %}0{% endif %}"
+         data-master-url="{{ asuhan.master_url }}" data-sdki-url="{{ asuhan.sdki_url }}"
+         data-usulan-url="{{ asuhan.usulan_url }}">
+  <h3 id="poli-asuhan-heading">Asuhan terstruktur</h3>
+  <p class="poli-hint">Isian bertanda perlu verifikasi berasal dari master yang belum ditinjau. Kelompok milik profesi lain hanya dapat dibaca.</p>
+
+  {# Keperawatan #}
+  {% with grup=asuhan.keperawatan %}
+  <fieldset class="pj-multi" data-poli-asuhan-grup="keperawatan">
+    <legend>{{ grup.label }}</legend>
+    {% if grup.bisa %}
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-sdki">Diagnosis keperawatan (SDKI)</label>
+      <input type="text" id="poli-asuhan-sdki" name="asuhan_keperawatan.sdki_kode" value="{{ grup.nilai.sdki_kode|default:'' }}"
+             maxlength="20" list="poli-asuhan-sdki-saran" autocomplete="off" data-poli-asuhan-isian="sdki_kode">
+      <datalist id="poli-asuhan-sdki-saran" data-poli-asuhan-saran="sdki_kode"></datalist>
+      <p class="poli-hint" data-poli-asuhan-nama="sdki_kode">{% if grup.sdki %}{{ grup.sdki.nama }}{% endif %}</p>
+      <input type="hidden" name="sumber_isian.sdki_kode" value="{{ asuhan.sumber.sdki_kode|default:'' }}" data-poli-asuhan-sumber="sdki_kode">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-slki">Luaran (SLKI)</label>
+      <select id="poli-asuhan-slki" name="asuhan_keperawatan.slki_kode" data-poli-asuhan-isian="slki_kode">
+        <option value="">Pilih luaran</option>
+        {% for x in grup.slki_opsi %}<option value="{{ x.kode }}"{% if x.dipilih %} selected{% endif %}>{{ x.kode }}{% if x.nama %} - {{ x.nama }}{% endif %}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="sumber_isian.slki_kode" value="{{ asuhan.sumber.slki_kode|default:'' }}" data-poli-asuhan-sumber="slki_kode">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-siki">Intervensi (SIKI)</label>
+      <select id="poli-asuhan-siki" name="asuhan_keperawatan.siki_kode" data-poli-asuhan-isian="siki_kode">
+        <option value="">Pilih intervensi</option>
+        {% for x in grup.siki_opsi %}<option value="{{ x.kode }}"{% if x.dipilih %} selected{% endif %}>{{ x.kode }}{% if x.nama %} - {{ x.nama }}{% endif %}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="sumber_isian.siki_kode" value="{{ asuhan.sumber.siki_kode|default:'' }}" data-poli-asuhan-sumber="siki_kode">
+    </div>
+    <p class="poli-hint" data-poli-asuhan-galat="keperawatan" role="status" aria-live="polite"></p>
+    {% else %}
+    <dl data-poli-asuhan-baca>
+      <dt>Diagnosis keperawatan (SDKI)</dt>
+      <dd>{% if grup.sdki %}{{ grup.sdki.kode }}{% if grup.sdki.nama %} - {{ grup.sdki.nama }}{% endif %}{% if asuhan.sumber.sdki_kode %} <small class="text-muted">({{ asuhan.sumber.sdki_kode }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+      <dt>Luaran (SLKI)</dt>
+      <dd>{% if grup.slki %}{{ grup.slki.kode }}{% if grup.slki.nama %} - {{ grup.slki.nama }}{% endif %}{% if asuhan.sumber.slki_kode %} <small class="text-muted">({{ asuhan.sumber.slki_kode }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+      <dt>Intervensi (SIKI)</dt>
+      <dd>{% if grup.siki %}{{ grup.siki.kode }}{% if grup.siki.nama %} - {{ grup.siki.nama }}{% endif %}{% if asuhan.sumber.siki_kode %} <small class="text-muted">({{ asuhan.sumber.siki_kode }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+    </dl>
+    {% endif %}
+  </fieldset>
+  {% endwith %}
+
+  {# Gizi #}
+  {% with grup=asuhan.gizi %}
+  <fieldset class="pj-multi" data-poli-asuhan-grup="gizi">
+    <legend>{{ grup.label }}</legend>
+    {% if grup.bisa %}
+    {% if asuhan.master_kosong.idnt %}
+    <p class="poli-hint" data-poli-asuhan-master-kosong="idnt">Master IDNT belum diisi; ketik kode dan nama diagnosis gizi.</p>
+    {% endif %}
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-idnt">Diagnosis gizi (IDNT)</label>
+      <input type="text" id="poli-asuhan-idnt" name="asuhan_gizi.idnt_kode" value="{{ grup.nilai.idnt_kode|default:'' }}"
+             maxlength="300" list="poli-asuhan-idnt-saran" autocomplete="off" data-poli-asuhan-isian="idnt_kode"
+             data-label-awal="{% if grup.idnt %}{{ grup.idnt.nama }}{% endif %}">
+      <datalist id="poli-asuhan-idnt-saran" data-poli-asuhan-saran="idnt_kode"></datalist>
+      <p class="poli-hint" data-poli-asuhan-nama="idnt_kode">{% if grup.idnt %}{{ grup.idnt.nama }}{% endif %}</p>
+      <input type="hidden" name="sumber_isian.idnt_kode" value="{{ asuhan.sumber.idnt_kode|default:'' }}" data-poli-asuhan-sumber="idnt_kode">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-etiologi">Etiologi (E)</label>
+      <input type="text" id="poli-asuhan-etiologi" name="asuhan_gizi.idnt_etiologi" maxlength="500"
+             value="{{ grup.nilai.idnt_etiologi|default:'' }}" data-poli-asuhan-pes-bagian>
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-tanda">Tanda dan gejala (S)</label>
+      <input type="text" id="poli-asuhan-tanda" name="asuhan_gizi.idnt_tanda_gejala" maxlength="500"
+             value="{{ grup.nilai.idnt_tanda_gejala|default:'' }}" data-poli-asuhan-pes-bagian>
+    </div>
+    <p class="poli-hint">Pernyataan PES (pratinjau; nilai tersimpan dihitung sistem):
+      <span data-poli-asuhan-pes>{{ grup.pes }}</span></p>
+    <p class="poli-hint" data-poli-asuhan-galat="gizi" role="status" aria-live="polite"></p>
+    {% else %}
+    <dl data-poli-asuhan-baca>
+      <dt>Diagnosis gizi (IDNT)</dt>
+      <dd>{% if grup.idnt %}{{ grup.idnt.kode }}{% if grup.idnt.nama %} - {{ grup.idnt.nama }}{% endif %}{% if asuhan.sumber.idnt_kode %} <small class="text-muted">({{ asuhan.sumber.idnt_kode }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+      <dt>Etiologi (E)</dt><dd>{{ grup.etiologi|default:"Belum diisi" }}</dd>
+      <dt>Tanda dan gejala (S)</dt><dd>{{ grup.tanda_gejala|default:"Belum diisi" }}</dd>
+      <dt>Pernyataan PES</dt><dd>{{ grup.pes|default:"Belum tersusun" }}</dd>
+    </dl>
+    {% endif %}
+  </fieldset>
+  {% endwith %}
+
+  {# Farmasi #}
+  {% with grup=asuhan.farmasi %}
+  <fieldset class="pj-multi" data-poli-asuhan-grup="farmasi">
+    <legend>{{ grup.label }}</legend>
+    {% if grup.bisa %}
+    {% if asuhan.master_kosong.drp_masalah or asuhan.master_kosong.drp_penyebab %}
+    <p class="poli-hint" data-poli-asuhan-master-kosong="drp">Master DRP belum diisi; ketik masalah dan penyebab DRP secara manual.</p>
+    {% endif %}
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-drp-masalah">Masalah DRP</label>
+      <input type="text" id="poli-asuhan-drp-masalah" name="asuhan_farmasi.drp_masalah" value="{{ grup.nilai.drp_masalah|default:'' }}"
+             maxlength="300" list="poli-asuhan-drp-masalah-saran" autocomplete="off" data-poli-asuhan-isian="drp_masalah">
+      <datalist id="poli-asuhan-drp-masalah-saran" data-poli-asuhan-saran="drp_masalah"></datalist>
+      <p class="poli-hint" data-poli-asuhan-nama="drp_masalah">{% if grup.masalah %}{{ grup.masalah.nama }}{% if grup.masalah.perlu_verifikasi %} (perlu verifikasi){% endif %}{% endif %}</p>
+      <input type="hidden" name="sumber_isian.drp_masalah" value="{{ asuhan.sumber.drp_masalah|default:'' }}" data-poli-asuhan-sumber="drp_masalah">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="poli-asuhan-drp-penyebab">Penyebab DRP</label>
+      <input type="text" id="poli-asuhan-drp-penyebab" name="asuhan_farmasi.drp_penyebab" value="{{ grup.nilai.drp_penyebab|default:'' }}"
+             maxlength="300" list="poli-asuhan-drp-penyebab-saran" autocomplete="off" data-poli-asuhan-isian="drp_penyebab">
+      <datalist id="poli-asuhan-drp-penyebab-saran" data-poli-asuhan-saran="drp_penyebab"></datalist>
+      <p class="poli-hint" data-poli-asuhan-nama="drp_penyebab">{% if grup.penyebab %}{{ grup.penyebab.nama }}{% if grup.penyebab.perlu_verifikasi %} (perlu verifikasi){% endif %}{% endif %}</p>
+      <input type="hidden" name="sumber_isian.drp_penyebab" value="{{ asuhan.sumber.drp_penyebab|default:'' }}" data-poli-asuhan-sumber="drp_penyebab">
+    </div>
+    <div class="pj-field pj-field--wide">
+      <label class="pj-field__label" for="poli-asuhan-drp-catatan">Catatan farmasi</label>
+      <textarea id="poli-asuhan-drp-catatan" name="asuhan_farmasi.drp_catatan" maxlength="1000">{{ grup.nilai.drp_catatan|default:'' }}</textarea>
+    </div>
+    <p class="poli-hint" data-poli-asuhan-galat="farmasi" role="status" aria-live="polite"></p>
+    {% else %}
+    <dl data-poli-asuhan-baca>
+      <dt>Masalah DRP</dt>
+      <dd>{% if grup.masalah %}{{ grup.masalah.kode }}{% if grup.masalah.nama %} - {{ grup.masalah.nama }}{% endif %}{% if grup.masalah.perlu_verifikasi %} <small class="text-muted">(perlu verifikasi)</small>{% endif %}{% if asuhan.sumber.drp_masalah %} <small class="text-muted">({{ asuhan.sumber.drp_masalah }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+      <dt>Penyebab DRP</dt>
+      <dd>{% if grup.penyebab %}{{ grup.penyebab.kode }}{% if grup.penyebab.nama %} - {{ grup.penyebab.nama }}{% endif %}{% if grup.penyebab.perlu_verifikasi %} <small class="text-muted">(perlu verifikasi)</small>{% endif %}{% if asuhan.sumber.drp_penyebab %} <small class="text-muted">({{ asuhan.sumber.drp_penyebab }})</small>{% endif %}{% else %}Belum diisi{% endif %}</dd>
+      <dt>Catatan farmasi</dt><dd>{{ grup.catatan|default:"Belum diisi" }}</dd>
+    </dl>
+    {% endif %}
+  </fieldset>
+  {% endwith %}
+</section>

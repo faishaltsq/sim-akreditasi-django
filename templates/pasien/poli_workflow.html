@@ -161,6 +161,7 @@
         </div>
       </fieldset>
       {% endif %}
+      {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
       {% if not fields and not langkah_tanpa_isian %}
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
@@ -253,7 +254,11 @@
         <datalist id="poli-dx-kode-saran" data-poli-dx-code-options></datalist>
         <label for="poli-dx-teks">atau diagnosis manual</label>
         <input type="text" id="poli-dx-teks" data-poli-dx-text maxlength="2000">
+        {% if bedah %}
+        <p class="poli-hint" data-poli-dx-gizi hidden>{% if bedah.idnt_kosong %}Master IDNT belum diisi; ketik kode dan nama diagnosis gizi.{% else %}Ketik kode atau nama diagnosis gizi.{% endif %}</p>
+        {% else %}
         <p class="poli-hint" data-poli-dx-gizi hidden>Master IDNT belum tersedia; ketik kode dan nama diagnosis gizi.</p>
+        {% endif %}
         {% if ranah_boleh_medis %}
         <label class="poli-check">
           <input type="checkbox" data-poli-dx-primary
@@ -1055,4 +1060,5 @@
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
 {% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
+{% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
 {% endblock %}
