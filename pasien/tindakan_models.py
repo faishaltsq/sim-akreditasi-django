@@ -112,6 +112,8 @@ class TindakanBedahPoli(models.Model):
     timeout_sisi = models.BooleanField(default=False)
     timeout_alat = models.BooleanField(default=False)
     timeout_at = models.DateTimeField(null=True, blank=True)
+    informed_consent = models.BooleanField('Informed consent diberikan', default=False)
+    informed_consent_at = models.DateTimeField(null=True, blank=True)
     timeout_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                      on_delete=models.SET_NULL, related_name='+')
     tindakan_asesmen = models.OneToOneField('pasien.TindakanAsesmen', null=True, blank=True,

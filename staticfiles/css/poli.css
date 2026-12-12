@@ -684,6 +684,7 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 .pj-kartu__interpretasi { font-size: .875rem; margin: 0; }
 .pj-kartu__lvef { font-size: .875rem; margin: 0; }
 .pj-penunjang__katalog { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 6px; }
+.pj-table-scroll { max-width: 100%; overflow-x: auto; }
 .pj-penunjang__table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .pj-penunjang__table th,
 .pj-penunjang__table td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }

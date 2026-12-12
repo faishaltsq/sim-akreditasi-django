@@ -147,6 +147,13 @@ def _time_out(master, data):
     return centang
 
 
+def _informed_consent(master, data):
+    consent = bool(data.get('informed_consent'))
+    if master.invasif and not consent:
+        raise _galat('Informed consent wajib untuk tindakan invasif.', 'informed_consent')
+    return consent
+
+
 def _bmhp(master, data):
     """``[(produk, jumlah)]`` dari komponen master; produk di luar komponen ditolak."""
     baris = data.get('bmhp') or []
@@ -314,6 +321,7 @@ def catat_tindakan(visit, actor, data):
     icd9 = _icd9(master, (data.get('kode_icd9') or '').strip())
     sisi = _sisi(master, data, workflow)
     timeout = _time_out(master, data)
+    consent = _informed_consent(master, data)
     pemakaian = _bmhp(master, data)
     lesi = _lesi(data)
     kirim_pa = bool(data.get('kirim_pa'))
@@ -340,6 +348,7 @@ def catat_tindakan(visit, actor, data):
         timeout_pasien=timeout['pasien'], timeout_tindakan=timeout['tindakan'],
         timeout_sisi=timeout['sisi'], timeout_alat=timeout['alat'],
         timeout_at=sekarang if master.invasif else None,
+        informed_consent=consent, informed_consent_at=sekarang if consent else None,
         timeout_oleh=actor if master.invasif else None, dicatat_oleh=actor)
     baris = []
     for produk, jumlah in pemakaian:

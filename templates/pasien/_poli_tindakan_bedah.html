@@ -8,6 +8,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
   <p class="poli-hint">Pelaksana divalidasi terhadap kewenangan (RKK). Tindakan invasif wajib mini time-out lengkap. Tarif mengikuti master tarif sesuai penjamin; tanpa tarif master tagihan ditandai belum ditetapkan.</p>
 
   {% if t.daftar %}
+  <div class="pj-table-scroll">
   <table class="pj-penunjang__table" data-poli-tindakan-daftar>
     <caption>Tindakan tercatat</caption>
     <thead>
@@ -24,6 +25,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
         <td data-poli-tindakan-tagihan>{{ baris.tagihan }}</td>
         <td>{% if x.pesanan_pa %}Pesanan {{ x.pesanan_pa.get_status_display }}{% elif x.master.picu_pa %}Belum dikirim{% else %}Tidak berlaku{% endif %}</td>
         <td>
+          <a href="{% url 'pasien:bedah_laporan_tindakan_pdf' kunjungan.pk x.pk %}" target="_blank" rel="noopener" data-poli-tindakan-laporan>Laporan PDF</a>
           {% if x.master.picu_pa and not x.pesanan_pa %}
           <form method="post" action="{% url 'pasien:tindakan_bedah_pa' kunjungan.pk x.pk %}" class="poli-tindakan-pa">
             {% csrf_token %}
@@ -53,6 +55,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 
   <h4>Catat tindakan</h4>
@@ -101,6 +104,8 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
         <label class="pj-field__label" for="tnd-{{ o.master.kode }}-lesi">Jumlah tindakan / lesi</label>
         <input id="tnd-{{ o.master.kode }}-lesi" name="jumlah_lesi" type="number" min="1" value="1">
       </div>
+
+      <label><input type="checkbox" name="informed_consent"{% if o.master.invasif %} required{% endif %}> Informed consent diberikan sebelum tindakan</label>
 
       {% if o.master.invasif %}
       <fieldset data-poli-timeout class="pj-grid">

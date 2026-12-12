@@ -1262,7 +1262,7 @@ def test_ttd_ganda_penanda_sama_untuk_consent_sama_ditolak(self)
 - [ ] **Step 4: Run** modul sama + `pasien.tests_ibs_form pasien.tests_ibs_models pasien.tests_bedah_dokumen` → Expected: PASS.
 - [ ] **Step 5: Commit** `feat(pasien): tanda tangan kanvas pada consent operasi dengan penyimpanan privat`.
 
-### Task 6.5: SOAP tanpa DPJP dan tombol "Cek rujukan" (B13)
+### Task 6.5: Kunci blokir SOAP Bedah tanpa DPJP dan tombol "Cek rujukan" (B13)
 
 **Files:**
 - Modify: `pasien/poli_workflow_views.py` (view `poli_cek_rujukan`), `pasien/urls.py`, `templates/pasien/poli_workflow.html`, `static/js/poli-bedah.js`

@@ -10,9 +10,11 @@ tidak didaftarkan di sini.
 """
 from datetime import datetime
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
+from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.units import mm
@@ -45,6 +47,14 @@ DOKUMEN_BEDAH = (
     {'kode': 'ASESMEN_PRA_BEDAH', 'judul': 'Asesmen Pra-Bedah', 'baru': True},
     {'kode': 'PENGANTAR_OPERASI', 'judul': 'Surat Pengantar Operasi',
      'route': 'pasien:ibs_surat_pengantar'},
+)
+#: Dokumen per tindakan, di luar tujuh dokumen per kunjungan: tidak masuk ``daftar_dokumen``, hanya
+#: diindeks sebagai bukti bab oleh ``dokumen_bukti_bab``. ``bab`` memakai kode bab katalog.
+DOKUMEN_TAMBAHAN = (
+    {'kode': 'LAPORAN_TINDAKAN', 'judul': 'Laporan Tindakan Bedah Minor', 'bab': ('PAB',)},
+    {'kode': 'LAPORAN_INSIDEN', 'judul': 'Laporan Insiden Unit', 'bab': ('PMKP', 'SKP')},
+    {'kode': 'E_CONSENT_OPERASI', 'judul': 'e-Consent Operasi', 'bab': ('PAB', 'HPK')},
+    {'kode': 'BUKTI_EDUKASI', 'judul': 'Bukti Edukasi Pasien', 'bab': ('KE',)},
 )
 JUDUL = {d['kode']: d['judul'] for d in DOKUMEN_BEDAH}
 DOKUMEN_BARU = tuple(d['kode'] for d in DOKUMEN_BEDAH if d.get('baru'))
@@ -104,6 +114,9 @@ def _kosong(nilai, pengganti='-'):
 
 
 def _tgl(nilai, fmt='%d/%m/%Y'):
+    # Datetime aware (UTC dari basis data) dicetak dalam zona proyek (WIB); date dan datetime naive apa adanya.
+    if isinstance(nilai, datetime) and timezone.is_aware(nilai):
+        nilai = timezone.localtime(nilai)
     return nilai.strftime(fmt) if hasattr(nilai, 'strftime') else (str(nilai) if nilai else '-')
 
 
@@ -179,8 +192,10 @@ def daftar_dokumen(visit, workflow):
 def sumber_ada(bab, visit, workflow):
     """True bila kunjungan punya sumber data untuk aturan EP kondisional bab ``bab``.
 
-    PAB: ada dokumen operasi (kasus elektif/cito atau jadwal IBS); HPK: ada consent IBS;
-    KE: ada topik edukasi di Langkah 9; SKP: ada jadwal operasi (penandaan lokasi dan daftar periksa).
+    Hanya PAB yang bergantung pada ``dokumen_bukti_bab`` (ada dokumen operasi atau laporan tindakan).
+    HPK, KE, dan SKP dihitung langsung dari datanya: HPK ada consent IBS; KE ada topik edukasi di
+    Langkah 9; SKP ada jadwal operasi (penandaan lokasi dan daftar periksa). PMKP tidak punya sumber
+    kondisional (selalu False).
     """
     if bab == 'PAB':
         return bool(dokumen_bukti_bab(visit, workflow).get('PAB'))
@@ -194,12 +209,52 @@ def sumber_ada(bab, visit, workflow):
     return False
 
 
+def _tersedia_tambahan(kode, visit, workflow):
+    """Gerbang dokumen tambahan: tersedia bila kunjungan punya sumber datanya."""
+    if kode == 'LAPORAN_TINDAKAN':
+        return visit.tindakan_bedah_poli.exists()
+    if kode == 'LAPORAN_INSIDEN':
+        return visit.insiden_otomatis.exists()
+    if kode == 'E_CONSENT_OPERASI':
+        jadwal = _jadwal(visit)
+        return jadwal is not None and jadwal.consent.exists()
+    if kode == 'BUKTI_EDUKASI':
+        return bool(_draf(workflow, 9).get('edukasi_topik_bedah'))
+    return False
+
+
+def tautan_tambahan(visit, workflow):
+    """Tautan dokumen tambahan yang tersedia untuk daftar dokumen Langkah 10: ``[{judul, url}]``."""
+    hasil = []
+    for spec in DOKUMEN_TAMBAHAN:
+        kode, judul = spec['kode'], spec['judul']
+        if not _tersedia_tambahan(kode, visit, workflow):
+            continue
+        if kode == 'LAPORAN_TINDAKAN':
+            for t in visit.tindakan_bedah_poli.select_related('master').order_by('pk'):
+                hasil.append({'judul': f'{judul}: {t.master.nama}',
+                              'url': reverse('pasien:bedah_laporan_tindakan_pdf', args=[visit.pk, t.pk])})
+        elif kode == 'LAPORAN_INSIDEN':
+            hasil.append({'judul': judul, 'url': reverse('pasien:bedah_insiden_pdf', args=[visit.pk])})
+        elif kode == 'E_CONSENT_OPERASI':
+            for c in _jadwal(visit).consent.order_by('jenis'):
+                hasil.append({'judul': f'{judul}: {c.get_jenis_display()}',
+                              'url': reverse('pasien:ibs_consent_cetak', args=[visit.pk, c.jenis])})
+        elif kode == 'BUKTI_EDUKASI':
+            hasil.append({'judul': judul, 'url': reverse('pasien:poli_edukasi_pdf', args=[visit.pk])})
+    return hasil
+
+
 def dokumen_bukti_bab(visit, workflow):
     """``{bab: [judul dokumen yang tersedia]}`` untuk diindeks ke bukti EP bab terkait."""
     peta = {}
     for item in daftar_dokumen(visit, workflow):
         if item['tersedia']:
             peta.setdefault(item['bab'], []).append(item['judul'])
+    for spec in DOKUMEN_TAMBAHAN:
+        if _tersedia_tambahan(spec['kode'], visit, workflow):
+            for bab in spec['bab']:
+                peta.setdefault(bab, []).append(spec['judul'])
     return peta
 
 
@@ -350,6 +405,67 @@ _BUILDER = {'DISPOSISI_RANAP': _disposisi_ranap, 'RUJUKAN_EKSTERNAL': _rujukan,
 
 def bangun_pdf(kode, visit, workflow, rs):
     return _BUILDER[kode](visit, workflow, rs)
+
+
+def bangun_laporan_tindakan(tindakan, visit, rs):
+    """Laporan satu tindakan bedah minor: bukti pelaksanaan (mini time-out, BMHP, pesanan PA)."""
+    kosong = 'Tidak dicatat'
+    ya_tidak = lambda nilai: 'Ya' if nilai else 'Tidak'  # noqa: E731
+    petugas = tindakan.timeout_oleh
+    nama_petugas = (petugas.get_full_name() or petugas.get_username()) if petugas is not None else kosong
+    if tindakan.invasif:
+        timeout = [
+            ('Benar Pasien', ya_tidak(tindakan.timeout_pasien)),
+            ('Benar Tindakan', ya_tidak(tindakan.timeout_tindakan)),
+            ('Benar Sisi / Lokasi', ya_tidak(tindakan.timeout_sisi)),
+            ('Kesiapan Alat / BMHP', ya_tidak(tindakan.timeout_alat)),
+            ('Waktu mini time-out', _tgl(tindakan.timeout_at, '%d/%m/%Y %H:%M') if tindakan.timeout_at else kosong),
+            ('Petugas mini time-out', nama_petugas)]
+    else:
+        timeout = [('Mini time-out', 'Tidak diwajibkan (tindakan non-invasif)')]
+    bmhp = [(p.produk.nama, f'{p.jumlah.normalize():f}') for p in tindakan.pemakaian.select_related('produk')]
+    pesanan = tindakan.pesanan_pa
+    if pesanan is not None:
+        item = pesanan.catalogue_item.nama if pesanan.catalogue_item_id else kosong
+        pa = [('Pemeriksaan', item), ('Status pesanan', pesanan.get_status_display())]
+    else:
+        pa = [('Pesanan PA', 'Tidak ada')]
+    return _bangun('LAPORAN TINDAKAN BEDAH MINOR', visit, rs, [
+        ('1. IDENTITAS PASIEN', _identitas(visit)),
+        ('2. TINDAKAN', [
+            ('Tindakan', tindakan.master.nama),
+            ('Kode ICD-9-CM', f'{tindakan.icd9.kode}, {tindakan.icd9.nama}' if tindakan.icd9_id else kosong),
+            ('Sisi', _kosong(tindakan.get_sisi_display() if tindakan.sisi else '', kosong)),
+            ('Regio tubuh', escape(_kosong(tindakan.regio, kosong))),
+            ('Jumlah tindakan / lesi', str(tindakan.jumlah_lesi)),
+            ('Tanggal dicatat', _tgl(tindakan.created_at, '%d/%m/%Y %H:%M'))]),
+        ('3. MINI TIME-OUT', timeout),
+        ('4. PELAKSANA', [
+            ('Pelaksana', tindakan.get_pelaksana_display()),
+            ('Supervisor', escape(_kosong(tindakan.supervisor_nama, kosong)))]),
+        ('5. BMHP TERPAKAI', bmhp or [('BMHP', 'Tidak ada')]),
+        ('6. PESANAN PATOLOGI ANATOMI', pa),
+        ('7. CATATAN', escape(_kosong(tindakan.catatan, kosong))),
+    ], ('Pelaksana Tindakan', 'DPJP'))
+
+
+def bangun_laporan_insiden(insiden, visit, rs):
+    """Laporan insiden unit untuk satu kunjungan: isi dibaca apa adanya dari ``InsidenKeselamatan``."""
+    kosong = 'Tidak dicatat'
+    waktu = insiden.waktu_kejadian.strftime('%H:%M') if insiden.waktu_kejadian else kosong
+    return _bangun('LAPORAN INSIDEN UNIT', visit, rs, [
+        ('1. IDENTITAS PASIEN', _identitas(visit)),
+        ('2. KEJADIAN', [
+            ('Jenis insiden', insiden.get_jenis_insiden_display()),
+            ('Tanggal kejadian', _tgl(insiden.tanggal_kejadian)),
+            ('Waktu kejadian', waktu),
+            ('Lokasi', escape(insiden.lokasi_kejadian)),
+            ('Tingkat keparahan', insiden.get_tingkat_keparahan_display()),
+            ('Pasien terpapar', 'Ya' if insiden.pasien_terpapar else 'Tidak')]),
+        ('3. DESKRIPSI KEJADIAN', escape(_kosong(insiden.deskripsi_kejadian, kosong))),
+        ('4. TINDAKAN SEGERA', escape(_kosong(insiden.tindakan_segera, kosong))),
+        ('5. STATUS INVESTIGASI', [('Status', insiden.get_status_investigasi_display())]),
+    ], ('Pelapor', 'DPJP'))
 
 
 # ── RM lengkap (G8) ──────────────────────────────────────────────────────────
