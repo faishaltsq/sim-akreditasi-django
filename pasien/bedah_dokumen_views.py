@@ -55,3 +55,16 @@ def bedah_laporan_tindakan_pdf(request, pk, tid):
         pk=tid, kunjungan=visit)
     data = bedah_dokumen.bangun_laporan_tindakan(tindakan, visit, bedah_dokumen.profil_rs_bedah(visit))
     return _pdf(data, f'LAPORAN_TINDAKAN_{visit.pasien.no_rm}_{tindakan.pk}')
+
+
+@login_required
+@require_GET
+@never_cache
+def bedah_insiden_pdf(request, pk):
+    """Laporan insiden otomatis Langkah 10 milik kunjungan ini; 404 bila tidak ada insiden."""
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=False)
+    insiden = visit.insiden_otomatis.first()
+    if insiden is None:
+        raise Http404
+    data = bedah_dokumen.bangun_laporan_insiden(insiden, visit, bedah_dokumen.profil_rs_bedah(visit))
+    return _pdf(data, f'LAPORAN_INSIDEN_{visit.pasien.no_rm}')
