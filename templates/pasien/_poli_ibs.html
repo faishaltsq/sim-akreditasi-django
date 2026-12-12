@@ -58,6 +58,21 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
     </div>
     <p class="poli-hint">Anestesi selain lokal membuat tiket konsul pra-anestesi otomatis.</p>
     <div class="pj-field">
+      <label class="pj-field__label" for="ibs-kategori">Kategori operasi (opsional)</label>
+      <select id="ibs-kategori" name="kategori_operasi">
+        <option value="">Belum ditetapkan</option>
+        {% for kode, label in ibs.kategori %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="ibs-asisten">Asisten operator</label>
+      <input id="ibs-asisten" name="asisten_operator" type="text" maxlength="150">
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="ibs-dokter-anestesi">Dokter anestesi</label>
+      <input id="ibs-dokter-anestesi" name="dokter_anestesi" type="text" maxlength="150">
+    </div>
+    <div class="pj-field">
       <label class="pj-field__label" for="ibs-darah">Kebutuhan darah</label>
       <select id="ibs-darah" name="kebutuhan_darah">
         {% for kode, label in ibs.darah %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
@@ -150,6 +165,56 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
     <button type="submit" class="btn btn-sm btn-outline-primary"{% if ibs.terkunci %} disabled{% endif %}>Catat site marking</button>
   </form>
   {% endif %}
+
+  {% with asesmen=ibs.asesmen form=ibs.form_asesmen usulan=ibs.usulan_puasa %}
+  <form method="post" action="{% url 'pasien:ibs_asesmen_pra_bedah' kunjungan.pk %}" data-poli-asesmen-prabedah class="poli-ibs-asesmen pj-grid poli-form-grid">
+    {% csrf_token %}
+    <h4>Asesmen pra-bedah</h4>
+    {% if asesmen.dpjp_at %}<p class="poli-banner" role="status" data-poli-asesmen-terkunci>Asesmen ditandatangani DPJP pada {{ asesmen.dpjp_at|date:"d/m/Y H:i" }}; isian terkunci.</p>{% endif %}
+    <p class="poli-hint">Pengkaji: {% if asesmen.pengkaji_at %}{{ asesmen.pengkaji.get_full_name|default:asesmen.pengkaji.username }}, {{ asesmen.pengkaji_at|date:"d/m/Y H:i" }}{% else %}belum menandatangani{% endif %}. DPJP: {% if asesmen.dpjp_at %}{{ asesmen.dpjp.get_full_name|default:asesmen.dpjp.username }}{% else %}belum menandatangani{% endif %}. Menyimpan ulang menghapus tanda tangan pengkaji.</p>
+    <fieldset class="pj-grid poli-form-grid"{% if asesmen.dpjp_at %} disabled{% endif %}>
+      {% for field in form %}{% if field.name|slice:":6" != "puasa_" %}
+      <div class="pj-field{% if field.name == 'komorbid' or field.name == 'rencana_persiapan' %} pj-field--wide{% endif %}">
+        <label class="pj-field__label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+      </div>
+      {% endif %}{% endfor %}
+      <div class="pj-field pj-field--wide" data-poli-asesmen-puasa>
+        <h5>Status puasa</h5>
+        <div class="pj-field">
+          <label class="pj-field__label" for="{{ form.puasa_padat_terakhir.id_for_label }}">{{ form.puasa_padat_terakhir.label }}</label>
+          {{ form.puasa_padat_terakhir }}
+        </div>
+        <div class="pj-field">
+          <label class="pj-field__label" for="{{ form.puasa_cair_terakhir.id_for_label }}">{{ form.puasa_cair_terakhir.label }}</label>
+          {{ form.puasa_cair_terakhir }}
+        </div>
+        {% if usulan %}
+        <p class="poli-hint" data-poli-asesmen-usulan-puasa>Usulan sistem:
+          {% if usulan.memenuhi is None %}belum dapat dinilai (waktu asupan terakhir belum lengkap){% elif usulan.memenuhi %}memenuhi syarat puasa{% else %}belum memenuhi syarat puasa{% endif %}.
+          {% if usulan.padat_jam is not None %}Makan padat terakhir {{ usulan.padat_jam|floatformat:1 }} jam sebelum jadwal. {% endif %}{% if usulan.cair_jam is not None %}Cairan bening terakhir {{ usulan.cair_jam|floatformat:1 }} jam sebelum jadwal. {% endif %}{% for alasan in usulan.alasan %}{{ alasan }} {% endfor %}
+          Usulan tidak mengisi penilaian manual.
+        </p>
+        {% endif %}
+        <div class="pj-field">
+          <label class="pj-field__label" for="{{ form.puasa_memenuhi.id_for_label }}">{{ form.puasa_memenuhi.label }}</label>
+          {{ form.puasa_memenuhi }}
+        </div>
+      </div>
+    </fieldset>
+    <button type="submit" class="btn btn-sm btn-outline-primary"{% if asesmen.dpjp_at %} disabled{% endif %}>Simpan asesmen pra-bedah</button>
+  </form>
+  {% if asesmen and not asesmen.dpjp_at %}
+  <form method="post" action="{% url 'pasien:ibs_asesmen_tanda_tangan' kunjungan.pk 'pengkaji' %}" class="poli-ibs-asesmen-ttd" data-poli-asesmen-ttd="pengkaji">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-outline-primary">Tanda tangan pengkaji</button>
+  </form>
+  <form method="post" action="{% url 'pasien:ibs_asesmen_tanda_tangan' kunjungan.pk 'dpjp' %}" class="poli-ibs-asesmen-ttd" data-poli-asesmen-ttd="dpjp" data-poli-confirm="Tanda tangan DPJP mengunci asesmen. Lanjutkan?">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-success">Tanda tangan DPJP dan kunci</button>
+  </form>
+  {% endif %}
+  {% endwith %}
 
   <form method="post" action="{% url 'pasien:ibs_daftar_periksa' kunjungan.pk %}" data-poli-ibs-daftar>
     {% csrf_token %}

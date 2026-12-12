@@ -126,3 +126,25 @@ class TabelTindakanBergulirTest(TindakanBase):
         res = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 9})
         self.assertRegex(res.content.decode(),
                          r'(?s)<div class="[^"]*\bpj-table-scroll\b[^"]*">\s*<table[^>]*data-poli-tindakan-daftar')
+
+
+class LaporanTindakanEscapeTest(TindakanBase):
+    def test_nama_pasien_dan_produk_bmhp_di_escape(self):
+        RumahSakitProfile.objects.all().delete()
+        RumahSakitProfile.objects.create(name='RS Uji & Escape', alamat='Jl. <Uji>', kota='Kota', telepon='021')
+        self.client.force_login(self.dpjp_b)
+        pasien = self.visit_b.pasien
+        pasien.nama_lengkap = 'Ani & <Budi>'
+        pasien.save()
+        self.isi_stok('kassa', '10')
+        produk = self.produk('kassa')
+        produk.nama = 'Kasa & Plester <10cm>'
+        produk.save()
+        t = self.catat(kirim_pa=True, catatan='Luka <dalam> & bersih',
+                       bmhp=[{'produk_id': produk.pk, 'jumlah': '3'}], **EKSISI)
+        res = self.client.get(reverse('pasien:bedah_laporan_tindakan_pdf', args=[self.visit_b.pk, t.pk]))
+        self.assertEqual(res.status_code, 200)
+        isi = teks(res.content)
+        for kata in ('Ani & <Budi>', 'Kasa & Plester <10cm>', 'Luka <dalam> & bersih', 'RS Uji & Escape'):
+            self.assertIn(kata, isi)
+        self.assertNotIn('&amp;', isi)

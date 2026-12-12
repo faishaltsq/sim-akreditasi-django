@@ -73,27 +73,33 @@ def buat_pdf(judul, paragraf):
     return buf.getvalue()
 
 
+def muat_dokumen(command, path):
+    """Muat fixture draf ke Pusat Berkas; kembalikan (dibuat, dilewati)."""
+    dokumen = json.loads(Path(path).read_text(encoding='utf-8'))
+    dibuat = dilewati = 0
+    for d in dokumen:
+        ada = EvidenceFile.objects.filter(
+            kelompok=d['kelompok'], file_name=d['file_name'], requirement__isnull=True).exists()
+        if ada:
+            dilewati += 1
+            command.stdout.write(f"dilewati: {d['file_name']}")
+            continue
+        data = buat_pdf(d['judul'], d['paragraf'])
+        ef = EvidenceFile(
+            requirement=None, kelompok=d['kelompok'], file_name=d['file_name'],
+            file_size=f"{max(1, len(data) // 1024)} KB", status='DRAFT',
+            nomor_dokumen='', status_metadata='PERLU_KONFIRMASI')
+        ef.file.save(d['file_name'], ContentFile(data), save=False)
+        ef.save()
+        dibuat += 1
+        command.stdout.write(f"dibuat: {d['file_name']}")
+    return dibuat, dilewati
+
+
 class Command(BaseCommand):
     help = 'Memuat draf regulasi Poli Bedah ke Pusat Berkas (idempoten, status DRAFT).'
 
     def handle(self, *args, **options):
-        dokumen = json.loads(FIXTURE.read_text(encoding='utf-8'))
-        dibuat = dilewati = 0
-        for d in dokumen:
-            ada = EvidenceFile.objects.filter(
-                kelompok=d['kelompok'], file_name=d['file_name'], requirement__isnull=True).exists()
-            if ada:
-                dilewati += 1
-                self.stdout.write(f"dilewati: {d['file_name']}")
-                continue
-            data = buat_pdf(d['judul'], d['paragraf'])
-            ef = EvidenceFile(
-                requirement=None, kelompok=d['kelompok'], file_name=d['file_name'],
-                file_size=f"{max(1, len(data) // 1024)} KB", status='DRAFT',
-                nomor_dokumen='', status_metadata='PERLU_KONFIRMASI')
-            ef.file.save(d['file_name'], ContentFile(data), save=False)
-            ef.save()
-            dibuat += 1
-            self.stdout.write(f"dibuat: {d['file_name']}")
+        dibuat, dilewati = muat_dokumen(self, FIXTURE)
         self.stdout.write(self.style.SUCCESS(
             f"Selesai: {dibuat} dibuat, {dilewati} dilewati. Semua berstatus DRAFT, tanpa nomor."))

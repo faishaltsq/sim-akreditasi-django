@@ -26,6 +26,41 @@
     </div>
   </section>
 
+  <section class="panel mb-3" aria-labelledby="usulanJudul">
+    <div class="panel-body">
+      <form method="post" class="d-flex align-items-center justify-content-between gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="aksi" value="usulkan">
+        <h2 id="usulanJudul" class="h6 mb-0">Usulan EP untuk berkas ini</h2>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Usulkan EP</button>
+      </form>
+      <p class="small text-muted mt-2 mb-0">Usulan hanya saran. Tautan dibuat setelah Anda menekan Tautkan.</p>
+      {% if usulan is not None %}
+      {% for u in usulan %}
+      <div class="border-top pt-2 mt-2">
+        <div class="fw-semibold">{{ u.code }}
+          <span class="badge bg-light text-dark border">Skor {{ u.skor|floatformat:2 }}</span>
+          <span class="badge bg-light text-dark border">{% if u.sumber == 'AI' %}AI{% else %}Kecocokan kata{% endif %}</span>
+        </div>
+        <div class="small text-muted mb-1">{{ u.alasan }}</div>
+        {% for r in u.reqs %}
+        <form method="post" class="d-flex align-items-center justify-content-between gap-2 mb-1">
+          {% csrf_token %}
+          <input type="hidden" name="req_id" value="{{ r.pk }}">
+          <span class="small"><span class="badge bg-light text-dark border">{{ r.category_type }}</span> {{ r.title }}</span>
+          <button type="submit" class="btn btn-xs btn-outline-primary">Tautkan</button>
+        </form>
+        {% empty %}
+        <span class="small text-muted">EP ini belum punya kebutuhan bukti.</span>
+        {% endfor %}
+      </div>
+      {% empty %}
+      <p class="mt-2 mb-0 text-muted">Tidak ada usulan EP dalam cakupan Anda.</p>
+      {% endfor %}
+      {% endif %}
+    </div>
+  </section>
+
   {% for h in hasil %}
   <section class="panel mb-2">
     <div class="panel-head"><h2 class="h6 mb-0">{{ h.ep.code }} <span class="text-muted fw-normal">{{ h.ep.sub_standard }}</span></h2></div>
