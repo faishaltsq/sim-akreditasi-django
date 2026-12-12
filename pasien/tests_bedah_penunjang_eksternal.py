@@ -306,3 +306,62 @@ class RujukanLuarTest(EksternalFixture):
         luar.refresh_from_db()
         self.assertEqual((luar.status, luar.hasil_eksternal), ('SELESAI', True))
         self.assertEqual(OrderPenunjang.objects.count(), jumlah)
+
+
+@override_settings(STORAGES=TEST_STORAGES, MEDIA_ROOT=MEDIA)
+class TanpaTujuanDanKlaimTest(EksternalFixture):
+    """Fix wave F3 dan F4."""
+
+    def nk(self, jenis='RADIOLOGI', tujuan=''):
+        return svc.buat_order_non_katalog(
+            self.visit_b, self.dpjp_b, nama='Rontgen luar', jenis=jenis, alasan='uji', tujuan=tujuan)
+
+    def test_order_non_katalog_tanpa_tujuan_ditutup_lewat_hasil_eksternal(self):
+        order = self.nk()
+        jumlah, tagihan = OrderPenunjang.objects.count(), BillingItem.objects.count()
+        hasil = svc.catat_hasil_eksternal(
+            self.visit_b, self.nurse_b, nama='x', asal='Lab X', tanggal=date(2026, 12, 10),
+            ringkasan='', berkas=berkas(), order=order)
+        self.assertEqual(hasil.pk, order.pk)
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.hasil_eksternal), ('SELESAI', True))
+        self.assertEqual(OrderPenunjang.objects.count(), jumlah)
+        self.assertEqual(BillingItem.objects.count(), tagihan)
+
+    def test_order_katalog_tetap_ditolak(self):
+        katalog = OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan='Katalog', prioritas='RUTIN',
+            status='DIPROSES', ordered_by=self.dpjp_b)
+        with self.assertRaises(WorkflowValidation):
+            svc.catat_hasil_eksternal(
+                self.visit_b, self.nurse_b, nama='x', asal='Lab X', tanggal=date(2026, 12, 10),
+                ringkasan='', berkas=berkas(), order=katalog)
+
+    def test_panel_menawarkan_semua_order_non_katalog_terbuka(self):
+        tanpa, luar = self.nk(), self.nk(jenis='LAINNYA', tujuan='RS_LAIN')
+        self.client.force_login(self.nurse_b)
+        resp = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 7})
+        self.assertContains(resp, f'<option value="{tanpa.pk}">')
+        self.assertContains(resp, f'<option value="{luar.pk}">')
+
+    def test_klaim_tidak_menyebut_belum_ditagih_untuk_order_tanpa_tagihan_by_design(self):
+        from pasien.services.poli_mutu import kesiapan_klaim
+        self.nk()
+        ext = svc.catat_hasil_eksternal(
+            self.visit_b, self.nurse_b, nama='Luar', asal='Lab X', tanggal=date(2026, 12, 10),
+            ringkasan='', berkas=berkas())
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan='CT kontras', prioritas='RUTIN',
+            status='DRAFT', ordered_by=self.dpjp_b)
+        kurang = kesiapan_klaim(self.visit_b, None)
+        self.assertFalse([k for k in kurang if 'belum ditagih' in k])
+        self.assertEqual([k for k in kurang if 'menunggu consent' in k], ['Order CT kontras menunggu consent.'])
+        self.assertTrue(ext.hasil_eksternal)
+
+    def test_order_katalog_tanpa_tagihan_tetap_belum_ditagih(self):
+        from pasien.services.poli_mutu import kesiapan_klaim
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan='Darah rutin', prioritas='RUTIN',
+            status='DIPROSES', ordered_by=self.dpjp_b)
+        self.assertIn('Order Darah rutin belum ditagih (tarif belum ditetapkan).',
+                      kesiapan_klaim(self.visit_b, None))
