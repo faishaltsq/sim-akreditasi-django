@@ -1349,7 +1349,7 @@ def _konteks_penunjang(user, visit, can_fill):
         konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
         konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
         konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
-            non_katalog=True, status='DIPROSES', hasil_eksternal=False).exclude(tujuan_eksternal='')
+            non_katalog=True, status='DIPROSES', hasil_eksternal=False)
         from klinis.services.poli_bedah_seed import bundel_bedah
         konteks['bundel'] = bundel_bedah()
     return konteks

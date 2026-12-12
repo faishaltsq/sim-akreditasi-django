@@ -50,15 +50,15 @@ def buat_order_non_katalog(visit, actor, nama, jenis, alasan, tujuan=''):
 def catat_hasil_eksternal(visit, actor, nama, asal, tanggal, ringkasan, berkas, workflow=None, order=None):
     """Catat hasil luar beserta lampiran privat; peran pengisi Langkah 7 (perawat, DPJP).
 
-    ``order`` (opsional) adalah order rujukan luar terbuka milik kunjungan yang sama;
+    ``order`` (opsional) adalah order non-katalog terbuka (dengan atau tanpa tujuan eksternal) milik kunjungan yang sama;
     bila diberikan, order itu yang diselesaikan dan tidak ada order baru.
     """
     if resolve_role(actor, visit) not in FILL_ROLES[7]:
         raise PermissionDenied('Hasil eksternal dicatat oleh perawat atau DPJP.')
     if order is not None and (order.kunjungan_id != visit.pk or not order.non_katalog
-                              or not order.tujuan_eksternal or order.hasil_eksternal
+                              or order.hasil_eksternal
                               or order.status != 'DIPROSES'):
-        raise WorkflowValidation({'order': ['Pilih order rujukan luar yang masih terbuka pada kunjungan ini.']})
+        raise WorkflowValidation({'order': ['Pilih order non-katalog yang masih terbuka pada kunjungan ini.']})
     if order is not None:
         nama = order.nama_pemeriksaan
     nama, asal, ringkasan = _teks(nama, 255), _teks(asal, 200), _teks(ringkasan, 4000)
