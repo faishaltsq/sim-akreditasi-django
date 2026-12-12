@@ -10,10 +10,14 @@ name: Regresi Penuh (manual)
 #   misalnya `pasien akreditasi` atau `sdm.tests.test_aktivitas`.
 #   Hanya huruf, angka, titik, dan garis bawah yang diterima.
 #
-# Lingkungannya sama dengan Clinical Regression Gate: SQLite (DATABASE_URL
-# tidak di-set), DEBUG bawaan non-produksi, tanpa secret, tanpa akses ke
-# produksi. Job merah berarti ada tes yang gagal, atau label yang tidak
-# mengoleksi satu tes pun.
+# - db: `sqlite` (bawaan) atau `postgres` (PostgreSQL 16 di kontainer).
+#
+# Lingkungannya sama dengan Clinical Regression Gate: pada db=sqlite
+# DATABASE_URL tidak di-set; pada db=postgres DATABASE_URL menunjuk kontainer
+# Postgres sementara di runner. Keduanya DEBUG bawaan non-produksi, tanpa
+# secret, tanpa akses ke produksi. Run sqlite dan postgres pada ref dan label
+# yang sama tidak saling antre (db ada di grup concurrency). Job merah berarti
+# ada tes yang gagal, atau label yang tidak mengoleksi satu tes pun.
 on:
   workflow_dispatch:
     inputs:
@@ -34,7 +38,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: regresi-penuh-${{ inputs.ref }}-${{ inputs.labels }}
+  group: regresi-penuh-${{ inputs.ref }}-${{ inputs.labels }}-${{ inputs.db }}
   cancel-in-progress: false
 jobs:
   siapkan:
