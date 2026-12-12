@@ -9,6 +9,7 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 ``IGD_WORKFLOW_ENABLED`` ketika episode belum punya workflow.
 """
 import json
+import re
 
 from django.conf import settings
 from django.contrib import messages
@@ -458,17 +459,21 @@ def poli_pratinjau_berkas(request, pk):
         raise PermissionDenied
     q = request.GET.get('q', '').strip()[:100]
     daftar = regulasi_tertaut()
-    if request.GET.get('id', '').isdigit():
+    if 'id' in request.GET:
+        # Hanya digit ASCII, maksimal 10 karakter; selain itu 400 dengan daftar kosong.
+        if not re.fullmatch(r'[0-9]{1,10}', request.GET['id']):
+            return JsonResponse({'error': 'Parameter id tidak valid.', 'hasil': []}, status=400)
         daftar = daftar.filter(pk=int(request.GET['id']))
     if q:
         daftar = daftar.filter(Q(requirement__title__icontains=q) | Q(file_name__icontains=q)
                                | Q(nomor_dokumen__icontains=q))
+    anggaran = pb.anggaran_ringkasan()
     hasil = [{
         'id': f.pk,
         'nama': f.requirement.title,
         'nomor': f.nomor_dokumen,
         'berlaku_sampai': f.berlaku_sampai.isoformat() if f.berlaku_sampai else '',
-        'ringkasan': pb.ringkasan_berkas(f),
+        'ringkasan': pb.ringkasan_berkas(f, anggaran),
         'url_unduh': f.get_download_url if (f.file_url or f.file) else '',
     } for f in daftar[:8]]
     return JsonResponse({'hasil': hasil})

@@ -12,6 +12,7 @@ from django.core.files.storage import FileSystemStorage
 from django.test import override_settings
 from django.urls import reverse
 
+from akreditasi import pusat_berkas as pb
 from akreditasi.models import Category, EvidenceFile, EvidenceReq, Framework, StandardItem
 from akreditasi.system_models import SystemConfig
 from klinis.services import ai_poli
@@ -135,6 +136,87 @@ class PratinjauBerkasTest(PratinjauBase):
         self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
         f.refresh_from_db()
         self.assertIsNone(f.ringkasan_teks)
+
+    def buka_terhitung(self):
+        return mock.patch.object(FileSystemStorage, 'open', autospec=True,
+                                 side_effect=FileSystemStorage.open)
+
+    def test_berkas_di_atas_batas_ukuran_tidak_dibuka_dan_tetap_none(self):
+        f = self.berkas(isi=buat_pdf(KALIMAT * 5))
+        with mock.patch.object(pb, 'RINGKASAN_MAKS_BYTE', 10), self.buka_terhitung() as buka:
+            res = self.cari('cuci')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
+        buka.assert_not_called()
+        f.refresh_from_db()
+        self.assertIsNone(f.ringkasan_teks)
+
+    def test_ukuran_tidak_terbaca_dianggap_dilewati(self):
+        f = self.berkas(isi=buat_pdf(KALIMAT * 5))
+        with mock.patch('django.db.models.fields.files.FieldFile.size',
+                        new_callable=mock.PropertyMock, side_effect=OSError('x')), \
+                self.buka_terhitung() as buka:
+            res = self.cari('cuci')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
+        buka.assert_not_called()
+        f.refresh_from_db()
+        self.assertIsNone(f.ringkasan_teks)
+
+    def test_dua_berkas_baru_diekstrak_per_permintaan(self):
+        for i in range(4):
+            self.berkas(f'SPO Anggaran {i}', nama=f'a{i}.pdf', isi=buat_pdf(KALIMAT * 5))
+        self.assertEqual(pb.RINGKASAN_MAKS_BERKAS_PER_PERMINTAAN, 2)
+        with self.buka_terhitung() as buka:
+            satu = [r['ringkasan'] for r in self.cari('anggaran').json()['hasil']]
+        self.assertEqual(buka.call_count, 2)
+        self.assertEqual([bool(x) for x in satu], [True, True, False, False])
+        with self.buka_terhitung() as buka:
+            dua = [r['ringkasan'] for r in self.cari('anggaran').json()['hasil']]
+        self.assertEqual(buka.call_count, 2)
+        self.assertEqual([bool(x) for x in dua], [True, True, True, True])
+
+    def test_galat_buka_storage_tidak_disimpan_dan_endpoint_tetap_200(self):
+        f = self.berkas(isi=buat_pdf(KALIMAT * 5))
+        with mock.patch.object(FileSystemStorage, 'open', side_effect=OSError('storage mati')), \
+                self.assertLogs('akreditasi.pusat_berkas', 'WARNING'):
+            res = self.cari('cuci')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['hasil'][0]['ringkasan'], '')
+        f.refresh_from_db()
+        self.assertIsNone(f.ringkasan_teks)
+        self.assertEqual(self.cari('cuci').json()['hasil'][0]['ringkasan'][:9], 'Prosedur ')
+
+    def test_galat_parse_disimpan_kosong(self):
+        f = self.berkas(nama='rusak.pdf', isi=b'%PDF-rusak')
+        with self.assertLogs('akreditasi.pusat_berkas', 'WARNING'):
+            self.assertEqual(self.cari('cuci').status_code, 200)
+        f.refresh_from_db()
+        self.assertEqual(f.ringkasan_teks, '')
+
+    def test_id_cocok_berkas_tertaut_satu_baris(self):
+        f = self.berkas('SPO Satu')
+        self.berkas('SPO Dua', nama='dua.pdf')
+        self.client.force_login(self.dpjp_b)
+        hasil = self.client.get(self.url(), {'id': str(f.pk)}).json()['hasil']
+        self.assertEqual([r['id'] for r in hasil], [f.pk])
+
+    def test_id_berkas_di_luar_kumpulan_tertaut_nol_baris(self):
+        draf = self.berkas('Draf', status='DRAFT')
+        bukan_r = self.berkas('Bukan R', nama='d.pdf', tipe='D')
+        self.client.force_login(self.dpjp_b)
+        for f in (draf, bukan_r):
+            res = self.client.get(self.url(), {'id': str(f.pk)})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()['hasil'], [])
+
+    def test_id_tidak_valid_ditolak_400_bukan_500(self):
+        self.berkas()
+        self.client.force_login(self.dpjp_b)
+        for bad in ('\u00b2', '1' * 11, '-1', '1.5', 'abc'):
+            res = self.client.get(self.url(), {'id': bad})
+            self.assertEqual(res.status_code, 400, bad)
+            self.assertEqual(res.json()['hasil'], [])
 
     def test_pratinjau_tidak_memanggil_ai(self):
         aktifkan_ai()

@@ -5,6 +5,7 @@ Berkas Pusat Berkas adalah ``EvidenceFile`` induk (``kelompok`` terisi,
 menunjuk ke berkas Pusat Berkas, mengikuti pola ``link_existing_doc``.
 Penyimpanan memakai ``upload_to_supabase_storage`` seperti unggah bukti biasa.
 """
+import io
 import logging
 import os
 import types
@@ -106,32 +107,62 @@ def adalah_pdf(file_name):
 
 RINGKASAN_PANJANG = 300
 RINGKASAN_MAKS_HALAMAN = 3
+#: Batas supaya pratinjau (permintaan GET) tidak membaca PDF besar atau terlalu banyak berkas sekaligus.
+RINGKASAN_MAKS_BYTE = 5 * 1024 * 1024
+RINGKASAN_MAKS_BERKAS_PER_PERMINTAAN = 2
 
 
-def ringkasan_berkas(f):
+def anggaran_ringkasan():
+    """Anggaran ekstraksi satu permintaan; teruskan ke ``ringkasan_berkas`` untuk tiap berkas."""
+    return {'sisa': RINGKASAN_MAKS_BERKAS_PER_PERMINTAAN}
+
+
+def ringkasan_berkas(f, anggaran=None):
     """300 karakter pertama teks PDF (maks 3 halaman), tanpa AI.
 
-    Diekstrak malas pada pratinjau pertama lalu disimpan di ``ringkasan_teks``:
-    ``None`` = belum diekstrak, ``''`` = tidak ada teks. Galat baca atau parse
-    disimpan ``''``; bila pypdf tidak terpasang kolom tetap ``None``.
+    Diekstrak malas lalu disimpan di ``ringkasan_teks``: ``None`` = belum diekstrak,
+    ``''`` = tidak ada teks. ``''`` disimpan hanya bila berkas bukan PDF, tanpa teks,
+    atau pypdf gagal mem-parse. Kolom tetap ``None`` (dicoba lagi pada permintaan
+    berikutnya) bila pypdf tidak terpasang, ukuran di atas batas atau tak terbaca,
+    anggaran permintaan habis, atau storage gagal dibuka/dibaca. Tidak pernah melempar galat.
     """
     if f.ringkasan_teks is not None:
         return f.ringkasan_teks
-    if not (f.file and adalah_pdf(f.file_name)):
+    if not f.file:
         return ''
+    if not adalah_pdf(f.file_name):
+        return _simpan_ringkasan(f, '')
+    try:
+        if f.file.size > RINGKASAN_MAKS_BYTE:
+            return ''
+    except Exception:
+        return ''
+    if anggaran is not None:
+        if anggaran['sisa'] <= 0:
+            return ''
+        anggaran['sisa'] -= 1
     try:
         import pypdf  # impor malas: pypdf hanya dibutuhkan di sini
     except ImportError:
         return ''
     try:
         with f.file.open('rb') as stream:
-            reader = pypdf.PdfReader(stream)
-            teks = ' '.join((page.extract_text() or '')
-                            for page in reader.pages[:RINGKASAN_MAKS_HALAMAN])
+            data = stream.read()
+    except Exception:
+        logger.warning('Berkas %s tidak terbaca dari storage; ringkasan dicoba lagi nanti.', f.pk)
+        return ''
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(data))
+        teks = ' '.join((page.extract_text() or '')
+                        for page in reader.pages[:RINGKASAN_MAKS_HALAMAN])
         ringkas = ' '.join(teks.split())[:RINGKASAN_PANJANG]
     except Exception:
         logger.warning('Ringkasan berkas %s gagal diekstrak.', f.pk)
         ringkas = ''
+    return _simpan_ringkasan(f, ringkas)
+
+
+def _simpan_ringkasan(f, ringkas):
     f.ringkasan_teks = ringkas
     f.save(update_fields=['ringkasan_teks'])
     return ringkas
