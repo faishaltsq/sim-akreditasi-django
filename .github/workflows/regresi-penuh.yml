@@ -26,6 +26,11 @@ on:
         required: false
         default: 'pasien akreditasi klinis accounts'
         type: string
+      db:
+        description: 'Basis data uji: sqlite (bawaan) atau postgres (PostgreSQL 16 di kontainer)'
+        required: false
+        default: 'sqlite'
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -41,8 +46,13 @@ jobs:
       - id: label
         env:
           LABELS: ${{ inputs.labels }}
+          DB: ${{ inputs.db }}
         run: |
           set -euo pipefail
+          if ! printf '%s' "${DB:-sqlite}" | grep -Eq '^(sqlite|postgres)$'; then
+            echo "::error::Nilai db tidak sah: $DB"
+            exit 1
+          fi
           json='['
           sep=''
           for l in $LABELS; do
@@ -114,6 +124,29 @@ jobs:
           # produksi (ringkasan pratinjau Pusat Berkas). Baris ini dipertahankan
           # untuk cabang lama yang requirements.txt-nya belum memuat pypdf.
           pip install pypdf==6.20.1
+      - name: Siapkan PostgreSQL 16
+        if: inputs.db == 'postgres'
+        run: |
+          set -euo pipefail
+          # Pengaturan Django memaksa sslmode=require bila DATABASE_URL di-set,
+          # jadi server uji memakai sertifikat swatandatangani.
+          mkdir -p /tmp/pgssl
+          openssl req -new -x509 -days 1 -nodes -subj '/CN=localhost' \
+            -out /tmp/pgssl/server.crt -keyout /tmp/pgssl/server.key
+          sudo chown 999:999 /tmp/pgssl/server.crt /tmp/pgssl/server.key
+          sudo chmod 600 /tmp/pgssl/server.key
+          docker run -d --name pg -e POSTGRES_PASSWORD=ci -p 5432:5432 \
+            -v /tmp/pgssl:/pgssl:ro postgres:16 \
+            -c ssl=on -c ssl_cert_file=/pgssl/server.crt -c ssl_key_file=/pgssl/server.key
+          for i in $(seq 1 30); do
+            if docker exec pg pg_isready -U postgres -h localhost; then break; fi
+            sleep 2
+          done
+          docker exec pg pg_isready -U postgres -h localhost
+          {
+            echo "DATABASE_URL=postgres://postgres:ci@localhost:5432/postgres"
+            echo "DJANGO_DEBUG=true"
+          } >> "$GITHUB_ENV"
       - name: Uji ${{ matrix.label }}
         env:
           LABEL: ${{ matrix.label }}
