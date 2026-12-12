@@ -56,7 +56,6 @@ def _step_or_bad_request(raw, workflow, steps):
     return step if step in steps else None
 
 
-@login_required
 def _idle_menit(poli):
     """Menit idle sebelum kunci layar; 0 (tanpa atribut) di luar Poli Bedah atau bila dimatikan."""
     if poli.service_line != 'RAJAL_BEDAH':
@@ -90,6 +89,7 @@ def poli_kunci_buka(request):
     return JsonResponse({'ok': False}, status=400)
 
 
+@login_required
 @require_GET
 @never_cache
 def poli_workflow(request, pk):
