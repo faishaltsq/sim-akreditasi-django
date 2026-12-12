@@ -1,3 +1,70 @@
+/* Cek rujukan BPJS: nomor diketik manual, hasil hanya ditampilkan (tidak disimpan). */
+(function () {
+  'use strict';
+  var panel = document.querySelector('[data-poli-cek-rujukan]');
+  if (!panel) { return; }
+  var masukan = panel.querySelector('[data-poli-cek-rujukan-input]');
+  var tombol = panel.querySelector('[data-poli-cek-rujukan-tombol]');
+  var hasil = panel.querySelector('[data-poli-cek-rujukan-hasil]');
+  var baris = [
+    ['nama_peserta', 'Nama peserta'], ['no_kartu', 'No. kartu'], ['jenis_rujukan', 'Jenis rujukan'],
+    ['tgl_rujukan', 'Tanggal rujukan'], ['nama_ppk_rujukan', 'Perujuk'], ['nama_ppk_tujuan', 'Tujuan'],
+    ['nama_poli_tujuan', 'Poli tujuan'], ['nama_diagnosa_awal', 'Diagnosis awal'], ['mode', 'Mode']
+  ];
+
+  function csrfToken() {
+    var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : '';
+  }
+
+  function tampil(pesan, ok, data) {
+    hasil.textContent = '';
+    hasil.setAttribute('data-ok', ok ? '1' : '0');
+    var p = document.createElement('p');
+    p.className = 'poli-cek-rujukan__pesan';
+    p.textContent = pesan;
+    hasil.appendChild(p);
+    if (!data) { return; }
+    var dl = document.createElement('dl');
+    dl.className = 'poli-cek-rujukan__data';
+    baris.forEach(function (b) {
+      if (!data[b[0]]) { return; }
+      var dt = document.createElement('dt');
+      dt.textContent = b[1];
+      var dd = document.createElement('dd');
+      dd.textContent = String(data[b[0]]);
+      dl.appendChild(dt);
+      dl.appendChild(dd);
+    });
+    if (dl.childNodes.length) { hasil.appendChild(dl); }
+  }
+
+  function cek() {
+    var nomor = (masukan.value || '').trim();
+    if (!nomor) { tampil('Ketik nomor rujukan terlebih dahulu.', false); masukan.focus(); return; }
+    tombol.disabled = true;
+    tampil('Memeriksa rujukan...', false);
+    var badan = new URLSearchParams();
+    badan.set('no_rujukan', nomor);
+    fetch(panel.getAttribute('data-url'), {
+      method: 'POST', credentials: 'same-origin', body: badan,
+      headers: { 'X-CSRFToken': csrfToken(), 'Accept': 'application/json' }
+    }).then(function (res) {
+      return res.json().catch(function () { return null; });
+    }).then(function (data) {
+      if (!data) { tampil('Pengecekan rujukan gagal. Coba lagi nanti.', false); return; }
+      tampil(data.pesan || 'Pengecekan rujukan gagal.', !!data.ok, data.data);
+    }).catch(function () {
+      tampil('Pengecekan rujukan gagal. Periksa koneksi lalu coba lagi.', false);
+    }).then(function () { tombol.disabled = false; });
+  }
+
+  tombol.addEventListener('click', cek);
+  masukan.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); cek(); }
+  });
+}());
+
 /* Poli Spesialis Bedah: pintasan kode diagnosis mengisi kolom kode di panel diagnosis. */
 (function () {
   'use strict';
