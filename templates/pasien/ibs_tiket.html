@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Tiket IBS{% endblock %}
+{% block page_title %}Tiket IBS{% endblock %}
+{% block page_subtitle %}Konsul pra-anestesi dan permintaan darah dari Poli Bedah{% endblock %}
+
+{% block content %}
+{% for b in bagian %}
+<section class="card mb-4" aria-labelledby="judul-{{ b.jenis }}" data-tiket-jenis="{{ b.jenis }}">
+  <div class="card-body">
+    <h2 class="h5" id="judul-{{ b.jenis }}">{{ b.judul }}</h2>
+    {% if not b.bisa_ubah %}<p class="text-muted small">Hanya baca. Status hanya dapat diubah staf atau Kepala Unit penerima.</p>{% endif %}
+    {% if b.tiket %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Pasien</th><th>Operasi</th><th>Rencana</th><th>Status</th>{% if b.bisa_ubah %}<th>Tindak lanjut</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for t in b.tiket %}
+          <tr data-tiket="{{ t.pk }}" data-tiket-status="{{ t.status }}">
+            <td>{{ t.jadwal.kunjungan.pasien.nama_lengkap }}<br><span class="small text-muted">{{ t.jadwal.kunjungan.pasien.no_rm }}</span></td>
+            <td>{{ t.jadwal.tanggal_operasi|date:"d/m/Y" }} {{ t.jadwal.jam_mulai|time:"H:i" }}<br><span class="small text-muted">{{ t.jadwal.tindakan_nama }}</span></td>
+            <td>{% if b.jenis == "DARAH" %}{{ t.get_jenis_display }}, {{ t.jumlah_kolf }} kolf{% else %}{{ t.jadwal.get_anestesi_display }}{% endif %}</td>
+            <td><span class="badge text-bg-secondary">{{ t.get_status_display }}</span>{% if t.jawaban %}<br><span class="small">{{ t.jawaban }}</span>{% endif %}</td>
+            {% if b.bisa_ubah %}
+            <td>
+              {% if t.status == "MENUNGGU" or t.status == "DIPROSES" %}
+              <form method="post" class="d-flex flex-wrap gap-1 align-items-start m-0" data-tiket-aksi>
+                {% csrf_token %}
+                <input type="hidden" name="jenis" value="{{ b.jenis }}">
+                <input type="hidden" name="tiket" value="{{ t.pk }}">
+                <input type="text" name="jawaban" maxlength="300" class="form-control form-control-sm" placeholder="Jawaban (wajib bila ditolak)" aria-label="Jawaban">
+                {% if t.status == "MENUNGGU" %}<button type="submit" name="status" value="DIPROSES" class="btn btn-sm btn-primary" data-aksi="DIPROSES">Proses</button>{% endif %}
+                {% if t.status == "DIPROSES" %}<button type="submit" name="status" value="SELESAI" class="btn btn-sm btn-primary" data-aksi="SELESAI">Selesai</button>{% endif %}
+                <button type="submit" name="status" value="DITOLAK" class="btn btn-sm btn-outline-secondary" data-aksi="DITOLAK">Tolak</button>
+              </form>
+              {% else %}-{% endif %}
+            </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="mb-0" data-tiket-kosong>Tidak ada tiket.</p>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

@@ -393,8 +393,13 @@ def _bedah_context(poli, visit, workflow, step):
             {'label': item['label'], 'url': reverse(item['route'], args=[visit.pk])}
             for item in dokumen_pemicu(visit, workflow)
         ] if step == 9 else [],
+        'hambatan_ke2': asuhan_bedah.hambatan_pasien(visit) if step == 9 else None,
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
+        'booking_kontrol': (
+            visit.booking_kontrol.filter(status__in=('BOOKED', 'TANPA_SLOT')).first()
+            if step == 9 else None
+        ),
     }}
 
 

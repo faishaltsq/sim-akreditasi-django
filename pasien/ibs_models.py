@@ -26,7 +26,7 @@ STATUS_JADWAL_CHOICES = [
 STATUS_AKTIF = ('TERJADWAL',)
 STATUS_TIKET_CHOICES = [
     ('MENUNGGU', 'Menunggu'), ('DIPROSES', 'Diproses'), ('SELESAI', 'Selesai'),
-    ('BATAL', 'Dibatalkan'),
+    ('BATAL', 'Dibatalkan'), ('DITOLAK', 'Ditolak'),
 ]
 
 
@@ -179,6 +179,10 @@ class KonsulPraAnestesi(models.Model):
     """Tiket konsul untuk Sp.An; dibuat otomatis bila anestesi bukan lokal."""
     jadwal = models.OneToOneField(JadwalOperasi, on_delete=models.CASCADE, related_name='konsul_anestesi')
     status = models.CharField(max_length=10, choices=STATUS_TIKET_CHOICES, default='MENUNGGU')
+    diproses_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                      on_delete=models.SET_NULL, related_name='+')
+    diproses_at = models.DateTimeField(null=True, blank=True)
+    jawaban = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -188,6 +192,10 @@ class PermintaanDarah(models.Model):
     jenis = models.CharField(max_length=3, choices=DARAH_CHOICES[1:])
     jumlah_kolf = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     status = models.CharField(max_length=10, choices=STATUS_TIKET_CHOICES, default='MENUNGGU')
+    diproses_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                      on_delete=models.SET_NULL, related_name='+')
+    diproses_at = models.DateTimeField(null=True, blank=True)
+    jawaban = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 

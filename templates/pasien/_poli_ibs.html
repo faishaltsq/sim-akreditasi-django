@@ -112,8 +112,8 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
       <tr><th scope="row">Urgensi</th><td>{{ jadwal.get_urgensi_display }}</td></tr>
       <tr><th scope="row">Waktu</th><td>{{ jadwal.tanggal_operasi|date:"d/m/Y" }} {{ jadwal.jam_mulai|time:"H:i" }}, {{ jadwal.durasi_menit }} menit</td></tr>
       <tr><th scope="row">Kamar</th><td>{{ jadwal.get_jenis_ok_display }}{% if jadwal.ruang_ok %} ({{ jadwal.ruang_ok }}){% endif %}</td></tr>
-      <tr><th scope="row">Anestesi</th><td>{{ jadwal.get_anestesi_display }}{% if jadwal.konsul_anestesi %}, konsul pra-anestesi: {{ jadwal.konsul_anestesi.get_status_display }}{% endif %}</td></tr>
-      <tr><th scope="row">Darah</th><td>{{ jadwal.get_kebutuhan_darah_display }}{% if jadwal.permintaan_darah %}, {{ jadwal.permintaan_darah.jumlah_kolf }} kolf, permintaan: {{ jadwal.permintaan_darah.get_status_display }}{% endif %}</td></tr>
+      <tr><th scope="row">Anestesi</th><td>{{ jadwal.get_anestesi_display }}{% if jadwal.konsul_anestesi %}, konsul pra-anestesi: {{ jadwal.konsul_anestesi.get_status_display }}{% if jadwal.konsul_anestesi.jawaban %} &mdash; {{ jadwal.konsul_anestesi.jawaban }}{% endif %}{% endif %}</td></tr>
+      <tr><th scope="row">Darah</th><td>{{ jadwal.get_kebutuhan_darah_display }}{% if jadwal.permintaan_darah %}, {{ jadwal.permintaan_darah.jumlah_kolf }} kolf, permintaan: {{ jadwal.permintaan_darah.get_status_display }}{% if jadwal.permintaan_darah.jawaban %} &mdash; {{ jadwal.permintaan_darah.jawaban }}{% endif %}{% endif %}</td></tr>
     </tbody>
   </table>
   <p>
@@ -245,6 +245,7 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
         <span>{{ butir.label }}</span> <span class="badge {% if butir.terpenuhi %}bg-success{% else %}bg-secondary{% endif %}">{% if butir.terpenuhi %}Terpenuhi{% else %}Belum{% endif %}</span>
         {% else %}
         <label class="poli-check"><input type="checkbox" name="{{ butir.kode }}"{% if butir.terpenuhi %} checked{% endif %}{% if ibs.terkunci %} disabled{% endif %}> {{ butir.label }}</label>
+        {% if butir.ditolak %}<p class="poli-hint text-danger" role="alert" data-poli-ibs-tiket-ditolak>Tiket ditolak unit penerima: {{ butir.ditolak }}. Hubungi unit sebelum mencentang.</p>{% endif %}
         {% endif %}
       </li>
       {% endfor %}

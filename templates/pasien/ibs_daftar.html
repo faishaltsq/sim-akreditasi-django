@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Jadwal IBS{% endblock %}
+{% block page_title %}Jadwal IBS{% endblock %}
+{% block page_subtitle %}Jadwal operasi aktif lintas pasien per tanggal dan ruang{% endblock %}
+
+{% block content %}
+<section class="card mb-4" aria-labelledby="judulFilterIbs">
+  <div class="card-body">
+    <h2 class="h5" id="judulFilterIbs">Filter</h2>
+    <form method="get" class="d-flex flex-wrap gap-2 align-items-end" data-ibs-filter>
+      <div>
+        <label for="tanggalIbs" class="form-label small">Tanggal</label>
+        <input type="date" id="tanggalIbs" name="tanggal" value="{{ tanggal|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div>
+        <label for="ruangIbs" class="form-label small">Ruang OK</label>
+        <select id="ruangIbs" name="ruang" class="form-select form-select-sm">
+          <option value="">Semua ruang</option>
+          {% for r in ruang_pilihan %}<option value="{{ r }}"{% if r == ruang %} selected{% endif %}>{{ r }}</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Tampilkan</button>
+    </form>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="judulDaftarIbs" data-ibs-daftar>
+  <div class="card-body">
+    <h2 class="h5" id="judulDaftarIbs">Jadwal {{ tanggal|date:"d/m/Y" }}</h2>
+    {% if daftar %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Jam</th><th>Ruang</th><th>Pasien</th><th>Tindakan</th><th>Urgensi</th><th>Anestesi</th><th>Tiket</th></tr></thead>
+        <tbody>
+        {% for j in daftar %}
+          <tr data-jadwal="{{ j.pk }}">
+            <td>{{ j.jam_mulai|time:"H:i" }} ({{ j.durasi_menit }} menit)</td>
+            <td>{{ j.ruang_ok|default:"-" }}</td>
+            <td>{{ j.kunjungan.pasien.nama_lengkap }}<br><span class="small text-muted">{{ j.kunjungan.pasien.no_rm }}</span></td>
+            <td>{{ j.tindakan_nama }}</td>
+            <td>{{ j.get_urgensi_display }}</td>
+            <td>{{ j.get_anestesi_display }}</td>
+            <td class="small">
+              {% if j.konsul_anestesi %}Anestesi: {{ j.konsul_anestesi.get_status_display }}<br>{% endif %}
+              {% if j.permintaan_darah %}Darah: {{ j.permintaan_darah.get_status_display }}{% endif %}
+              {% if not j.konsul_anestesi and not j.permintaan_darah %}-{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="mb-0" data-ibs-kosong>Tidak ada jadwal operasi aktif pada tanggal ini.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Pengingat Kontrol H-1{% endblock %}
+{% block page_title %}Pengingat Kontrol H-1{% endblock %}
+{% block page_subtitle %}Pasien Poli Bedah dengan jadwal kontrol pada tanggal terpilih{% endblock %}
+
+{% block content %}
+<section class="card mb-4" aria-labelledby="judulFilter">
+  <div class="card-body">
+    <h2 class="h5" id="judulFilter">Tanggal kontrol</h2>
+    <form method="get" class="d-flex flex-wrap gap-2 align-items-end" data-pengingat-filter>
+      <div>
+        <label for="tanggalKontrol" class="form-label small">Tanggal</label>
+        <input type="date" id="tanggalKontrol" name="tanggal" value="{{ tanggal|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <button type="submit" class="btn btn-sm btn-outline-secondary">Tampilkan</button>
+    </form>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="judulDaftar" data-pengingat-daftar>
+  <div class="card-body">
+    <h2 class="h5" id="judulDaftar">Daftar kontrol {{ tanggal|date:"d/m/Y" }}</h2>
+    <p class="text-muted small">Pesan hanya memuat nama, tanggal, jam estimasi, dan nama poli. Pengiriman ulang pada tanggal yang sama dilewati otomatis.</p>
+    {% if daftar %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Pasien</th><th>Jam estimasi</th><th>Telepon</th></tr></thead>
+        <tbody>
+        {% for b in daftar %}
+          <tr data-booking="{{ b.pk }}" data-tanpa-telepon="{% if b.tanpa_telepon %}1{% else %}0{% endif %}">
+            <td>{{ b.pasien.nama_lengkap }}</td>
+            <td>{{ b.jam_estimasi|time:"H:i"|default:"-" }}</td>
+            <td>{% if b.tanpa_telepon %}<span class="badge text-bg-warning">Tanpa nomor</span>{% else %}Ada{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small mb-2">{{ jumlah_bisa_kirim }} dapat dikirim, {{ jumlah_tanpa_telepon }} tanpa nomor telepon.</p>
+    <form method="post" action="{% url 'pasien:pengingat_kontrol_kirim' %}" class="m-0" data-pengingat-kirim>
+      {% csrf_token %}
+      <input type="hidden" name="tanggal" value="{{ tanggal|date:'Y-m-d' }}">
+      <button type="submit" class="btn btn-primary"{% if not jumlah_bisa_kirim %} disabled{% endif %}>Kirim pengingat WhatsApp</button>
+    </form>
+    {% else %}
+    <p class="mb-0" data-pengingat-kosong>Tidak ada kontrol terjadwal pada tanggal ini.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

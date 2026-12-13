@@ -261,3 +261,10 @@ def render_structured_plan(value):
     # Default fallback dengan linebreaksbr & line-height proporsional
     return mark_safe(f'<div style="font-size:0.8rem; line-height:1.5; word-break:break-word;">{escape(text)}</div>')
 
+
+
+@register.simple_tag
+def sidebar_bedah_akses(user):
+    """Tiga penanda tautan Poli Bedah v2.3 untuk sidebar (gagal tertutup)."""
+    from pasien.services.navigasi_bedah import akses_navigasi
+    return akses_navigasi(user)

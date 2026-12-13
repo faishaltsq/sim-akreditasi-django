@@ -1,6 +1,7 @@
 <section class="pj-penunjang" data-poli-layer-penunjang
          data-poli-can-order="{% if penunjang.can_order %}1{% else %}0{% endif %}"
          data-poli-prefix="{{ penunjang.poli.katalog_prefix }}"
+         {% if penunjang.poli.service_line == 'RAJAL_BEDAH' %}data-poli-tanggal-rencana-aktif="1"{% endif %}
          data-poli-katalog-url="{% url 'pasien:poli_penunjang_katalog' kunjungan.pk %}"
          data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}">
   <h3 class="pj-penunjang__title">Order penunjang {{ penunjang.poli.noun }}</h3>
@@ -153,7 +154,7 @@
             <div class="pj-actions"><button type="submit" class="btn btn-secondary">Batalkan order</button></div>
           </form>
           {% endif %}</td>
-        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.terjadwal %}<span data-poli-terjadwal="{{ order.terjadwal|date:'Y-m-d' }}">terjadwal {{ order.terjadwal|date:"d/m/Y" }}</span>{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}
           <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0" }}</div>

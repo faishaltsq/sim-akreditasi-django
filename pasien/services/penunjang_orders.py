@@ -1,3 +1,5 @@
+import re
+from datetime import date, timedelta
 from uuid import uuid4
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
@@ -5,6 +7,26 @@ from klinis.services.penunjang_catalogue import resolve_items, item_snapshot
 from pasien.models import OrderPenunjang
 from .igd_assessment_workflow import WorkflowValidation
 from .poli_bedah_alur import _bedah
+
+
+MAKS_HARI_RENCANA = 90
+
+
+def _tanggal_rencana(nilai):
+    """Task 7.3: ISO YYYY-MM-DD, tidak lampau, maksimal 90 hari ke depan; kosong = hari ini (None)."""
+    if nilai is None or nilai == '':
+        return None
+    pesan = 'Tanggal rencana harus berformat TTTT-BB-HH, mulai hari ini sampai 90 hari ke depan.'
+    if not isinstance(nilai, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', nilai):
+        raise WorkflowValidation({'tanggal_rencana': [pesan]})
+    try:
+        tanggal = date.fromisoformat(nilai)
+    except ValueError:
+        raise WorkflowValidation({'tanggal_rencana': [pesan]})
+    hari = timezone.localdate()
+    if tanggal < hari or tanggal > hari + timedelta(days=MAKS_HARI_RENCANA):
+        raise WorkflowValidation({'tanggal_rencana': [pesan]})
+    return tanggal
 
 
 def order_batch(visit, workflow, user, data):
@@ -18,7 +40,7 @@ def order_batch(visit, workflow, user, data):
     items=resolve_items(user,[e.get('item_id') for e in entries])
     batch=uuid4(); prepared=[]
     for entry,item in zip(entries,items):
-        if set(entry)-{'item_id','prioritas','indication','preparation','diagnosis_id'}:
+        if set(entry)-{'item_id','prioritas','indication','preparation','diagnosis_id','tanggal_rencana'}:
             raise ValueError('Atribut order tidak dikenal.')
         indication=entry.get('indication',''); priority=entry.get('prioritas')
         if not isinstance(indication,str) or not 1<=len(indication.strip())<=4000 or priority not in ('CITO','RUTIN'):
@@ -45,11 +67,13 @@ def order_batch(visit, workflow, user, data):
             diagnosis=visit.diagnoses.filter(pk=entry['diagnosis_id'],active=True).first()
             if diagnosis is None:
                 raise ValueError('Diagnosis bukan milik kunjungan ini.')
+        # Hanya Poli Bedah yang menghormati tanggal rencana; alur lain mengabaikan kunci ini.
+        tanggal_rencana=_tanggal_rencana(entry.get('tanggal_rencana')) if _bedah(workflow) else None
         snapshot=item_snapshot(item)
         snapshot['diagnosis']={'kode':diagnosis.kode,'nama':diagnosis.nama} if diagnosis else None
         prepared.append(dict(kunjungan=visit,catalogue_item=item,catalogue_snapshot=snapshot,batch_id=batch,
             jenis=item.jenis_order,nama_pemeriksaan=item.nama,prioritas=priority,catatan_klinis=indication.strip(),
-            preparation=preparation,diagnosis=diagnosis,ordered_by=user,destination_id=item.destination_id,
+            preparation=preparation,diagnosis=diagnosis,tanggal_rencana=tanggal_rencana,ordered_by=user,destination_id=item.destination_id,
             dokter_pengirim=user.get_full_name() or user.username,
             # Task 5.5: hanya di Poli Bedah (satu-satunya yang punya jalur consent), item berisiko
             # menunggu consent DPJP, belum diproses dan belum ditagih. IGD/Jantung tetap seperti biasa.

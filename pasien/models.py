@@ -1326,6 +1326,9 @@ class OrderPenunjang(models.Model):
     ringkasan_hasil_luar   = models.TextField('Ringkasan Hasil Luar', blank=True)
     lampiran_eksternal     = models.ForeignKey(
         'LampiranAsesmen', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    #: Task 7.3 (Poli Bedah): order pra-kontrol. Sebelum tanggal ini order tidak tampil
+    #: di daftar kerja unit penunjang dan tidak ditagih; ditagih saat hasil dicatat.
+    tanggal_rencana        = models.DateField('Tanggal Rencana Pemeriksaan', null=True, blank=True)
     created_at             = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -2048,6 +2051,48 @@ class JadwalDokterPoli(models.Model):
     def siap_bridging_bpjs(self):
         """Jadwal hanya boleh dipakai kanal BPJS bila kode poli & dokter BPJS terisi."""
         return bool(self.kode_poli_bpjs and self.kode_dokter_bpjs)
+
+
+class BookingKontrol(models.Model):
+    """Booking kunjungan kontrol hasil rencana Langkah 9 Poli Bedah.
+
+    Kapasitas dihitung dari ``JadwalDokterPoli`` (lihat ``services/kontrol_slot``);
+    ``TANPA_SLOT`` berarti kuota penuh atau dokter tidak praktik pada tanggal itu.
+    """
+    STATUS_CHOICES = [
+        ('BOOKED', 'Dipesan'),
+        ('TANPA_SLOT', 'Tanpa slot'),
+        ('BATAL', 'Batal'),
+        ('HADIR', 'Hadir'),
+    ]
+    AKTIF = ('BOOKED', 'HADIR')
+
+    kunjungan_asal = models.ForeignKey(KunjunganPasien, on_delete=models.CASCADE,
+                                       related_name='booking_kontrol')
+    pasien = models.ForeignKey(Pasien, on_delete=models.CASCADE, related_name='booking_kontrol')
+    unit = models.ForeignKey('akreditasi.UnitKerja', on_delete=models.PROTECT, related_name='+')
+    dokter = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+')
+    jadwal = models.ForeignKey(JadwalDokterPoli, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='booking_kontrol')
+    tanggal = models.DateField()
+    jam_estimasi = models.TimeField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='BOOKED')
+    dibuat_oleh = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    dibuat_at = models.DateTimeField(auto_now_add=True)
+    catatan = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ['tanggal', 'jam_estimasi', 'pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['pasien', 'unit', 'tanggal'], name='uniq_booking_kontrol_aktif',
+                condition=models.Q(status__in=['BOOKED', 'HADIR']),
+            ),
+        ]
+
+    def __str__(self):
+        return f'Kontrol {self.pasien_id} {self.tanggal} ({self.status})'
 
 
 class WhatsAppLog(models.Model):

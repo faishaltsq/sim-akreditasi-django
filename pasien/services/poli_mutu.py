@@ -7,6 +7,8 @@ kepatuhan klinis di luar itu bukan urusan modul ini.
 """
 from decimal import Decimal
 
+from django.utils import timezone
+
 from pasien.models import DOOR_TO_ECG_TARGET_MINUTES
 from pasien.workflow_schemas import EDUKASI_KARDIO_LABELS
 
@@ -244,8 +246,16 @@ def kesiapan_klaim(visit, workflow):
     if not baris:
         kurang.append('Belum ada baris tagihan pada kunjungan ini.')
     # Order non-katalog, hasil eksternal, dan DRAFT memang tidak ditagih (by design).
+    hari = timezone.localdate()
     for order in visit.order_penunjang.exclude(status='BATAL').filter(
             billing_item__isnull=True, non_katalog=False, hasil_eksternal=False).exclude(status='DRAFT'):
+        if order.tanggal_rencana and order.tanggal_rencana > hari and order.status != 'SELESAI':
+            # Task 7.3: order pra-kontrol terjadwal ditagih saat hasil dicatat.
+            kurang.append(f'Order {order.nama_pemeriksaan} terjadwal {order.tanggal_rencana:%d/%m/%Y}.')
+            continue
+        if order.tanggal_rencana and order.status == 'DIPROSES':
+            kurang.append(f'Order {order.nama_pemeriksaan} menunggu hasil (terjadwal {order.tanggal_rencana:%d/%m/%Y}).')
+            continue
         kurang.append(f'Order {order.nama_pemeriksaan} belum ditagih (tarif belum ditetapkan).')
     for order in visit.order_penunjang.filter(status='DRAFT'):
         kurang.append(f'Order {order.nama_pemeriksaan} menunggu consent.')

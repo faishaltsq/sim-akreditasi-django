@@ -315,6 +315,25 @@
         </div>
     </div>
     {% endif %}
+    {% sidebar_bedah_akses request.user as nav_bedah %}
+    {% if nav_bedah.pengingat %}
+    <a href="{% url 'pasien:pengingat_kontrol' %}" class="nav-link{% if u == 'pengingat_kontrol' %} active{% endif %}" title="Pengingat kontrol H-1 Poli Bedah">
+        <span class="nav-icon"><i class="bi bi-bell nav-icon-cyan" aria-hidden="true"></i></span>
+        <span class="nav-text"><span class="nav-title">Pengingat kontrol</span></span>
+    </a>
+    {% endif %}
+    {% if nav_bedah.tiket %}
+    <a href="{% url 'pasien:ibs_tiket' %}" class="nav-link{% if u == 'ibs_tiket' %} active{% endif %}" title="Tiket konsul pra-anestesi dan permintaan darah">
+        <span class="nav-icon"><i class="bi bi-inbox nav-icon-cyan" aria-hidden="true"></i></span>
+        <span class="nav-text"><span class="nav-title">Tiket IBS</span></span>
+    </a>
+    {% endif %}
+    {% if nav_bedah.daftar %}
+    <a href="{% url 'pasien:ibs_daftar' %}" class="nav-link{% if u == 'ibs_daftar' %} active{% endif %}" title="Jadwal operasi IBS lintas pasien">
+        <span class="nav-icon"><i class="bi bi-calendar2-week nav-icon-cyan" aria-hidden="true"></i></span>
+        <span class="nav-text"><span class="nav-title">Daftar jadwal IBS</span></span>
+    </a>
+    {% endif %}
     {% if 'ranap' in allowed_mods %}
     <a href="{% url 'pasien:bed_management' %}" class="nav-link{% if u == 'bed_management' %} active{% endif %}" title="Ketersediaan tempat tidur dan BOR">
         <span class="nav-icon"><i class="bi bi-grid-3x3-gap nav-icon-cyan" aria-hidden="true"></i></span>
