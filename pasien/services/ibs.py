@@ -311,8 +311,11 @@ def butir_daftar_periksa(jadwal):
     def otomatis(kode, label, terpenuhi):
         return {'kode': kode, 'label': label, 'otomatis': True, 'terpenuhi': terpenuhi}
 
-    def centang(kode, label):
-        return {'kode': kode, 'label': label, 'otomatis': False, 'terpenuhi': bool(manual.get(kode))}
+    def centang(kode, label, tiket=None):
+        baris = {'kode': kode, 'label': label, 'otomatis': False, 'terpenuhi': bool(manual.get(kode))}
+        if tiket is not None and tiket.status == 'DITOLAK':
+            baris['ditolak'] = tiket.jawaban
+        return baris
 
     butir = [otomatis('CONSENT_BEDAH', 'Informed consent bedah ditandatangani dengan saksi',
                       'BEDAH' in consent and not consent['BEDAH'].penolakan)]
@@ -332,9 +335,11 @@ def butir_daftar_periksa(jadwal):
     if jadwal.obat_dihentikan:
         butir.append(centang('OBAT_DIHENTIKAN', 'Obat rutin dihentikan sesuai instruksi'))
     if jadwal.anestesi != 'LOKAL':
-        butir.append(centang('KONSUL_ANESTESI', 'Konsul pra-anestesi selesai'))
+        butir.append(centang('KONSUL_ANESTESI', 'Konsul pra-anestesi selesai',
+                              getattr(jadwal, 'konsul_anestesi', None)))
     if jadwal.kebutuhan_darah != 'TIDAK_ADA':
-        butir.append(centang('DARAH_SIAP', 'Darah sudah siap dari unit transfusi'))
+        butir.append(centang('DARAH_SIAP', 'Darah sudah siap dari unit transfusi',
+                              getattr(jadwal, 'permintaan_darah', None)))
     return butir
 
 
