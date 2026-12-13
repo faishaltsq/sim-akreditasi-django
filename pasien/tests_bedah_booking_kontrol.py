@@ -164,6 +164,22 @@ class HookLangkah9Test(BookingBase):
         self.simpan9({'jadwal_kontrol_bedah': 'SESUAI_JADWAL_OPERASI'})
         self.assertEqual(list(self.aktif().values_list('status', flat=True)), ['BATAL'])
 
+    def test_mengosongkan_rencana_kontrol_membatalkan_booking(self):
+        self.jadwal()
+        self.simpan9({'jadwal_kontrol_bedah': 'H7'})
+        self.simpan9({'jadwal_kontrol_bedah': ''})
+        self.assertEqual(list(self.aktif().values_list('status', flat=True)), ['BATAL'])
+
+    def test_ganti_tanggal_manual_memindahkan_booking(self):
+        self.jadwal()
+        t1 = timezone.localdate() + timedelta(days=5)
+        t2 = timezone.localdate() + timedelta(days=9)
+        self.simpan9({'jadwal_kontrol_bedah': 'TANGGAL_MANUAL',
+                      'tanggal_kontrol_manual': t1.isoformat()})
+        self.simpan9({'tanggal_kontrol_manual': t2.isoformat()})
+        self.assertEqual(self.aktif().get(tanggal=t1).status, 'BATAL')
+        self.assertEqual(self.aktif().get(tanggal=t2).status, 'BOOKED')
+
     def test_opsi_tanpa_tanggal_tanpa_booking_tidak_membuat_baris(self):
         self.simpan9({'jadwal_kontrol_bedah': 'SESUAI_JADWAL_OPERASI'})
         self.assertFalse(self.aktif().exists())

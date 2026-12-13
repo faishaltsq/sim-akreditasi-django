@@ -403,7 +403,9 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             terapi=cleaned.get('rencana_terapi') or '',
         )
     if step == 9 and poli.service_line == 'RAJAL_BEDAH' and (
-            'jadwal_kontrol_bedah' in cleaned or 'tanggal_kontrol_manual' in cleaned):
+            'jadwal_kontrol_bedah' in payload or 'tanggal_kontrol_manual' in payload):
+        # Kunci diuji pada ``payload``: ``cleaned`` membuang nilai kosong sehingga
+        # rencana yang dikosongkan tidak akan pernah membatalkan booking.
         _terbitkan_skdp_bedah(visit, draft, user)
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',
                             object_repr=f'Workflow #{workflow.pk}',
@@ -422,6 +424,8 @@ def _terbitkan_skdp_bedah(visit, draft, user):
     langkah9 = draft.get('9') or {}
     kode = langkah9.get('jadwal_kontrol_bedah')
     if not kode:
+        from .kontrol_slot import booking_dari_rencana
+        booking_dari_rencana(visit, user, None)
         return
     manual = None
     if kode == KONTROL_TANGGAL_MANUAL:
