@@ -6,6 +6,7 @@ from io import StringIO
 from tempfile import TemporaryDirectory
 
 from django.core.management import call_command
+from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
 from django.test import TestCase
 from openpyxl import Workbook
@@ -62,6 +63,22 @@ class CariPaketTests(TestCase):
         self.assertIsNone(cari_paket('', ['4701'], HARI))
         self.assertIsNone(cari_paket('J18', [], HARI))
         self.assertIsNone(cari_paket('K3', [], HARI))
+
+
+class NormalisasiModelTests(TestCase):
+    def test_simpan_menormalkan_awalan_dan_cari_paket_menemukan(self):
+        paket = buat_paket()
+        aturan = AturanPemetaanCbg.objects.create(icd10_awalan=' k35.8 ', icd9_awalan='47.01', paket=paket)
+        aturan.refresh_from_db()
+        self.assertEqual((aturan.icd10_awalan, aturan.icd9_awalan), ('K358', '4701'))
+        self.assertEqual(cari_paket('K358', ['4701'], HARI), paket)
+
+    def test_full_clean_duplikat_bertitik_validation_error_bukan_integrity_error(self):
+        paket = buat_paket()
+        AturanPemetaanCbg.objects.create(icd10_awalan='K358', icd9_awalan='4701', paket=paket)
+        duplikat = AturanPemetaanCbg(icd10_awalan='k35.8', icd9_awalan='47.01', paket=paket)
+        with self.assertRaises(ValidationError):
+            duplikat.full_clean()
 
 
 def tulis_xlsx(folder, paket=None, aturan=None, nama='tarif.xlsx', lembar_aturan=True):
@@ -154,6 +171,24 @@ class ImporTests(TestCase):
                 jalankan(os.path.join(folder, 'tidak-ada.xlsx'))
             with self.assertRaises(CommandError):
                 jalankan(tulis_xlsx(folder, [PAKET_OK], lembar_aturan=False))
+
+    def test_sel_angka_pada_kolom_icd_cacat(self):
+        aturan = [
+            ATURAN_OK,
+            ['K41', 47.1, 'K-1-10-I', '1', 'R1', 'UJI-1', 1],   # float (baris 3)
+            ['K42', 47, 'K-1-10-I', '1', 'R1', 'UJI-1', 1],     # int (baris 4)
+            [410, '', 'K-1-10-I', '1', 'R1', 'UJI-1', 1],       # icd10 angka (baris 5)
+            ['K43', '47.01', 'K-1-10-I', '1', 'R1', 'UJI-1', 2],  # teks sah
+        ]
+        with TemporaryDirectory() as folder:
+            teks = jalankan(tulis_xlsx(folder, [PAKET_OK], aturan))
+        for baris in (3, 4, 5):
+            self.assertIn(f'Lembar Aturan baris {baris}: ', teks)
+        self.assertEqual(teks.count('kode ICD harus berupa teks'), 3)
+        self.assertEqual(
+            set(AturanPemetaanCbg.objects.values_list('icd10_awalan', 'icd9_awalan')),
+            {('K40', ''), ('K43', '4701')},
+        )
 
 
 class MigrasiTests(TestCase):

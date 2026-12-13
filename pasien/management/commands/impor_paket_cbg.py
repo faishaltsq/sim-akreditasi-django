@@ -36,6 +36,9 @@ def _teks(nilai, nama, maks, wajib=False):
 
 
 def _kode_icd(nilai, nama, wajib=False):
+    # Sel angka kehilangan digit (47.10 menjadi 47.1), jadi kode ICD wajib sel teks.
+    if isinstance(nilai, (bool, int, float, Decimal)):
+        raise Cacat('kode ICD harus berupa teks')
     teks = normalisasi_kode(nilai)
     if wajib and not teks:
         raise Cacat(f'{nama} wajib diisi')
@@ -100,7 +103,8 @@ class Command(BaseCommand):
         'Impor paket dan aturan pemetaan INA-CBG dari berkas Excel (.xlsx). Tidak ada data tarif bawaan. '
         'Lembar "Paket" berkolom: kode, deskripsi, tarif, kelas, regional, versi_tarif, berlaku_dari, '
         'berlaku_sampai. Lembar "Aturan" berkolom: icd10_awalan, icd9_awalan, paket_kode, kelas, regional, '
-        'versi_tarif, prioritas. Baris cacat dilaporkan dan dilewati; baris sah tetap masuk. '
+        'versi_tarif, prioritas. Kolom icd10_awalan dan icd9_awalan wajib sel berformat Teks (sel angka '
+        'ditolak karena 47.10 tersimpan sebagai 47.1). Baris cacat dilaporkan dan dilewati; baris sah tetap masuk. '
         'Aman diulang (upsert).'
     )
 

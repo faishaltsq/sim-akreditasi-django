@@ -7,6 +7,11 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
+def normalisasi_kode(kode) -> str:
+    """Huruf besar, tanpa spasi dan titik: ``k35.8`` menjadi ``K358``."""
+    return ''.join(str(kode or '').split()).replace('.', '').upper()
+
+
 class PaketInaCbg(models.Model):
     kode = models.CharField(max_length=20)
     deskripsi = models.CharField(max_length=300)
@@ -46,6 +51,16 @@ class AturanPemetaanCbg(models.Model):
                 fields=['icd10_awalan', 'icd9_awalan', 'paket'], name='uniq_aturan_pemetaan_cbg',
             ),
         ]
+
+    def clean(self):
+        self.icd10_awalan = normalisasi_kode(self.icd10_awalan)
+        self.icd9_awalan = normalisasi_kode(self.icd9_awalan)
+        super().clean()
+
+    def save(self, *args, **kwargs):
+        self.icd10_awalan = normalisasi_kode(self.icd10_awalan)
+        self.icd9_awalan = normalisasi_kode(self.icd9_awalan)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.icd10_awalan}+{self.icd9_awalan or "*"} -> {self.paket_id}'

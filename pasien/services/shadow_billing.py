@@ -3,12 +3,7 @@ from datetime import date
 
 from django.db.models import Q
 
-from pasien.casemix_models import AturanPemetaanCbg, PaketInaCbg
-
-
-def normalisasi_kode(kode) -> str:
-    """Huruf besar, tanpa spasi dan titik: ``k35.8`` menjadi ``K358``."""
-    return ''.join(str(kode or '').split()).replace('.', '').upper()
+from pasien.casemix_models import AturanPemetaanCbg, PaketInaCbg, normalisasi_kode  # noqa: F401
 
 
 def cari_paket(icd10: str, icd9_daftar: list[str], pada: date) -> PaketInaCbg | None:
