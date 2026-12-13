@@ -12,6 +12,7 @@ from . import pharmacy_views
 from . import ancillary_views
 from . import notifikasi_kritis_views
 from . import peringatan_kritis_views
+from . import kontrol_views
 
 app_name = 'pasien'
 
@@ -65,6 +66,8 @@ urlpatterns = [
     path('kunjungan/<int:pk>/dokumen-bedah/<str:kode>/pdf/', bedah_dokumen_views.bedah_dokumen_pdf, name='bedah_dokumen_pdf'),
     path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/', ibs_views.ibs_consent, name='ibs_consent'),
     path('kunjungan/<int:pk>/ibs/consent/<str:jenis>/cetak/', ibs_views.ibs_consent_cetak, name='ibs_consent_cetak'),
+    path('kontrol/pengingat/', kontrol_views.pengingat_kontrol_halaman, name='pengingat_kontrol'),
+    path('kontrol/pengingat/kirim/', kontrol_views.pengingat_kontrol_kirim, name='pengingat_kontrol_kirim'),
     path('kunjungan/<int:pk>/tindakan-bedah/', tindakan_bedah_views.tindakan_simpan, name='tindakan_bedah_simpan'),
     path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/pa/', tindakan_bedah_views.tindakan_pa, name='tindakan_bedah_pa'),
     path('kunjungan/<int:pk>/tindakan-bedah/<int:tid>/batal/', tindakan_bedah_views.tindakan_batal, name='tindakan_bedah_batal'),
