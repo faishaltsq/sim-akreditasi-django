@@ -60,6 +60,18 @@ class CariPaketTests(TestCase):
         AturanPemetaanCbg.objects.create(icd10_awalan='K40', paket=b, prioritas=5)
         self.assertEqual(cari_paket('K401', [], HARI), a)
 
+    def test_versi_tarif_tumpang_tindih_paket_berlaku_dari_terbaru_menang(self):
+        lama = buat_paket('DUP', versi_tarif='V1', berlaku_dari=date(2026, 1, 1))
+        baru = buat_paket('DUP', versi_tarif='V2', berlaku_dari=date(2026, 4, 1))
+        # aturan versi lama diimpor lebih dulu (pk lebih kecil), awalan dan prioritas sama
+        AturanPemetaanCbg.objects.create(icd10_awalan='K40', paket=lama, prioritas=5)
+        AturanPemetaanCbg.objects.create(icd10_awalan='K40', paket=baru, prioritas=5)
+        self.assertEqual(cari_paket('K401', [], HARI), baru)
+        # prioritas tetap mengalahkan tanggal
+        AturanPemetaanCbg.objects.create(icd10_awalan='K41', paket=lama, prioritas=1)
+        AturanPemetaanCbg.objects.create(icd10_awalan='K41', paket=baru, prioritas=2)
+        self.assertEqual(cari_paket('K411', [], HARI), lama)
+
     def test_paket_di_luar_masa_berlaku_tidak_dipakai(self):
         lama = buat_paket('LAMA', berlaku_sampai=date(2026, 3, 31))
         baru = buat_paket('BARU', versi_tarif='UJI-2', berlaku_dari=date(2026, 4, 1))

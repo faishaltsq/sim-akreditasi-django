@@ -9,7 +9,8 @@ from pasien.casemix_models import AturanPemetaanCbg, PaketInaCbg, normalisasi_ko
 
 
 def cari_paket(icd10: str, icd9_daftar: list[str], pada: date) -> PaketInaCbg | None:
-    """Paket dari aturan yang cocok dengan awalan total terpanjang, lalu prioritas, lalu pk terkecil.
+    """Paket dari aturan yang cocok: awalan total terpanjang, lalu prioritas terkecil, lalu paket
+    ``berlaku_dari`` terbaru (versi tarif baru menang atas yang lama), lalu pk terkecil.
 
     Aturan cocok bila ICD-10 diawali ``icd10_awalan`` dan (``icd9_awalan`` kosong atau salah
     satu ICD-9 diawali ``icd9_awalan``). Hanya paket yang berlaku pada ``pada`` dipakai.
@@ -29,7 +30,8 @@ def cari_paket(icd10: str, icd9_daftar: list[str], pada: date) -> PaketInaCbg | 
     for a in aturan:
         if a.icd9_awalan and not any(k.startswith(a.icd9_awalan) for k in icd9):
             continue
-        kunci = (-(len(a.icd10_awalan) + len(a.icd9_awalan)), a.prioritas, a.pk)
+        kunci = (-(len(a.icd10_awalan) + len(a.icd9_awalan)), a.prioritas,
+                 -a.paket.berlaku_dari.toordinal(), a.pk)
         if kunci_terbaik is None or kunci < kunci_terbaik:
             terbaik, kunci_terbaik = a, kunci
     return terbaik.paket if terbaik else None
