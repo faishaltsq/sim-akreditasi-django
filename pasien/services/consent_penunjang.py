@@ -54,11 +54,18 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
     return consent
 
 
+def order_terjadwal_terbuka(order):
+    """Order katalog berstatus DIPROSES dengan tanggal rencana, belum ditagih, belum ada hasil."""
+    return bool(not order.non_katalog and order.status == 'DIPROSES' and order.tanggal_rencana
+                and not order.billing_item_id and not order.hasil_pemeriksaan and not order.interpretasi)
+
+
 @transaction.atomic
 def batalkan_order_bedah(visit, order_id, actor, alasan):
-    """Batalkan order DRAFT (menunggu consent) atau order non-katalog yang masih terbuka.
+    """Batalkan order DRAFT (menunggu consent), order non-katalog terbuka, atau order katalog terjadwal.
 
-    Hanya dokter DPJP episode. Order katalog DIPROSES tetap lewat jalur hasil. Tidak
+    Order terjadwal: DIPROSES, ada tanggal rencana, belum ditagih, belum ada hasil.
+    Hanya dokter DPJP episode. Order katalog DIPROSES lainnya tetap lewat jalur hasil. Tidak
     membuat tagihan; satu baris AuditLog mencatat alasan.
     """
     _wajib_dpjp(actor, visit, 'Order dibatalkan oleh dokter DPJP episode.')
@@ -71,8 +78,8 @@ def batalkan_order_bedah(visit, order_id, actor, alasan):
         raise WorkflowConflict('Order tidak ditemukan pada kunjungan ini.')
     draft = order.status == 'DRAFT'
     non_katalog_terbuka = order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES'
-    if not (draft or non_katalog_terbuka) or not order.can_transition_to('BATAL'):
-        raise WorkflowConflict('Hanya order yang menunggu consent atau order non-katalog terbuka yang dapat dibatalkan.')
+    if not (draft or non_katalog_terbuka or order_terjadwal_terbuka(order)) or not order.can_transition_to('BATAL'):
+        raise WorkflowConflict('Hanya order yang menunggu consent, order non-katalog terbuka, atau order terjadwal yang belum ditagih dan belum berhasil yang dapat dibatalkan.')
     sebelum = order.status
     order.status = 'BATAL'
     order.save(update_fields=['status'])

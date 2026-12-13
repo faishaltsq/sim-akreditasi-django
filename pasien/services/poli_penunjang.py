@@ -10,6 +10,7 @@ from klinis.models import ItemPenunjang, TarifPenunjang
 from pasien.models import OrderPenunjang
 
 from .alokasi_tagihan import label_komponen
+from .consent_penunjang import order_terjadwal_terbuka
 from .nilai_rujukan import tampilan_hasil, tren_teks
 from .penunjang_billing import tarif_aktif
 
@@ -139,7 +140,8 @@ def daftar_order(visit, dengan_hasil=False):
             'terjadwal': order.tanggal_rencana if (
                 order.tanggal_rencana and order.tanggal_rencana > hari and order.status != 'SELESAI') else None,
             'bisa_batal': order.status == 'DRAFT' or (
-                order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES'),
+                order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES')
+            or order_terjadwal_terbuka(order),
         }
         if order.non_katalog or order.hasil_eksternal:
             baris.update({

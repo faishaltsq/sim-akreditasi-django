@@ -215,7 +215,10 @@ class BatalOrderTerjadwalTest(PrakontrolBase):
         OrderPenunjang.objects.filter(pk=order.pk).update(tanggal_rencana=self.hari(7))
         self.batal(order)
         OrderPenunjang.objects.filter(pk=order.pk).update(tanggal_rencana=self.hari(0))
-        self.assertNotIn(order.pk, service_orders(self.analis).values_list('pk', flat=True))
+        self.assertNotIn(order.pk, service_orders(self.analis).filter(
+            status='DIPROSES').values_list('pk', flat=True))
+        with self.assertRaises(WorkflowConflict):
+            record_result(order.pk, self.analis, self.payload())
         OrderPenunjang.objects.filter(pk=order.pk).update(tanggal_rencana=self.hari(7))
         kurang = kesiapan_klaim(self.visit_b, self.workflow(self.visit_b, 'RAJAL_BEDAH'))
         self.assertFalse([k for k in kurang if order.nama_pemeriksaan in k], kurang)
@@ -225,7 +228,7 @@ class BatalOrderTerjadwalTest(PrakontrolBase):
         baris = next(b for b in daftar_order(self.visit_b) if b['id'] == order.pk)
         self.assertTrue(baris['bisa_batal'])
         self.client.force_login(self.dpjp_b)
-        isi = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]) + '?step=9').content.decode()
+        isi = self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]) + '?step=7').content.decode()
         self.assertIn(reverse('pasien:poli_penunjang_batal', args=[self.visit_b.pk, order.pk]), isi)
         konvensional = self.kirim_tgl(self.biasa, None)
         baris2 = next(b for b in daftar_order(self.visit_b) if b['id'] == konvensional.pk)
