@@ -62,6 +62,14 @@
   function errorMessage(data) {
     if (!data) return 'Permintaan gagal.';
     if (typeof data.detail === 'string') return data.detail;
+    // Galat tanggal rencana: tampilkan pesan server per isian (teks biasa, bukan HTML).
+    var tgl = data.fields && data.fields.tanggal_rencana;
+    if (tgl) {
+      var pesanTgl = [].concat(tgl).map(function (item) {
+        return String(item && typeof item === 'object' ? item.message : item || '');
+      }).filter(Boolean).join(' ');
+      if (pesanTgl) return pesanTgl;
+    }
     if (data.errors) {
       var pesan = [];
       Object.keys(data.errors).forEach(function (key) {
