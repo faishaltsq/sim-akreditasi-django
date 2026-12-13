@@ -9,6 +9,8 @@
   var actionUrl = panel.getAttribute('data-action-url') || root.getAttribute('data-action-url') || '';
   var canOrder = panel.getAttribute('data-poli-can-order') === '1';
   var prefix = panel.getAttribute('data-poli-prefix') || 'kardio-';
+  // Task 7.3: tanggal rencana (order pra-kontrol) hanya untuk Poli Bedah.
+  var tanggalRencanaAktif = panel.getAttribute('data-poli-tanggal-rencana-aktif') === '1';
 
   var kategori = panel.querySelector('[data-poli-kategori]');
   var katalogBox = panel.querySelector('[data-poli-katalog]');
@@ -151,6 +153,7 @@
       nama: row.nama || 'Pemeriksaan',
       prioritas: 'RUTIN',
       indication: '',
+      tanggal_rencana: '',
       preparation: {},
       specimen: needsSpecimen(row)
     });
@@ -167,6 +170,14 @@
     });
     if (kategori) kategori.value = '';
     if (katalogBox) katalogBox.hidden = true;
+  }
+
+  function isoHari(tambah) {
+    var d = new Date();
+    d.setDate(d.getDate() + tambah);
+    var bulan = String(d.getMonth() + 1).padStart(2, '0');
+    var hari = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + bulan + '-' + hari;
   }
 
   function renderCart() {
@@ -217,6 +228,27 @@
         li.appendChild(spesimen);
       }
 
+      if (tanggalRencanaAktif) {
+        var tanggalLabel = document.createElement('label');
+        tanggalLabel.className = 'pj-field__label';
+        tanggalLabel.textContent = 'Tanggal rencana (kosong = hari ini)';
+        var tanggal = document.createElement('input');
+        tanggal.type = 'date';
+        tanggal.className = 'form-control';
+        tanggal.setAttribute('data-poli-tanggal-rencana', '');
+        tanggal.name = 'tanggal_rencana';
+        tanggal.id = 'poli-tanggal-rencana-' + index;
+        tanggalLabel.setAttribute('for', tanggal.id);
+        tanggal.min = isoHari(0);
+        tanggal.max = isoHari(90);
+        tanggal.value = row.tanggal_rencana;
+        tanggal.addEventListener('input', function () {
+          row.tanggal_rencana = tanggal.value;
+        });
+        li.appendChild(tanggalLabel);
+        li.appendChild(tanggal);
+      }
+
       var hapus = document.createElement('button');
       hapus.type = 'button';
       hapus.className = 'btn btn-outline-secondary';
@@ -250,12 +282,14 @@
       operation: 'order_batch',
       fields: {
         items: cart.map(function (row) {
-          return {
+          var entri = {
             item_id: row.item_id,
             prioritas: row.prioritas,
             indication: row.indication.trim(),
             preparation: row.preparation
           };
+          if (tanggalRencanaAktif && row.tanggal_rencana) entri.tanggal_rencana = row.tanggal_rencana;
+          return entri;
         })
       },
       version: currentVersion(),
