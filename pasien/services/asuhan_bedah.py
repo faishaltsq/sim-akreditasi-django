@@ -273,3 +273,21 @@ def ringkasan(isi_langkah):
         },
         'sumber': dict(isi_langkah.get('sumber_isian') or {}),
     }
+
+
+TIDAK_DICATAT = 'Tidak dicatat'
+
+
+def hambatan_pasien(visit):
+    """Ringkasan baca-saja hambatan komunikasi dan edukasi (KE 2) dari data yang sudah ada.
+
+    Bahasa, pendengaran, dan penglihatan sengaja tidak ada: skema Langkah 5 Bedah tidak
+    memuatnya (S14) dan tidak ditambahkan diam-diam.
+    """
+    pasien = visit.pasien
+    nilai = (
+        ('Pendidikan', pasien.get_pendidikan_terakhir_display() if pasien.pendidikan_terakhir else ''),
+        ('Hambatan komunikasi', visit.hambatan_komunikasi),
+        ('Hambatan edukasi', visit.hambatan_edukasi),
+    )
+    return [{'butir': butir, 'nilai': (isi or '').strip() or TIDAK_DICATAT} for butir, isi in nilai]

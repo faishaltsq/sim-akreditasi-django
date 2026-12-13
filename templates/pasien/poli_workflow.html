@@ -448,6 +448,11 @@
       {% else %}
       <p>Belum ada materi edukasi tercatat pada langkah ini.</p>
       {% endif %}
+      {% if bedah.hambatan_ke2 %}
+      <dl class="poli-hambatan" data-hambatan-ke2 aria-label="Hambatan komunikasi dan edukasi pasien">
+        {% for h in bedah.hambatan_ke2 %}<div><dt>{{ h.butir }}</dt><dd>{{ h.nilai }}</dd></div>{% endfor %}
+      </dl>
+      {% endif %}
       <p>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}">Unduh PDF bukti edukasi</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak bukti edukasi</a>
