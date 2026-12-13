@@ -132,3 +132,21 @@ class TindakanPoliMasterAdmin(admin.ModelAdmin):
 class StokDepoAdmin(admin.ModelAdmin):
     list_display = ('unit', 'produk', 'jumlah')
     list_filter = ('unit',)
+
+
+# ── Kerangka tarif INA-CBG (estimasi bayangan) ───────────────────────────────
+from .casemix_models import AturanPemetaanCbg, PaketInaCbg  # noqa: E402
+
+
+@admin.register(PaketInaCbg)
+class PaketInaCbgAdmin(admin.ModelAdmin):
+    list_display = ('kode', 'deskripsi', 'tarif', 'kelas', 'regional', 'versi_tarif', 'berlaku_dari', 'berlaku_sampai')
+    search_fields = ('kode', 'deskripsi')
+    list_filter = ('versi_tarif', 'kelas', 'regional')
+
+
+@admin.register(AturanPemetaanCbg)
+class AturanPemetaanCbgAdmin(admin.ModelAdmin):
+    list_display = ('icd10_awalan', 'icd9_awalan', 'paket', 'prioritas')
+    search_fields = ('icd10_awalan', 'icd9_awalan')
+    autocomplete_fields = ('paket',)

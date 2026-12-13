@@ -878,6 +878,26 @@
         <li><a href="{{ step10.rm_lengkap_url }}" target="_blank" rel="noopener">Cetak RM Lengkap (PDF)</a></li></ul>
       </section>
       {% endif %}
+      {% if step10.panel_estimasi_cbg %}
+      <section aria-labelledby="poli-estimasi-cbg-heading" data-poli-estimasi-cbg>
+        <h4 id="poli-estimasi-cbg-heading">Estimasi tarif BPJS (INA-CBG)</h4>
+        <p class="poli-hint" data-poli-estimasi-label>{{ step10.estimasi_cbg.label|default:"Estimasi, bukan hasil grouper E-Klaim" }}</p>
+        {% if not step10.estimasi_cbg %}
+        <p class="poli-hint" data-poli-estimasi-catatan>Estimasi tarif hanya dapat dilihat DPJP dan petugas kasir/rekam medis.</p>
+        {% elif step10.estimasi_cbg.tersedia %}
+        <table class="pj-penunjang__table" data-poli-estimasi-angka>
+          <tbody>
+            <tr><th scope="row">Paket</th><td data-estimasi="paket">{{ step10.estimasi_cbg.paket.kode }} · {{ step10.estimasi_cbg.paket.deskripsi }}</td></tr>
+            <tr><th scope="row">Tarif paket</th><td data-estimasi="tarif_cbg">Rp {{ step10.estimasi_cbg.tarif_cbg|floatformat:"0" }}</td></tr>
+            <tr><th scope="row">Total tagihan RS</th><td data-estimasi="total_rs">Rp {{ step10.estimasi_cbg.total_rs|floatformat:"0" }}</td></tr>
+            <tr><th scope="row">Selisih (tarif paket dikurangi tagihan RS)</th><td data-estimasi="selisih">Rp {{ step10.estimasi_cbg.selisih|floatformat:"0" }}</td></tr>
+          </tbody>
+        </table>
+        {% else %}
+        <p class="poli-hint" data-poli-estimasi-catatan>{{ step10.estimasi_cbg.catatan }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
       {% if step10.mutu %}
       <section aria-labelledby="poli-mutu-heading" data-poli-mutu>
         <h4 id="poli-mutu-heading">Ringkasan mutu kunjungan</h4>
