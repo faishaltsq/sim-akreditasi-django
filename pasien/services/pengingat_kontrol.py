@@ -90,7 +90,9 @@ def kirim_massal(daftar, user):
         try:
             with transaction.atomic():
                 # Kunci baris booking agar dua klik bersamaan tidak mengirim ganda.
-                if not BookingKontrol.objects.select_for_update().filter(pk=booking.pk).exists():
+                # Baca ulang status di bawah kunci: dokter bisa membatalkan sejak daftar dibuat.
+                if not BookingKontrol.objects.select_for_update().filter(
+                        pk=booking.pk, status='BOOKED').exists():
                     hasil['dilewati'] += 1
                     continue
                 kunci, sudah = _kunci_kirim(booking)
