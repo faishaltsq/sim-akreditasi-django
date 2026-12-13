@@ -17,10 +17,11 @@ from openpyxl import Workbook
 
 from pasien.casemix_models import AturanPemetaanCbg, PaketInaCbg
 from klinis.models import MasterIcd9, MasterIcd10
-from pasien.models import BillingItem, DiagnosisKunjungan, KunjunganPasien
+from akreditasi.models import RumahSakitProfile
+from pasien.models import BillingItem, IgdAssessmentWorkflow, DiagnosisKunjungan, KunjunganPasien
 from pasien.services import bedah_dokumen
 from pasien.services.shadow_billing import cari_paket, estimasi_kunjungan
-from pasien.tests_bedah_step10 import Langkah10Bedah
+from pasien.tests_bedah_step10 import LANGKAH10, Langkah10Bedah
 from pasien.tests_poli_workflow import TEST_STORAGES
 from pasien.tindakan_models import TindakanBedahPoli, TindakanPoliMaster
 
@@ -327,22 +328,31 @@ class PanelEstimasiTest(Langkah10Bedah):
         self.paket(tarif='7654321')
         self.diagnosis()
         self.tagihan()
-        self.isi_langkah_1_sampai_9()
-        self.simpan10({'kondisi_akhir_bedah': 'STABIL_MEMBAIK', 'disposisi_bedah': 'PULANG'})
+        RumahSakitProfile.objects.all().delete()
+        RumahSakitProfile.objects.create(name='RS Contoh Uji Bedah', alamat='Jl. Contoh No. 1',
+                                         kota='Kota Uji', telepon='021-000000')
+        # Cito + rawat inap membuka disposisi, pengantar rawat inap, dan asesmen pra-bedah.
+        self.isi_langkah_1_sampai_9(klasifikasi='OPERASI_CITO', rencana='RAWAT_INAP_PREOP')
+        self.simpan10({**LANGKAH10, 'kondisi_akhir_bedah': 'MEMBURUK_IGD',
+                       'respons_tindakan_bedah': 'PERLU_INTERVENSI', 'disposisi_bedah': 'RAWAT_INAP'})
         sebelum = BillingItem.objects.count()
         self.assertContains(self.buka(self.dpjp_b), 'data-estimasi="tarif_cbg"')
         self.assertEqual(BillingItem.objects.count(), sebelum)
         from pasien.tests_bedah_dokumen import teks
-        wf = self.visit_b.igd_workflows.first() if hasattr(self.visit_b, 'igd_workflows') else None
+        wf = IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b)
         self.client.force_login(self.dpjp_b)
         urls = [reverse('pasien:bedah_rm_lengkap_pdf', args=[self.visit_b.pk])]
         for dok in bedah_dokumen.daftar_dokumen(self.visit_b, wf):
             if dok['tersedia']:
                 urls.append(dok['url'])
+        self.assertGreaterEqual(len(urls), 4, urls)  # RM lengkap + tiga dokumen tersedia
         for url in urls:
             res = self.client.get(url)
             self.assertEqual(res.status_code, 200, url)
-            isi = teks(res.content)
+            # Cetak lama (SPRI/SKDP) berupa halaman HTML, dokumen baru berupa PDF.
+            isi = (teks(res.content) if res['Content-Type'] == 'application/pdf'
+                   else res.content.decode('utf-8'))
+            self.assertNotIn(LABEL, isi, url)
             self.assertNotIn('grouper', isi.lower(), url)
             self.assertNotIn('7654321', isi.replace('.', '').replace(',', ''), url)
         self.assertEqual(BillingItem.objects.count(), sebelum)
