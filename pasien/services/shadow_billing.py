@@ -40,6 +40,7 @@ def cari_paket(icd10: str, icd9_daftar: list[str], pada: date) -> PaketInaCbg | 
 LABEL_ESTIMASI = 'Estimasi, bukan hasil grouper E-Klaim'
 CATATAN_PAKET_KOSONG = 'Tarif paket belum diimpor'
 CATATAN_TANPA_DIAGNOSIS = 'Diagnosis utama belum diisi'
+CATATAN_TANPA_KODE = 'Kode ICD-10 diagnosis utama belum diisi'
 CATATAN_TANPA_ATURAN = 'Belum ada aturan pemetaan yang cocok'
 
 
@@ -61,11 +62,12 @@ def estimasi_kunjungan(visit) -> dict:
         return hasil
     diagnosis = (visit.diagnoses.filter(active=True, ranah='MEDIS', is_primary=True)
                  .select_related('icd10').order_by('pk').first())
-    icd10 = ''
-    if diagnosis is not None:
-        icd10 = diagnosis.icd10.kode if diagnosis.icd10_id else diagnosis.kode
-    if not normalisasi_kode(icd10):
+    if diagnosis is None:
         hasil['catatan'] = CATATAN_TANPA_DIAGNOSIS
+        return hasil
+    icd10 = diagnosis.icd10.kode if diagnosis.icd10_id else diagnosis.kode
+    if not normalisasi_kode(icd10):
+        hasil['catatan'] = CATATAN_TANPA_KODE
         return hasil
     icd9 = [t.icd9.kode for t in visit.tindakan_bedah_poli.filter(icd9__isnull=False).select_related('icd9')]
     paket = cari_paket(icd10, icd9, timezone.localdate(visit.tanggal_masuk))

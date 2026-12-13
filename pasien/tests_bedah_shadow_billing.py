@@ -299,6 +299,17 @@ class PanelEstimasiTest(Langkah10Bedah):
         self.assertIsNone(hasil['tarif_cbg'])
         self.assertContains(self.buka(self.dpjp_b), 'Belum ada aturan pemetaan yang cocok')
 
+    def test_diagnosis_utama_teks_bebas_tanpa_kode_punya_catatan_sendiri(self):
+        self.paket()
+        for kode in ('', '   '):
+            DiagnosisKunjungan.objects.filter(kunjungan=self.visit_b).delete()
+            self.diagnosis(kode)
+            hasil = estimasi_kunjungan(self.visit_b)
+            self.assertFalse(hasil['tersedia'])
+            self.assertEqual(hasil['catatan'], 'Kode ICD-10 diagnosis utama belum diisi')
+            self.assertIsNone(hasil['tarif_cbg'])
+        self.assertContains(self.buka(self.dpjp_b), 'Kode ICD-10 diagnosis utama belum diisi')
+
     def test_selisih_tarif_cbg_dikurangi_total_rs(self):
         self.paket(icd9_awalan='4701')
         self.diagnosis()
