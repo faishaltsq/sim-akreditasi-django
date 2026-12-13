@@ -1,18 +1,23 @@
 """Tampilan penjadwalan operasi IBS dari Langkah 9 Poli Bedah (formulir HTML, tanpa JS khusus)."""
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from accounts.unit_scope import unit_memuat_kode
 from akreditasi.models import RumahSakitProfile
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
 from pasien.poli_workflow_views import require_poli_rollout
 from pasien.services import asesmen_pra_bedah, ibs, ttd_consent
+from pasien.services import ibs_tiket as ibs_tiket_service
 from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
 from pasien.services.poli_bedah_alur import instruksi_pra_operasi
 from pasien.services.poli_rbac import authorize_step
@@ -211,4 +216,72 @@ def ibs_consent_cetak(request, pk, jenis):
                   else 'FORMULIR PERSETUJUAN ANESTESI (INFORMED CONSENT)'),
         'consent': consent,
         'ttd_consent': ttd_consent.ttd_cetak(consent),
+    })
+
+
+# --- Layar penerima tiket dan daftar IBS lintas pasien (Task 7.5) ---
+
+PERAN_DAFTAR_IBS = ('STAF_NAKES', 'KEPALA_UNIT')
+STATUS_TIKET_TUJUAN = ('DIPROSES', 'SELESAI', 'DITOLAK')
+
+
+def _boleh_daftar_ibs(user):
+    if user.is_superuser:
+        return True
+    profil = getattr(user, 'profile', None)
+    if profil is None or profil.role not in PERAN_DAFTAR_IBS:
+        return False
+    kode = ('POLI-BEDAH', 'IBS', settings.IBS_UNIT_KONSUL_ANESTESI, settings.IBS_UNIT_PERMINTAAN_DARAH)
+    return any(unit_memuat_kode(user, k) for k in kode)
+
+
+@login_required
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def ibs_tiket(request):
+    jenis_boleh = [j for j in ibs_tiket_service.JENIS if ibs_tiket_service.boleh_melihat(request.user, j)]
+    if not jenis_boleh:
+        raise PermissionDenied('Layar ini khusus unit penerima tiket IBS.')
+    if request.method == 'POST':
+        jenis = request.POST.get('jenis', '')
+        if jenis not in ibs_tiket_service.JENIS:
+            raise Http404
+        if not ibs_tiket_service.boleh_mengubah(request.user, jenis):
+            raise PermissionDenied('Anda tidak berwenang mengubah status tiket ini.')
+        status = request.POST.get('status', '')
+        if status not in STATUS_TIKET_TUJUAN:
+            messages.error(request, 'Status tujuan tidak dikenal.')
+            return redirect('pasien:ibs_tiket')
+        model = ibs_tiket_service.JENIS[jenis][0]
+        tiket = get_object_or_404(model, pk=request.POST.get('tiket') or 0)
+        try:
+            ibs_tiket_service.ubah_status(tiket, request.user, status, request.POST.get('jawaban', ''))
+        except ValidationError as exc:
+            _pesan_galat(request, exc)
+        else:
+            messages.success(request, 'Status tiket diperbarui.')
+        return redirect('pasien:ibs_tiket')
+    bagian = [{
+        'jenis': jenis,
+        'judul': ibs_tiket_service.JENIS[jenis][3],
+        'bisa_ubah': ibs_tiket_service.boleh_mengubah(request.user, jenis),
+        'tiket': ibs_tiket_service.tiket_masuk(request.user, jenis),
+    } for jenis in jenis_boleh]
+    return render(request, 'pasien/ibs_tiket.html', {'bagian': bagian})
+
+
+@login_required
+@require_GET
+@never_cache
+def ibs_daftar(request):
+    if not _boleh_daftar_ibs(request.user):
+        raise PermissionDenied('Daftar jadwal IBS khusus staf unit terkait.')
+    tanggal = parse_date(request.GET.get('tanggal', '')) or timezone.localdate()
+    ruang = (request.GET.get('ruang') or '').strip()
+    semua = ibs_tiket_service.daftar_ibs(tanggal)
+    return render(request, 'pasien/ibs_daftar.html', {
+        'tanggal': tanggal, 'ruang': ruang,
+        'daftar': ibs_tiket_service.daftar_ibs(tanggal, ruang or None).select_related(
+            'konsul_anestesi', 'permintaan_darah'),
+        'ruang_pilihan': sorted({j.ruang_ok for j in semua if j.ruang_ok}),
     })

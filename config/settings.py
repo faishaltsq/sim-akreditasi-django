@@ -358,3 +358,7 @@ PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '')
 # kategori; `pasien/clinical_thresholds.py` yang membacanya.
 CLINICAL_HT_SISTOLE = int(os.environ.get('CLINICAL_HT_SISTOLE', '140'))
 CLINICAL_HT_DIASTOLE = int(os.environ.get('CLINICAL_HT_DIASTOLE', '90'))
+
+# Unit penerima tiket IBS (kode UnitKerja; pengguna di unit itu atau turunannya menerima tiket).
+IBS_UNIT_KONSUL_ANESTESI = os.environ.get('IBS_UNIT_KONSUL_ANESTESI', 'KSM-ANESTESI')
+IBS_UNIT_PERMINTAAN_DARAH = os.environ.get('IBS_UNIT_PERMINTAAN_DARAH', 'LAB-BDRS')
