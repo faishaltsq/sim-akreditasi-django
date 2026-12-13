@@ -3,7 +3,7 @@ from datetime import time, timedelta
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.test import override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -107,13 +107,22 @@ class LayananPengingatTest(PengingatBase):
         self.assertEqual(WhatsAppLog.objects.filter(jenis_pesan='REMINDER_H1').count(), 2)
 
     def test_kirim_ganda_tidak_mengirim_dua_kali(self):
-        self.buat('P1')
+        b = self.buat('P1')
         daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
-        pertama = pengingat_kontrol.kirim_massal(daftar, self.staf)
-        kedua = pengingat_kontrol.kirim_massal(daftar, self.staf)
+
+        def gateway_sent(nomor, pesan, jenis_pesan, idempotency_key, percobaan_maks):
+            WhatsAppLog.objects.create(nomor_tujuan=nomor, jenis_pesan=jenis_pesan, pesan=pesan,
+                                       status='SENT', idempotency_key=idempotency_key)
+            return {'success': True, 'mode': 'fonnte'}
+
+        with mock.patch(GATEWAY, side_effect=gateway_sent) as gw:
+            pertama = pengingat_kontrol.kirim_massal(daftar, self.staf)
+            kedua = pengingat_kontrol.kirim_massal(daftar, self.staf)
+        self.assertEqual(gw.call_count, 1)
         self.assertEqual(inti(pertama), {'terkirim': 1, 'dilewati': 0, 'gagal': 0})
         self.assertEqual(inti(kedua), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
-        self.assertEqual(WhatsAppLog.objects.filter(jenis_pesan='REMINDER_H1').count(), 1)
+        self.assertEqual(WhatsAppLog.objects.filter(
+            idempotency_key=f'REMINDER_H1:{b.pk}:{b.tanggal}', status='SENT').count(), 1)
 
     def test_galat_gateway_dihitung_gagal_tanpa_menghentikan_sisanya(self):
         for no in ('P1', 'P2', 'P3', 'P4'):
@@ -168,8 +177,8 @@ class UlangKirimTest(PengingatBase):
         self.assertEqual(gw.call_args.kwargs['idempotency_key'], f'REMINDER_H1:{b.pk}:{b.tanggal}')
         self.assertEqual(gw.call_args.kwargs['percobaan_maks'], 1)
 
-    def test_sudah_sent_atau_simulasi_dilewati_tanpa_gateway(self):
-        for urut, (status, sufiks) in enumerate((('SENT', ''), ('SIMULASI', ''), ('SENT', ':u2'))):
+    def test_sudah_sent_dilewati_tanpa_gateway(self):
+        for urut, (status, sufiks) in enumerate((('SENT', ''), ('SENT', ':u2'))):
             with self.subTest(status=status, sufiks=sufiks):
                 WhatsAppLog.objects.all().delete()
                 BookingKontrol.objects.all().delete()
@@ -181,13 +190,30 @@ class UlangKirimTest(PengingatBase):
                 self.assertEqual(inti(hasil), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
                 gw.assert_not_called()
 
+    def test_simulasi_bukan_terkirim_dan_kirim_ulang_memakai_u2(self):
+        b = self.buat('P1')
+        self.log(b, 'SIMULASI')
+        hasil, gw = self.kirim()
+        self.assertEqual(inti(hasil)['terkirim'], 1)
+        self.assertEqual(gw.call_args.kwargs['idempotency_key'], f'REMINDER_H1:{b.pk}:{b.tanggal}:u2')
+
+    def test_sent_muncul_sebelum_kirim_dicek_ulang_dalam_kunci(self):
+        b = self.buat('P1')
+        daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
+        urutan = [(f'REMINDER_H1:{b.pk}:{b.tanggal}', False), (None, True)]
+        with mock.patch(GATEWAY, return_value=OK) as gw, \
+                mock.patch('pasien.services.pengingat_kontrol._kunci_kirim', side_effect=urutan):
+            hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
+        gw.assert_not_called()
+        self.assertEqual(inti(hasil), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
+
     def test_anggaran_waktu_menyisakan_booking_tidak_terjangkau(self):
         for no in ('P1', 'P2', 'P3'):
             self.buat(no)
         daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
         waktu = iter([0, 1, 26, 27, 28, 29])
         with mock.patch(GATEWAY, return_value=OK) as gw, \
-                mock.patch('pasien.services.pengingat_kontrol.time.monotonic', side_effect=lambda: next(waktu)):
+                mock.patch('pasien.services.pengingat_kontrol._jam', side_effect=lambda: next(waktu)):
             hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
         self.assertEqual(gw.call_count, 1)
         self.assertEqual(hasil['terkirim'], 1)
@@ -207,7 +233,7 @@ class UlangKirimTest(PengingatBase):
         self.assertEqual(hasil['tertahan'], 1)
 
 
-class GatewayPercobaanMaksTest(PengingatBase):
+class GatewayPercobaanMaksTest(TestCase):
     def test_tanpa_percobaan_maks_memakai_konfigurasi(self):
         from pasien.services import whatsapp
         konf = mock.Mock(wa_provider='FONNTE', wa_retry_maks=3)

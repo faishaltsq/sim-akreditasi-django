@@ -1,14 +1,15 @@
 """Pengingat kontrol H-1 Poli Bedah: daftar booking besok dan kirim massal WhatsApp.
 
 Tidak ada penjadwal latar; petugas menekan tombol kirim. Idempotensi per booking
-dan tanggal lewat ``idempotency_key``; log gateway yang bukan SENT/SIMULASI
-(THROTTLED, FAILED) tidak menghalangi kirim ulang, yang memakai kunci bersufiks
+dan tanggal lewat ``idempotency_key``; hanya log SENT yang final, log lain
+(SIMULASI, THROTTLED, FAILED) tidak menghalangi kirim ulang, yang memakai kunci bersufiks
 ``:uN`` karena kunci pada ``WhatsAppLog`` unik. Pengiriman massal tanpa backoff
 dan dengan anggaran waktu agar muat dalam batas fungsi Vercel.
 """
 import logging
 import time
 
+from django.db import transaction
 from django.db.models import Q
 
 from accounts.unit_scope import kode_rantai_unit
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 JENIS_PESAN = 'REMINDER_H1'
 ANGGARAN_DETIK = 25
+_jam = time.monotonic
 ALASAN_TERTAHAN = 'Nomor sama dengan pasien lain dalam 5 detik; kirim ulang sebentar lagi.'
 
 
@@ -50,7 +52,7 @@ def _log_booking(booking):
 def _kunci_kirim(booking):
     """``(kunci, sudah_terkirim)``; kunci bersufiks ``:uN`` bila sudah ada percobaan gagal."""
     log = _log_booking(booking)
-    if log.filter(status__in=('SENT', 'SIMULASI')).exists():
+    if log.filter(status='SENT').exists():
         return None, True
     dasar = kunci_idempoten(booking)
     jumlah = log.count()
@@ -72,9 +74,9 @@ def kirim_massal(daftar, user):
     terjangkau dihitung ``sisa`` dan dilanjutkan oleh pengiriman berikutnya.
     """
     hasil = {'terkirim': 0, 'dilewati': 0, 'gagal': 0, 'sisa': 0, 'simulasi': False, 'tertahan': 0}
-    mulai = time.monotonic()
+    mulai = _jam()
     for indeks, booking in enumerate(daftar):
-        if time.monotonic() - mulai >= ANGGARAN_DETIK:
+        if _jam() - mulai >= ANGGARAN_DETIK:
             hasil['sisa'] = len(daftar) - indeks
             break
         nomor = (booking.pasien.no_hp or '').strip()
@@ -86,9 +88,18 @@ def kirim_massal(daftar, user):
             hasil['dilewati'] += 1
             continue
         try:
-            respons = kirim_pesan_wa(
-                nomor, susun_pesan(booking), jenis_pesan=JENIS_PESAN,
-                idempotency_key=kunci, percobaan_maks=1)
+            with transaction.atomic():
+                # Kunci baris booking agar dua klik bersamaan tidak mengirim ganda.
+                if not BookingKontrol.objects.select_for_update().filter(pk=booking.pk).exists():
+                    hasil['dilewati'] += 1
+                    continue
+                kunci, sudah = _kunci_kirim(booking)
+                if sudah:
+                    hasil['dilewati'] += 1
+                    continue
+                respons = kirim_pesan_wa(
+                    nomor, susun_pesan(booking), jenis_pesan=JENIS_PESAN,
+                    idempotency_key=kunci, percobaan_maks=1)
         except Exception:
             logger.exception('Pengingat kontrol %s oleh %s gagal', booking.pk, getattr(user, 'pk', None))
             hasil['gagal'] += 1
