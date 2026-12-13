@@ -395,6 +395,10 @@ def _bedah_context(poli, visit, workflow, step):
         ] if step == 9 else [],
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
+        'booking_kontrol': (
+            visit.booking_kontrol.filter(status__in=('BOOKED', 'TANPA_SLOT')).first()
+            if step == 9 else None
+        ),
     }}
 
 

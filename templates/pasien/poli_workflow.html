@@ -484,6 +484,12 @@
       {% else %}
       <p>Belum terbit. Memilih jadwal kontrol pada langkah ini menerbitkan nomor SKDP.</p>
       {% endif %}
+      {% if bedah.booking_kontrol %}
+      <p data-booking-kontrol>Booking kontrol: <strong>{{ bedah.booking_kontrol.get_status_display }}</strong>
+        · {{ bedah.booking_kontrol.tanggal|date:"d/m/Y" }}{% if bedah.booking_kontrol.jam_estimasi %}
+        · estimasi {{ bedah.booking_kontrol.jam_estimasi|time:"H:i" }}{% endif %}{% if bedah.booking_kontrol.catatan %}
+        · {{ bedah.booking_kontrol.catatan }}{% endif %}.</p>
+      {% endif %}
     </section>
     {% endif %}
 

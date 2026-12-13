@@ -404,15 +404,16 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         )
     if step == 9 and poli.service_line == 'RAJAL_BEDAH' and (
             'jadwal_kontrol_bedah' in cleaned or 'tanggal_kontrol_manual' in cleaned):
-        _terbitkan_skdp_bedah(visit, draft)
+        _terbitkan_skdp_bedah(visit, draft, user)
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',
                             object_repr=f'Workflow #{workflow.pk}',
                             detail=f'Draft rajal langkah {step}; versi {workflow.version}; field: {", ".join(sorted(cleaned))}')
     return workflow
 
 
-def _terbitkan_skdp_bedah(visit, draft):
-    """Terbitkan e-SKDP dari jadwal kontrol Langkah 9 Poli Bedah (pola sama dengan Jantung)."""
+def _terbitkan_skdp_bedah(visit, draft, user):
+    """Terbitkan e-SKDP dari jadwal kontrol Langkah 9 Poli Bedah (pola sama dengan Jantung),
+    lalu selaraskan booking kontrolnya; kapasitas penuh tidak menggagalkan penyimpanan."""
     from datetime import date
 
     from .skdp import apply_jadwal_kontrol
@@ -425,12 +426,14 @@ def _terbitkan_skdp_bedah(visit, draft):
     manual = None
     if kode == KONTROL_TANGGAL_MANUAL:
         manual = date.fromisoformat(langkah9['tanggal_kontrol_manual'])
-    apply_jadwal_kontrol(
+    _record, tanggal_kontrol = apply_jadwal_kontrol(
         visit, kode,
         diagnosa=(draft.get('8') or {}).get('diagnosa_utama') or visit.diagnosa_masuk,
         terapi=langkah9.get('rencana_terapi') or '',
         tanggal_manual=manual,
     )
+    from .kontrol_slot import booking_dari_rencana
+    booking_dari_rencana(visit, user, tanggal_kontrol)
 
 def _sync_red_flag(visit, code, poli=None):
     """Turunkan kolom ``red_flag_*`` dari langkah 2.
