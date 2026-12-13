@@ -4,9 +4,12 @@ Unit penerima dibaca dari settings (``IBS_UNIT_KONSUL_ANESTESI``, ``IBS_UNIT_PER
 dan dicocokkan dengan rantai unit pengguna. Hanya STAF_NAKES atau KEPALA_UNIT unit penerima
 yang boleh mengubah status; superuser hanya membaca.
 """
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Case, DateField, F, IntegerField, Q, TimeField, Value, When
 from django.utils import timezone
 
 from accounts.unit_scope import unit_memuat_kode
@@ -18,6 +21,8 @@ JENIS = {
     'ANESTESI': (KonsulPraAnestesi, 'IBS_UNIT_KONSUL_ANESTESI', 'KONSUL_ANESTESI', 'Konsul pra-anestesi'),
     'DARAH': (PermintaanDarah, 'IBS_UNIT_PERMINTAAN_DARAH', 'DARAH_SIAP', 'Permintaan darah'),
 }
+STATUS_TIKET_TERBUKA = ('MENUNGGU', 'DIPROSES')
+HARI_RIWAYAT = 7
 TRANSISI = {
     'MENUNGGU': ('DIPROSES', 'DITOLAK'),
     'DIPROSES': ('SELESAI', 'DITOLAK'),
@@ -53,6 +58,8 @@ def unit_penerima(user, jenis):
 
 def boleh_mengubah(user, jenis):
     """Hanya STAF_NAKES/KEPALA_UNIT di unit penerima; superuser tidak punya hak ubah."""
+    if user.is_superuser:
+        return False
     return unit_penerima(user, jenis) and _peran(user) in PERAN_PENERIMA
 
 
@@ -65,8 +72,16 @@ def tiket_masuk(user, jenis):
     model = JENIS[jenis][0]
     if not boleh_melihat(user, jenis):
         return model.objects.none()
+    terbuka = Q(status__in=STATUS_TIKET_TERBUKA)
+    batas = timezone.now() - timedelta(days=HARI_RIWAYAT)
     return (model.objects.select_related('jadwal__kunjungan__pasien', 'diproses_oleh')
-            .order_by('jadwal__tanggal_operasi', 'jadwal__jam_mulai', 'pk'))
+            .filter((terbuka & Q(jadwal__status__in=STATUS_AKTIF))
+                    | (Q(status__in=('SELESAI', 'DITOLAK')) & Q(diproses_at__gte=batas)))
+            .annotate(
+                grup=Case(When(terbuka, then=Value(0)), default=Value(1), output_field=IntegerField()),
+                urut_tgl=Case(When(terbuka, then=F('jadwal__tanggal_operasi')), output_field=DateField()),
+                urut_jam=Case(When(terbuka, then=F('jadwal__jam_mulai')), output_field=TimeField()))
+            .order_by('grup', 'urut_tgl', 'urut_jam', '-diproses_at', 'pk'))
 
 
 @transaction.atomic
@@ -76,7 +91,11 @@ def ubah_status(tiket, user, status, jawaban=''):
     if not boleh_mengubah(user, jenis):
         raise PermissionDenied('Hanya staf atau Kepala Unit penerima yang dapat mengubah status tiket.')
     model, _kode, butir, nama = JENIS[jenis]
+    # Urutan kunci sama dengan ``ibs.batalkan_jadwal``: jadwal dulu, baru tiket (cegah deadlock).
+    jadwal = JadwalOperasi.objects.select_for_update().get(pk=tiket.jadwal_id)
     tiket = model.objects.select_for_update().get(pk=tiket.pk)
+    if jadwal.status not in STATUS_AKTIF:
+        raise _galat(f'Jadwal operasi sudah {jadwal.get_status_display()}; tiket tidak dapat diproses lagi.')
     if status not in TRANSISI.get(tiket.status, ()):
         raise _galat(f'{nama} berstatus {tiket.get_status_display()} dan tidak dapat diubah ke {status}.')
     jawaban = (jawaban or '').strip()
@@ -91,9 +110,8 @@ def ubah_status(tiket, user, status, jawaban=''):
         tiket.jawaban = jawaban
     tiket.save(update_fields=['status', 'diproses_oleh', 'diproses_at', 'jawaban'])
     if status == 'SELESAI':
-        jadwal = JadwalOperasi.objects.select_for_update().get(pk=tiket.jadwal_id)
         daftar = dict(jadwal.daftar_periksa or {})
-        if not daftar.get(butir):
+        if jadwal.daftar_periksa_final_at is None and not daftar.get(butir):
             daftar[butir] = True
             jadwal.daftar_periksa = daftar
             jadwal.save(update_fields=['daftar_periksa', 'updated_at'])

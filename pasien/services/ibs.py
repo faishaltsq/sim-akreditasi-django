@@ -198,8 +198,8 @@ def batalkan_jadwal(jadwal, user, alasan):
     jadwal.status = 'BATAL'
     jadwal.alasan_batal = (alasan or '').strip()[:300]
     jadwal.save(update_fields=['status', 'alasan_batal', 'updated_at'])
-    KonsulPraAnestesi.objects.filter(jadwal=jadwal).exclude(status='SELESAI').update(status='BATAL')
-    PermintaanDarah.objects.filter(jadwal=jadwal).exclude(status='SELESAI').update(status='BATAL')
+    KonsulPraAnestesi.objects.filter(jadwal=jadwal).exclude(status__in=('SELESAI', 'DITOLAK')).update(status='BATAL')
+    PermintaanDarah.objects.filter(jadwal=jadwal).exclude(status__in=('SELESAI', 'DITOLAK')).update(status='BATAL')
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='JadwalOperasi',
                             object_repr=f'Jadwal operasi #{jadwal.pk}',
                             detail=f'Dibatalkan: {jadwal.alasan_batal or "-"}')

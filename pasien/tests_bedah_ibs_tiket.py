@@ -250,3 +250,107 @@ class HttpTest(TiketBase):
         self.assertEqual(self.tampil(self.asesor_ksm, 'ibs_daftar').status_code, 403)
         self.client.logout()
         self.assertEqual(self.client.get(reverse('pasien:ibs_daftar')).status_code, 302)
+
+
+class FixRound1Test(TiketBase):
+    def test_kunci_jadwal_diambil_sebelum_kunci_tiket(self):
+        from unittest import mock
+        from django.db.models import QuerySet
+        jadwal = self.jadwal_tiket()
+        urutan = []
+        asli = QuerySet.select_for_update
+
+        def rekam(qs, *a, **k):
+            urutan.append(qs.model.__name__)
+            return asli(qs, *a, **k)
+        for status in ('DIPROSES', 'DITOLAK'):
+            urutan.clear()
+            tiket = KonsulPraAnestesi.objects.get(pk=jadwal.konsul_anestesi.pk)
+            with mock.patch.object(QuerySet, 'select_for_update', rekam):
+                ibs_tiket.ubah_status(tiket, self.sp_an, status, jawaban='x')
+            self.assertEqual(urutan, ['JadwalOperasi', 'KonsulPraAnestesi'], status)
+            break
+
+    def test_kunci_jadwal_lebih_dulu_juga_untuk_selesai(self):
+        from unittest import mock
+        from django.db.models import QuerySet
+        jadwal = self.jadwal_tiket()
+        tiket = ibs_tiket.ubah_status(jadwal.konsul_anestesi, self.sp_an, 'DIPROSES')
+        urutan = []
+        asli = QuerySet.select_for_update
+
+        def rekam(qs, *a, **k):
+            urutan.append(qs.model.__name__)
+            return asli(qs, *a, **k)
+        with mock.patch.object(QuerySet, 'select_for_update', rekam):
+            ibs_tiket.ubah_status(tiket, self.sp_an, 'SELESAI')
+        self.assertEqual(urutan[0], 'JadwalOperasi')
+
+    def test_jadwal_tidak_aktif_menolak_semua_transisi(self):
+        jadwal = self.jadwal_tiket()
+        tiket = ibs_tiket.ubah_status(jadwal.konsul_anestesi, self.sp_an, 'DIPROSES')
+        JadwalOperasi.objects.filter(pk=jadwal.pk).update(status='SELESAI')
+        for tujuan in ('SELESAI', 'DITOLAK'):
+            with self.subTest(tujuan):
+                with self.assertRaises(ValidationError) as cm:
+                    ibs_tiket.ubah_status(tiket, self.sp_an, tujuan, jawaban='x')
+                self.assertIn('Jadwal operasi sudah', str(cm.exception))
+        tiket.refresh_from_db()
+        self.assertEqual(tiket.status, 'DIPROSES')
+
+    def test_selesai_pada_daftar_periksa_final_tidak_mengubah_daftar(self):
+        from django.utils import timezone
+        jadwal = self.jadwal_tiket()
+        JadwalOperasi.objects.filter(pk=jadwal.pk).update(
+            daftar_periksa={'PUASA_DIPENUHI': True}, daftar_periksa_final_at=timezone.now())
+        tiket = ibs_tiket.ubah_status(jadwal.konsul_anestesi, self.sp_an, 'DIPROSES')
+        tiket = ibs_tiket.ubah_status(tiket, self.sp_an, 'SELESAI')
+        self.assertEqual(tiket.status, 'SELESAI')
+        jd = JadwalOperasi.objects.get(pk=jadwal.pk)
+        self.assertEqual(jd.daftar_periksa, {'PUASA_DIPENUHI': True})
+
+    def test_daftar_terbatas_terbuka_dulu_lalu_final_tujuh_hari(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        j1 = self.jadwal_tiket(jam_mulai=time(9, 0))
+        visit2 = self.pasien_lain('QA-T-2')
+        self.klasifikasi('OPERASI_ELEKTIF', visit2)
+        j2 = self.jadwalkan(visit2, anestesi='GA', jam_mulai=time(10, 0))
+        visit3 = self.pasien_lain('QA-T-3')
+        self.klasifikasi('OPERASI_ELEKTIF', visit3)
+        j3 = self.jadwalkan(visit3, anestesi='GA', jam_mulai=time(11, 0))
+        visit4 = self.pasien_lain('QA-T-4')
+        self.klasifikasi('OPERASI_ELEKTIF', visit4)
+        j4 = self.jadwalkan(visit4, anestesi='GA', jam_mulai=time(12, 0))
+        # j1 tetap terbuka, j2 ditolak baru, j3 selesai lama, j4 terbuka tetapi jadwalnya batal
+        ibs_tiket.ubah_status(j2.konsul_anestesi, self.sp_an, 'DITOLAK', jawaban='Belum laik')
+        t3 = ibs_tiket.ubah_status(j3.konsul_anestesi, self.sp_an, 'DIPROSES')
+        ibs_tiket.ubah_status(t3, self.sp_an, 'SELESAI')
+        KonsulPraAnestesi.objects.filter(pk=j3.konsul_anestesi.pk).update(
+            diproses_at=timezone.now() - timedelta(days=8))
+        JadwalOperasi.objects.filter(pk=j4.pk).update(status='BATAL')
+        daftar = [t.jadwal_id for t in ibs_tiket.tiket_masuk(self.sp_an, 'ANESTESI')]
+        self.assertEqual(daftar, [j1.pk, j2.pk])
+
+    def test_superuser_dengan_profil_penerima_tetap_baca_saja(self):
+        jadwal = self.jadwal_tiket()
+        su = self._akun('su_penerima', 'STAF_NAKES', self.ksm)
+        su.is_superuser = True
+        su.save()
+        self.assertFalse(ibs_tiket.boleh_mengubah(su, 'ANESTESI'))
+        with self.assertRaises(PermissionDenied):
+            ibs_tiket.ubah_status(jadwal.konsul_anestesi, su, 'DIPROSES')
+        self.client.force_login(su)
+        res = self.client.get(reverse('pasien:ibs_tiket'))
+        self.assertNotContains(res, 'data-tiket-aksi')
+        res = self.client.post(reverse('pasien:ibs_tiket'), {
+            'jenis': 'ANESTESI', 'tiket': jadwal.konsul_anestesi.pk, 'status': 'DIPROSES'})
+        self.assertEqual(res.status_code, 403)
+
+    def test_pembatalan_jadwal_tidak_menimpa_tiket_ditolak(self):
+        jadwal = self.jadwal_tiket()
+        ibs_tiket.ubah_status(jadwal.konsul_anestesi, self.sp_an, 'DITOLAK', jawaban='Belum laik')
+        ibs.batalkan_jadwal(jadwal, self.dpjp_b, 'Tunda')
+        konsul = KonsulPraAnestesi.objects.get(jadwal=jadwal)
+        self.assertEqual((konsul.status, konsul.jawaban), ('DITOLAK', 'Belum laik'))
+        self.assertEqual(PermintaanDarah.objects.get(jadwal=jadwal).status, 'BATAL')
