@@ -156,3 +156,15 @@ class TautanRegulasiEksternalAdmin(admin.ModelAdmin):
         elif not obj.url:
             obj.keterangan = KETERANGAN_BELUM
         super().save_model(request, obj, form, change)
+
+
+from .proker_models import PenugasanPMKP  # noqa: E402
+
+
+@admin.register(PenugasanPMKP)
+class PenugasanPMKPAdmin(admin.ModelAdmin):
+    list_display = ['user', 'unit', 'peran', 'aktif', 'mulai', 'selesai']
+    list_filter = ['peran', 'aktif']
+    search_fields = ['user__username', 'unit__code']
+    raw_id_fields = ['user', 'unit']
+    list_select_related = ['user', 'unit']

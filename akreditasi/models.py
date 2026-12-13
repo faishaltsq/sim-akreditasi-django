@@ -155,6 +155,19 @@ class UnitKerja(models.Model):
     order = models.PositiveIntegerField('Urutan Tampilan', default=0)
     tipe_unit = models.CharField('Jenis / Kategori Unit', max_length=40, choices=TIPE_UNIT_CHOICES, blank=True, default='LAINNYA')
     is_active = models.BooleanField('Unit Aktif', default=True, help_text='Nonaktifkan unit tanpa menghapus data akreditasi historis.')
+    jenjang_proker = models.PositiveSmallIntegerField(
+        'Jenjang Perencanaan Program Kerja', null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(4)],
+        help_text='1 = instalasi/rumah sakit, 4 = unit pelaksana. Kosong bila belum ditetapkan.',
+    )
+    induk_proker = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='anak_proker', verbose_name='Induk Perencanaan Program Kerja',
+    )
+    jenjang_proker_manual = models.BooleanField(
+        'Jenjang Program Kerja Diatur Manual', default=False,
+        help_text='Bila aktif, jenjang tidak diturunkan otomatis dari hierarki unit.',
+    )
     standar_terkait = models.JSONField(
         'Standar Akreditasi Terkait Unit',
         default=dict,
@@ -877,3 +890,7 @@ class AktivasiKatalog(models.Model):
 
     def __str__(self):
         return f"Aktivasi {self.framework} ({self.status})"
+
+
+# Model Program Kerja Unit (PMKP); diimpor di sini agar migrasi mendeteksinya.
+from .proker_models import PenugasanPMKP  # noqa: E402, F401

@@ -1,9 +1,9 @@
-from django.core.management import call_command
+from ._seed_tertunda import jalankan_setelah_migrate
 from django.db import migrations
 
 
 def run_seed(apps, schema_editor):
-    call_command('seed_pemetaan_akun_l4')
+    jalankan_setelah_migrate('seed_pemetaan_akun_l4')
 
 
 class Migration(migrations.Migration):

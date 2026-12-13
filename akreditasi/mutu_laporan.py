@@ -942,7 +942,7 @@ IKP_JENIS = [
     ('KTD',      'KTD — Kejadian Tidak Diharapkan'),
     ('KNC',      'KNC — Kejadian Nyaris Cedera'),
     ('KTC',      'KTC — Kejadian Tidak Cedera'),
-    ('KPC',      'KPC — Kejadian Pasien Cedera'),
+    ('KPC',      'KPC: Kondisi Potensial Cedera'),
     ('SENTINEL', 'Kejadian Sentinel'),
 ]
 
