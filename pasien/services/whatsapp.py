@@ -283,7 +283,8 @@ def _throttled(nomor, jenis_pesan=''):
     return WhatsAppLog.objects.filter(nomor_tujuan=nomor, created_at__gte=sejam).count() >= THROTTLE_MAKS_PER_JAM
 
 
-def kirim_pesan_wa(nomor, pesan, jenis_pesan='TIKET_APM', kunjungan=None, idempotency_key=None):
+def kirim_pesan_wa(nomor, pesan, jenis_pesan='TIKET_APM', kunjungan=None, idempotency_key=None,
+                   percobaan_maks=None):
     """Kirim satu pesan WhatsApp dengan idempotensi, throttle, dan retry.
 
     Returns:
@@ -328,7 +329,7 @@ def kirim_pesan_wa(nomor, pesan, jenis_pesan='TIKET_APM', kunjungan=None, idempo
             kunjungan.save(update_fields=['wa_notifikasi_sent'])
         return {'success': True, 'mode': 'simulated', 'log_id': log.id, 'percobaan': 1}
 
-    percobaan_maks = max(1, konf.wa_retry_maks or 1)
+    percobaan_maks = max(1, percobaan_maks or konf.wa_retry_maks or 1)
     terakhir = {}
     for percobaan in range(1, percobaan_maks + 1):
         try:

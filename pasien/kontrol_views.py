@@ -69,5 +69,13 @@ def pengingat_kontrol_kirim(request):
     hasil = pengingat_kontrol.kirim_massal(pengingat_kontrol.daftar_h1(_unit_bedah(), tanggal), request.user)
     pesan = (f'Pengingat kontrol {tanggal:%d/%m/%Y}: {hasil["terkirim"]} terkirim, '
              f'{hasil["dilewati"]} dilewati, {hasil["gagal"]} gagal.')
-    (messages.warning if hasil['gagal'] else messages.success)(request, pesan)
+    (messages.warning if hasil['gagal'] or hasil['sisa'] else messages.success)(request, pesan)
+    if hasil['tertahan']:
+        messages.warning(request, f'{hasil["tertahan"]} gagal: {pengingat_kontrol.ALASAN_TERTAHAN}')
+    if hasil['sisa']:
+        messages.warning(request, f'{hasil["sisa"]} belum diproses karena batas waktu. '
+                                  'Klik "Kirim pengingat" lagi untuk melanjutkan.')
+    if hasil['simulasi']:
+        messages.warning(request, 'Pesan belum benar-benar terkirim: gateway WhatsApp belum dikonfigurasi, '
+                                  'pengiriman hanya disimulasikan.')
     return redirect(f'{reverse("pasien:pengingat_kontrol")}?tanggal={tanggal.isoformat()}')

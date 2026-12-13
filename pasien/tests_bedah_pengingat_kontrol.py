@@ -15,6 +15,12 @@ from pasien.tests_bedah_step12 import BedahFixture
 from pasien.tests_poli_workflow import TEST_STORAGES
 
 GATEWAY = 'pasien.services.pengingat_kontrol.kirim_pesan_wa'
+
+
+def inti(hasil):
+    return {k: hasil[k] for k in ('terkirim', 'dilewati', 'gagal')}
+
+
 OK = {'success': True, 'mode': 'simulated', 'log_id': 1, 'percobaan': 1}
 
 
@@ -77,7 +83,7 @@ class LayananPengingatTest(PengingatBase):
         with mock.patch(GATEWAY, return_value=OK) as gw:
             hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
         self.assertEqual(gw.call_count, 1)
-        self.assertEqual(hasil, {'terkirim': 1, 'dilewati': 1, 'gagal': 0})
+        self.assertEqual(inti(hasil), {'terkirim': 1, 'dilewati': 1, 'gagal': 0})
 
     def test_isi_pesan_tanpa_data_klinis(self):
         b = self.buat('P1')
@@ -97,7 +103,7 @@ class LayananPengingatTest(PengingatBase):
         self.buat('P2')
         daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
         hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
-        self.assertEqual(hasil, {'terkirim': 2, 'dilewati': 0, 'gagal': 0})
+        self.assertEqual(inti(hasil), {'terkirim': 2, 'dilewati': 0, 'gagal': 0})
         self.assertEqual(WhatsAppLog.objects.filter(jenis_pesan='REMINDER_H1').count(), 2)
 
     def test_kirim_ganda_tidak_mengirim_dua_kali(self):
@@ -105,8 +111,8 @@ class LayananPengingatTest(PengingatBase):
         daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
         pertama = pengingat_kontrol.kirim_massal(daftar, self.staf)
         kedua = pengingat_kontrol.kirim_massal(daftar, self.staf)
-        self.assertEqual(pertama, {'terkirim': 1, 'dilewati': 0, 'gagal': 0})
-        self.assertEqual(kedua, {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
+        self.assertEqual(inti(pertama), {'terkirim': 1, 'dilewati': 0, 'gagal': 0})
+        self.assertEqual(inti(kedua), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
         self.assertEqual(WhatsAppLog.objects.filter(jenis_pesan='REMINDER_H1').count(), 1)
 
     def test_galat_gateway_dihitung_gagal_tanpa_menghentikan_sisanya(self):
@@ -118,14 +124,104 @@ class LayananPengingatTest(PengingatBase):
         with mock.patch(GATEWAY, side_effect=respons) as gw, self.assertLogs('pasien.services.pengingat_kontrol', 'ERROR'):
             hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
         self.assertEqual(gw.call_count, 4)
-        self.assertEqual(hasil, {'terkirim': 1, 'dilewati': 1, 'gagal': 2})
+        self.assertEqual(inti(hasil), {'terkirim': 1, 'dilewati': 1, 'gagal': 2})
 
     def test_duplicate_dari_gateway_dihitung_dilewati(self):
         self.buat('P1')
         daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
         with mock.patch(GATEWAY, return_value={'success': True, 'mode': 'duplicate'}):
             hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
-        self.assertEqual(hasil, {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
+        self.assertEqual(inti(hasil), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
+
+
+class UlangKirimTest(PengingatBase):
+    def log(self, booking, status, sufiks=''):
+        return WhatsAppLog.objects.create(
+            nomor_tujuan='6281200000000', jenis_pesan='REMINDER_H1', pesan='x', status=status,
+            idempotency_key=f'REMINDER_H1:{booking.pk}:{booking.tanggal}{sufiks}')
+
+    def kirim(self, respons=OK):
+        daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
+        with mock.patch(GATEWAY, return_value=respons) as gw:
+            hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
+        return hasil, gw
+
+    def test_throttled_lalu_kirim_ulang_memakai_kunci_u2(self):
+        b = self.buat('P1')
+        self.log(b, 'THROTTLED')
+        hasil, gw = self.kirim()
+        self.assertEqual(inti(hasil), {'terkirim': 1, 'dilewati': 0, 'gagal': 0})
+        self.assertEqual(gw.call_args.kwargs['idempotency_key'],
+                         f'REMINDER_H1:{b.pk}:{b.tanggal}:u2')
+
+    def test_gagal_lalu_kirim_ulang_naik_ke_u3(self):
+        b = self.buat('P1')
+        self.log(b, 'FAILED')
+        self.log(b, 'FAILED', ':u2')
+        hasil, gw = self.kirim()
+        self.assertEqual(inti(hasil)['terkirim'], 1)
+        self.assertTrue(gw.call_args.kwargs['idempotency_key'].endswith(':u3'))
+
+    def test_percobaan_pertama_memakai_kunci_dasar(self):
+        b = self.buat('P1')
+        _hasil, gw = self.kirim()
+        self.assertEqual(gw.call_args.kwargs['idempotency_key'], f'REMINDER_H1:{b.pk}:{b.tanggal}')
+        self.assertEqual(gw.call_args.kwargs['percobaan_maks'], 1)
+
+    def test_sudah_sent_atau_simulasi_dilewati_tanpa_gateway(self):
+        for urut, (status, sufiks) in enumerate((('SENT', ''), ('SIMULASI', ''), ('SENT', ':u2'))):
+            with self.subTest(status=status, sufiks=sufiks):
+                WhatsAppLog.objects.all().delete()
+                BookingKontrol.objects.all().delete()
+                b = self.buat(f'P{urut}')
+                if sufiks:
+                    self.log(b, 'THROTTLED')
+                self.log(b, status, sufiks)
+                hasil, gw = self.kirim()
+                self.assertEqual(inti(hasil), {'terkirim': 0, 'dilewati': 1, 'gagal': 0})
+                gw.assert_not_called()
+
+    def test_anggaran_waktu_menyisakan_booking_tidak_terjangkau(self):
+        for no in ('P1', 'P2', 'P3'):
+            self.buat(no)
+        daftar = pengingat_kontrol.daftar_h1(self.unit_b, self.besok)
+        waktu = iter([0, 1, 26, 27, 28, 29])
+        with mock.patch(GATEWAY, return_value=OK) as gw, \
+                mock.patch('pasien.services.pengingat_kontrol.time.monotonic', side_effect=lambda: next(waktu)):
+            hasil = pengingat_kontrol.kirim_massal(daftar, self.staf)
+        self.assertEqual(gw.call_count, 1)
+        self.assertEqual(hasil['terkirim'], 1)
+        self.assertEqual(hasil['sisa'], 2)
+
+    def test_mode_simulasi_menandai_hasil(self):
+        self.buat('P1')
+        hasil, _gw = self.kirim({'success': True, 'mode': 'simulated'})
+        self.assertTrue(hasil['simulasi'])
+        hasil, _gw = self.kirim({'success': True, 'mode': 'fonnte'})
+        self.assertFalse(hasil['simulasi'])
+
+    def test_throttled_dicatat_sebagai_gagal_dengan_penanda(self):
+        self.buat('P1')
+        hasil, _gw = self.kirim({'success': False, 'mode': 'throttled'})
+        self.assertEqual(inti(hasil), {'terkirim': 0, 'dilewati': 0, 'gagal': 1})
+        self.assertEqual(hasil['tertahan'], 1)
+
+
+class GatewayPercobaanMaksTest(PengingatBase):
+    def test_tanpa_percobaan_maks_memakai_konfigurasi(self):
+        from pasien.services import whatsapp
+        konf = mock.Mock(wa_provider='FONNTE', wa_retry_maks=3)
+        with mock.patch.object(whatsapp, '_konfigurasi', return_value=konf), \
+                mock.patch.dict('os.environ', {'FONNTE_TOKEN': 't'}), \
+                mock.patch.object(whatsapp, '_kirim_fonnte', side_effect=ValueError('x')) as kirim, \
+                mock.patch.object(whatsapp, '_sleep') as tidur:
+            whatsapp.kirim_pesan_wa('081200001111', 'p')
+            self.assertEqual(kirim.call_count, 3)
+            kirim.reset_mock()
+            tidur.reset_mock()
+            whatsapp.kirim_pesan_wa('081200002222', 'p', percobaan_maks=1)
+            self.assertEqual(kirim.call_count, 1)
+            tidur.assert_not_called()
 
 
 @override_settings(STORAGES=TEST_STORAGES)
@@ -178,6 +274,25 @@ class HalamanPengingatTest(PengingatBase):
         self.assertRedirects(resp, f'{self.url()}?tanggal={self.besok.isoformat()}')
         self.assertContains(resp, '1 terkirim')
         self.assertContains(resp, '1 dilewati')
+
+    def post_dengan(self, hasil):
+        self.buat('P1')
+        self.client.force_login(self.staf)
+        with mock.patch('pasien.kontrol_views.pengingat_kontrol.kirim_massal', return_value=hasil):
+            return self.client.post(self.kirim_url(), {'tanggal': self.besok.isoformat()}, follow=True)
+
+    def test_halaman_memberi_tahu_simulasi_sisa_dan_tertahan(self):
+        resp = self.post_dengan({'terkirim': 1, 'dilewati': 0, 'gagal': 1, 'sisa': 2,
+                                 'simulasi': True, 'tertahan': 1})
+        self.assertContains(resp, 'belum benar-benar terkirim')
+        self.assertContains(resp, 'Kirim pengingat')
+        self.assertContains(resp, '2 belum diproses')
+        self.assertContains(resp, 'Nomor sama dengan pasien lain dalam 5 detik; kirim ulang sebentar lagi.')
+
+    def test_halaman_tanpa_simulasi_tidak_menampilkan_peringatan(self):
+        resp = self.post_dengan({'terkirim': 1, 'dilewati': 0, 'gagal': 0, 'sisa': 0,
+                                 'simulasi': False, 'tertahan': 0})
+        self.assertNotContains(resp, 'belum benar-benar terkirim')
 
     def test_get_tidak_boleh_mengirim(self):
         self.client.force_login(self.staf)
