@@ -136,6 +136,8 @@ def daftar_order(visit, dengan_hasil=False):
             'komponen': label_komponen(tarif_kunjungan),
             'menunggu_consent': order.status == 'DRAFT' and bool(
                 order.catalogue_item and order.catalogue_item.butuh_consent),
+            'terjadwal': order.tanggal_rencana if (
+                order.tanggal_rencana and order.tanggal_rencana > hari and order.status != 'SELESAI') else None,
             'bisa_batal': order.status == 'DRAFT' or (
                 order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES'),
         }

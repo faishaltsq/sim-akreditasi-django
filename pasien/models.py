@@ -1326,6 +1326,9 @@ class OrderPenunjang(models.Model):
     ringkasan_hasil_luar   = models.TextField('Ringkasan Hasil Luar', blank=True)
     lampiran_eksternal     = models.ForeignKey(
         'LampiranAsesmen', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    #: Task 7.3 (Poli Bedah): order pra-kontrol. Sebelum tanggal ini order tidak tampil
+    #: di daftar kerja unit penunjang dan tidak ditagih; ditagih saat hasil dicatat.
+    tanggal_rencana        = models.DateField('Tanggal Rencana Pemeriksaan', null=True, blank=True)
     created_at             = models.DateTimeField(auto_now_add=True)
 
     class Meta:

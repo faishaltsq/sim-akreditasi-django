@@ -49,8 +49,10 @@ def service_units(actor):
 
 def service_orders(actor,*,read_only=False):
     # Rujukan luar dan hasil eksternal (Task 5.4) bukan pekerjaan lab/unit RS.
+    # Task 7.3: order pra-kontrol baru masuk daftar kerja unit mulai hari rencana.
     return _orders_layanan(actor,read_only=read_only).exclude(hasil_eksternal=True).exclude(
-        non_katalog=True,tujuan_eksternal__gt='')
+        non_katalog=True,tujuan_eksternal__gt='').filter(
+        Q(tanggal_rencana__isnull=True)|Q(tanggal_rencana__lte=timezone.localdate()))
 
 
 def _orders_layanan(actor,*,read_only=False):
@@ -146,6 +148,10 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     order.result_recorded_by=actor;order.result_recorded_at=timezone.now();order.save()
     from .alokasi_tagihan import catat_pelaksana
     catat_pelaksana(order, actor)
+    if order.tanggal_rencana and order.status=='SELESAI':
+        # Task 7.3: order pra-kontrol ditagih saat hasil dicatat (idempoten: satu baris per order).
+        from .penunjang_billing import charge_order
+        charge_order(order, user=actor)
     if manage_workflow and workflow:
         workflow.version+=1
         if workflow.status!='FINAL':
