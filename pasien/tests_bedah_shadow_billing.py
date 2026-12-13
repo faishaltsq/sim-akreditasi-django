@@ -1,5 +1,6 @@
 """Task 8.1: PaketInaCbg, AturanPemetaanCbg, cari_paket, dan impor Excel (data fiktif)."""
 import os
+import uuid
 from datetime import date
 from decimal import Decimal
 from io import StringIO
@@ -8,11 +9,20 @@ from tempfile import TemporaryDirectory
 from django.core.management import call_command
 from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from openpyxl import Workbook
 
 from pasien.casemix_models import AturanPemetaanCbg, PaketInaCbg
-from pasien.services.shadow_billing import cari_paket
+from klinis.models import MasterIcd9, MasterIcd10
+from pasien.models import BillingItem, DiagnosisKunjungan, KunjunganPasien
+from pasien.services import bedah_dokumen
+from pasien.services.shadow_billing import cari_paket, estimasi_kunjungan
+from pasien.tests_bedah_step10 import Langkah10Bedah
+from pasien.tests_poli_workflow import TEST_STORAGES
+from pasien.tindakan_models import TindakanBedahPoli, TindakanPoliMaster
 
 HARI = date(2026, 6, 1)
 KOLOM_PAKET = ['kode', 'deskripsi', 'tarif', 'kelas', 'regional', 'versi_tarif', 'berlaku_dari', 'berlaku_sampai']
@@ -195,3 +205,205 @@ class MigrasiTests(TestCase):
     def test_tidak_ada_data_tarif_bawaan_di_migrasi(self):
         self.assertEqual(PaketInaCbg.objects.count(), 0)
         self.assertEqual(AturanPemetaanCbg.objects.count(), 0)
+
+
+LABEL = 'Estimasi, bukan hasil grouper E-Klaim'
+KALIMAT_TERBATAS = 'Estimasi tarif hanya dapat dilihat DPJP dan petugas kasir/rekam medis.'
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class PanelEstimasiTest(Langkah10Bedah):
+    """Task 8.2: panel estimasi BPJS vs tagihan RS di Langkah 10 (data fiktif)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.kasir = cls._account('kasir_rm_bedah', 'PEREKAM_MEDIS', cls.unit_b)
+        cls.dokter_lain = cls._account('dokter_lain_bedah', 'DOKTER_SPESIALIS', cls.unit_b)
+        cls.admin_rs = cls._account('admin_rs_bedah', 'PEREKAM_MEDIS', cls.unit_b)
+        cls.admin_rs.profile.role = 'ADMIN_RS'
+        cls.admin_rs.profile.save()
+
+    def setUp(self):
+        KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(penjamin='BPJS')
+        self.visit_b.refresh_from_db()
+
+    def diagnosis(self, kode='K40.9'):
+        return DiagnosisKunjungan.objects.create(
+            kunjungan=self.visit_b, kode=kode, nama='Hernia uji', mode='MANUAL',
+            ranah='MEDIS', is_primary=True, active=True)
+
+    def paket(self, tarif='5000000', awalan='K40', icd9_awalan=''):
+        p = buat_paket('CBG-UJI-9', deskripsi='Paket hernia uji', tarif=Decimal(tarif))
+        AturanPemetaanCbg.objects.create(icd10_awalan=awalan, icd9_awalan=icd9_awalan, paket=p)
+        return p
+
+    def tagihan(self):
+        BillingItem.objects.create(kunjungan=self.visit_b, kategori='TINDAKAN', nama_item='Tindakan uji',
+                                   kuantitas=Decimal('2'), harga_satuan=Decimal('1000000'))
+        BillingItem.objects.create(kunjungan=self.visit_b, kategori='TINDAKAN', nama_item='Jasa uji',
+                                   kuantitas=Decimal('1'), harga_satuan=Decimal('500000'))
+        BillingItem.objects.create(kunjungan=self.visit_b, kategori='TINDAKAN', nama_item='Dibatalkan',
+                                   kuantitas=Decimal('1'), harga_satuan=Decimal('999000'), is_void=True)
+
+    def buka(self, user, visit=None):
+        self.client.force_login(user)
+        return self.client.get(reverse('pasien:poli_workflow', args=[(visit or self.visit_b).pk]),
+                               {'step': 10})
+
+    def test_panel_memuat_label_estimasi_bukan_grouper(self):
+        self.paket()
+        self.diagnosis()
+        res = self.buka(self.dpjp_b)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'data-poli-estimasi-cbg')
+        self.assertContains(res, LABEL)
+        self.assertEqual(estimasi_kunjungan(self.visit_b)['label'], LABEL)
+
+    def test_tanpa_paket_menampilkan_tarif_paket_belum_diimpor_dan_tanpa_angka_cbg(self):
+        self.diagnosis()
+        hasil = estimasi_kunjungan(self.visit_b)
+        self.assertFalse(hasil['tersedia'])
+        self.assertEqual(hasil['catatan'], 'Tarif paket belum diimpor')
+        self.assertIsNone(hasil['paket'])
+        self.assertIsNone(hasil['tarif_cbg'])
+        self.assertIsNone(hasil['selisih'])
+        res = self.buka(self.dpjp_b)
+        self.assertContains(res, 'Tarif paket belum diimpor')
+        self.assertNotContains(res, 'data-estimasi="tarif_cbg"')
+
+    def test_tanpa_diagnosis_utama_dan_tanpa_aturan_cocok_punya_catatan_sendiri(self):
+        self.paket()
+        self.assertEqual(estimasi_kunjungan(self.visit_b)['catatan'], 'Diagnosis utama belum diisi')
+        DiagnosisKunjungan.objects.create(
+            kunjungan=self.visit_b, kode='K40.9', nama='Bukan utama', mode='MANUAL',
+            ranah='MEDIS', is_primary=False, active=True)
+        self.assertEqual(estimasi_kunjungan(self.visit_b)['catatan'], 'Diagnosis utama belum diisi')
+        self.diagnosis('J18.9')
+        hasil = estimasi_kunjungan(self.visit_b)
+        self.assertFalse(hasil['tersedia'])
+        self.assertEqual(hasil['catatan'], 'Belum ada aturan pemetaan yang cocok')
+        self.assertIsNone(hasil['tarif_cbg'])
+        self.assertContains(self.buka(self.dpjp_b), 'Belum ada aturan pemetaan yang cocok')
+
+    def test_selisih_tarif_cbg_dikurangi_total_rs(self):
+        self.paket(icd9_awalan='4701')
+        self.diagnosis()
+        self.tagihan()
+        master = TindakanPoliMaster.objects.get_or_create(
+            kode='tindakan-uji-cbg', defaults={'nama': 'Tindakan uji', 'perawat_peran': 'ASISTENSI'})[0]
+        icd9 = MasterIcd9.objects.get_or_create(kode='47.01', defaults={'nama': 'Prosedur uji'})[0]
+        TindakanBedahPoli.objects.create(
+            kunjungan=self.visit_b, permintaan_id=uuid.uuid4(), master=master, icd9=icd9,
+            pelaksana='DPJP', dicatat_oleh=self.dpjp_b)
+        hasil = estimasi_kunjungan(self.visit_b)
+        self.assertTrue(hasil['tersedia'])
+        self.assertEqual(hasil['tarif_cbg'], Decimal('5000000.00'))
+        self.assertEqual(hasil['total_rs'], Decimal('2500000.00'))
+        self.assertEqual(hasil['selisih'], Decimal('2500000.00'))
+        self.assertEqual(hasil['paket'].kode, 'CBG-UJI-9')
+
+    def test_kode_diagnosis_diambil_dari_master_icd10_bila_ada(self):
+        self.paket()
+        master = MasterIcd10.objects.get_or_create(kode='K40.9', defaults={'nama': 'Hernia uji'})[0]
+        DiagnosisKunjungan.objects.create(
+            kunjungan=self.visit_b, icd10=master, kode='', nama='Hernia uji', mode='MASTER',
+            ranah='MEDIS', is_primary=True, active=True)
+        self.assertTrue(estimasi_kunjungan(self.visit_b)['tersedia'])
+
+    def test_total_rs_nol_tanpa_tagihan(self):
+        self.assertEqual(estimasi_kunjungan(self.visit_b)['total_rs'], Decimal('0'))
+
+    def test_panel_hanya_untuk_penjamin_bpjs(self):
+        self.paket()
+        self.diagnosis()
+        KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(penjamin='UMUM')
+        res = self.buka(self.dpjp_b)
+        self.assertEqual(res.status_code, 200)
+        self.assertNotContains(res, 'data-poli-estimasi-cbg')
+        self.assertNotContains(res, LABEL)
+
+    def test_estimasi_tidak_masuk_pdf_dan_tidak_membuat_billing_item(self):
+        self.paket(tarif='7654321')
+        self.diagnosis()
+        self.tagihan()
+        self.isi_langkah_1_sampai_9()
+        self.simpan10({'kondisi_akhir_bedah': 'STABIL_MEMBAIK', 'disposisi_bedah': 'PULANG'})
+        sebelum = BillingItem.objects.count()
+        self.assertContains(self.buka(self.dpjp_b), 'data-estimasi="tarif_cbg"')
+        self.assertEqual(BillingItem.objects.count(), sebelum)
+        from pasien.tests_bedah_dokumen import teks
+        wf = self.visit_b.igd_workflows.first() if hasattr(self.visit_b, 'igd_workflows') else None
+        self.client.force_login(self.dpjp_b)
+        urls = [reverse('pasien:bedah_rm_lengkap_pdf', args=[self.visit_b.pk])]
+        for dok in bedah_dokumen.daftar_dokumen(self.visit_b, wf):
+            if dok['tersedia']:
+                urls.append(dok['url'])
+        for url in urls:
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200, url)
+            isi = teks(res.content)
+            self.assertNotIn('grouper', isi.lower(), url)
+            self.assertNotIn('7654321', isi.replace('.', '').replace(',', ''), url)
+        self.assertEqual(BillingItem.objects.count(), sebelum)
+
+    def test_panel_tidak_tampil_di_jantung(self):
+        from pasien.tests_poli_workflow import PoliFixture  # noqa: F401
+        visit = KunjunganPasien.objects.create(
+            pasien=self.patient, no_kunjungan='QA-JTG-BPJS', jenis_kunjungan='RAJAL', penjamin='BPJS',
+            tanggal_masuk=self.visit_b.tanggal_masuk, unit_kerja=self.unit, poliklinik='POLI-JANTUNG')
+        self._assign_dpjp(visit, self.dpjp_user)
+        self.paket()
+        res = self.buka(self.dpjp_user, visit)
+        self.assertEqual(res.status_code, 200)
+        self.assertNotContains(res, 'data-poli-estimasi-cbg')
+
+    def test_klinisi_tanpa_hak_lihat_tagihan_tidak_melihat_angka(self):
+        self.paket(tarif='7654321')
+        self.diagnosis()
+        self.tagihan()
+        for user in (self.nurse_b, self.dokter_lain, self.admin_rs):
+            res = self.buka(user)
+            self.assertEqual(res.status_code, 200, user.username)
+            self.assertContains(res, 'data-poli-estimasi-cbg')
+            self.assertContains(res, LABEL)
+            self.assertContains(res, KALIMAT_TERBATAS)
+            for terlarang in ('CBG-UJI-9', 'Paket hernia uji', '7654321', '2500000', 'data-estimasi='):
+                self.assertNotContains(res, terlarang, msg_prefix=user.username)
+
+    def test_peran_terbatas_tidak_menghitung_estimasi(self):
+        self.paket()
+        self.diagnosis()
+        self.client.force_login(self.nurse_b)
+        with CaptureQueriesContext(connection) as ctx:
+            self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 10})
+        self.assertFalse([q for q in ctx.captured_queries if 'casemix' in q['sql'] or 'cbg' in q['sql'].lower()])
+
+    def test_dpjp_dan_kasir_melihat_angka(self):
+        self.paket()
+        self.diagnosis()
+        self.tagihan()
+        for user in (self.dpjp_b, self.kasir):
+            res = self.buka(user)
+            self.assertEqual(res.status_code, 200, user.username)
+            self.assertContains(res, 'CBG-UJI-9')
+            self.assertContains(res, 'Paket hernia uji')
+            self.assertContains(res, LABEL)
+            self.assertContains(res, '5000000', msg_prefix=user.username)
+            self.assertContains(res, '2500000')
+            self.assertNotContains(res, KALIMAT_TERBATAS)
+        self.assertContains(res, 'data-estimasi="selisih">Rp 2500000<')
+
+    def test_jumlah_query_konstan(self):
+        self.paket()
+        self.diagnosis()
+        self.tagihan()
+        with CaptureQueriesContext(connection) as sedikit:
+            estimasi_kunjungan(self.visit_b)
+        for i in range(5):
+            BillingItem.objects.create(kunjungan=self.visit_b, kategori='TINDAKAN', nama_item=f'Item {i}',
+                                       kuantitas=Decimal('1'), harga_satuan=Decimal('1000'))
+        with CaptureQueriesContext(connection) as banyak:
+            estimasi_kunjungan(self.visit_b)
+        self.assertEqual(len(sedikit), len(banyak))
+        self.assertLessEqual(len(banyak), 6)

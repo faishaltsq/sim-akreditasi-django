@@ -28,7 +28,7 @@ from .services.igd_assessment_workflow import (
     WorkflowConflict, WorkflowValidation, get_visit, poli_for_pk, save_step,
 )
 from .services.poli_rbac import (
-    DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
+    DPJP, FILL_ROLES, KASIR, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
 
 logger = logging.getLogger(__name__)
@@ -203,7 +203,7 @@ def poli_workflow(request, pk):
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
         'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
-        **_step10_context(visit, workflow, step, poli),
+        **_step10_context(visit, workflow, step, poli, role=role),
         'registrasi': (
             _registrasi_context(visit, _dpjp_display(visit, workflow)) if spec.hidden_only else []
         ),
@@ -1352,7 +1352,7 @@ def _step9_context(request, visit, workflow, step):
 
 # ── F7.3/F7.6: panel versi, addendum, bukti EP ───────────────────────────────
 
-def _step10_context(visit, workflow, step, poli=None):
+def _step10_context(visit, workflow, step, poli=None, role=None):
     """Panel Langkah 10: revisi final, addendum, dan tautan bukti.
 
     Nilai yang tampil diambil dari revisi tersimpan, bukan dihitung ulang —
@@ -1383,9 +1383,19 @@ def _step10_context(visit, workflow, step, poli=None):
 
         ttv_alerts = alert_ttv_akhir(langkah10)
         kelengkapan = kelengkapan_disposisi_bedah(visit, workflow)
+    # Task 8.2: panel estimasi hanya Bedah + BPJS; angka hanya untuk DPJP dan kasir/RM,
+    # peran lain tidak dihitung sama sekali. Tidak pernah disimpan atau dicetak.
+    panel_estimasi = bedah and visit.penjamin == 'BPJS'
+    estimasi_cbg = None
+    if panel_estimasi and role in (DPJP, KASIR):
+        from .services.shadow_billing import estimasi_kunjungan
+
+        estimasi_cbg = estimasi_kunjungan(visit)
     return {
         'step10': {
             'bedah': bedah,
+            'panel_estimasi_cbg': panel_estimasi,
+            'estimasi_cbg': estimasi_cbg,
             'ttv_alerts': ttv_alerts,
             'kelengkapan': kelengkapan,
             'dokumen_bedah': dokumen_bedah,
