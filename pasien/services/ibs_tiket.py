@@ -67,6 +67,20 @@ def boleh_melihat(user, jenis):
     return bool(user.is_superuser) or boleh_mengubah(user, jenis)
 
 
+PERAN_DAFTAR_IBS = ('STAF_NAKES', 'KEPALA_UNIT')
+
+
+def boleh_daftar_ibs(user):
+    """Akses daftar jadwal IBS lintas pasien: superuser, atau staf/kepala unit terkait."""
+    if user.is_superuser:
+        return True
+    profil = getattr(user, 'profile', None)
+    if profil is None or profil.role not in PERAN_DAFTAR_IBS:
+        return False
+    kode = ('POLI-BEDAH', 'IBS', settings.IBS_UNIT_KONSUL_ANESTESI, settings.IBS_UNIT_PERMINTAAN_DARAH)
+    return any(unit_memuat_kode(user, k) for k in kode)
+
+
 def tiket_masuk(user, jenis):
     """Tiket jenis ``ANESTESI``/``DARAH`` yang boleh dilihat pengguna; selain itu kosong."""
     model = JENIS[jenis][0]

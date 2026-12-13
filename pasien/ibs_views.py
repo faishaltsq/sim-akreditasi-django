@@ -1,5 +1,4 @@
 """Tampilan penjadwalan operasi IBS dari Langkah 9 Poli Bedah (formulir HTML, tanpa JS khusus)."""
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -11,7 +10,6 @@ from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from accounts.unit_scope import unit_memuat_kode
 from akreditasi.models import RumahSakitProfile
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
@@ -221,18 +219,7 @@ def ibs_consent_cetak(request, pk, jenis):
 
 # --- Layar penerima tiket dan daftar IBS lintas pasien (Task 7.5) ---
 
-PERAN_DAFTAR_IBS = ('STAF_NAKES', 'KEPALA_UNIT')
 STATUS_TIKET_TUJUAN = ('DIPROSES', 'SELESAI', 'DITOLAK')
-
-
-def _boleh_daftar_ibs(user):
-    if user.is_superuser:
-        return True
-    profil = getattr(user, 'profile', None)
-    if profil is None or profil.role not in PERAN_DAFTAR_IBS:
-        return False
-    kode = ('POLI-BEDAH', 'IBS', settings.IBS_UNIT_KONSUL_ANESTESI, settings.IBS_UNIT_PERMINTAAN_DARAH)
-    return any(unit_memuat_kode(user, k) for k in kode)
 
 
 @login_required
@@ -253,7 +240,10 @@ def ibs_tiket(request):
             messages.error(request, 'Status tujuan tidak dikenal.')
             return redirect('pasien:ibs_tiket')
         model = ibs_tiket_service.JENIS[jenis][0]
-        tiket = get_object_or_404(model, pk=request.POST.get('tiket') or 0)
+        nomor = (request.POST.get('tiket') or '').strip()
+        if not nomor.isdigit():
+            raise Http404
+        tiket = get_object_or_404(model, pk=int(nomor))
         try:
             ibs_tiket_service.ubah_status(tiket, request.user, status, request.POST.get('jawaban', ''))
         except ValidationError as exc:
@@ -274,9 +264,12 @@ def ibs_tiket(request):
 @require_GET
 @never_cache
 def ibs_daftar(request):
-    if not _boleh_daftar_ibs(request.user):
+    if not ibs_tiket_service.boleh_daftar_ibs(request.user):
         raise PermissionDenied('Daftar jadwal IBS khusus staf unit terkait.')
-    tanggal = parse_date(request.GET.get('tanggal', '')) or timezone.localdate()
+    try:
+        tanggal = parse_date(request.GET.get('tanggal', '')) or timezone.localdate()
+    except ValueError:
+        tanggal = timezone.localdate()
     ruang = (request.GET.get('ruang') or '').strip()
     semua = ibs_tiket_service.daftar_ibs(tanggal)
     return render(request, 'pasien/ibs_daftar.html', {

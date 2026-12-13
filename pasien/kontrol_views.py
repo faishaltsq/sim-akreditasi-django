@@ -22,17 +22,27 @@ BATAS_KIRIM = 5
 JENDELA_KIRIM_DETIK = 300
 
 
-def _izinkan(user):
+def boleh_pengingat(user):
+    """Predikat akses halaman pengingat; dipakai view dan sidebar. Tidak pernah melempar."""
     if user.is_superuser:
-        return
+        return True
     profil = getattr(user, 'profile', None)
-    if profil is None or profil.role not in PERAN_PENGINGAT or not unit_memuat_kode(user, KODE_UNIT_BEDAH):
+    return bool(profil is not None and profil.role in PERAN_PENGINGAT
+                and unit_memuat_kode(user, KODE_UNIT_BEDAH))
+
+
+def _izinkan(user):
+    if not boleh_pengingat(user):
         raise PermissionDenied('Halaman ini khusus staf dan Kepala Unit Poli Bedah.')
 
 
 def _tanggal(request):
     sumber = request.POST if request.method == 'POST' else request.GET
-    return parse_date(sumber.get('tanggal', '')) or (timezone.localdate() + timedelta(days=1))
+    try:
+        tanggal = parse_date(sumber.get('tanggal', ''))
+    except ValueError:
+        tanggal = None
+    return tanggal or (timezone.localdate() + timedelta(days=1))
 
 
 def _unit_bedah():
