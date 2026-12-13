@@ -2567,3 +2567,4 @@ from .tindakan_models import (  # noqa: E402,F401
     MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,
     TindakanPoliMaster,
 )
+from .casemix_models import AturanPemetaanCbg, PaketInaCbg  # noqa: E402,F401
