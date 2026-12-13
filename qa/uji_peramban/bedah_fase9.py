@@ -511,14 +511,15 @@ def isi(keluaran, laporan, base, browser):
                 teks: li.innerText.replace(/\\s+/g, ' ').trim(),
                 badge: Array.from(li.querySelectorAll('.pj-badge')).map(b => b.textContent.trim())}))""")
         d.screenshot(pd_, keluaran, 'a1_hasil_lab')
-        tinggi = next((b for b in baris if re.search(r'K: 5[.,]8', b['teks'])), None)
-        rendah = next((b for b in baris if re.search(r'K: 3[.,]0', b['teks'])), None)
-        natrium = next((b for b in baris if 'Na:' in b['teks']), None)
+        tinggi = next((b for b in baris if re.search(r'(?<![a-z])k\s*:\s*5[.,]8', b['teks'], re.I)), None)
+        rendah = next((b for b in baris if re.search(r'(?<![a-z])k\s*:\s*3[.,]0', b['teks'], re.I)), None)
+        natrium = next((b for b in baris if re.search(r'(?<![a-z])na\s*:', b['teks'], re.I)), None)
         ok = (r.status == 200 and tinggi and rendah and natrium
               and tinggi['bendera'] == 'H' and 'H' in tinggi['badge']
               and rendah['bendera'] == 'L' and 'L' in rendah['badge']
               and natrium['bendera'] == '' and natrium['rujukan'] == RUJUKAN_BELUM and not natrium['badge'])
-        return ok, f'HTTP {r.status}; K 5,8={tinggi}; K 3,0={rendah}; Na 140 (tanpa rujukan sah)={natrium}'
+        return ok, (f'HTTP {r.status}; K 5,8={tinggi}; K 3,0={rendah}; Na 140 (tanpa rujukan sah)={natrium}; '
+                    f'semua baris: {[(b["teks"], b["rujukan"], b["bendera"], b["badge"]) for b in baris]}')
     uji('a1 Hasil lab Langkah 7: rujukan sah memunculkan H dan L; item tanpa rujukan sah tanpa H/L dan bertulis belum ditetapkan',
         pd_, a1)
 
@@ -664,7 +665,7 @@ def isi(keluaran, laporan, base, browser):
         buka('dpjp', vb, 9)
         ringkas = rapat(pd_.locator('[data-poli-ibs-ringkas]').inner_text()) if pd_.locator('[data-poli-ibs-ringkas]').count() else ''
         return (status_awal == 'MENUNGGU' and status_tampil == 'MENUNGGU' and hasil == {'DIPROSES': 'DIPROSES', 'SELESAI': 'SELESAI'}
-                and tiket.status == 'SELESAI' and 'konsul pra-anestesi' in ringkas,
+                and tiket.status == 'SELESAI' and 'konsul pra-anestesi' in ringkas.lower(),
                 f'status awal={status_awal}, tampil={status_tampil}; setelah aksi={hasil}; DB={tiket.status}; ringkasan Langkah 9: {potong(ringkas, 200)!r}')
     uji('a5 Tiket anestesi: terbentuk dari jadwal GA (MENUNGGU), diproses lalu diselesaikan akun KSM Anestesi', pg('sp_an'), a5)
 
