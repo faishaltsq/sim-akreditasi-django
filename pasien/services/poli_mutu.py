@@ -253,6 +253,9 @@ def kesiapan_klaim(visit, workflow):
             # Task 7.3: order pra-kontrol terjadwal ditagih saat hasil dicatat.
             kurang.append(f'Order {order.nama_pemeriksaan} terjadwal {order.tanggal_rencana:%d/%m/%Y}.')
             continue
+        if order.tanggal_rencana and order.status == 'DIPROSES':
+            kurang.append(f'Order {order.nama_pemeriksaan} menunggu hasil (terjadwal {order.tanggal_rencana:%d/%m/%Y}).')
+            continue
         kurang.append(f'Order {order.nama_pemeriksaan} belum ditagih (tarif belum ditetapkan).')
     for order in visit.order_penunjang.filter(status='DRAFT'):
         kurang.append(f'Order {order.nama_pemeriksaan} menunggu consent.')

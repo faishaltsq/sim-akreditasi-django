@@ -86,6 +86,30 @@ class TanggalRencanaTest(PrakontrolBase):
                       correction_reason='Koreksi interpretasi')
         self.assertEqual(self.tagihan(), 1)
 
+    def test_koreksi_hasil_tidak_mengubah_tagihan_yang_sudah_terbit(self):
+        from klinis.models import TarifPenunjang
+        order = self.kirim_tgl(self.biasa, self.hari(7).isoformat())
+        OrderPenunjang.objects.filter(pk=order.pk).update(tanggal_rencana=self.hari(0))
+        record_result(order.pk, self.analis, self.payload())
+        order.refresh_from_db()
+        baris = order.billing_item
+        self.assertEqual((baris.harga_satuan, baris.dicatat_oleh), (Decimal('50000'), self.analis))
+        TarifPenunjang.objects.filter(item=self.biasa).update(nominal=Decimal('90000'))
+        record_result(order.pk, self.dpjp_b, self.payload(interpretasi='Koreksi'),
+                      requesting=True, correction_reason='Koreksi interpretasi')
+        baris.refresh_from_db()
+        self.assertEqual(baris.harga_satuan, Decimal('50000'))
+        self.assertEqual(baris.dicatat_oleh, self.analis)
+        self.assertEqual(self.tagihan(), 1)
+
+    def test_kesiapan_klaim_hari_rencana_tiba_menunggu_hasil(self):
+        tgl = self.hari(7)
+        order = self.kirim_tgl(self.biasa, tgl.isoformat())
+        OrderPenunjang.objects.filter(pk=order.pk).update(tanggal_rencana=self.hari(0))
+        kurang = kesiapan_klaim(self.visit_b, self.workflow(self.visit_b, 'RAJAL_BEDAH'))
+        self.assertIn(f'Order {order.nama_pemeriksaan} menunggu hasil (terjadwal {self.hari(0):%d/%m/%Y}).', kurang)
+        self.assertFalse([k for k in kurang if 'belum ditagih' in k and order.nama_pemeriksaan in k])
+
     def test_consent_lalu_hasil_menagih_tepat_sekali(self):
         order = self.kirim_tgl(self.risiko, self.hari(7).isoformat())
         self.assertEqual(order.status, 'DRAFT')

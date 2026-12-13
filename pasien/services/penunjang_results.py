@@ -148,8 +148,8 @@ def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,ex
     order.result_recorded_by=actor;order.result_recorded_at=timezone.now();order.save()
     from .alokasi_tagihan import catat_pelaksana
     catat_pelaksana(order, actor)
-    if order.tanggal_rencana and order.status=='SELESAI':
-        # Task 7.3: order pra-kontrol ditagih saat hasil dicatat (idempoten: satu baris per order).
+    if order.tanggal_rencana and order.status=='SELESAI' and not order.billing_item_id:
+        # Task 7.3: order pra-kontrol ditagih sekali saat hasil dicatat; koreksi tidak menghitung ulang tagihan terbit.
         from .penunjang_billing import charge_order
         charge_order(order, user=actor)
     if manage_workflow and workflow:
