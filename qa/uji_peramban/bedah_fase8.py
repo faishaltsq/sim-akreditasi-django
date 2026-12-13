@@ -291,6 +291,24 @@ def isi(keluaran, laporan, base, browser):
     def sel_angka(page):
         return {k: teks_loc(page, f'[data-estimasi="{k}"]') for k in ('paket', 'tarif_cbg', 'total_rs', 'selisih')}
 
+    def langkah10(peran, visit):
+        """Bukti halaman benar-benar Langkah 10 kunjungan itu: URL akhir memuat step=10 dan pk kunjungan,
+        serta penanda [data-poli-step10] (selalu dirender untuk Bedah maupun Jantung)."""
+        p = pg(peran)
+        url = p.url
+        ok = (f'/{visit.pk}/' in url or url.rstrip('/').endswith(f'/{visit.pk}')
+              or re.search(rf'(?<!\d){visit.pk}(?!\d)', url) is not None) and 'step=10' in url
+        n = p.locator('[data-poli-step10]').count()
+        return ok and n == 1, f'url akhir={url}; [data-poli-step10]={n}'
+
+    def bukan_langkah10(peran, visit, nama):
+        p = pg(peran)
+        d.screenshot(p, keluaran, f'{nama}_bukan_langkah10')
+        return False, f'bukan Langkah 10: {langkah10(peran, visit)[1]} [screenshot {nama}_bukan_langkah10.png]'
+
+    def langkah10_info(p):
+        return f'url akhir={p.url}; [data-poli-step10]={p.locator("[data-poli-step10]").count()}'
+
     semua_visit = [v_bpjs, v_umum, v_jantung]
 
     def hitung_billing():
@@ -349,6 +367,8 @@ def isi(keluaran, laporan, base, browser):
         r, html = buka('perawat', v_bpjs)
         p = pg('perawat')
         d.screenshot(p, keluaran, 'e3_perawat')
+        if r.status == 200 and not langkah10('perawat', v_bpjs)[0]:
+            return bukan_langkah10('perawat', v_bpjs, 'e3')
         label = teks_loc(p, '[data-poli-estimasi-label]')
         catatan = teks_loc(p, '[data-poli-estimasi-catatan]')
         n_panel = p.locator('[data-poli-estimasi-cbg]').count()
@@ -381,19 +401,23 @@ def isi(keluaran, laporan, base, browser):
     def e5():
         r, html = buka('dpjp', v_umum)
         p = pg('dpjp')
+        if r.status == 200 and not langkah10('dpjp', v_umum)[0]:
+            return bukan_langkah10('dpjp', v_umum, 'e5')
         d.screenshot(p, keluaran, 'e5_bedah_umum')
         n = p.locator('[data-poli-estimasi-cbg]').count()
         return (r.status == 200 and n == 0 and LABEL not in html and 'data-poli-estimasi' not in html,
-                f'HTTP {r.status}; url={p.url}; [data-poli-estimasi-cbg]={n}; label di HTML={LABEL in html}')
+                f'HTTP {r.status}; {langkah10_info(p)}; [data-poli-estimasi-cbg]={n}; label di HTML={LABEL in html}')
     uji('e5 Kunjungan Bedah UMUM: panel estimasi tidak ada', pg('dpjp'), e5)
 
     def e6():
         r, html = buka('dpjp_j', v_jantung)
         p = pg('dpjp_j')
+        if r.status == 200 and not langkah10('dpjp_j', v_jantung)[0]:
+            return bukan_langkah10('dpjp_j', v_jantung, 'e6')
         d.screenshot(p, keluaran, 'e6_jantung')
         n = p.locator('[data-poli-estimasi-cbg]').count()
         return (r.status == 200 and n == 0 and LABEL not in html and 'data-poli-estimasi' not in html,
-                f'HTTP {r.status}; url={p.url}; [data-poli-estimasi-cbg]={n}; label di HTML={LABEL in html}')
+                f'HTTP {r.status}; {langkah10_info(p)}; [data-poli-estimasi-cbg]={n}; label di HTML={LABEL in html}')
     uji('e6 Kunjungan Poli Jantung BPJS: panel estimasi tidak ada', pg('dpjp_j'), e6)
 
     # ============================================================ e8 lebar 375 (sebelum e7 agar GET-nya ikut terhitung)
