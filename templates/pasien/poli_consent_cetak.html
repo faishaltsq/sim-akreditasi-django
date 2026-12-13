@@ -15,6 +15,7 @@
         .body-text { margin: 12px 0; line-height: 1.5; }
         .ttd-row { display: flex; justify-content: space-between; margin-top: 36px; }
         .ttd-row div { text-align: center; width: 45%; }
+        .ttd-row img { display: block; margin: 0 auto; max-width: 100%; max-height: 90px; }
         .ttd-row .line { margin-top: 56px; border-top: 1px solid #000; padding-top: 4px; }
         @media print { .no-print { display: none !important; } }
     </style>
@@ -71,9 +72,11 @@
 
     <div class="ttd-row">
         <div>
+            {% for ttd in ttd_consent %}{% if ttd.penanda != 'SAKSI' %}<img src="{{ ttd.src }}" alt="{{ ttd.label }}">{% endif %}{% endfor %}
             <div class="line">Pasien / Wali</div>
         </div>
         <div>
+            {% for ttd in ttd_consent %}{% if ttd.penanda == 'SAKSI' %}<img src="{{ ttd.src }}" alt="{{ ttd.label }}">{% endif %}{% endfor %}
             <div class="line">Saksi Petugas{% if consent %}: {{ consent.saksi_nama }}{% endif %}</div>
         </div>
     </div>

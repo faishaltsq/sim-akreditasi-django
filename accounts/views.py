@@ -666,6 +666,17 @@ def update_system_config(request):
         val = request.POST.get(f)
         if val is not None and val.strip().isdigit():
             setattr(cfg, f, int(val))
+    # Kunci layar idle RME Poli Bedah: 0..120 menit; di luar itu nilai lama dipertahankan
+    # (smallint Postgres akan 500 pada nilai besar).
+    idle_raw = request.POST.get('idle_lock_menit')
+    if idle_raw is not None:
+        idle_raw = idle_raw.strip()
+        if idle_raw.isdigit() and 0 <= int(idle_raw) <= 120:
+            cfg.idle_lock_menit = int(idle_raw)
+        else:
+            messages.warning(
+                request,
+                'Kunci layar idle RME Poli Bedah tidak diubah: isi bilangan bulat 0 sampai 120 menit.')
     for f in str_fields:
         val = request.POST.get(f)
         if val is not None:

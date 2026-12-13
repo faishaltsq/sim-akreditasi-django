@@ -1302,6 +1302,12 @@ class OrderPenunjang(models.Model):
     critical_ack_by        = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
         verbose_name='DPJP Pengakui')
+    #: Task 6.1: tindak lanjut eskalasi nilai kritis (dokter jaga atau Kepala Unit
+    #: Bedah). Hanya mencatat siapa dan kapan; bukan instruksi klinis.
+    critical_followup_at   = models.DateTimeField('Jam Tindak Lanjut Eskalasi', null=True, blank=True)
+    critical_followup_by   = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        verbose_name='Pencatat Tindak Lanjut Eskalasi')
     parameter_list         = models.JSONField('Daftar Parameter Pemeriksaan', default=list, blank=True)
     kondisi_sampel         = models.CharField('Kondisi Sampel', max_length=30, blank=True, help_text='Puasa / Tidak Puasa / Hamil')
     #: F4.6: tautan tagihan order. Satu order paling banyak satu baris; PROTECT
@@ -2511,7 +2517,7 @@ class ConsentPenunjang(models.Model):
         return f'Consent order #{self.order_id} oleh {self.pemberi}'
 
 
-from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah  # noqa: E402,F401
+from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah, TandaTanganConsent  # noqa: E402,F401
 from .tindakan_models import (  # noqa: E402,F401
     MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,
     TindakanPoliMaster,

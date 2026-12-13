@@ -51,6 +51,8 @@ IGD_PROFESSIONAL_CARE_ENABLED = os.environ.get('IGD_PROFESSIONAL_CARE_ENABLED', 
 # require_rollout() yang hanya membaca IGD_WORKFLOW_ENABLED.
 POLI_JANTUNG_WORKFLOW_ENABLED = os.environ.get('POLI_JANTUNG_WORKFLOW_ENABLED', 'true').lower() in ('true', '1')
 POLI_BEDAH_WORKFLOW_ENABLED = os.environ.get('POLI_BEDAH_WORKFLOW_ENABLED', 'true').lower() in ('true', '1')
+# Tanda tangan kanvas consent operasi: kanvas selalu tersedia, wajib hanya bila dinyalakan (bawaan mati).
+POLI_CONSENT_TTD_WAJIB = os.environ.get('POLI_CONSENT_TTD_WAJIB', 'false').lower() in ('true', '1')
 # Dikte suara CPPT (Task 20): bawaan mati. Suara diproses penyedia peramban,
 # jadi hanya dihidupkan setelah ada keputusan privasi tertulis.
 POLI_DIKTE_ENABLED = os.environ.get('POLI_DIKTE_ENABLED', 'false').lower() in ('true', '1')

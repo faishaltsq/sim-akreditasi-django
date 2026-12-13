@@ -1,0 +1,954 @@
+/* Modul asesmen POLI-JANTUNG (spesifikasi v2.2).
+ *
+ * Satu stylesheet untuk modul 10 langkah dan antrean dasbor: token warna,
+ * tipografi, radius, dan spasi diambil dari :root static/css/style.css
+ * (DESIGN.md). Tidak ada hex baru di sini.
+ *
+ * Kelas berawalan .pj- agar tidak bertabrakan dengan komponen Bootstrap atau
+ * kelas .poli-* lama yang masih dipakai panel kanan langkah 9.
+ */
+
+/* ── Kerangka layar ─────────────────────────────────────────────────────── */
+.pj-shell {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+/* Header identitas kunjungan: terlihat di setiap langkah (SKP 1). */
+.pj-id {
+  /* Rentang penuh: header berdiri di atas grid, bukan menempati kolom rail. */
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1.25rem;
+  padding: .6rem .85rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: .85rem;
+  color: var(--ink-700);
+}
+.pj-id__row { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; align-items: center; }
+.pj-id__name { font-weight: 600; color: var(--ink-900); overflow-wrap: anywhere; }
+.pj-id__row > span { min-width: 0; overflow-wrap: anywhere; }
+.pj-mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pj-id__badges { display: flex; gap: .35rem; flex-wrap: wrap; }
+.pj-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .1rem .45rem;
+  border-radius: 4px;
+  font-size: .72rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.pj-badge--danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); }
+.pj-badge--warning { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-badge--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
+.pj-badge--neutral { background: var(--subtle); color: var(--ink-700); border-color: var(--line); }
+
+/* Item grid tidak boleh melebar melebihi kolomnya: tanpa min-width:0 isi
+   berlebar max-content (strip langkah) mendorong seluruh halaman. */
+.pj-shell > * { min-width: 0; }
+
+/* Strip langkah tablet: wadah yang menggulir, bukan halaman. */
+/* Strip langkah: wadah scroll yang juga menjadi containing block. Tanpa
+   `position: relative`, teks `.visually-hidden` di dalam item yang di-scroll
+   keluar posisinya dan memperlebar dokumen 400px lebih. */
+.pj-steps-strip { display: none; position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-snap-type: x proximity; }
+.pj-steps-strip .pj-steps { padding-bottom: .25rem; }
+
+/* Navigasi langkah: satu sumber markup, tiga tata letak. */
+.pj-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem; }
+.pj-steps__link {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  padding: .35rem .45rem;
+  border-radius: 6px;
+  color: var(--ink-700);
+  text-decoration: none;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.pj-steps__link:hover { background: var(--surface-hover); color: var(--ink-900); }
+.pj-steps__link[aria-current="step"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.pj-steps__num {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .72rem;
+  font-weight: 600;
+  /* Motif modul: nomor langkah mono dalam kotak 24px. */
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-500);
+}
+.pj-steps__link[aria-current="step"] .pj-steps__num { color: var(--accent-ink); }
+.pj-steps__done { color: var(--success); font-size: .7rem; }
+
+.pj-main { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.pj-main > * { min-width: 0; max-width: 100%; }
+/* Chrome memberi <fieldset> `min-inline-size: min-content`, sehingga sebagai
+   grid item ia menolak menyusut dan mendorong halaman melebar. */
+.pj-main > fieldset,
+.pj-grid > fieldset,
+fieldset.pj-layer2,
+fieldset.pj-multi { min-inline-size: 0; }
+.pj-grid > * { min-width: 0; }
+
+/* ── Field ──────────────────────────────────────────────────────────────── */
+.pj-grid {
+  display: grid;
+  gap: .75rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  /* Fieldset tidak meneruskan lebarnya ke anak grid: tanpa width:100% kotak
+     grid menyusut ke lebar konten dan memaksa halaman melebar. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* align-content: field pendek di baris grid tidak merenggangkan inputnya saat
+   tetangganya lebih tinggi (mis. memuat nilai turunan). */
+.pj-field { display: grid; gap: .2rem; min-width: 0; align-content: start; }
+.pj-field__label { font-weight: 600; font-size: .82rem; color: var(--ink-800); }
+.pj-field__hint { font-size: .75rem; color: var(--ink-500); }
+.pj-field input,
+.pj-field select,
+.pj-field textarea {
+  width: 100%;
+  padding: .45rem .55rem;
+  font-size: .875rem;
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.pj-field input[type="number"] { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.pj-field textarea { min-height: 5rem; resize: vertical; }
+/* Kotak centang tidak ikut ukuran isian teks. */
+.pj-field input[type="checkbox"],
+.pj-field input[type="radio"] { width: auto; min-height: 0; padding: 0; flex: 0 0 auto; }
+.pj-field input:focus-visible,
+.pj-field select:focus-visible,
+.pj-field textarea:focus-visible,
+.pj-steps__link:focus-visible,
+.pj-toggle button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.pj-field--wide { grid-column: 1 / -1; }
+
+/* Nilai turunan (MAP, IMT, delta BB, Brinkman): hasil hitung, bukan isian. */
+.pj-derived {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .8rem;
+  color: var(--ink-700);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pj-multi {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: .5rem .6rem;
+  display: grid;
+  gap: .2rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Bootstrap membuat legend mengambang, sehingga ia mengisi satu sel grid. */
+.pj-multi legend { grid-column: 1 / -1; font-size: .8rem; font-weight: 600; padding: 0 .25rem; }
+.pj-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+
+/* Lapis 2 sebagai fieldset berjudul; disembunyikan saat mode Lapis 1. */
+.pj-legend {
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin: .5rem 0 .15rem;
+}
+fieldset.pj-layer2 {
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  padding: .75rem;
+  margin: 0;
+}
+fieldset.pj-layer2 > legend {
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  padding: 0 .3rem;
+}
+.pj-layer2-read { border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem; background: var(--subtle); }
+.pj-layer2-read dl { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .2rem .6rem; margin: .3rem 0; font-size: .82rem; }
+.pj-layer2-read dt { font-weight: 600; color: var(--ink-700); }
+.pj-layer2-read dd { margin: 0; overflow-wrap: anywhere; }
+.pj-registrasi { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .35rem .75rem; margin: 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.pj-registrasi dt { font-weight: 600; color: var(--ink-700); }
+.pj-registrasi dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Mode tampilan: dua tombol, aksen hanya pada yang aktif. */
+.pj-toggle { display: inline-flex; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.pj-toggle button {
+  padding: .3rem .7rem;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--ink-700);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pj-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+
+/* Formulir tindakan/diagnosis Langkah 9: deret kontrol yang membungkus,
+   bukan melebar. Tanpa wrap, satu baris input mendorong halaman. */
+.poli-dx-form > *, .poli-gdmt-apply > * { min-width: 0; max-width: 100%; }
+.poli-dx-form input[type="text"], .poli-gdmt-apply input[type="text"] { flex: 1 1 12rem; }
+
+/* ── Isian Langkah 8 sampai 10 dan panel pendukung ──────────────────────── */
+.pj-main h3 { font-size: 1rem; font-weight: 600; margin: .25rem 0 .5rem; color: var(--ink-900); }
+.pj-main h4 { font-size: .9rem; font-weight: 600; margin: 0 0 .35rem; }
+.pj-main legend { font-size: .82rem; font-weight: 600; }
+.pj-panel h3 { font-size: .82rem; font-weight: 600; margin: .75rem 0 .25rem; color: var(--ink-900); }
+.pj-main > section > * { min-width: 0; max-width: 100%; }
+:where(.pj-main, .pj-panel) :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+  max-width: 100%;
+  padding: .4rem .55rem;
+  font-size: .875rem;
+  color: var(--ink-900);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.poli-field { display: grid; gap: .2rem; margin-bottom: .6rem; }
+.poli-field > label { font-weight: 600; font-size: .82rem; }
+.poli-field textarea { width: 100%; min-height: 5rem; }
+.poli-multi { display: flex; flex-wrap: wrap; gap: .25rem 1rem; min-inline-size: 0; padding: .5rem .6rem; margin: 0 0 .6rem; border: 1px solid var(--line-strong); border-radius: 6px; }
+.poli-multi legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
+.poli-multi[data-cppt-tte] { display: grid; justify-items: start; gap: .4rem; }
+.poli-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.poli-check input { flex: 0 0 auto; }
+.poli-hint { font-size: .8rem; color: var(--ink-500); margin: 0 0 .35rem; }
+.poli-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+.poli-status { font-size: .82rem; min-height: 1.1em; }
+.poli-toolbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; max-width: 100%; }
+.poli-toolbar__label { font-size: .82rem; font-weight: 600; }
+.poli-toolbar__btn { padding: .35rem .7rem; font-size: .82rem; text-align: left; color: var(--ink-800); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer; }
+.poli-toolbar__btn.is-active { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.poli-toolbar__btn.is-disabled { color: var(--ink-500); background: var(--subtle); cursor: not-allowed; }
+.poli-dx-form, .poli-gdmt-apply, .poli-rx-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; max-width: 100%; font-size: .85rem; }
+.poli-dx-list { padding-left: 1.1rem; font-size: .85rem; }
+/* Tabel delapan kolom bergulir di dalam wadahnya sendiri. */
+.poli-rx-table { display: block; position: relative; max-width: 100%; overflow-x: auto; margin-bottom: .75rem; border-collapse: collapse; font-size: .82rem; }
+.poli-rx-table th, .poli-rx-table td { padding: .3rem .45rem; text-align: left; border: 1px solid var(--line); }
+.poli-rx-table input[type="text"] { width: 6rem; }
+.pj-flag { display: inline-block; padding: .05rem .4rem; border: 1px solid transparent; border-radius: 4px; font-size: .72rem; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.pj-flag--high-alert { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); }
+.pj-flag--lasa { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.poli-rx-cari { display: grid; gap: .35rem; margin-bottom: .75rem; font-size: .85rem; }
+.poli-rx-cari-hasil { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.poli-rx-cari-kosong { padding: .25rem .5rem; color: var(--warning-ink); background: var(--warning-bg); border-radius: var(--radius); }
+.poli-gdmt { display: grid; gap: .5rem; padding: .75rem; margin-bottom: .75rem; border: 1px solid var(--line); border-radius: 10px; }
+.poli-gdmt-group { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; min-inline-size: 0; padding: .4rem .6rem; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+.poli-gdmt-group legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
+.poli-gdmt-empty { margin: 0; padding: .25rem .5rem; font-size: .82rem; color: var(--warning-ink); background: var(--warning-bg); border-radius: 6px; }
+.poli-banner { padding: .6rem .8rem; font-size: .85rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.poli-doc-list { padding-left: 1.1rem; overflow-wrap: anywhere; }
+.poli-panel--support { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.poli-panel--support form { display: grid; gap: .3rem; justify-items: start; }
+.poli-panel--support input[type="file"] { width: 100%; }
+.poli-cppt-note { padding: .6rem .75rem; margin-bottom: .5rem; border: 1px solid var(--line); border-radius: 8px; }
+canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; touch-action: none; cursor: crosshair; }
+
+/* Bilah aksi. */
+.pj-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
+.pj-actions .btn { border-radius: 8px; }
+.pj-status { font-size: .8rem; min-height: 1.1em; color: var(--ink-600); }
+
+/* Panel ringkasan. */
+.pj-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: .85rem;
+  font-size: .82rem;
+}
+.pj-panel h2 { font-size: .9rem; font-weight: 600; margin: 0 0 .5rem; color: var(--ink-900); }
+.pj-panel dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .3rem .6rem; margin: 0; }
+.pj-panel dt { font-weight: 600; color: var(--ink-700); }
+.pj-panel dd { margin: 0; overflow-wrap: anywhere; }
+.pj-panel__links { display: flex; flex-wrap: wrap; gap: .3rem; }
+
+/* Banner status. */
+.pj-banner { padding: .6rem .8rem; border-radius: 8px; font-size: .85rem; border: 1px solid transparent; }
+.pj-banner--draft { background: var(--subtle); color: var(--ink-700); border-color: var(--line); }
+.pj-banner--final { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-banner--red { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+/* Pemilih langkah ponsel. */
+.pj-step-picker { display: none; grid-column: 1 / -1; }
+.pj-step-picker > summary {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  padding: .55rem .7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: .85rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.pj-step-picker > summary::-webkit-details-marker { display: none; }
+.pj-step-picker[open] > summary { border-color: var(--accent-line); }
+.pj-step-picker__body { margin-top: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .35rem; }
+
+/* ── Tata letak per lebar layar ─────────────────────────────────────────── */
+@media (min-width: 768px) {
+  .pj-grid { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  .pj-multi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 768-1199: strip horizontal menggantikan rail; rail baru muncul >= 1200. */
+  .pj-steps-rail { display: none; }
+  .pj-steps-strip { display: block; }
+  .pj-steps { grid-auto-flow: column; grid-auto-columns: max-content; }
+  .pj-steps li { scroll-snap-align: center; }
+  .pj-steps__link { white-space: nowrap; }
+}
+@media (min-width: 1200px) {
+  .pj-shell { grid-template-columns: 220px minmax(0, 1fr) 300px; }
+  .pj-steps-rail { display: block; grid-column: 1; }
+  .pj-main { grid-column: 2; }
+  .pj-panel { grid-column: 3; }
+  .pj-steps-strip { display: none; }
+  /* Ukuran kolom strip (max-content) harus direset, bila tidak teks langkah
+     melebar keluar rail dan menimpa formulir. */
+  .pj-steps { grid-auto-flow: row; grid-auto-columns: minmax(0, 1fr); }
+  .pj-steps li { min-width: 0; }
+  .pj-steps__link { white-space: normal; }
+}
+@media (max-width: 767px) {
+  .pj-shell { gap: .75rem; }
+  .pj-id { position: static; font-size: .78rem; gap: .15rem .85rem; }
+  /* Ponsel: butir identitas mengalir dalam satu baris-baris rapat, nama di
+     baris sendiri, supaya header tidak memakan layar pertama. */
+  .pj-id__row { display: contents; }
+  .pj-id__name { flex-basis: 100%; }
+  .pj-steps-rail,
+  .pj-steps-strip { display: none; }
+  .pj-step-picker { display: block; }
+  .pj-panel dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .pj-panel dt { margin-top: .4rem; }
+  .pj-actions {
+    position: sticky;
+    bottom: 0;
+    padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+  }
+}
+
+
+/* ── Diagram anatomi ────────────────────────────────────────────────────── */
+.pj-anatomy { display: grid; gap: .5rem; }
+.pj-anatomy__tabs { display: inline-flex; gap: .25rem; }
+.pj-anatomy__tabs [role="tab"] {
+  padding: .3rem .7rem;
+  font-size: .82rem;
+  font-weight: 600;
+  background: var(--subtle);
+  color: var(--ink-700);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pj-anatomy__tabs [role="tab"][aria-selected="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  border-color: var(--accent-line);
+}
+.pj-anatomy__tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.pj-anatomy__tools button {
+  padding: .25rem .6rem;
+  font-size: .78rem;
+  background: var(--surface);
+  color: var(--ink-800);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pj-anatomy__stage {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  padding: .5rem;
+}
+.pj-anatomy__zoom {
+  position: relative;
+  display: inline-block;
+  transform-origin: top left;
+  transition: transform 120ms ease-out;
+}
+.pj-anatomy__zoom img { display: block; max-width: none; height: auto; }
+.pj-anatomy__zoom img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Titik bernomor 28px; tombolnya (bidang sentuh) dapat lebih besar. */
+.pj-anatomy__pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pj-anatomy__pin-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+.pj-anatomy__pin:hover .pj-anatomy__pin-dot { background: var(--accent-ink); }
+.pj-anatomy__pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pj-anatomy__pin:disabled { cursor: not-allowed; opacity: .85; }
+/* Kursor silang keyboard. */
+.pj-anatomy__cursor {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.pj-anatomy__cursor::before,
+.pj-anatomy__cursor::after {
+  content: "";
+  position: absolute;
+  background: var(--danger);
+}
+.pj-anatomy__cursor::before { left: 50%; top: -8px; bottom: -8px; width: 2px; transform: translateX(-50%); }
+.pj-anatomy__cursor::after { top: 50%; left: -8px; right: -8px; height: 2px; transform: translateY(-50%); }
+.pj-anatomy__form { display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; }
+.pj-anatomy__form label { display: grid; gap: .15rem; font-size: .78rem; font-weight: 600; }
+.pj-anatomy__list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.pj-anatomy__list li { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .82rem; padding: .15rem .35rem; border-radius: 6px; overflow-wrap: anywhere; }
+.pj-anatomy__list li[aria-current="true"] { background: var(--accent-tint); }
+.pj-anatomy__list li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pj-anatomy__list button {
+  padding: .1rem .45rem;
+  font-size: .72rem;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pj-anatomy__raw textarea { width: 100%; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .75rem; }
+
+/* ── Target sentuh >= 44px di bawah 992px (ponsel dan tablet) ───────────── */
+@media (max-width: 991px) {
+  .pj-field input,
+  .pj-field select,
+  .pj-field textarea { min-height: 44px; font-size: 1rem; }
+  .pj-field textarea { min-height: 6rem; }
+  .pj-check,
+  .poli-check,
+  .pj-toggle button,
+  .pj-steps__link,
+  .pj-step-picker > summary,
+  .pj-pill,
+  .pj-anatomy__tabs [role="tab"],
+  .pj-anatomy__tools button,
+  .pj-anatomy__list button,
+  .pj-anatomy__form button,
+  .pj-anatomy__form select,
+  .pj-anatomy__form input,
+  .pj-anatomy__raw > summary,
+  .pj-panel__links .pj-chip,
+  .poli-toolbar__btn { min-height: 44px; }
+  .pj-steps__link { align-items: center; }
+  .pj-anatomy__tabs [role="tab"],
+  .pj-anatomy__tools button,
+  .pj-anatomy__list button,
+  .pj-panel__links .pj-chip { min-width: 44px; }
+  .pj-anatomy__pin { width: 44px; height: 44px; }
+  .content-area .btn,
+  .content-area .form-select,
+  .content-area .form-control,
+  .content-area .dropdown-item { min-height: 44px; }
+  .content-area .btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+  .content-area .dropdown-item { display: flex; align-items: center; }
+  .content-area .btn-close { width: 44px; height: 44px; padding: 0; }
+  .content-area .form-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+  .content-area .form-check-label { display: flex; align-items: center; min-height: 44px; flex: 1; }
+  .content-area .btn-close { flex: 0 0 44px; }
+  .pj-queue__card h3 a,
+  .pj-queue__table .pj-sticky a,
+  .poli-doc-list a,
+  .pj-main .poli-hint a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .pj-main input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+  .pj-main select,
+  .pj-main textarea,
+  .pj-panel select,
+  .pj-panel input[type="file"] { min-height: 44px; font-size: 1rem; }
+  .poli-rx-table input[type="radio"] { width: 44px; height: 44px; }
+}
+
+/* Header identitas kunjungan yang menempel (SKP 1). Bilah aplikasi yang juga
+   sticky akan menutupinya saat digulir, jadi di halaman modul bilah itu ikut
+   bergulir. */
+@media (min-width: 768px) {
+  .main-content:has(.pj-shell) > .top-bar { position: static; }
+}
+/* Fokus keyboard tidak boleh tertutup header identitas atau bilah aksi sticky. */
+@media (min-width: 768px) {
+  /* Header identitas setinggi 147px pada 768px. */
+  html:has(.pj-id) { scroll-padding-top: 10rem; }
+}
+@media (max-width: 767px) {
+  /* Bilah aplikasi ponsel sticky di atas, bilah aksi sticky di bawah. */
+  html:has(.pj-shell) { scroll-padding-top: 4.5rem; }
+  html:has(.pj-actions) { scroll-padding-bottom: 6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-anatomy__zoom { transition: none; }
+
+  .pj-steps__link,
+  .pj-toggle button,
+  .pj-field input,
+  .pj-field select,
+  .pj-field textarea {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Antrean rawat jalan ────────────────────────────────────────────────── */
+.pj-queue thead th {
+  font-size: .72rem;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pj-queue td { vertical-align: top; font-size: .85rem; }
+/* Containing block untuk teks .visually-hidden di tabel: tanpa ini posisinya
+   absolut terhadap dokumen dan memperlebar seluruh halaman. */
+.pj-queue__table { position: relative; }
+.pj-queue .btn-outline-info { background: var(--surface); border-color: var(--line-strong); }
+.pj-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
+}
+.pj-queue tbody tr:hover .pj-sticky { background: var(--surface-hover); }
+.pj-queue__card-list { display: none; }
+.pj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .05rem .45rem;
+  border-radius: 4px;
+  font-size: .72rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  color: var(--ink-700);
+}
+.pj-chip--success { background: var(--success-bg); color: var(--success-ink); border-color: var(--success-line); }
+.pj-chip--warning { background: var(--warning-bg); color: var(--warning-ink); border-color: var(--warning-line); }
+.pj-chip--accent { background: var(--accent-tint); color: var(--accent-ink); border-color: var(--accent-line); }
+.pj-chip--danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-line); }
+.pj-queue__badges { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
+.pj-queue__badges:empty { display: none; }
+.pj-queue__select { width: auto; max-width: 100%; font-size: .75rem; }
+.pj-queue__dpjp { display: grid; gap: .25rem; min-width: 0; }
+.pj-queue__dpjp-name { font-size: .78rem; color: var(--ink-700); overflow-wrap: anywhere; }
+/* Nama satu baris (lengkap di title). min-width mencegah kolom tanpa pemilih
+   menyusut menjadi "DP...". Judul kolom sudah menyebut DPJP. */
+.pj-queue__table .pj-queue__dpjp-name { display: block; min-width: 11rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-queue__table .pj-queue__dpjp-label { display: none; }
+.pj-queue__table .pj-sticky { min-width: 11rem; }
+.pj-queue__dpjp-form { display: flex; gap: .25rem; }
+.pj-queue__table .pj-queue__dpjp-form .pj-queue__select { max-width: 10rem; }
+.pj-queue__menu { font-size: .82rem; }
+/* Tabel empat kolom: aksi dua kolom supaya muat di 1366px tanpa geser. */
+.pj-queue__row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; min-width: 15rem; }
+.pj-queue__row-actions > .btn-group > .btn { width: 100%; }
+.pj-queue__care > * + * { margin-top: .5rem; }
+.pj-queue__ticket { overflow-wrap: anywhere; }
+
+/* Di bawah 1200px area konten terlalu sempit untuk tabel: pakai kartu. */
+@media (max-width: 1199px) {
+  .pj-queue__table { display: none; }
+  .pj-queue__card-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    align-items: start;
+    gap: .5rem;
+  }
+  .pj-queue__card {
+    display: grid;
+    gap: .35rem;
+    padding: .7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .pj-queue__card h3 { font-size: .95rem; margin: 0; }
+  .pj-queue__card-actions,
+  .pj-queue__card-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+  .pj-queue__card-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pj-queue__card-more > .btn-group > .btn { width: 100%; }
+  .pj-queue__card .pj-queue__select { width: 100%; font-size: 1rem; }
+  .pj-queue__card .pj-queue__dpjp-form .pj-queue__select { flex: 1 1 0; min-width: 0; }
+}
+
+/* ── Bilah filter poli (menggantikan <style> inline dasbor) ─────────────── */
+.pj-pillbar {
+  display: flex;
+  gap: .4rem;
+  overflow-x: auto;
+  padding-bottom: .25rem;
+  scrollbar-width: none;
+}
+.pj-pillbar::-webkit-scrollbar { display: none; }
+.pj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .4rem .85rem;
+  border-radius: var(--radius);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink-700);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.pj-pill:hover { background: var(--surface-hover); color: var(--ink-900); border-color: var(--line-strong); }
+.pj-pill.is-active { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.pj-pill__count {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .7rem;
+  padding: 0 .3rem;
+  border-radius: 4px;
+  background: var(--subtle);
+  color: var(--ink-700);
+}
+.pj-pill.is-active .pj-pill__count { background: rgba(255, 255, 255, .2); color: var(--surface); }
+
+
+
+/* Task 11: layar order penunjang jantung Lapis 1 dan Lapis 2. */
+.pj-penunjang { display: grid; gap: 12px; margin-top: 16px; }
+.pj-penunjang__title { font-size: 1rem; margin: 0; }
+.pj-penunjang__subtitle { font-size: .95rem; margin: 8px 0 0; }
+.pj-penunjang__legend { font-size: .875rem; font-weight: 600; padding: 0 4px; }
+.pj-penunjang__kartu-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pj-kartu { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.pj-kartu__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pj-kartu__title { font-size: .95rem; margin: 0; }
+.pj-kartu__status { font-size: .8rem; font-weight: 600; }
+.pj-kartu__interpretasi { font-size: .875rem; margin: 0; }
+.pj-kartu__lvef { font-size: .875rem; margin: 0; }
+.pj-penunjang__katalog { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 6px; }
+.pj-table-scroll { max-width: 100%; overflow-x: auto; }
+.pj-penunjang__table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.pj-penunjang__table th,
+.pj-penunjang__table td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }
+.pj-cart { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pj-cart__row { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: grid; gap: 8px; }
+.pj-cart__nama { margin: 0; font-weight: 600; }
+.pj-penunjang select,
+.pj-penunjang input,
+.pj-penunjang textarea,
+.pj-penunjang button { min-height: 44px; }
+@media (min-width: 720px) {
+  .pj-cart__row { grid-template-columns: 2fr 1fr 1fr; align-items: start; }
+}
+
+
+
+/* ── Badge nilai kritis (Task 13) ───────────────────────────────────────── */
+.pj-kritis {
+  margin-bottom: .75rem;
+}
+
+.pj-kritis__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+  font-weight: 600;
+  cursor: pointer;
+  animation: pj-kedip 1s ease-in-out infinite;
+}
+
+.pj-kritis__badge:hover,
+.pj-kritis__badge:focus-visible {
+  background: var(--danger);
+  filter: brightness(1.05);
+}
+
+@keyframes pj-kedip {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .55; }
+}
+
+.pj-kritis__list {
+  list-style: none;
+  margin: .5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.pj-kritis__list[hidden] {
+  display: none;
+}
+
+.pj-kritis__item {
+  background: var(--danger-bg, transparent);
+  border: 1px solid var(--danger);
+  border-radius: .5rem;
+  padding: .5rem .75rem;
+}
+
+.pj-kritis__line {
+  margin: 0;
+  font-size: .875rem;
+}
+
+.pj-kritis__catatan {
+  margin: .25rem 0 0;
+  font-weight: 600;
+}
+
+.pj-kritis__aksi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+.pj-kritis__tautan {
+  font-size: .875rem;
+}
+
+.pj-kritis__akui {
+  min-height: 44px;
+  padding: 0 .875rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pj-kritis__akui[disabled] {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pj-kritis__badge { animation: none; }
+}
+
+/* Task 15: header CPPT, penanda hasil kritis, dan batas verifikasi 24 jam. */
+.pj-cppt-header { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .5rem 1rem; margin: 0 0 .75rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.pj-cppt-header dt { font-size: .75rem; font-weight: 600; color: var(--ink-700); }
+.pj-cppt-header dd { margin: 0; overflow-wrap: anywhere; }
+.pj-cppt-penanda { list-style: none; margin: .4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+.pj-cppt-penanda li { padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 8px; font-size: .8rem; }
+.pj-cppt-penanda li.pj-cppt-kritis { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-ink); }
+.pj-cppt-lewat { background: var(--danger-bg) !important; color: var(--danger-ink) !important; }
+
+/* Task 16: judul CPPT dengan alat di sebelah kanan, panel fokus per profesi. */
+.pj-cppt-judul { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.pj-cppt-judul__alat { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pj-cppt-judul__alat .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.pj-cppt-fokus { margin: .5rem 0 1rem; overflow-x: auto; }
+.pj-cppt-fokus[hidden] { display: none; }
+.pj-cppt-fokus caption { text-align: left; font-weight: 600; padding-bottom: .35rem; }
+
+/* Task 17: editor rencana tindakan Lapis 2. */
+.pj-lapis2 { display: grid; gap: .75rem; }
+.pj-lapis2__baris { display: grid; gap: .6rem; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pj-lapis2__baris select, .pj-lapis2__baris input[type="text"], .pj-lapis2__baris textarea { min-height: 44px; width: 100%; }
+.pj-lapis2__kolom { display: grid; gap: .3rem; }
+.pj-lapis2__pilihan { display: flex; flex-wrap: wrap; gap: .4rem .9rem; }
+.pj-lapis2__pilihan label { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; }
+.pj-lapis2__aksi { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pj-lapis2__aksi button { min-height: 44px; }
+.pj-lapis2__ringkas { margin: 0; padding-left: 1.1rem; }
+@media (min-width: 720px) { .pj-lapis2__baris { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pj-lapis2__kolom--lebar { grid-column: 1 / -1; } }
+
+/* Task 18: ringkasan regulasi saat disorot atau difokus, aksi lampiran. */
+.poli-doc { position: relative; }
+.poli-doc__ringkas { display: none; position: absolute; z-index: 10; left: 0; top: 100%; max-width: 20rem; padding: .5rem .65rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); font-size: .8rem; }
+.poli-pratinjau { margin-bottom: .5rem; }
+.poli-doc:hover .poli-doc__ringkas,
+.poli-doc:focus-within .poli-doc__ringkas { display: block; }
+.poli-doc__aksi { display: flex; flex-wrap: wrap; gap: .75rem; }
+.poli-doc__aksi a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* Task 19: QR pengesahan CPPT. */
+.pj-qr-grup { display: flex; flex-wrap: wrap; gap: .75rem; margin: .5rem 0; }
+.pj-qr { margin: 0; text-align: center; font-size: .75rem; }
+.pj-qr svg { display: block; width: 132px; height: 132px; border: 1px solid var(--line); border-radius: 4px; }
+.pj-qr a { display: inline-block; min-width: 44px; min-height: 44px; }
+
+/* Task 20: banyak perangkat. Sasaran sentuh minimal 48 x 48 px, satu kolom di layar tegak. */
+[data-poli-cppt-form] button,
+[data-poli-cppt-form] select,
+[data-poli-cppt-form] input[type="text"],
+[data-poli-cppt-form] textarea,
+[data-poli-support] button,
+[data-poli-support] select,
+[data-poli-support] input[type="file"],
+.pj-input-alat button { min-height: 48px; min-width: 48px; }
+[data-poli-cppt-form] input[type="checkbox"] { width: 24px; height: 24px; }
+.pj-input-alat { display: flex; flex-wrap: wrap; gap: .5rem; margin: .35rem 0 .75rem; }
+.pj-frasa { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
+.pj-frasa button { padding: 0 .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pj-tinta { display: block; width: 100%; max-width: 640px; height: 180px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); touch-action: none; }
+.pj-tinta[hidden] { display: none; }
+.pj-input-catatan { font-size: .8rem; color: var(--ink-700); margin: .25rem 0; }
+@media (max-width: 719px) {
+  [data-poli-cppt-form] .poli-field, [data-poli-cppt-form] fieldset { display: block; width: 100%; }
+  .pj-cppt-judul__alat { width: 100%; }
+}
+
+/* Task 22: dua kanvas tanda tangan bukti edukasi. */
+.pj-ttd-edukasi { margin: .75rem 0; }
+.pj-ttd-edukasi__pad { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+.pj-ttd-edukasi figure { margin: 0; }
+.pj-ttd-edukasi canvas { display: block; width: 100%; max-width: 420px; height: auto; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); touch-action: none; }
+.pj-ttd-edukasi button { min-height: 48px; }
+
+/* Task 25: bantuan AI opsional (saran untuk ditinjau). */
+.pj-ai { margin: .5rem 0; }
+.pj-ai button { min-height: 48px; }
+.pj-ai__hasil { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.pj-ai__hasil li { border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .75rem; background: var(--surface); }
+.pj-ai__hasil li button { margin-top: .35rem; }
+
+/* Formulir Bedah (IBS, consent, tindakan): label di atas isian, dua kolom di layar lebar.
+   Elemen selain .pj-field (judul, petunjuk, kotak centang, tombol) memenuhi baris. */
+.poli-form-grid { margin: 0 0 1rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.poli-form-grid > :not(.pj-field) { grid-column: 1 / -1; margin-top: 0; margin-bottom: 0; }
+.poli-form-grid > .btn { justify-self: start; }
+fieldset.pj-grid > legend { grid-column: 1 / -1; float: none; width: auto; font-size: .85rem; font-weight: 600; }
+fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45rem; align-items: center; }
+@media (min-width: 900px) {
+  .poli-form-grid.pj-grid, fieldset.pj-grid[data-poli-bmhp] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Lapisan kunci layar idle Poli Bedah (Task 6.2): menutupi seluruh layar, di atas topbar. */
+.pj-kunci {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--surface);
+}
+.pj-kunci[hidden] { display: none; }
+.pj-kunci__kotak {
+  display: grid;
+  gap: .6rem;
+  width: min(24rem, 100%);
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink-700);
+}
+.pj-kunci__judul { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--ink-900); }
+.pj-kunci__teks { margin: 0; font-size: .85rem; }
+.pj-kunci__galat { margin: 0; font-size: .85rem; color: var(--danger-ink); }
+.pj-kunci__galat[hidden] { display: none; }
+
+/* Tawaran pemulihan draf lokal terenkripsi (Task 6.3). */
+.pj-draf-lokal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  margin: 0 0 .75rem;
+  padding: .6rem .75rem;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  border: 1px solid var(--warning-line);
+  border-radius: 8px;
+}
+.pj-draf-lokal[hidden] { display: none; }
+.pj-draf-lokal__teks { margin: 0; flex: 1 1 14rem; font-size: .9rem; }
+
+/* Kanvas tanda tangan consent operasi (Task 6.4) */
+.pj-ttd-consent { display: flex; flex-wrap: wrap; gap: 1rem; grid-column: 1 / -1; }
+.pj-ttd-consent .poli-hint { flex: 1 0 100%; margin: 0; }
+.pj-ttd-consent__pad { margin: 0; display: flex; flex-direction: column; gap: .35rem; flex: 1 1 240px; max-width: 420px; }
+.pj-ttd-consent canvas { display: block; width: 100%; height: auto; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); touch-action: none; cursor: crosshair; }
+.pj-ttd-consent button { min-height: 48px; }
+
+/* Cek rujukan BPJS (Poli Bedah) */
+.poli-cek-rujukan { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; margin: 0 0 1rem; }
+.poli-cek-rujukan__baris { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.poli-cek-rujukan__baris .form-control { flex: 1 1 14rem; max-width: 22rem; }
+.poli-cek-rujukan__hasil { margin-top: .5rem; font-size: .875rem; }
+.poli-cek-rujukan__hasil[data-ok="1"] .poli-cek-rujukan__pesan { color: var(--success-ink); }
+.poli-cek-rujukan__hasil[data-ok="0"] .poli-cek-rujukan__pesan { color: var(--danger-ink); }
+.poli-cek-rujukan__data { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .75rem; margin: .35rem 0 0; }
+.poli-cek-rujukan__data dt { font-weight: 600; color: var(--ink-700); }
+.poli-cek-rujukan__data dd { margin: 0; }
+@media (max-width: 768px) {
+  .poli-cek-rujukan__baris .form-control, .poli-cek-rujukan__baris .btn { min-height: 44px; }
+}

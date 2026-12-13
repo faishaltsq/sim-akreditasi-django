@@ -78,6 +78,11 @@ class SystemConfig(models.Model):
     ai_temperature = models.FloatField('Kreativitas AI (temperature 0.0–1.0)', default=0.3)
     ai_max_tokens = models.PositiveSmallIntegerField('Maksimal Token Output AI', default=2500)
 
+    idle_lock_menit = models.PositiveSmallIntegerField(
+        'Kunci layar idle RME Poli Bedah (menit)', default=10,
+        help_text='Menit tanpa aktivitas sebelum layar RME Poli Bedah terkunci. 0 menonaktifkan.',
+    )
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

@@ -9,7 +9,9 @@ Flag rilis diperiksa **eksplisit** lewat ``POLI_JANTUNG_WORKFLOW_ENABLED``
 ``IGD_WORKFLOW_ENABLED`` ketika episode belum punya workflow.
 """
 import json
+import logging
 import re
+import secrets
 
 from django.conf import settings
 from django.contrib import messages
@@ -28,6 +30,8 @@ from .services.igd_assessment_workflow import (
 from .services.poli_rbac import (
     DPJP, FILL_ROLES, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Kelompok panel asuhan Bedah -> nama field Langkah 9 pada skema.
 _KELOMPOK_ASUHAN = {'keperawatan': 'asuhan_keperawatan', 'gizi': 'asuhan_gizi',
@@ -54,6 +58,59 @@ def _step_or_bad_request(raw, workflow, steps):
     except (TypeError, ValueError):
         return None
     return step if step in steps else None
+
+
+def _idle_menit(poli):
+    """Menit idle sebelum kunci layar; 0 (tanpa atribut) di luar Poli Bedah atau bila dimatikan."""
+    if poli.service_line != 'RAJAL_BEDAH':
+        return 0
+    from akreditasi.system_models import SystemConfig
+
+    return SystemConfig.get_solo().idle_lock_menit
+
+
+#: Kunci sesi untuk draf lokal terenkripsi (Task 6.3).
+DRAF_KUNCI_SESI = 'poli_draf_kunci'
+
+
+def _draf_kunci(request, poli):
+    """Kunci draf lokal per sesi; hanya Poli Bedah, dibuat saat halaman pertama dimuat.
+
+    Batasan S11: draf lokal hanya melindungi data di peramban setelah logout atau
+    sesi berakhir. Ia tidak melindungi dari skrip di halaman yang sama, karena
+    kunci per sesi terlihat oleh JS halaman (kelas paparan sama dengan token CSRF).
+    """
+    if poli.service_line != 'RAJAL_BEDAH':
+        return ''
+    kunci = request.session.get(DRAF_KUNCI_SESI)
+    if not kunci:
+        kunci = secrets.token_urlsafe(32)
+        request.session[DRAF_KUNCI_SESI] = kunci
+    return kunci
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_kunci_buka(request):
+    """Verifikasi sandi pengguna sendiri untuk membuka kunci layar idle Poli Bedah.
+
+    Batasan: kunci layar adalah layar privasi sisi klien, bukan batas keamanan
+    server. Sesi Django tetap aktif dan nilai formulir tetap berada di DOM; view
+    ini hanya memeriksa sandi (tanpa login ulang, tanpa mengubah sesi) dan tidak
+    membuka data apa pun. Percobaan dibatasi 5 per 5 menit per pengguna.
+    """
+    if getattr(request.user, 'profile', None) is None:
+        raise PermissionDenied('Profil pengguna tidak ditemukan.')
+    from .services import throttle
+
+    if not throttle.cek('poli-kunci', str(request.user.pk), limit=5, window_detik=300):
+        response = JsonResponse({'ok': False}, status=429)
+        response['Retry-After'] = '300'
+        return response
+    if request.user.check_password(request.POST.get('password', '')):
+        return JsonResponse({'ok': True})
+    return JsonResponse({'ok': False}, status=400)
 
 
 @login_required
@@ -91,6 +148,8 @@ def poli_workflow(request, pk):
         'pasien': visit.pasien,
         'dpjp_display': _dpjp_display(visit, workflow),
         **_igd_transfer_context(request.user, visit, role),
+        'idle_menit': _idle_menit(poli),
+        'draf_kunci': _draf_kunci(request, poli),
         'workflow': workflow,
         'version': workflow.version if workflow else 0,
         'steps': [
@@ -142,6 +201,7 @@ def poli_workflow(request, pk):
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, visit, step, values, can_fill, role),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
+        'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step, poli),
         'registrasi': (
@@ -416,6 +476,7 @@ def _ibs_context(visit, alur):
                           + ([('ANESTESI', 'Anestesi')] if jadwal and jadwal.anestesi != 'LOKAL' else []))
         if jadwal else [],
         'hubungan': GeneralConsentRawatInap.HUBUNGAN_CHOICES,
+        'ttd_wajib': settings.POLI_CONSENT_TTD_WAJIB,
         'jenis_ok': m.JENIS_OK_CHOICES, 'sisi': m.SISI_CHOICES,
         'anestesi': m.ANESTESI_CHOICES, 'darah': m.DARAH_CHOICES,
         'kategori': m.KATEGORI_OPERASI_CHOICES,
@@ -477,6 +538,101 @@ def poli_pratinjau_berkas(request, pk):
         'url_unduh': f.get_download_url if (f.file_url or f.file) else '',
     } for f in daftar[:8]]
     return JsonResponse({'hasil': hasil})
+
+
+#: Nomor rujukan diketik manual; hanya alfanumerik 8 sampai 30 karakter. Nomor
+#: ditempel ke jalur VClaim (``/Rujukan/Peserta/{nomor}``), jadi garis miring
+#: dan karakter khusus tidak boleh sampai ke sana.
+_POLA_NO_RUJUKAN = re.compile(r'[A-Za-z0-9]{8,30}')
+_CEK_RUJUKAN_DIBATASI = 'Terlalu banyak pengecekan rujukan. Coba lagi satu menit lagi.'
+_CEK_RUJUKAN_GALAT = 'Pengecekan rujukan ke BPJS belum berhasil. Coba lagi nanti atau periksa nomor secara manual.'
+
+
+def _cek_rujukan_context(poli, visit, role):
+    """Tombol Cek rujukan: hanya Poli Bedah, peran pengisi, dan mode BPJS aktif (predikat sama dengan APM)."""
+    from .services import bpjs_vclaim
+
+    if poli.service_line != 'RAJAL_BEDAH' or role not in FILL_ROLES[9]:
+        return None
+    if not (bpjs_vclaim._is_live_mode() or bpjs_vclaim.simulation_allowed()):
+        return None
+    return {'url': reverse('pasien:poli_cek_rujukan', args=[visit.pk])}
+
+
+def _json_cek(ok, pesan, data=None, status=200):
+    return JsonResponse({'ok': ok, 'pesan': pesan, 'data': data}, status=status)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_cek_rujukan(request, pk):
+    """Validasi nomor rujukan BPJS yang diketik manual; hasil hanya ditampilkan, tidak disimpan ke kunjungan."""
+    from .ibs_views import _kunjungan_bedah
+    from .services import bpjs_vclaim, throttle
+
+    visit, _workflow = _kunjungan_bedah(request, pk, tulis=False)
+    if resolve_role(request.user, visit) not in FILL_ROLES[9]:
+        raise PermissionDenied
+    if not throttle.cek('cek-rujukan', str(request.user.pk), limit=10, window_detik=60):
+        return _json_cek(False, _CEK_RUJUKAN_DIBATASI, status=429)
+    nomor = (request.POST.get('no_rujukan') or '').strip()
+    if not _POLA_NO_RUJUKAN.fullmatch(nomor):
+        return _json_cek(False, 'Nomor rujukan harus 8 sampai 30 huruf atau angka, tanpa spasi atau tanda baca.',
+                         status=400)
+    try:
+        hasil = bpjs_vclaim.validasi_rujukan(nomor)
+    except Exception as exc:  # noqa: BLE001 - galat bridging apa pun tidak boleh menjadi 500
+        # Nomor rujukan dan pesan galat (memuat jalur API) sengaja tidak dicatat.
+        logger.warning('Cek rujukan BPJS gagal: %s (kunjungan %s)', type(exc).__name__, visit.pk)
+        _audit_cek_rujukan(request.user, visit, 'galat')
+        return _json_cek(False, _CEK_RUJUKAN_GALAT)
+    hasil = hasil or {}
+    if not hasil.get('ditemukan'):
+        _audit_cek_rujukan(request.user, visit, 'tidak_ditemukan')
+        return _json_cek(False, hasil.get('alasan') or 'Rujukan tidak ditemukan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    kartu_pasien = _normalisasi_kartu(visit.pasien.no_bpjs)
+    if not kartu_pasien:
+        _audit_cek_rujukan(request.user, visit, 'pasien_tanpa_bpjs')
+        return _json_cek(False, 'Nomor BPJS pasien belum tercatat, jadi rujukan tidak dapat dicocokkan '
+                                'dan data peserta tidak ditampilkan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    if _normalisasi_kartu(hasil.get('no_kartu')) != kartu_pasien:
+        _audit_cek_rujukan(request.user, visit, 'tidak_cocok')
+        return _json_cek(False, 'Nomor rujukan bukan milik pasien ini. Data peserta tidak ditampilkan.',
+                         _data_cek_rujukan(hasil, identitas=False))
+    _audit_cek_rujukan(request.user, visit, 'cocok')
+    return _json_cek(True, 'Rujukan ditemukan. Hasil hanya ditampilkan dan tidak disimpan ke kunjungan.',
+                     _data_cek_rujukan(hasil, identitas=True))
+
+
+#: Kunci hasil VClaim yang boleh keluar ke peramban; sama dengan yang ditampilkan ``poli-bedah.js``.
+_KUNCI_CEK_RUJUKAN = (
+    'nama_peserta', 'no_kartu', 'jenis_rujukan', 'tgl_rujukan', 'nama_ppk_rujukan',
+    'nama_ppk_tujuan', 'nama_poli_tujuan', 'nama_diagnosa_awal', 'mode',
+)
+
+
+def _data_cek_rujukan(hasil, *, identitas):
+    """Whitelist kunci; tanpa ``identitas`` hanya status rujukan (bukan data peserta atau diagnosis)."""
+    boleh = _KUNCI_CEK_RUJUKAN if identitas else ('mode', 'jenis_rujukan', 'tgl_rujukan')
+    return {k: hasil[k] for k in boleh if hasil.get(k)}
+
+
+def _normalisasi_kartu(nilai):
+    return re.sub(r'\s+', '', str(nilai or ''))
+
+
+def _audit_cek_rujukan(user, visit, hasil):
+    """Satu baris audit per cek; sengaja tanpa nomor rujukan dan tanpa nomor kartu."""
+    from akreditasi.models import AuditLog
+
+    AuditLog.objects.create(
+        user=user, aksi='VIEW', model_name='RujukanBpjs',
+        object_repr=f'Cek rujukan kunjungan #{visit.pk}',
+        detail=json.dumps({'kunjungan': visit.pk, 'hasil': hasil}),
+    )
 
 
 @login_required

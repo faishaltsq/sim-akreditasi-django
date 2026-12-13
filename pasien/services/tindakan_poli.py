@@ -392,7 +392,7 @@ def batalkan_tagihan(actor, tindakan_id, request_id, alasan):
     from .igd_assessment_workflow import WorkflowConflict
     from .professional_billing import void_authorized, void_tindakan_poli
 
-    tindakan = TindakanBedahPoli.objects.select_for_update().select_related(
+    tindakan = TindakanBedahPoli.objects.select_for_update(of=('self',)).select_related(
         'tindakan_asesmen', 'kunjungan').filter(pk=tindakan_id).first()
     if tindakan is None:
         raise PermissionDenied('Tindakan tidak ditemukan.')

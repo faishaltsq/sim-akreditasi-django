@@ -11,9 +11,13 @@
 <div class="pj-shell" data-poli-root
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
-     data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}">
+     data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
+     {% if idle_menit %}data-idle-menit="{{ idle_menit }}" data-kunci-url="{% url 'pasien:poli_kunci_buka' %}"{% endif %}
+     {% if draf_kunci %}data-draf-kunci="{{ draf_kunci }}" data-draf-kunjungan="{{ kunjungan.pk }}"{% endif %}>
 
   {% include "pasien/_poli_kritis_badge.html" %}
+
+  {% if idle_menit %}{% include "pasien/_poli_kunci_idle.html" %}{% endif %}
 
   <div class="pj-id" data-poli-identity>
     <div class="pj-id__row">
@@ -122,6 +126,20 @@
       <dd>{% if row.value %}{{ row.value }}{% else %}Belum tercatat{% endif %}</dd>
       {% endfor %}
     </dl>
+    {% endif %}
+
+    {% if cek_rujukan %}
+    <section class="poli-cek-rujukan" aria-labelledby="poli-cek-rujukan-heading" data-poli-cek-rujukan data-url="{{ cek_rujukan.url }}">
+      <h3 id="poli-cek-rujukan-heading" class="h6">Cek rujukan BPJS</h3>
+      <p class="poli-hint">Ketik nomor rujukan lalu periksa ke BPJS. Hasil hanya ditampilkan dan tidak disimpan.</p>
+      <div class="poli-cek-rujukan__baris">
+        <label for="poli-cek-rujukan-input" class="visually-hidden">Nomor rujukan</label>
+        <input id="poli-cek-rujukan-input" type="text" class="form-control form-control-sm" maxlength="30"
+               autocomplete="off" inputmode="text" data-poli-cek-rujukan-input>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-cek-rujukan-tombol>Cek rujukan</button>
+      </div>
+      <div class="poli-cek-rujukan__hasil" role="status" aria-live="polite" data-poli-cek-rujukan-hasil></div>
+    </section>
     {% endif %}
 
     {% if show_toolbar %}
@@ -1067,6 +1085,8 @@
 <script src="{% static 'js/poli-edukasi-ttd.js' %}"></script>
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
-{% if bedah %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}
+{% if bedah or cek_rujukan %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}{% if bedah %}<script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
+{% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
+{% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
 {% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
 {% endblock %}

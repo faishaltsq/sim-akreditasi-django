@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Eskalasi Nilai Kritis{% endblock %}
+{% block page_title %}Eskalasi Nilai Kritis{% endblock %}
+{% block page_subtitle %}Nilai kritis Poli Bedah tanpa read-back lebih dari {{ menit }} menit{% endblock %}
+
+{% block content %}
+<section class="card mb-4" aria-labelledby="judulAntrean">
+  <div class="card-body">
+    <h2 class="h5" id="judulAntrean">Perlu tindak lanjut</h2>
+    <p class="text-muted small">Mencatat tindak lanjut hanya menyimpan nama dan jam Anda. Instruksi klinis tetap lewat DPJP.</p>
+    {% if antrean %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Pasien</th><th>Pemeriksaan</th><th>Ditemukan</th><th>Catatan</th><th></th></tr></thead>
+        <tbody>
+        {% for o in antrean %}
+          <tr>
+            <td>{{ o.kunjungan.pasien.nama_lengkap }}<br><span class="small text-muted">{{ o.kunjungan.pasien.no_rm }}</span></td>
+            <td>{{ o.nama_pemeriksaan }}</td>
+            <td>{{ o.critical_found_at|date:"d/m/Y H:i" }}</td>
+            <td>{{ o.critical_value_catatan|default:"-" }}</td>
+            <td>
+              <form method="post" action="{% url 'pasien:peringatan_kritis_tindak' %}" class="m-0">
+                {% csrf_token %}
+                <input type="hidden" name="order_id" value="{{ o.pk }}">
+                <button type="submit" class="btn btn-sm btn-danger">Catat tindak lanjut</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="mb-0">Tidak ada nilai kritis yang menunggu tindak lanjut.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" aria-labelledby="judulRiwayat">
+  <div class="card-body">
+    <h2 class="h5" id="judulRiwayat">Sudah ditindaklanjuti (24 jam terakhir)</h2>
+    {% if riwayat %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Pasien</th><th>Pemeriksaan</th><th>Dicatat</th><th>Pencatat</th></tr></thead>
+        <tbody>
+        {% for o in riwayat %}
+          <tr>
+            <td>{{ o.kunjungan.pasien.nama_lengkap }}</td>
+            <td>{{ o.nama_pemeriksaan }}</td>
+            <td>{{ o.critical_followup_at|date:"d/m/Y H:i" }}</td>
+            <td>{{ o.pencatat_nama }} ({{ o.pencatat_peran }})</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="mb-0">Belum ada.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

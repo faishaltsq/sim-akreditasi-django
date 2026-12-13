@@ -11,6 +11,7 @@ from . import professional_views
 from . import pharmacy_views
 from . import ancillary_views
 from . import notifikasi_kritis_views
+from . import peringatan_kritis_views
 
 app_name = 'pasien'
 
@@ -25,6 +26,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-igd/', igd_workflow_views.igd_workflow, name='igd_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/', poli_workflow_views.poli_workflow, name='poli_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/langkah/<int:step>/draft/', poli_workflow_views.poli_workflow_draft, name='poli_workflow_draft'),
+    path('poli/kunci-buka/', poli_workflow_views.poli_kunci_buka, name='poli_kunci_buka'),
     path('kunjungan/<int:pk>/asesmen-poli/aksi/', poli_workflow_views.poli_workflow_action, name='poli_workflow_action'),
     # Task 11: katalog penunjang jantung untuk dropdown Lapis 2.
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/non-katalog/', poli_workflow_views.poli_penunjang_non_katalog, name='poli_penunjang_non_katalog'),
@@ -35,6 +37,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/cppt-contoh/pdf/', poli_workflow_views.poli_cppt_contoh_pdf, name='poli_cppt_contoh_pdf'),
     path('pengesahan/cppt/<str:token>/', poli_workflow_views.poli_cppt_pengesahan, name='poli_cppt_pengesahan'),
     path('kunjungan/<int:pk>/asesmen-poli/ai/<str:jenis>/', poli_workflow_views.poli_ai_saran, name='poli_ai_saran'),
+    path('kunjungan/<int:pk>/cek-rujukan/', poli_workflow_views.poli_cek_rujukan, name='poli_cek_rujukan'),
     path('kunjungan/<int:pk>/resep/cari/', poli_workflow_views.poli_resep_cari, name='poli_resep_cari'),
     path('kunjungan/<int:pk>/asuhan/master/', poli_workflow_views.poli_asuhan_master, name='poli_asuhan_master'),
     path('kunjungan/<int:pk>/pratinjau-berkas/', poli_workflow_views.poli_pratinjau_berkas, name='poli_pratinjau_berkas'),
@@ -123,6 +126,12 @@ urlpatterns = [
          name='notifikasi_kritis'),
     path('rajal/notifikasi-kritis/<int:pk>/akui/', notifikasi_kritis_views.akui,
          name='notifikasi_kritis_akui'),
+    path('peringatan-kritis/', peringatan_kritis_views.peringatan_kritis,
+         name='peringatan_kritis'),
+    path('peringatan-kritis/tindak/', peringatan_kritis_views.peringatan_kritis_tindak,
+         name='peringatan_kritis_tindak'),
+    path('peringatan-kritis/hitung/', peringatan_kritis_views.peringatan_kritis_hitung,
+         name='peringatan_kritis_hitung'),
     path('rajal/kunjungan/<int:pk>/antrean/', views.rajal_antrean_status, name='rajal_antrean_status'),
     path('rajal/kunjungan/<int:pk>/dpjp/', views.rajal_dpjp_simpan, name='rajal_dpjp_simpan'),
     path('rajal/kunjungan/<int:pk>/longitudinal/', views.rajal_longitudinal, name='rajal_longitudinal'),

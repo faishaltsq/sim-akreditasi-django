@@ -1,4 +1,4 @@
-{% load static %}
+{% load static peringatan_kritis %}
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -93,6 +93,8 @@
                        placeholder="Cari EP, dokumen, risiko, unit" autocomplete="off" minlength="2">
                 <kbd aria-hidden="true">/</kbd>
             </form>
+
+            {% lencana_peringatan_kritis %}
 
             {% if request.user.is_superuser or request.user.profile %}
             <div class="dropdown pusat-berkas-menu">

@@ -133,6 +133,7 @@ fieldset.pj-multi { min-inline-size: 0; }
 .pj-field select,
 .pj-field textarea {
   width: 100%;
+  box-sizing: border-box;
   padding: .45rem .55rem;
   font-size: .875rem;
   color: var(--ink-900);
@@ -241,7 +242,7 @@ fieldset.pj-layer2 > legend {
 }
 .poli-field { display: grid; gap: .2rem; margin-bottom: .6rem; }
 .poli-field > label { font-weight: 600; font-size: .82rem; }
-.poli-field textarea { width: 100%; min-height: 5rem; }
+.poli-field textarea { width: 100%; box-sizing: border-box; min-height: 5rem; }
 .poli-multi { display: flex; flex-wrap: wrap; gap: .25rem 1rem; min-inline-size: 0; padding: .5rem .6rem; margin: 0 0 .6rem; border: 1px solid var(--line-strong); border-radius: 6px; }
 .poli-multi legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
 .poli-multi[data-cppt-tte] { display: grid; justify-items: start; gap: .4rem; }
@@ -887,4 +888,73 @@ fieldset.pj-grid > legend { grid-column: 1 / -1; float: none; width: auto; font-
 fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45rem; align-items: center; }
 @media (min-width: 900px) {
   .poli-form-grid.pj-grid, fieldset.pj-grid[data-poli-bmhp] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Lapisan kunci layar idle Poli Bedah (Task 6.2): menutupi seluruh layar, di atas topbar. */
+.pj-kunci {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--surface);
+}
+.pj-kunci[hidden] { display: none; }
+.pj-kunci__kotak {
+  display: grid;
+  gap: .6rem;
+  width: min(24rem, 100%);
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink-700);
+}
+.pj-kunci__judul { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--ink-900); }
+.pj-kunci__teks { margin: 0; font-size: .85rem; }
+.pj-kunci__galat { margin: 0; font-size: .85rem; color: var(--danger-ink); }
+.pj-kunci__galat[hidden] { display: none; }
+
+/* Tawaran pemulihan draf lokal terenkripsi (Task 6.3). */
+.pj-draf-lokal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  margin: 0 0 .75rem;
+  padding: .6rem .75rem;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  border: 1px solid var(--warning-line);
+  border-radius: 8px;
+}
+.pj-draf-lokal[hidden] { display: none; }
+.pj-draf-lokal--peringatan {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
+.pj-draf-lokal__teks { margin: 0; flex: 1 1 14rem; font-size: .9rem; }
+
+/* Kanvas tanda tangan consent operasi (Task 6.4) */
+.pj-ttd-consent { display: flex; flex-wrap: wrap; gap: 1rem; grid-column: 1 / -1; }
+.pj-ttd-consent .poli-hint { flex: 1 0 100%; margin: 0; }
+.pj-ttd-consent__pad { margin: 0; display: flex; flex-direction: column; gap: .35rem; flex: 1 1 240px; max-width: 420px; }
+.pj-ttd-consent canvas { display: block; width: 100%; height: auto; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--surface); touch-action: none; cursor: crosshair; }
+.pj-ttd-consent button { min-height: 48px; }
+
+/* Cek rujukan BPJS (Poli Bedah) */
+.poli-cek-rujukan { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; margin: 0 0 1rem; }
+.poli-cek-rujukan__baris { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.poli-cek-rujukan__baris .form-control { flex: 1 1 14rem; max-width: 22rem; }
+.poli-cek-rujukan__hasil { margin-top: .5rem; font-size: .875rem; }
+.poli-cek-rujukan__hasil[data-ok="1"] .poli-cek-rujukan__pesan { color: var(--success-ink); }
+.poli-cek-rujukan__hasil[data-ok="0"] .poli-cek-rujukan__pesan { color: var(--danger-ink); }
+.poli-cek-rujukan__data { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .75rem; margin: .35rem 0 0; }
+.poli-cek-rujukan__data dt { font-weight: 600; color: var(--ink-700); }
+.poli-cek-rujukan__data dd { margin: 0; }
+@media (max-width: 768px) {
+  .poli-cek-rujukan__baris .form-control, .poli-cek-rujukan__baris .btn { min-height: 44px; }
 }

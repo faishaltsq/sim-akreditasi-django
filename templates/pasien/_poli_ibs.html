@@ -147,6 +147,25 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
       <label class="pj-field__label" for="cs-{{ jenis }}-saksi">Saksi</label>
       <input id="cs-{{ jenis }}-saksi" name="saksi_nama" type="text" maxlength="150" required{% if ibs.terkunci %} disabled{% endif %}>
     </div>
+    <div class="pj-ttd-consent" data-ttd-consent>
+      <p class="poli-hint">{% if ibs.ttd_wajib %}Tanda tangan pasien atau wali dan saksi wajib diisi.{% else %}Tanda tangan di kanvas bersifat opsional; kanvas kosong tidak dikirim.{% endif %}</p>
+      <figure class="pj-ttd-consent__pad">
+        <label class="pj-field__label" for="cs-{{ jenis }}-penanda">Penanda tangan</label>
+        <select id="cs-{{ jenis }}-penanda" name="ttd_penanda"{% if ibs.terkunci %} disabled{% endif %}>
+          <option value="PASIEN">Pasien</option>
+          <option value="WALI">Wali</option>
+        </select>
+        <canvas width="480" height="160" data-ttd-consent-kanvas="pasien_wali" role="img" aria-label="Kanvas tanda tangan pasien atau wali"></canvas>
+        <input type="hidden" name="ttd_pasien_wali" value="">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-ttd-consent-hapus="pasien_wali" aria-label="Hapus tanda tangan pasien atau wali"{% if ibs.terkunci %} disabled{% endif %}>Hapus tanda tangan</button>
+      </figure>
+      <figure class="pj-ttd-consent__pad">
+        <figcaption class="pj-field__label">Saksi</figcaption>
+        <canvas width="480" height="160" data-ttd-consent-kanvas="saksi" role="img" aria-label="Kanvas tanda tangan saksi"></canvas>
+        <input type="hidden" name="ttd_saksi" value="">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-ttd-consent-hapus="saksi" aria-label="Hapus tanda tangan saksi"{% if ibs.terkunci %} disabled{% endif %}>Hapus tanda tangan</button>
+      </figure>
+    </div>
     <label class="poli-check"><input type="checkbox" name="penolakan"{% if ibs.terkunci %} disabled{% endif %}> Pasien menolak tindakan</label>
     <button type="submit" class="btn btn-sm btn-outline-primary"{% if ibs.terkunci %} disabled{% endif %}>Catat persetujuan</button>
     <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:ibs_consent_cetak' kunjungan.pk jenis %}" target="_blank" rel="noopener">Cetak formulir</a>

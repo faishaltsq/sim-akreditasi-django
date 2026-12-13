@@ -279,6 +279,9 @@ def catat_consent(jadwal, user, jenis, data):
         galat['saksi_nama'] = ['Nama saksi wajib diisi.']
     if hubungan not in {k for k, _ in GeneralConsentRawatInap.HUBUNGAN_CHOICES}:
         galat['hubungan'] = ['Pilih hubungan dengan pasien.']
+    from . import ttd_consent
+    ttd, galat_ttd = ttd_consent.siapkan(data)
+    galat.update(galat_ttd)
     if galat:
         raise ValidationError(galat)
     pemberi = (data.get('pemberi_info') or '').strip() or (user.get_full_name() or user.username)
@@ -287,9 +290,11 @@ def catat_consent(jadwal, user, jenis, data):
         defaults={'penandatangan_nama': penandatangan[:150], 'hubungan': hubungan,
                   'pemberi_info': pemberi[:150], 'saksi_nama': saksi[:150],
                   'penolakan': bool(data.get('penolakan')), 'dicatat_oleh': user})
+    ttd_consent.terapkan(consent, user, ttd)
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='ConsentOperasi',
                             object_repr=f'Consent {jenis} jadwal #{jadwal.pk}',
-                            detail='Penolakan' if consent.penolakan else 'Persetujuan')
+                            detail=('Penolakan' if consent.penolakan else 'Persetujuan')
+                            + (f'; tanda tangan {", ".join(sorted(ttd))}' if ttd else ''))
     return consent
 
 
