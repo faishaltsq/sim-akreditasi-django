@@ -152,6 +152,25 @@ class KandidatTests(KandidatDasar):
         self.assertEqual(hitung(), sebelum)
         self.assertTrue(hasil)
 
+    def test_judul_kandidat_multibaris_dinormalkan(self):
+        self.risiko('Pasien jatuh\nSalah obat', 5, 5)
+        self.risiko('Tab\tdan\r\nCRLF', 5, 5)
+        hasil = kandidat_masalah(self.program)
+        self.assertEqual(len(hasil), 2)
+        for k in hasil:
+            self.assertNotRegex(k['judul'], r'[\r\n\t]')
+        self.assertTrue(any(k['judul'].endswith('Pasien jatuh Salah obat') for k in hasil))
+        self.assertTrue(any(k['judul'].endswith('Tab dan CRLF') for k in hasil))
+
+    def test_risiko_tertaut_masalah_tidak_diusulkan(self):
+        m = MasalahUnit.objects.create(
+            program=self.program, judul='Masalah tinggi', u=3, s=3, g=3, dampak=4, probabilitas=4)
+        tautkan_analisis(m, 'RCA', self.admin)
+        self.assertNotIn('RISIKO_TINGGI', self.jenis())
+        # risiko lain yang tidak tertaut tetap diusulkan
+        self.risiko('Bebas', 5, 5)
+        self.assertEqual(self.jenis(), ['RISIKO_TINGGI'])
+
     def test_judul_kandidat_dipotong_sesuai_batas_model(self):
         batas = MasalahUnit._meta.get_field('judul').max_length
         ind = self.indikator('K-PANJANG', num=10)
@@ -163,7 +182,7 @@ class KandidatTests(KandidatDasar):
             {'INDIKATOR_MERAH_KUNING', 'RISIKO_TINGGI'}, {k['jenis'] for k in hasil})
         for k in hasil:
             self.assertLessEqual(len(k['judul']), batas)
-            masalah = jadikan_masalah(self.program, k, self.admin)
+            masalah, _ = jadikan_masalah(self.program, k, self.admin)
             self.assertLessEqual(len(masalah.judul), batas)
 
 
@@ -173,21 +192,55 @@ class JadikanMasalahTests(KandidatDasar):
                 'sumber_data': '2', 'data_pendukung': 'Data'}
 
     def test_jadikan_masalah_idempoten(self):
-        m1 = jadikan_masalah(self.program, self.kand(), self.admin)
-        m2 = jadikan_masalah(self.program, self.kand(), self.admin)
+        m1, dibuat1 = jadikan_masalah(self.program, self.kand(), self.admin)
+        m2, dibuat2 = jadikan_masalah(self.program, self.kand(), self.admin)
+        self.assertEqual((dibuat1, dibuat2), (True, False))
         self.assertEqual(m1.pk, m2.pk)
         self.assertEqual(MasalahUnit.objects.filter(program=self.program).count(), 1)
         self.assertEqual((m1.u, m1.s, m1.g, m1.dampak, m1.probabilitas), (1, 1, 1, 1, 1))
         self.assertEqual((m1.uraian, m1.data_pendukung, m1.sumber_data),
                          ('Uraian', 'Data', '2'))
         self.assertEqual(m1.sumber_isian, {
-            'judul': 'AI', 'uraian': 'AI', 'sumber_data': 'AI', 'data_pendukung': 'AI'})
+            'judul': 'AI', 'uraian': 'AI', 'sumber_data': 'AI', 'data_pendukung': 'AI',
+            'kandidat': 'RISIKO_TINGGI|Risiko X'})
 
     def test_sumber_data_tidak_valid(self):
         for salah in ('12', '', '0'):
             with self.assertRaises(ValueError):
                 jadikan_masalah(self.program, {**self.kand(), 'sumber_data': salah}, self.admin)
         self.assertEqual(MasalahUnit.objects.count(), 0)
+
+
+    def test_idempoten_menurut_asal_bukan_judul(self):
+        m1, _ = jadikan_masalah(self.program, self.kand(), self.admin)
+        MasalahUnit.objects.filter(pk=m1.pk).update(judul='Diganti manual')
+        m2, dibuat = jadikan_masalah(self.program, self.kand(), self.admin)
+        self.assertFalse(dibuat)
+        self.assertEqual(m1.pk, m2.pk)
+        self.assertEqual(MasalahUnit.objects.filter(program=self.program).count(), 1)
+
+    def test_kandidat_membawa_masalah_id_setelah_dijadikan(self):
+        self.risiko('Pasien jatuh', 5, 4)
+        k = kandidat_masalah(self.program)[0]
+        self.assertIsNone(k['masalah_id'])
+        m, _ = jadikan_masalah(self.program, k, self.admin)
+        MasalahUnit.objects.filter(pk=m.pk).update(judul='Diganti')
+        # risiko sumber masih proposal karena tidak tertaut; tandanya tetap terbaca dari asal
+        k2 = [x for x in kandidat_masalah(self.program) if x['judul'] == k['judul']][0]
+        self.assertEqual(k2['masalah_id'], m.pk)
+
+    def test_masalah_id_tanpa_kueri_per_kandidat(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.risiko('B0', 5, 5)
+        with CaptureQueriesContext(connection) as sedikit:
+            kandidat_masalah(self.program)
+        for i in range(1, 4):
+            self.risiko(f'B{i}', 5, 5)
+        with CaptureQueriesContext(connection) as banyak:
+            hasil = kandidat_masalah(self.program)
+        self.assertEqual(len(hasil), 4)
+        self.assertEqual(len(sedikit), len(banyak))
 
 
 class TautkanAnalisisTests(KandidatDasar):

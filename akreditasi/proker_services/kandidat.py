@@ -2,7 +2,7 @@
 from django.db import transaction
 
 from akreditasi.models import AuditLog, QualityRecord
-from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit
+from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
 from akreditasi.proker_services import kapasitas
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
@@ -16,8 +16,14 @@ KOLOM_DARI_DATA = ('judul', 'uraian', 'sumber_data', 'data_pendukung')
 
 def _kandidat(jenis, judul, uraian, sumber_data, data_pendukung):
     batas = MasalahUnit._meta.get_field('judul').max_length  # SQLite tidak menegakkan batas
-    return {'jenis': jenis, 'judul': judul[:batas], 'uraian': uraian,
+    # Satu baris: peramban mengirim baris baru hidden-input sebagai CRLF, sehingga kunci harus tanpa CR/LF.
+    judul = ' '.join(judul.split())[:batas].rstrip()
+    return {'jenis': jenis, 'judul': judul, 'uraian': uraian,
             'sumber_data': sumber_data, 'data_pendukung': data_pendukung}
+
+
+def _kunci(kandidat):
+    return f"{kandidat['jenis']}|{kandidat['judul']}"
 
 
 def _indikator(S, tahun):
@@ -49,7 +55,7 @@ def _insiden(unit, tahun):
 
 def _risiko(S):
     hasil = []
-    risiko = RisikoUnit.objects.filter(unit_id__in=S).exclude(
+    risiko = RisikoUnit.objects.filter(unit_id__in=S, masalah_unit__isnull=True).exclude(
         status__in=STATUS_RISIKO_DITUTUP).order_by('jenis_risiko', 'pk')
     for r in risiko:
         tingkat = tingkat_risiko(r.skor_inherent)
@@ -96,28 +102,38 @@ def kandidat_masalah(program):
     for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S),
                    _survei(S, tahun), _bor(unit, tahun)):
         hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
+    asal = {}  # satu kueri: kunci asal -> pk masalah terkecil
+    for pk, isian in MasalahUnit.objects.filter(program=program).order_by('pk').values_list(
+            'pk', 'sumber_isian'):
+        kunci = (isian or {}).get('kandidat') if isinstance(isian, dict) else None
+        if kunci:
+            asal.setdefault(kunci, pk)
+    for k in hasil:
+        k['masalah_id'] = asal.get(_kunci(k))
     return hasil
 
 
 def jadikan_masalah(program, kandidat, user):
-    """Ubah kandidat menjadi MasalahUnit; idempoten menurut (program, judul, sumber_data)."""
+    """Ubah kandidat menjadi MasalahUnit; idempoten menurut asal kandidat. Mengembalikan (masalah, dibuat)."""
     sumber = kandidat.get('sumber_data', '')
     if sumber not in SUMBER_VALID:
         raise ValueError(f'Sumber data tidak valid: {sumber!r}')
-    masalah, dibuat = MasalahUnit.objects.get_or_create(
-        program=program, judul=kandidat['judul'], sumber_data=sumber,
-        defaults={
-            'uraian': kandidat.get('uraian', ''),
-            'data_pendukung': kandidat.get('data_pendukung', ''),
-            'u': 1, 's': 1, 'g': 1, 'dampak': 1, 'probabilitas': 1,
-            'sumber_isian': {kolom: 'AI' for kolom in KOLOM_DARI_DATA},
-        })
-    if dibuat:
+    kunci = _kunci(kandidat)
+    with transaction.atomic():
+        ProgramKerja.objects.select_for_update().get(pk=program.pk)  # serialkan klik ganda
+        for masalah in MasalahUnit.objects.filter(program=program).order_by('pk'):
+            if (masalah.sumber_isian or {}).get('kandidat') == kunci:
+                return masalah, False
+        masalah = MasalahUnit.objects.create(
+            program=program, judul=kandidat['judul'], sumber_data=sumber,
+            uraian=kandidat.get('uraian', ''), data_pendukung=kandidat.get('data_pendukung', ''),
+            u=1, s=1, g=1, dampak=1, probabilitas=1,
+            sumber_isian={**{kolom: 'AI' for kolom in KOLOM_DARI_DATA}, 'kandidat': kunci})
         AuditLog.objects.create(
             user=user, aksi='CREATE', model_name='MasalahUnit', object_repr=masalah.judul[:250],
             detail=f'Masalah dari kandidat {kandidat.get("jenis", "")} pada program '
                    f'{program.nomor}.')
-    return masalah
+    return masalah, True
 
 
 def tautkan_analisis(masalah, metode, user):

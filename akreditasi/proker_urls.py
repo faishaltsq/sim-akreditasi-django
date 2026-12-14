@@ -17,6 +17,8 @@ urlpatterns = [
     path('program/<int:pk>/masalah/', proker_views.masalah_tambah, name='proker_masalah_tambah'),
     path('program/<int:pk>/masalah/kandidat/', proker_views.masalah_jadikan, name='proker_masalah_jadikan'),
     path('program/<int:pk>/masalah/<int:mid>/', proker_views.masalah_ubah, name='proker_masalah_ubah'),
+    path('program/<int:pk>/masalah/<int:mid>/hapus/', proker_views.masalah_hapus,
+         name='proker_masalah_hapus'),
     path('program/<int:pk>/masalah/<int:mid>/analisis/', proker_views.masalah_analisis,
          name='proker_masalah_analisis'),
     path('program/<int:pk>/bukti/unggah/', proker_views.bukti_unggah, name='proker_bukti_unggah'),

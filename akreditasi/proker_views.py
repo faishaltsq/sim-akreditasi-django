@@ -545,8 +545,26 @@ def masalah_jadikan(request, pk):
     if cocok is None:
         messages.warning(request, 'Kandidat sudah tidak berlaku.')
     else:
-        layanan_kandidat.jadikan_masalah(program, cocok, request.user)
-        messages.success(request, 'Kandidat dijadikan masalah.')
+        _, dibuat = layanan_kandidat.jadikan_masalah(program, cocok, request.user)
+        if dibuat:
+            messages.success(request, 'Kandidat dijadikan masalah.')
+        else:
+            messages.info(request, 'Kandidat ini sudah menjadi masalah.')
+    return _ke_tahap(program, 5)
+
+
+@login_required
+@require_POST
+def masalah_hapus(request, pk, mid):
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = _masalah_program(program, mid)
+    with transaction.atomic():
+        judul = masalah.judul
+        masalah.delete()  # bukti milik masalah ikut terhapus (CASCADE)
+        AuditLog.objects.create(
+            user=request.user, aksi='DELETE', model_name='MasalahUnit', object_repr=judul[:250],
+            detail=f'Masalah dihapus dari program {program.nomor}.')
+    messages.success(request, 'Masalah dihapus.')
     return _ke_tahap(program, 5)
 
 

@@ -49,6 +49,10 @@
                 </div>
                 {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="masalah" pemilik_id=item.masalah.pk %}
             </details>
+            <form method="post" action="{% url 'akreditasi:proker_masalah_hapus' program.pk item.masalah.pk %}" class="mt-1" data-form-masalah-hapus="{{ item.masalah.pk }}" onsubmit="return confirm('Hapus masalah ini beserta buktinya? Tindakan ini tidak dapat dibatalkan.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger" data-tombol-hapus-masalah>Hapus</button>
+            </form>
             {% endif %}
         </div>
         {% endfor %}
@@ -72,11 +76,13 @@
     {% if kandidat %}
     <ul class="list-unstyled" data-daftar-kandidat>
         {% for k in kandidat %}
-        <li class="border rounded p-2 mb-2" data-kandidat="{{ k.kunci }}">
+        <li class="border rounded p-2 mb-2" data-kandidat="{{ k.kunci }}"{% if k.masalah_id %} data-sudah-masalah="{{ k.masalah_id }}"{% endif %}>
             <strong>{{ k.judul }}</strong>
             <span class="small text-muted">Sumber Data {{ k.sumber_data }}</span>
             <p class="small mb-1">{{ k.uraian }} {{ k.data_pendukung }}</p>
-            {% if bisa_tulis %}
+            {% if k.masalah_id %}
+            <span class="badge text-bg-success">Sudah menjadi masalah</span>
+            {% elif bisa_tulis %}
             <form method="post" action="{% url 'akreditasi:proker_masalah_jadikan' program.pk %}" data-form-kandidat>
                 {% csrf_token %}
                 <input type="hidden" name="kunci" value="{{ k.kunci }}">
