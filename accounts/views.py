@@ -681,9 +681,12 @@ def update_system_config(request):
         val = request.POST.get(f)
         if val is not None:
             setattr(cfg, f, val.strip())
-    for f in bool_fields:
-        val = request.POST.get(f, 'false')
-        setattr(cfg, f, val.lower() in ('true', '1', 'on', 'yes'))
+    # Kotak centang hanya diproses bila formulir utama mengirim penanda;
+    # formulir lain (mis. Tampilan) tidak boleh mematikan flag yang tidak ia kirim.
+    if request.POST.get('bagian_bool') == '1':
+        for f in bool_fields:
+            val = request.POST.get(f, 'false')
+            setattr(cfg, f, val.lower() in ('true', '1', 'on', 'yes'))
     for f in float_fields:
         val = request.POST.get(f)
         if val is not None:

@@ -371,6 +371,7 @@
           {% if can_manage_system %}
           <form method="post" action="{% url 'accounts:update_system_config' %}">
             {% csrf_token %}
+            <input type="hidden" name="bagian_bool" value="1">
             <div class="row g-4">
               <!-- Kolom Kiri: Ambang Batas Kelulusan KARS -->
               <div class="col-lg-6">

@@ -97,9 +97,9 @@ class FlagAiProkerTests(TestCase):
     def test_flag_ai_proker_tersimpan(self):
         self.client.force_login(self.super_admin)
         url = reverse('accounts:update_system_config')
-        self.client.post(url, {'ai_enable_proker': 'true'})
+        self.client.post(url, {'bagian_bool': '1', 'ai_enable_proker': 'true'})
         self.assertIs(SystemConfig.get_solo().ai_enable_proker, True)
-        self.client.post(url, {})
+        self.client.post(url, {'bagian_bool': '1'})
         self.assertIs(SystemConfig.get_solo().ai_enable_proker, False)
 
     def test_admin_rs_ditolak_dan_nilai_tidak_berubah(self):
