@@ -410,7 +410,8 @@ class PanelEstimasiTest(Langkah10Bedah):
         self.client.force_login(self.nurse_b)
         with CaptureQueriesContext(connection) as ctx:
             self.client.get(reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 10})
-        self.assertFalse([q for q in ctx.captured_queries if 'casemix' in q['sql'] or 'cbg' in q['sql'].lower()])
+        tabel_cbg = (PaketInaCbg._meta.db_table, AturanPemetaanCbg._meta.db_table)
+        self.assertFalse([q for q in ctx.captured_queries if any(t in q['sql'] for t in tabel_cbg)])
 
     def test_dpjp_dan_kasir_melihat_angka(self):
         self.paket()

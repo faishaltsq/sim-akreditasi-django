@@ -1,0 +1,20 @@
+<div class="dropdown proker-menu">
+    <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1" type="button"
+            id="prokerMenu" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-clipboard2-check" aria-hidden="true"></i> Program Kerja
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="prokerMenu">
+        {% for k in kelompok %}
+            <li><h6 class="dropdown-header">{{ k.jenis }}</h6></li>
+            {% for p in k.program %}
+                <li><a class="dropdown-item" href="{{ p.url }}">{{ p.nama }}</a></li>
+            {% endfor %}
+        {% empty %}
+            <li><span class="dropdown-item-text text-muted">Program Kerja (belum ada)</span></li>
+        {% endfor %}
+        {% if bisa_struktur %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{% url 'akreditasi:proker_struktur' %}">Struktur Perencanaan</a></li>
+        {% endif %}
+    </ul>
+</div>

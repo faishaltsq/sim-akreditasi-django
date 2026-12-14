@@ -533,7 +533,7 @@ class InsidenKeselamatan(models.Model):
         ('KNC',           'KNC — Kejadian Nyaris Cedera'),
         ('KTD',           'KTD — Kejadian Tidak Diharapkan'),
         ('KTC',           'KTC — Kejadian Tidak Cedera'),
-        ('KPC',           'KPC — Kejadian Pasien Cedera'),
+        ('KPC',           'KPC: Kondisi Potensial Cedera'),
         ('SENTINEL',      'Kejadian Sentinel'),
         ('KEJADIAN_LAIN', 'Tidak Ada Kejadian'),
     ]

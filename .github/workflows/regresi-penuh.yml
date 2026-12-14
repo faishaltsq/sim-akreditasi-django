@@ -154,10 +154,11 @@ jobs:
       - name: Uji ${{ matrix.label }}
         env:
           LABEL: ${{ matrix.label }}
+          PYTHONUNBUFFERED: "1"
         run: |
           set -euo pipefail
           python manage.py test "$LABEL" --noinput 2>&1 | tee "/tmp/regresi-${LABEL}.log"
-          if ! grep -Eq '^Found [1-9][0-9]* test' "/tmp/regresi-${LABEL}.log"; then
+          if ! grep -Eq 'Found [1-9][0-9]* test' "/tmp/regresi-${LABEL}.log"; then
             echo "::error::Label ${LABEL} tidak mengoleksi satu tes pun."
             exit 1
           fi

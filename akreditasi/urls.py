@@ -17,6 +17,7 @@ urlpatterns = [
     # Dasbor Eksekutif — Hospital Integrated Control (tanpa sidebar)
     path('control/', kontrol_views.kontrol_hub, name='kontrol_hub'),
     path('control/igd/', include('akreditasi.igd_control_urls')),
+    path('proker/', include('akreditasi.proker_urls')),
     path('control/risiko/', kontrol_views.kontrol_risiko, name='kontrol_risiko'),
     path('control/emr/', kontrol_views.kontrol_emr, name='kontrol_emr'),
     path('control/dokumen/', kontrol_views.kontrol_dokumen, name='kontrol_dokumen'),

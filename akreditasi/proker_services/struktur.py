@@ -1,0 +1,148 @@
+"""Struktur perencanaan program kerja: pemetaan unit ke jenjang L1-L4."""
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from akreditasi.models import UnitKerja
+
+JENJANG_NAMA = {1: 'RS', 2: 'Bidang', 3: 'Instalasi', 4: 'Unit/Bangsal'}
+
+KODE_L1 = 'DIRUT'
+KODE_L2 = ('BID-YANMED', 'BID-KEP', 'BID-PENJMED', 'TU-SEK', 'KMKP')
+AWALAN_L2 = 'BAG-'
+AWALAN_SUB = 'SUB-'
+INDUK_L3 = {
+    'IRIN': 'BID-YANMED', 'IRJ': 'BID-YANMED', 'IGD': 'BID-YANMED',
+    'INTENSIF': 'BID-YANMED', 'IBS': 'BID-YANMED',
+    'FARM': 'BID-PENJMED', 'LAB-BDRS': 'BID-PENJMED', 'RAD-IMAGING': 'BID-PENJMED',
+    'GIZI-DIETETIK': 'BID-PENJMED', 'REKAM-MEDIS': 'BID-PENJMED', 'HD': 'BID-PENJMED',
+    'PENDUKUNG-TEKNIS': 'BAG-FASILITAS', 'SUB-IPSRS': 'BAG-FASILITAS',
+    'MUTU-PEL': 'KMKP', 'KP-RISIKO': 'KMKP', 'PPI-TIM': 'KMKP',
+}
+
+
+def usulan_pemetaan():
+    """Hitung usulan jenjang dan induk tiap unit tanpa menulis ke DB.
+
+    Satu lintasan: jenjang yang diusulkan pada tahap sebelumnya dipakai tahap berikutnya.
+    """
+    units = list(UnitKerja.objects.select_related('parent').order_by('level', 'order', 'code'))
+    by_code = {u.code: u for u in units}
+    hasil = {}  # pk -> dict usulan
+
+    def catat(unit, jenjang, induk, alasan):
+        hasil[unit.pk] = {'unit': unit, 'jenjang': jenjang, 'induk': induk, 'alasan': alasan}
+
+    def efektif(unit):
+        """Jenjang yang berlaku: nilai manual di DB untuk baris manual, usulan untuk lainnya."""
+        if unit is None:
+            return None
+        if unit.jenjang_proker_manual and unit.jenjang_proker is not None:
+            return unit.jenjang_proker
+        return hasil[unit.pk]['jenjang'] if unit.pk in hasil else None
+
+    dirut = by_code.get(KODE_L1)
+    if dirut:
+        catat(dirut, 1, None, 'Kode DIRUT: pimpinan rumah sakit.')
+
+    for unit in units:
+        if unit.pk in hasil or not (unit.code in KODE_L2 or unit.code.startswith(AWALAN_L2)):
+            continue
+        if dirut:
+            catat(unit, 2, dirut, 'Bidang atau bagian di bawah direktur utama.')
+
+    for kode, kode_induk in INDUK_L3.items():
+        unit, induk = by_code.get(kode), by_code.get(kode_induk)
+        if unit and induk and unit.pk not in hasil and efektif(induk) == 2:
+            catat(unit, 3, induk, f'Tabel eksplisit: di bawah {kode_induk}.')
+
+    for unit in units:
+        if unit.pk in hasil or unit.code in INDUK_L3 or not unit.code.startswith(AWALAN_SUB):
+            continue
+        induk = unit.parent
+        if efektif(induk) == 2:
+            catat(unit, 3, induk, 'Awalan SUB- di bawah bidang atau bagian.')
+
+    for unit in units:
+        if unit.pk in hasil or not unit.is_active:
+            continue
+        induk = unit.parent
+        if efektif(induk) == 3:
+            catat(unit, 4, induk, 'Unit aktif di bawah instalasi.')
+
+    return list(hasil.values())
+
+
+def terapkan_pemetaan(usulan, *, dry_run=False):
+    """Tulis usulan ke DB; unit bertanda manual dilewati. Idempoten."""
+    diubah = 0
+    dilewati_manual = []
+    dipetakan = set()
+    with transaction.atomic():
+        for item in usulan:
+            unit = item['unit']
+            dipetakan.add(unit.pk)
+            if unit.jenjang_proker_manual:
+                dilewati_manual.append(unit.code)
+                continue
+            induk = item['induk']
+            induk_id = induk.pk if induk else None
+            if unit.jenjang_proker == item['jenjang'] and unit.induk_proker_id == induk_id:
+                continue
+            diubah += 1
+            if not dry_run:
+                UnitKerja.objects.filter(pk=unit.pk).update(
+                    jenjang_proker=item['jenjang'], induk_proker=induk,
+                )
+    tidak_dipetakan = list(
+        UnitKerja.objects.exclude(pk__in=dipetakan).exclude(jenjang_proker_manual=True)
+        .order_by('code').values_list('code', flat=True)
+    )
+    return {'diubah': diubah, 'dilewati_manual': dilewati_manual,
+            'tidak_dipetakan': tidak_dipetakan}
+
+
+def turunan_ids(unit):
+    """Id unit beserta seluruh turunannya lewat induk_proker (tanpa batas kedalaman)."""
+    ids = {unit.pk}
+    frontier = [unit.pk]
+    while frontier:
+        anak = set(
+            UnitKerja.objects.filter(induk_proker_id__in=frontier)
+            .values_list('pk', flat=True)
+        ) - ids
+        ids |= anak
+        frontier = list(anak)
+    return ids
+
+
+def jalur_unit(unit):
+    """Daftar unit dari jenjang teratas sampai unit itu sendiri lewat induk_proker."""
+    jalur, terlihat = [], set()
+    saat_ini = unit
+    while saat_ini is not None and saat_ini.pk not in terlihat:
+        terlihat.add(saat_ini.pk)
+        jalur.append(saat_ini)
+        saat_ini = saat_ini.induk_proker
+    return list(reversed(jalur))
+
+
+def ubah_struktur(unit, jenjang, induk):
+    """Setel jenjang dan induk secara manual setelah validasi."""
+    if jenjang not in JENJANG_NAMA:
+        raise ValidationError('Jenjang harus bernilai 1 sampai 4.')
+    if jenjang == 1:
+        if induk is not None:
+            raise ValidationError('Jenjang 1 (RS) tidak boleh memiliki induk.')
+    else:
+        if induk is None:
+            raise ValidationError('Jenjang 2 sampai 4 wajib memiliki induk.')
+        if induk.jenjang_proker is None:
+            raise ValidationError('Induk belum memiliki jenjang perencanaan.')
+        if induk.jenjang_proker >= jenjang:
+            raise ValidationError('Jenjang induk harus lebih kecil daripada jenjang unit.')
+        if induk.pk in turunan_ids(unit):
+            raise ValidationError('Induk tidak boleh berupa unit itu sendiri atau turunannya (siklus).')
+    unit.jenjang_proker = jenjang
+    unit.induk_proker = induk
+    unit.jenjang_proker_manual = True
+    unit.save(update_fields=['jenjang_proker', 'induk_proker', 'jenjang_proker_manual'])

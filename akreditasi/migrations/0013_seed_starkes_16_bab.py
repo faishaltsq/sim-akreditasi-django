@@ -1,9 +1,9 @@
-from django.core.management import call_command
+from ._seed_tertunda import jalankan_setelah_migrate
 from django.db import migrations
 
 
 def run_seed(apps, schema_editor):
-    call_command('seed_starkes_16_bab')
+    jalankan_setelah_migrate('seed_starkes_16_bab')
 
 
 class Migration(migrations.Migration):

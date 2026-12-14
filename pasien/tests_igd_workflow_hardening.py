@@ -68,7 +68,7 @@ class IgdHardeningTest(fixtures.IgdWorkflowTest):
         profile = self.user.profile
         profile.role = 'SUPER_ADMIN'
         profile.save(update_fields=['role'])
-        response = self.client.post(reverse('accounts:update_system_config'), {'ai_enable_igd':'true'})
+        response = self.client.post(reverse('accounts:update_system_config'), {'bagian_bool': '1', 'ai_enable_igd':'true'})
         self.assertRedirects(response, reverse('accounts:admin_control_center'), fetch_redirect_response=False)
         self.assertTrue(SystemConfig.objects.get(pk=1).ai_enable_igd)
         SystemConfig._solo_cache = None

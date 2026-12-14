@@ -654,7 +654,7 @@ def update_system_config(request):
     bool_fields = ['allow_nakes_self_upload', 'ai_enabled',
                    'ai_enable_risiko', 'ai_enable_pdca', 'ai_enable_insiden',
                    'ai_enable_rdwos', 'ai_enable_kps', 'ai_enable_laporan', 'ai_enable_igd',
-                   'ai_enable_poli']
+                   'ai_enable_poli', 'ai_enable_proker']
     float_fields = ['ai_temperature']
 
     # API Key: hanya simpan jika user kirim nilai baru (tidak kosong)
@@ -681,9 +681,12 @@ def update_system_config(request):
         val = request.POST.get(f)
         if val is not None:
             setattr(cfg, f, val.strip())
-    for f in bool_fields:
-        val = request.POST.get(f, 'false')
-        setattr(cfg, f, val.lower() in ('true', '1', 'on', 'yes'))
+    # Kotak centang hanya diproses bila formulir utama mengirim penanda;
+    # formulir lain (mis. Tampilan) tidak boleh mematikan flag yang tidak ia kirim.
+    if request.POST.get('bagian_bool') == '1':
+        for f in bool_fields:
+            val = request.POST.get(f, 'false')
+            setattr(cfg, f, val.lower() in ('true', '1', 'on', 'yes'))
     for f in float_fields:
         val = request.POST.get(f)
         if val is not None:
