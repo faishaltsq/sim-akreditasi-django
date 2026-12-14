@@ -14,6 +14,7 @@ import io
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from qa.uji_peramban import _dasar as d
@@ -661,9 +662,9 @@ def isi(keluaran, laporan, base, browser):
         masalah = MasalahUnit.objects.get(pk=pk)
         risiko_id, metode_rca = masalah.risiko_id, masalah.metode_analisis
         n_setelah_rca = RisikoUnit.objects.count()
-        harap_jalur = rute('risiko_fmea_rca')
-        tujuan_ok = (harap_jalur in url_tujuan and f'unit={data["a"].pk}' in url_tujuan
-                     and f'tahun={tahun}' in url_tujuan and status_tujuan == 200)
+        harap_jalur = rute('risiko_detail', risiko_id) if risiko_id else None
+        tujuan_ok = (harap_jalur is not None and urlsplit(url_tujuan).path == harap_jalur
+                     and status_tujuan == 200)
         buka('l4a', tahap5_a())
         buka_detail(page, pk)
         klik_dan_tunggu(page, f'[data-masalah="{pk}"] [data-tombol-analisis="FMEA"]')
@@ -678,9 +679,9 @@ def isi(keluaran, laporan, base, browser):
         return ok, (f'risiko terisi={risiko_id is not None}; metode_analisis setelah RCA='
                     f'{metode_rca}, setelah FMEA={masalah.metode_analisis}; RisikoUnit sebelum='
                     f'{n_risiko}, setelah RCA={n_setelah_rca}, setelah FMEA={n_setelah_fmea}; halaman tujuan RCA: '
-                    f'url={url_tujuan} status={status_tujuan} (harap {harap_jalur} dengan unit dan tahun); tautan '
+                    f'url={url_tujuan} status={status_tujuan} (harap {harap_jalur}); tautan '
                     f'risiko di risk register={href}; pesan di tujuan="{potong(pesan_rca, 100)}"')
-    uji('m5 Kepala A menekan RCA pada masalah skor 14: risiko tertaut, metode RCA, tujuan layar RCA; FMEA tidak '
+    uji('m5 Kepala A menekan RCA pada masalah skor 14: risiko tertaut, metode RCA, tujuan layar detail risiko; FMEA tidak '
         'membuat RisikoUnit kedua', pg('l4a'), m5)
 
     # ---- m6
