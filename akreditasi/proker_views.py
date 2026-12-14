@@ -2,9 +2,12 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect, JsonResponse
+from django.core.exceptions import PermissionDenied
+from django.http import (
+    Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -13,12 +16,14 @@ from django.views.decorators.http import require_GET, require_POST
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas
 from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
-from akreditasi.proker_forms import MasalahForm
+from akreditasi.proker_forms import IndikatorBaruForm, MasalahForm, ProfilIndikatorForm, TargetForm
 from akreditasi.proker_models import (
-    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, ProgramKerja,
+    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, ProgramIndikator, ProgramKerja,
+    TargetIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
+from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
@@ -26,7 +31,8 @@ from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
-from akreditasi.proker_services.struktur import JENJANG_NAMA, jalur_unit, ubah_struktur
+from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
+from akreditasi.risiko_models import IndikatorMutu
 from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -308,6 +314,8 @@ def program_layar(request, pk):
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 5:
         konteks.update(_konteks_tahap_5(program))
+    elif tahap == 6:
+        konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
 
 
@@ -628,3 +636,202 @@ def bukti_unduh(request, bid):
     if not bukti.file_url:
         raise Http404('Berkas tidak tersedia.')
     return HttpResponseRedirect(bukti.file_url)
+
+
+# ------------------------------------------------------------ Tahap 6: indikator mutu
+
+LABEL_TW = (1, 2, 3, 4)
+
+
+def _konteks_tahap_6(program, user, bisa_tulis):
+    tahun_capaian = program.tahun - 1
+    daftar = list(program.indikator.select_related('indikator', 'masalah').order_by('pk'))
+    target = {}
+    for t in TargetIndikator.objects.filter(
+            indikator_id__in=[pi.indikator_id for pi in daftar], tahun=program.tahun):
+        target.setdefault(t.indikator_id, {})[t.triwulan] = t.nilai
+    bisa_putus = akses.bisa_setujui(user, program.unit)
+    baris = []
+    for pi in daftar:
+        nilai = target.get(pi.indikator_id, {})
+        capaian, sumber = layanan_indikator.capaian_tahun(pi.indikator, tahun_capaian)
+        terisi, total = pi.indikator.kelengkapan_profil()
+        baris.append({
+            'pi': pi, 'indikator': pi.indikator, 'terisi': terisi, 'total': total,
+            'tahunan': nilai.get(0), 'tw': [(n, nilai.get(n)) for n in LABEL_TW],
+            'capaian': capaian, 'sumber_capaian': sumber,
+            'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
+        })
+    konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
+               'bisa_putus_indikator': bisa_putus}
+    if bisa_tulis:
+        terpakai = set(program.indikator.exclude(status_penetapan='DITOLAK').values_list(
+            'indikator_id', flat=True))
+        konteks['calon_indikator'] = list(
+            IndikatorMutu.objects.filter(
+                unit_id__in=cakupan_ids(program.unit), aktif=True, jenis__in=('IMU', 'IMP_UNIT'))
+            .exclude(pk__in=terpakai).order_by('kode_indikator'))
+        konteks['masalah_pilihan'] = list(program.masalah.order_by('pk'))
+    return konteks
+
+
+def _indikator_dalam_lingkup_atau_403(request, program, iid):
+    indikator = get_object_or_404(IndikatorMutu, pk=iid)
+    akses.wajib(akses.indikator_dalam_lingkup(request.user, program, indikator))
+    return indikator
+
+
+def _audit_indikator(request, aksi, indikator, detail):
+    AuditLog.objects.create(
+        user=request.user, aksi=aksi, model_name='IndikatorMutu',
+        object_repr=f'{indikator.kode_indikator} - {indikator.nama_indikator}'[:250], detail=detail)
+
+
+def _usulkan(request, program, indikator, masalah=None):
+    """Usulkan indikator dan beri tahu bila sudah disetujui (layanan tidak mengubahnya)."""
+    sudah = ProgramIndikator.objects.filter(
+        program=program, indikator=indikator, status_penetapan='DISETUJUI').exists()
+    layanan_indikator.usulkan_indikator(program, indikator, masalah=masalah, user=request.user)
+    if sudah:
+        messages.info(request, 'Indikator ini sudah disetujui.')
+    else:
+        messages.success(request, f'Indikator {indikator.kode_indikator} diusulkan.')
+
+
+@login_required
+@require_POST
+def indikator_usul(request, pk):
+    program = _program_atau_403(request, pk, tulis=True)
+    iid = _int_atau_none(request.POST.get('indikator'))
+    if iid is None:
+        return HttpResponseBadRequest('Pilih indikator yang akan diusulkan.')
+    indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    mid = _int_atau_none(request.POST.get('masalah'))
+    masalah = _masalah_program(program, mid) if mid is not None else None
+    _usulkan(request, program, indikator, masalah)
+    return _ke_tahap(program, 6)
+
+
+@login_required
+def indikator_profil(request, pk, iid):
+    if request.method not in ('GET', 'HEAD', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+    program = _program_atau_403(request, pk, tulis=request.method == 'POST')
+    indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
+    if request.method == 'POST':
+        form = ProfilIndikatorForm(request.POST, instance=indikator)
+        if form.is_valid():
+            with transaction.atomic():
+                form.save()
+                _audit_indikator(request, 'UPDATE', indikator,
+                                 f'Profil indikator diubah lewat program {program.nomor}.')
+            messages.success(request, 'Profil indikator berhasil disimpan.')
+            return _ke_tahap(program, 6)
+    else:
+        form = ProfilIndikatorForm(instance=indikator)
+    return render(request, 'akreditasi/proker/form_indikator.html', {
+        'program': program, 'indikator': indikator, 'form': form, 'mode': 'profil',
+        'bisa_tulis': bisa_tulis, 'profil': indikator.profil_20_elemen(program.tahun),
+        'url_kembali': _url_layar(program, tahap=6)})
+
+
+@login_required
+@require_POST
+def indikator_target(request, pk, iid):
+    program = _program_atau_403(request, pk, tulis=True)
+    indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    form = TargetForm(request.POST)
+    if not form.is_valid():
+        _pesan_form(request, form)
+        return _ke_tahap(program, 6)
+    data = form.cleaned_data
+    tw = {n: data[f'tw{n}'] for n in LABEL_TW}
+    try:
+        with transaction.atomic():
+            layanan_indikator.atur_target(indikator, program.tahun, data['tahunan'], tw)
+            _audit_indikator(request, 'UPDATE', indikator,
+                             f'Target {program.tahun} diatur lewat program {program.nomor}.')
+    except ValidationError as exc:
+        for pesan in exc.messages:
+            messages.error(request, pesan)
+    else:
+        messages.success(request, 'Target indikator berhasil disimpan.')
+    return _ke_tahap(program, 6)
+
+
+@login_required
+@require_POST
+def indikator_putus(request, pk, piid):
+    program = _program_atau_403(request, pk)
+    pi = get_object_or_404(ProgramIndikator.objects.select_related('indikator'), pk=piid)
+    akses.wajib(pi.program_id == program.pk)
+    akses.wajib(akses.indikator_dalam_lingkup(request.user, program, pi.indikator))
+    try:
+        layanan_indikator.putuskan_indikator(
+            pi, request.POST.get('keputusan', ''), request.user, request.POST.get('catatan', ''))
+    except AlurDitolak:
+        raise PermissionDenied
+    except ValidationError as exc:
+        for pesan in exc.messages:
+            messages.error(request, pesan)
+    else:
+        messages.success(request, 'Keputusan indikator berhasil disimpan.')
+    return _ke_tahap(program, 6)
+
+
+def _simpan_indikator_baru(form, unit):
+    """Simpan indikator dengan kode IMU-{KODE_UNIT}-{NNN} berikutnya; ulangi bila bertabrakan."""
+    awalan = f'IMU-{unit.code}-'
+    for _ in range(5):
+        nomor = 0
+        for kode in IndikatorMutu.objects.filter(kode_indikator__startswith=awalan).values_list(
+                'kode_indikator', flat=True):
+            akhir = kode[len(awalan):]
+            if akhir.isdigit():
+                nomor = max(nomor, int(akhir))
+        indikator = form.save(commit=False)
+        indikator.kode_indikator = f'{awalan}{nomor + 1:03d}'
+        indikator.jenis = 'IMU'
+        indikator.unit = unit
+        indikator.aktif = True
+        try:
+            with transaction.atomic():
+                indikator.save()
+        except IntegrityError:
+            indikator.pk = None
+            indikator._state.adding = True
+            continue
+        return indikator
+    raise ValidationError('Kode indikator belum dapat dibangkitkan; coba lagi.')
+
+
+@login_required
+def indikator_dari_masalah(request, pk, mid):
+    if request.method not in ('GET', 'HEAD', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = _masalah_program(program, mid)
+    if request.method == 'POST':
+        form = IndikatorBaruForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    indikator = _simpan_indikator_baru(form, program.unit)
+                    _audit_indikator(request, 'CREATE', indikator,
+                                     f'Indikator dibuat dari masalah program {program.nomor}.')
+                    layanan_indikator.usulkan_indikator(
+                        program, indikator, masalah=masalah, user=request.user)
+            except ValidationError as exc:
+                for pesan in exc.messages:
+                    messages.error(request, pesan)
+            else:
+                messages.success(request, f'Indikator {indikator.kode_indikator} dibuat dan diusulkan.')
+                return _ke_tahap(program, 6)
+    else:
+        awal = layanan_kandidat.rancang_indikator(masalah)
+        form = IndikatorBaruForm(initial={
+            k: awal[k] for k in ('nama_indikator', 'arah_target') if k in awal})
+    return render(request, 'akreditasi/proker/form_indikator.html', {
+        'program': program, 'masalah': masalah, 'form': form, 'mode': 'baru', 'bisa_tulis': True,
+        'url_kembali': _url_layar(program, tahap=5)})

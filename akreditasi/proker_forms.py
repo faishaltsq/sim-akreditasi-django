@@ -2,6 +2,7 @@
 from django import forms
 
 from akreditasi.proker_models import MasalahUnit
+from akreditasi.risiko_models import IndikatorMutu
 
 
 class MasalahForm(forms.ModelForm):
@@ -21,3 +22,57 @@ class MasalahForm(forms.ModelForm):
         for field in self.fields.values():
             pilihan = isinstance(field.widget, forms.Select)
             field.widget.attrs['class'] = 'form-select form-select-sm' if pilihan else 'form-control form-control-sm'
+
+
+def _gaya(form):
+    for field in form.fields.values():
+        pilihan = isinstance(field.widget, forms.Select)
+        field.widget.attrs['class'] = 'form-select form-select-sm' if pilihan else 'form-control form-control-sm'
+
+
+class ProfilIndikatorForm(forms.ModelForm):
+    """13 elemen profil indikator (TB-1) yang diisi unit; elemen lain berasal dari kolom indikator."""
+
+    class Meta:
+        model = IndikatorMutu
+        fields = ['dasar_pemikiran', 'tujuan', 'definisi_operasional', 'kriteria_inklusi',
+                  'kriteria_eksklusi', 'metode_pengumpulan', 'sumber_data', 'instrumen',
+                  'populasi_sampel', 'periode_pengumpulan', 'periode_analisis',
+                  'penyajian_data', 'rujukan_regulasi']
+        widgets = {nama: forms.Textarea(attrs={'rows': 2}) for nama in fields}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+
+
+class IndikatorBaruForm(forms.ModelForm):
+    """Indikator mutu unit baru dari masalah; kode, jenis, dan unit ditetapkan oleh sistem."""
+
+    class Meta:
+        model = IndikatorMutu
+        fields = ['nama_indikator', 'dimensi_mutu', 'numerator', 'denominator', 'target_nilai',
+                  'satuan', 'tipe_pengukuran', 'faktor_pengali', 'arah_target', 'pj']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+
+    def clean(self):
+        data = super().clean()
+        nilai = data.get('target_nilai')
+        if nilai is not None and nilai < 0:
+            self.add_error('target_nilai', 'Target tidak boleh negatif.')
+        elif nilai is not None and data.get('tipe_pengukuran') == 'persen' and nilai > 100:
+            self.add_error('target_nilai', 'Target persentase harus antara 0 dan 100.')
+        return data
+
+
+class TargetForm(forms.Form):
+    """Target tahunan (wajib) dan target triwulan (opsional; kosong menghapus targetnya)."""
+
+    tahunan = forms.DecimalField(label='Target tahunan', max_digits=5, decimal_places=2)
+    tw1 = forms.DecimalField(label='Target triwulan 1', required=False, max_digits=5, decimal_places=2)
+    tw2 = forms.DecimalField(label='Target triwulan 2', required=False, max_digits=5, decimal_places=2)
+    tw3 = forms.DecimalField(label='Target triwulan 3', required=False, max_digits=5, decimal_places=2)
+    tw4 = forms.DecimalField(label='Target triwulan 4', required=False, max_digits=5, decimal_places=2)
