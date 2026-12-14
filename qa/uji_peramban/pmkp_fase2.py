@@ -535,7 +535,7 @@ def isi(keluaran, laporan, base, browser):
         tabel_tampil = page.locator('[data-rubrik-usg] table').is_visible()
         d.screenshot(page, keluaran, 'm1_tahap5_kandidat')
         ok = (resp.status == 200 and segera == 0 and di_layar == harap and all(j in jenis_layar for j in KANDIDAT_JENIS)
-              and tabel_tampil and judul_kolom == ['Nilai', 'Urgency', 'Seriousness', 'Growth']
+              and tabel_tampil and [t.casefold() for t in judul_kolom] == ['nilai', 'urgency', 'seriousness', 'growth']
               and sebelum == sesudah)
         return ok, (f'status={resp.status}; kartu segera tahap 5={segera}; kandidat di layar={len(di_layar)} sama dengan '
                     f'kandidat_masalah in-process={di_layar == harap}; urutan jenis di layar={jenis_layar}; rubrik tampil='
@@ -825,7 +825,8 @@ def isi(keluaran, laporan, base, browser):
         resp = buka('l3', url_layar(data['prg'].pk, tahap=5))
         judul_tabel = rapat(page.locator('[data-tahap-prioritas] h3').first.inner_text())
         kepala = [rapat(t) for t in page.locator('[data-tabel-prioritas] thead th').all_inner_texts()]
-        kolom_asal = kepala.index('Program asal') if 'Program asal' in kepala else -1
+        kepala_cf = [t.casefold() for t in kepala]  # CSS mengubah huruf kepala tabel menjadi kapital
+        kolom_asal = kepala_cf.index('program asal') if 'program asal' in kepala_cf else -1
         nomor_a = data['rk_a'].nomor
         pk_a = set(MasalahUnit.objects.filter(program=data['rk_a']).values_list('pk', flat=True))
         ditemukan = []
