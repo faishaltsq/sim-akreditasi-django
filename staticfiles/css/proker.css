@@ -1,0 +1,71 @@
+/* Modul PMKP Program Kerja Unit.
+ *
+ * Palet hanya berlaku di dalam .modul-pmkp; tema global (style.css) tidak berubah.
+ * Kontras: teks putih di atas navy (11,5:1) dan teks navy di atas kuning (7,5:1).
+ * Teks kuning di atas putih dilarang.
+ */
+.modul-pmkp {
+  --pmkp-navy: #1E3A5F;
+  --pmkp-kuning: #FACC15;
+  --pmkp-kuning-muda: #FEF9C3;
+  --pmkp-lampu-hijau: #15803D;
+  --pmkp-lampu-kuning: #FACC15;
+  --pmkp-lampu-merah: #B91C1C;
+}
+
+/* Bilah judul modul */
+.modul-pmkp .pmkp-bar {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+/* Tombol utama: kuning dengan teks navy */
+.modul-pmkp .pmkp-btn-primer {
+  background: var(--pmkp-kuning);
+  color: var(--pmkp-navy);
+  border: 1px solid var(--pmkp-kuning);
+  font-weight: 600;
+}
+.modul-pmkp .pmkp-btn-primer:hover,
+.modul-pmkp .pmkp-btn-primer:focus-visible {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  border-color: var(--pmkp-navy);
+}
+
+/* Langkah aktif pada penanda tahap: navy dengan teks putih */
+.modul-pmkp .pmkp-langkah-aktif {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+/* Panel isian warisan dari tahun atau tingkat sebelumnya */
+.modul-pmkp .pmkp-panel-warisan {
+  background: var(--pmkp-kuning-muda);
+  color: var(--pmkp-navy);
+  border-left: 4px solid var(--pmkp-navy);
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+}
+
+/* Lampu capaian: titik berwarna disertai label teks pada markup */
+.modul-pmkp .pmkp-lampu-hijau,
+.modul-pmkp .pmkp-lampu-kuning,
+.modul-pmkp .pmkp-lampu-merah {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.modul-pmkp .pmkp-lampu-hijau { background: var(--pmkp-lampu-hijau); }
+.modul-pmkp .pmkp-lampu-kuning { background: var(--pmkp-lampu-kuning); }
+.modul-pmkp .pmkp-lampu-merah { background: var(--pmkp-lampu-merah); }
