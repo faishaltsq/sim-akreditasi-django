@@ -6,12 +6,14 @@ lewat ORM dan perintah manajemen. Sandi acak dari ``sandi_acak()`` hanya hidup d
 pernah dicetak atau ditulis ke laporan. Setiap butir dibungkus supaya kegagalan satu butir tidak
 menghentikan butir lain; butir yang gagal karena produk dilaporkan GAGAL beserta bukti, produk tidak diubah.
 
-Butir: s1 (pemetaan dan data), i1-i6 (Tahap 6), k1 (kamus contoh), r1-r2 (akses), v1 (responsif),
+Butir: s1 (pemetaan dan data), i1-i7 (Tahap 6), k1 (kamus contoh), r1-r2 (akses), v1 (responsif),
 j1/j2 (galat).
 Urutan eksekusi mengikuti ketergantungan data dan status, bukan nomor butir (lihat ``isi``):
-s1, i1, i2, i3, i4, i5, r1, r2, i6, k1, v1, j1, j2. r1 dan r2 (403/405/404) dan i5 dijalankan selagi
+s1, i1, i2, i3, i4, i5, r1, r2, i6, i7, k1, v1, j1, j2. r1 dan r2 (403/405/404) dan i5 dijalankan selagi
 usulan masih USULAN dan sebelum i6 mengubah statusnya (DITOLAK, USULAN, DISETUJUI), supaya kebocoran akses
-tampak sebagai perubahan data dan bukan tertutup oleh status.
+tampak sebagai perubahan data dan bukan tertutup oleh status. i7 (perubahan setelah disetujui) sengaja
+dijalankan sesudah r1, r2, dan i6: ia butuh status DISETUJUI dan mengembalikannya ke USULAN, sehingga bila
+ia berjalan lebih dulu, butir akses akan melihat status yang sudah bergeser.
 """
 import io
 import re
@@ -201,11 +203,22 @@ def buat_fixture(data):
         dimensi_mutu='AMAN', numerator='Jumlah patuh', denominator='Jumlah pasien', target_nilai=100,
         satuan='%', arah_target='MIN')
     data['pi_b'] = ProgramIndikator.objects.create(program=data['rk_b'], indikator=data['ind_b'])
+    # Indikator INM dan IMRS unit A tanpa baris usulan: ditawarkan di formulir Usulkan, dan 404 bila profil atau
+    # targetnya dibuka tanpa baris usulan di program ini.
+    data['ind_a_inm'] = IndikatorMutu.objects.create(
+        nama_indikator='Indikator INM unit A uji pmkp3', kode_indikator='UJI3-INM-A1', unit=data['a'], jenis='INM',
+        dimensi_mutu='AMAN', numerator='Jumlah patuh', denominator='Jumlah pasien', target_nilai=100,
+        satuan='%', arah_target='MIN')
+    data['ind_a_imrs'] = IndikatorMutu.objects.create(
+        nama_indikator='Indikator IMRS unit A uji pmkp3', kode_indikator='UJI3-IMRS-A1', unit=data['a'],
+        jenis='IMRS', dimensi_mutu='AMAN', numerator='Jumlah patuh', denominator='Jumlah pasien',
+        target_nilai=100, satuan='%', arah_target='MIN')
 
 
 def buat_seed(data, akun, call_command, keluar):
-    """Jalankan seed kamus; bila unit sasarannya ada dan berjenjang, buat RK-UNIT tahun target dan usulkan
-    kelima indikator seed. Status ditulis ke ``data['seed']``."""
+    """Jalankan seed kamus; unit sasarannya dibuat bila belum ada (basis data CI baru), lalu bila berjenjang,
+    buat RK-UNIT tahun target dan usulkan kelima indikator seed. Dilewati hanya bila unit yang sudah ada belum
+    berjenjang. Status ditulis ke ``data['seed']``."""
     from akreditasi.management.commands import seed_kamus_indikator_contoh as cmd
     from akreditasi.models import UnitKerja
     from akreditasi.proker_models import ProgramKerja
@@ -214,15 +227,20 @@ def buat_seed(data, akun, call_command, keluar):
     from akreditasi.risiko_models import IndikatorMutu
 
     seed = data['seed']
-    call_command('seed_kamus_indikator_contoh', stdout=keluar)
     seed['tahun_capaian'] = cmd.TAHUN_CAPAIAN
     seed['tahun_target'] = cmd.TAHUN_TARGET
     seed['unit_kode'] = cmd.UNIT_CODE
     unit = UnitKerja.objects.filter(code=cmd.UNIT_CODE).first()
+    seed['unit_dibuat'] = False
     if unit is None:
-        seed['status'] = 'dilewati'
-        seed['alasan'] = f'unit {cmd.UNIT_CODE} tidak ada di basis data CI'
-        return
+        # Basis data CI baru tidak memuat BANGSAL-INTERNA: buat sebagai L4 di bawah L3 uji, sama seperti unit
+        # A dan B, supaya jenjang_proker, induk_proker, dan RK-UNIT-nya ada.
+        a = data['a']
+        unit = UnitKerja.objects.create(
+            code=cmd.UNIT_CODE, name='Bangsal Penyakit Dalam (uji pmkp3)', level=a.level, parent=a.parent,
+            jenjang_proker=4, induk_proker=data['l3'], jenjang_proker_manual=True, is_active=True)
+        seed['unit_dibuat'] = True
+    call_command('seed_kamus_indikator_contoh', stdout=keluar)
     if unit.jenjang_proker is None:
         seed['status'] = 'dilewati'
         seed['alasan'] = (f'unit {cmd.UNIT_CODE} ada tetapi belum berjenjang perencanaan setelah '
@@ -249,6 +267,7 @@ def buat_seed(data, akun, call_command, keluar):
 def isi(keluaran, laporan, base, browser):
     from django.urls import reverse
 
+    from akreditasi.models import AuditLog
     from akreditasi.proker_models import ProgramIndikator, ProgramKerja, TargetIndikator
     from akreditasi.proker_services.alur import CATATAN_MINIMAL
     from akreditasi.risiko_models import IndikatorMutu
@@ -674,14 +693,22 @@ def isi(keluaran, laporan, base, browser):
             'GET profil id tidak ada': ambil('l4a', rute('proker_indikator_profil', pka, 99999999)).status,
             'POST putus id tidak ada': kirim('l4a', rute('proker_indikator_putus', pka, 99999999),
                                              {'keputusan': 'SETUJUI'}).status,
+            'GET profil dalam lingkup tanpa baris usulan': ambil(
+                'l4a', rute('proker_indikator_profil', pka, data['ind_a_inm'].pk)).status,
+            'POST profil dalam lingkup tanpa baris usulan': kirim(
+                'l4a', rute('proker_indikator_profil', pka, data['ind_a_inm'].pk),
+                {'dasar_pemikiran': 'dibajak'}).status,
+            'POST target dalam lingkup tanpa baris usulan': kirim(
+                'l4a', rute('proker_indikator_target', pka, data['ind_a_inm'].pk), {'tahunan': '50'}).status,
         }
         status = {k: v.status for k, v in {**b_ke_a, **a_ke_b}.items()}
         ok = (all(s == 403 for s in status.values()) and sebelum == sesudah
-              and all(s == 404 for s in tidak_ada.values()))
+              and all(s == 404 for s in tidak_ada.values())
+              and not TargetIndikator.objects.filter(indikator=data['ind_a_inm']).exists())
         return ok, (f'status Kepala B ke program A dan Kepala A dengan id unit B={status}; id tidak ada={tidak_ada}; '
                     f'data tidak berubah (hitungan, status usulan, target, profil)={sebelum == sesudah}')
     uji('r1 RF-1 Kepala B terhadap indikator program A: profil GET/POST, target, putus, usul, dari-masalah semuanya 403; '
-        'Kepala A dengan id indikator unit B pada URL program A 403 (F16), id tidak ada 404; data tetap',
+        'Kepala A dengan id indikator unit B pada URL program A 403 (F16), id tidak ada dan indikator dalam lingkup tanpa baris usulan 404; data tetap',
         pg('l4b'), r1)
 
     # ---- r2
@@ -736,6 +763,15 @@ def isi(keluaran, laporan, base, browser):
         pa = pg('l4a')
         buka('l4a', tahap6_a())
         form_usul = pa.locator('form[data-form-usul]')
+        opsi = {o.get_attribute('value'): rapat(o.inner_text())
+                for o in form_usul.locator('select[name="indikator"] option').all()}
+        kode_ulang = IndikatorMutu.objects.get(pk=iid).kode_indikator
+        harap_opsi = {
+            str(iid): f'{kode_ulang} - {JUDUL_MASALAH_A} (IMP-Unit)',
+            str(data['ind_a_inm'].pk): 'UJI3-INM-A1 - Indikator INM unit A uji pmkp3 (INM)',
+            str(data['ind_a_imrs'].pk): 'UJI3-IMRS-A1 - Indikator IMRS unit A uji pmkp3 (IMP-RS)',
+        }
+        ok_opsi = all(opsi.get(k) == v for k, v in harap_opsi.items())
         form_usul.locator('select[name="indikator"]').select_option(value=str(iid))
         form_usul.locator('select[name="masalah"]').select_option(value=str(data['masalah_a'].pk))
         teks_usul = rapat(form_usul.locator('button[type="submit"]').inner_text())
@@ -746,10 +782,11 @@ def isi(keluaran, laporan, base, browser):
         pi = ProgramIndikator.objects.get(pk=piid)
         kode = IndikatorMutu.objects.get(pk=iid).kode_indikator
         n_pi = ProgramIndikator.objects.filter(program=data['rk_a'], indikator_id=iid).count()
-        ok_c = (teks_usul == 'Usulkan' and f'Indikator {kode} diusulkan.' in pesan_usul
+        ok_c = (ok_opsi and teks_usul == 'Usulkan' and f'Indikator {kode} diusulkan.' in pesan_usul
                 and pi.status_penetapan == 'USULAN' and pi.catatan == '' and pi.disetujui_oleh_id is None
                 and n_pi == 1 and status_di_layar(pa, piid) == 'USULAN')
-        sub.append(f'c) usul ulang oleh Kepala A: pesan="{pesan_usul}", status={pi.status_penetapan}, baris usulan='
+        sub.append(f'c) opsi dropdown (INM, IMP-RS, IMP-Unit berlabel) sesuai={ok_opsi} (opsi: {opsi}); usul ulang '
+                   f'oleh Kepala A: pesan="{pesan_usul}", status={pi.status_penetapan}, baris usulan='
                    f'{n_pi}, catatan dibersihkan={pi.catatan == ""} ok={ok_c}')
         # d) Kepala L3 SETUJUI
         buka('l3', tahap6_a())
@@ -769,6 +806,55 @@ def isi(keluaran, laporan, base, browser):
         return ok, f'tombol keputusan={sorted(tombol)}; ' + ' | '.join(sub)
     uji('i6 Kepala L3 memutuskan: TOLAK catatan pendek ditolak, TOLAK sah DITOLAK, Kepala A usul ulang USULAN, '
         'SETUJUI DISETUJUI dan tampil di Tahap 6', pg('l3'), i6)
+
+    # ---- i7 (I2: perubahan setelah disetujui; sesudah r1, r2, i6 supaya status DISETUJUI ada dan 403/404 sudah teruji)
+    def i7():
+        perlu_data()
+        page = pg('l4a')
+        if st.get('pi_a') is None or 'ind_a' not in st:
+            raise RuntimeError('prasyarat i2 belum ada (butir sebelumnya gagal)')
+        piid, iid = st['pi_a'], st['ind_a']
+        if ProgramIndikator.objects.get(pk=piid).status_penetapan != 'DISETUJUI':
+            raise RuntimeError('prasyarat i6 belum ada: indikator belum DISETUJUI')
+        ind = IndikatorMutu.objects.get(pk=iid)
+
+        def kirim_target(tahunan, tw1):
+            buka('l4a', tahap6_a())
+            buka_target(page, piid)
+            form = page.locator(f'form[data-form-target="{iid}"]')
+            isi_form(form, {'tahunan': tahunan, 'tw1': tw1})
+            with page.expect_navigation():
+                form.locator('button[type="submit"]').click()
+            page.wait_for_load_state('networkidle')
+            return pesan(page)
+
+        # a) kirim ulang nilai yang sama pada indikator DISETUJUI: tidak ada perubahan
+        n_log = AuditLog.objects.count()
+        pesan_sama = kirim_target(TARGET_TAHUNAN, TARGET_TW[1])
+        pi = ProgramIndikator.objects.get(pk=piid)
+        ok_a = ('Tidak ada perubahan yang disimpan.' in pesan_sama and pi.status_penetapan == 'DISETUJUI'
+                and AuditLog.objects.count() == n_log and status_di_layar(page, piid) == 'DISETUJUI')
+        # b) ubah target: kembali ke usulan
+        pesan_ubah = kirim_target(TARGET_TAHUNAN, 70)
+        pi = ProgramIndikator.objects.get(pk=piid)
+        tersimpan = nilai_target(ind)
+        d.screenshot(page, keluaran, 'i7_kembali_usulan')
+        ok_b = ('Perubahan disimpan. Indikator kembali menjadi usulan dan perlu disetujui ulang oleh atasan.'
+                in pesan_ubah and pi.status_penetapan == 'USULAN' and pi.disetujui_oleh_id is None
+                and pi.disetujui_at is None and status_di_layar(page, piid) == 'USULAN'
+                and tersimpan.get(1) == 70.0 and tersimpan.get(0) == float(TARGET_TAHUNAN)
+                and AuditLog.objects.filter(model_name='ProgramIndikator', detail__contains='USULAN').exists())
+        # c) kirim ulang nilai yang sama pada USULAN: tetap tidak ada perubahan
+        pesan_ulang = kirim_target(TARGET_TAHUNAN, 70)
+        ok_c = ('Tidak ada perubahan yang disimpan.' in pesan_ulang
+                and ProgramIndikator.objects.get(pk=piid).status_penetapan == 'USULAN')
+        return ok_a and ok_b and ok_c, (
+            f'a) kirim ulang sama pada DISETUJUI: pesan="{pesan_sama}", status tetap DISETUJUI ok={ok_a}; '
+            f'b) ubah TW1 ke 70: pesan="{pesan_ubah}", status={pi.status_penetapan}, disetujui_oleh kosong='
+            f'{pi.disetujui_oleh_id is None}, target={tersimpan} ok={ok_b}; c) kirim ulang 70: pesan="{pesan_ulang}" '
+            f'ok={ok_c}')
+    uji('i7 Kepala A mengubah target indikator yang sudah disetujui: status kembali USULAN dengan pesan info; kirim '
+        'ulang nilai sama menampilkan Tidak ada perubahan yang disimpan', pg('l4a'), i7)
 
     # ---- k1
     def k1():
@@ -794,15 +880,25 @@ def isi(keluaran, laporan, base, browser):
         sumber1 = page.get_attribute(f'tr[data-indikator="{pi1.pk}"] [data-capaian]', 'data-capaian')
         target1 = rapat(page.inner_text(f'tr[data-indikator="{pi1.pk}"] [data-target]'))
         n_manual = page.locator('[data-tabel-indikator] td[data-capaian="MANUAL"]').count()
+        # Semua indikator seed (termasuk INM dan IMRS) sudah diusulkan, jadi tidak boleh ditawarkan lagi; bila
+        # tidak ada calon lain, teks kosong yang baru tampil.
+        kode_seed = {i.kode_indikator for i in seed['indikator']}
+        opsi_seed = [rapat(o) for o in page.locator('form[data-form-usul] select[name="indikator"] option')
+                     .all_inner_texts() if rapat(o).split(' - ')[0] in kode_seed]
+        ada_form_usul = page.locator('form[data-form-usul]').count()
+        teks_kosong = 'Tidak ada indikator aktif unit ini atau subunitnya yang dapat diusulkan.'
+        ok_usul = not opsi_seed and (ada_form_usul == 1 or teks_kosong in rapat(page.inner_text('main')))
         d.screenshot(page, keluaran, 'k1_tahap6_seed')
         harap_target = ['Tahunan: 100', 'TW1: 88', 'TW2: 94', 'TW3: 98', 'TW4: 100']
         ok = (resp.status == 200 and sebelum == sesudah and harap_kepala in kepala and all(muncul)
               and len(judul_seed) == 5 and capaian1.startswith('79') and '(manual)' in capaian1 and sumber1 == 'MANUAL'
-              and n_manual >= 5 and all(t in target1 for t in harap_target))
+              and n_manual >= 5 and all(t in target1 for t in harap_target) and ok_usul)
         return ok, (f'unit seed {seed["unit_kode"]}, RK-UNIT {prog_seed.nomor} tahun {prog_seed.tahun}; status='
                     f'{resp.status}; kepala tabel memuat "{harap_kepala}"={harap_kepala in kepala} (kepala: {kepala}); '
                     f'5 judul seed tampil={muncul}; indikator 1 capaian="{capaian1}" (data-capaian={sumber1}), target='
-                    f'"{target1}"; sel capaian manual={n_manual} (harap >= 5); GET tanpa efek={sebelum == sesudah}')
+                    f'"{target1}"; sel capaian manual={n_manual} (harap >= 5); opsi seed yang masih ditawarkan={opsi_seed}, formulir usul='
+                    f'{ada_form_usul}, teks kosong baru tampil atau ada calon lain={ok_usul}; unit dibuat oleh skrip='
+                    f'{seed.get("unit_dibuat")}; GET tanpa efek={sebelum == sesudah}')
     if seed['status'] == 'dilewati':
         laporan.butir('k1 Program unit seed membuka ?tahap=6: lima judul seed, kolom Capaian 2026, indikator 1 bernilai 79 (manual)',
                       True, 'DILEWATI: ' + seed['alasan'])
