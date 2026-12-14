@@ -1,5 +1,6 @@
 """Model Program Kerja Unit (PMKP): penugasan peran per unit."""
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -33,3 +34,132 @@ class PenugasanPMKP(models.Model):
 
     def __str__(self):
         return f'{self.user.username} - {self.get_peran_display()} - {self.unit.code}'
+
+
+JENIS_PER_JENJANG = {1: 'PRG_RS', 2: 'PRG_BID', 3: 'PRG_INST', 4: 'RK_UNIT'}
+
+
+class ProgramKerja(models.Model):
+    JENIS_CHOICES = [
+        ('PRG_RS', 'Program Kerja Rumah Sakit'),
+        ('PRG_BID', 'Program Kerja Bidang'),
+        ('PRG_INST', 'Program Kerja Instalasi'),
+        ('RK_UNIT', 'Rencana Kerja Unit'),
+    ]
+    STATUS_CHOICES = [
+        ('DRAF', 'Draf'),
+        ('DIAJUKAN', 'Diajukan'),
+        ('DIREVIEW', 'Direview'),
+        ('DISETUJUI', 'Disetujui'),
+        ('DITETAPKAN', 'Ditetapkan'),
+        ('DIKEMBALIKAN', 'Dikembalikan'),
+    ]
+    MODE_ANGGARAN_CHOICES = [
+        ('RUTIN', 'Rutin'),
+        ('USULAN_RAB', 'Usulan RAB'),
+    ]
+
+    jenis = models.CharField('Jenis', max_length=10, choices=JENIS_CHOICES)
+    unit = models.ForeignKey(
+        'akreditasi.UnitKerja', on_delete=models.PROTECT, related_name='program_kerja',
+        verbose_name='Unit Kerja',
+    )
+    tahun = models.IntegerField('Tahun')
+    nomor = models.CharField('Nomor Dokumen', max_length=60, unique=True)
+    revisi = models.IntegerField('Revisi', default=0)
+    induk = models.ForeignKey(
+        'self', null=True, blank=True, on_delete=models.SET_NULL, related_name='turunan',
+        verbose_name='Program Induk',
+    )
+    status = models.CharField('Status', max_length=12, choices=STATUS_CHOICES, default='DRAF')
+
+    pendahuluan = models.TextField('Pendahuluan', blank=True)
+    latar_belakang = models.TextField('Latar Belakang', blank=True)
+    tujuan_umum = models.TextField('Tujuan Umum', blank=True)
+    tujuan_khusus = models.TextField('Tujuan Khusus', blank=True)
+    cara_melaksanakan = models.TextField('Cara Melaksanakan Kegiatan', blank=True)
+    evaluasi_pelaporan = models.TextField('Evaluasi Pelaksanaan Kegiatan', blank=True)
+    pencatatan_pelaporan = models.TextField('Pencatatan, Pelaporan, dan Evaluasi', blank=True)
+    penutup = models.TextField('Penutup', blank=True)
+    sumber_isian = models.JSONField('Sumber Isian', default=dict, blank=True)
+
+    mode_anggaran = models.CharField(
+        'Mode Anggaran', max_length=12, choices=MODE_ANGGARAN_CHOICES, default='RUTIN',
+    )
+    regulasi_acuan = models.ManyToManyField(
+        'akreditasi.EvidenceFile', blank=True, related_name='program_kerja_acuan',
+        verbose_name='Regulasi Acuan',
+    )
+    dibuat_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='program_kerja_dibuat',
+        verbose_name='Dibuat Oleh',
+    )
+    dibuat_at = models.DateTimeField('Dibuat', auto_now_add=True)
+    diubah_at = models.DateTimeField('Diubah', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Program Kerja'
+        verbose_name_plural = 'Program Kerja'
+        ordering = ['-tahun', 'jenis', 'unit__code']
+        constraints = [
+            models.UniqueConstraint(fields=['jenis', 'unit', 'tahun'], name='uniq_program_kerja'),
+        ]
+
+    def __str__(self):
+        return self.nomor
+
+    @property
+    def terkunci(self):
+        return self.status == 'DITETAPKAN'
+
+
+class PersetujuanProker(models.Model):
+    """Jejak persetujuan program kerja; hanya tambah, tidak boleh diubah atau dihapus."""
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='jejak', verbose_name='Program',
+    )
+    aksi = models.CharField('Aksi', max_length=20)
+    oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='persetujuan_proker',
+        verbose_name='Oleh',
+    )
+    jenjang_pelaku = models.PositiveSmallIntegerField('Jenjang Pelaku', null=True, blank=True)
+    catatan = models.TextField('Catatan', blank=True)
+    waktu = models.DateTimeField('Waktu', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Persetujuan Program Kerja'
+        verbose_name_plural = 'Persetujuan Program Kerja'
+        ordering = ['waktu', 'pk']
+
+    def __str__(self):
+        return f'{self.program_id} - {self.aksi}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Jejak persetujuan tidak dapat diubah.')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Jejak persetujuan tidak dapat dihapus.')
+
+
+class NomorDokumenProker(models.Model):
+    """Penghitung nomor dokumen per jenis, kode unit, dan tahun."""
+
+    jenis = models.CharField('Jenis', max_length=10)
+    kode_unit = models.CharField('Kode Unit', max_length=50, blank=True)
+    tahun = models.IntegerField('Tahun')
+    terakhir = models.IntegerField('Nomor Terakhir', default=0)
+
+    class Meta:
+        verbose_name = 'Penghitung Nomor Dokumen Proker'
+        verbose_name_plural = 'Penghitung Nomor Dokumen Proker'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['jenis', 'kode_unit', 'tahun'], name='uniq_nomor_dokumen_proker'),
+        ]
+
+    def __str__(self):
+        return f'{self.jenis}-{self.kode_unit}-{self.tahun}: {self.terakhir}'
