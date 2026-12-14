@@ -101,9 +101,30 @@ class DataUnitTests(TestCase):
         self.assertEqual(sdm['total'], 1)
         self.assertEqual(sdm['per_profesi'], {'Perawat': 1})
         from unittest import mock
-        with mock.patch('akreditasi.proker_services.data_unit._hitung_sdm',
-                        side_effect=ImportError):
+        with mock.patch.dict('sys.modules', {'sdm.models.pegawai': None}):
             self.assertEqual(data_unit._sdm(self.unit), {'tersedia': False})
+
+    def test_sdm_pegawai_pindahan_dan_dua_penempatan_dihitung_sekali(self):
+        from sdm.models.pegawai import Pegawai, PenempatanPegawai
+        mulai = dt.date(2020, 1, 1)
+        pindahan = Pegawai.objects.create(nama_lengkap='P', kategori='PPA', profesi='Perawat')
+        PenempatanPegawai.objects.create(  # lama, sudah berakhir di unit lain
+            pegawai=pindahan, unit_kerja=self.lain, tanggal_mulai=mulai,
+            tanggal_selesai=dt.date(2021, 1, 1), alokasi_fte=1)
+        PenempatanPegawai.objects.create(
+            pegawai=pindahan, unit_kerja=self.unit, tanggal_mulai=dt.date(2021, 1, 2),
+            alokasi_fte=1)
+        ganda = Pegawai.objects.create(nama_lengkap='G', kategori='PPA', profesi='Bidan')
+        for u in (self.unit, self.anak):
+            PenempatanPegawai.objects.create(
+                pegawai=ganda, unit_kerja=u, tanggal_mulai=mulai, alokasi_fte=0.5)
+        selesai = Pegawai.objects.create(nama_lengkap='S', kategori='PPA', profesi='Perawat')
+        PenempatanPegawai.objects.create(  # sudah berakhir di unit ini
+            pegawai=selesai, unit_kerja=self.unit, tanggal_mulai=mulai,
+            tanggal_selesai=dt.date(2021, 1, 1), alokasi_fte=1)
+        sdm = segarkan_data_unit(self.unit, TAHUN).otomatis['sdm']
+        self.assertEqual(sdm['total'], 2)
+        self.assertEqual(sdm['per_profesi'], {'Perawat': 1, 'Bidan': 1})
 
     def test_baseline_indikator_none_bila_tanpa_data(self):
         IndikatorMutu.objects.create(

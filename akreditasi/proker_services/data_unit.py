@@ -7,6 +7,7 @@ import datetime as dt
 from collections import Counter
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from akreditasi.proker_models import DataUnitTahunan
@@ -55,15 +56,15 @@ def _diagnosis_top10(S, tahun):
     return [{'kode': k, 'nama': nama[k], 'jumlah': n} for k, n in urut]
 
 
-def _hitung_sdm(S):
-    from sdm.models.pegawai import Pegawai
+def _hitung_sdm(S, Pegawai, PenempatanPegawai):
     hari = timezone.localdate()
+    berlaku = PenempatanPegawai.objects.filter(
+        Q(tanggal_selesai__isnull=True) | Q(tanggal_selesai__gte=hari),
+        unit_kerja_id__in=S, tanggal_mulai__lte=hari,
+    ).values('pegawai_id')
     pegawai = Pegawai.objects.filter(
-        status='AKTIF', penempatan__unit_kerja_id__in=S,
-        penempatan__tanggal_mulai__lte=hari,
-    ).exclude(
-        penempatan__unit_kerja_id__in=S, penempatan__tanggal_selesai__lt=hari,
-    ).distinct().select_related('profesi_master', 'jenjang_master')
+        status='AKTIF', pk__in=berlaku,
+    ).select_related('profesi_master', 'jenjang_master')
     per_profesi, per_jenjang, total = Counter(), Counter(), 0
     for p in pegawai:
         total += 1
@@ -76,9 +77,10 @@ def _hitung_sdm(S):
 
 def _sdm(unit):
     try:
-        return _hitung_sdm(cakupan_ids(unit))
-    except (ImportError, AttributeError):
+        from sdm.models.pegawai import Pegawai, PenempatanPegawai
+    except ImportError:
         return {'tersedia': False}
+    return _hitung_sdm(cakupan_ids(unit), Pegawai, PenempatanPegawai)
 
 
 def _baseline_indikator(S, tahun):
