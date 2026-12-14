@@ -26,6 +26,8 @@ from akreditasi.proker_models import CapaianTahunanManual, TargetIndikator
 from akreditasi.risiko_models import IndikatorMutu
 
 UNIT_CODE = 'BANGSAL-INTERNA'
+KODE_INM_KANONIK = 'INM-01'
+NAMA_KANONIK = 'kebersihan tangan'
 TAHUN_CAPAIAN = 2026
 TAHUN_TARGET = 2027
 SUMBER_CAPAIAN = 'Data contoh Master Kamus Indikator'
@@ -152,22 +154,51 @@ class Command(BaseCommand):
             f'{len(KAMUS_CONTOH)} indikator contoh siap '
             f'({dibuat} dibuat, {dilengkapi} dilengkapi profilnya).'))
 
+    def _kanonik(self, data):
+        """INM kanonik (INM-01) untuk entri INM; None bila tidak ada atau namanya tidak cocok."""
+        if data['jenis'] != 'INM':
+            return None
+        kanonik = IndikatorMutu.objects.filter(
+            kode_indikator=KODE_INM_KANONIK, inm_induk__isnull=True).first()
+        if kanonik is None or NAMA_KANONIK not in kanonik.nama_indikator.casefold():
+            return None
+        return kanonik
+
+    def _cari(self, unit, data, kode, kanonik):
+        ind = (IndikatorMutu.objects.filter(unit=unit, nama_indikator=data['nama_indikator']).first()
+               or IndikatorMutu.objects.filter(kode_indikator=kode).first())
+        if ind is not None or data['jenis'] != 'INM':
+            return ind
+        if kanonik is not None:
+            ind = IndikatorMutu.objects.filter(unit=unit, inm_induk=kanonik).order_by('pk').first()
+            if ind is not None:
+                return ind
+        kandidat = IndikatorMutu.objects.filter(unit=unit, jenis__in=('INM', 'NASIONAL'))
+        if kanonik is not None:
+            kandidat = kandidat.exclude(pk=kanonik.pk)
+        for calon in kandidat.order_by('pk'):
+            if NAMA_KANONIK in calon.nama_indikator.casefold():
+                return calon
+        return None
+
     def _indikator(self, unit, data):
         """Kembalikan (indikator, dibuat 0/1, dilengkapi 0/1)."""
         kode = f'KAMUS-{unit.code}-{data["nomor"]:02d}'
-        ind = (IndikatorMutu.objects.filter(unit=unit, nama_indikator=data['nama_indikator']).first()
-               or IndikatorMutu.objects.filter(kode_indikator=kode).first())
+        kanonik = self._kanonik(data)
+        ind = self._cari(unit, data, kode, kanonik)
         if ind is None:
             ind = IndikatorMutu.objects.create(
                 kode_indikator=kode, unit=unit, nama_indikator=data['nama_indikator'],
                 jenis=data['jenis'], dimensi_mutu=data['dimensi_mutu'],
                 target_nilai=data['target_2027'], satuan='%',
                 tipe_pengukuran='persen', faktor_pengali=100, aktif=True,
-                **{f: data[f] for f in FIELD_PROFIL})
+                inm_induk=kanonik, **{f: data[f] for f in FIELD_PROFIL})
             return ind, 1, 0
 
         # Sudah ada: isi hanya yang kosong, tanpa save() agar definisi_diubah_at utuh.
         isi = {f: data[f] for f in FIELD_PROFIL if not getattr(ind, f)}
+        if kanonik is not None and ind.inm_induk_id is None and ind.pk != kanonik.pk:
+            isi['inm_induk'] = kanonik
         if isi:
             IndikatorMutu.objects.filter(pk=ind.pk).update(**isi)
         return ind, 0, 1 if isi else 0

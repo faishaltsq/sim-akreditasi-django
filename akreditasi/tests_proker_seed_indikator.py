@@ -133,3 +133,103 @@ class SeedKamusIndikatorTests(TestCase):
         call_command('seed_kamus_indikator_contoh', stdout=out)
         self.assertIn('BANGSAL-INTERNA', out.getvalue())
         self.assertEqual(IndikatorMutu.objects.filter(kode_indikator__startswith='KAMUS-').count(), 0)
+
+
+NAMA_HH = 'Kepatuhan Kebersihan Tangan (Hand Hygiene)'
+
+
+class SeedINMKanonikTests(TestCase):
+    """I3: baris INM contoh tidak boleh menjadi INM kanonik kedua."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.unit = UnitKerja.objects.filter(code='BANGSAL-INTERNA').first() or make_unit(
+            'BANGSAL-INTERNA', 'Bangsal Penyakit Dalam', level=4)
+        cls.rs = make_unit('T34-RS', 'RS Uji Seed', level=1)
+
+    def _kanonik(self, nama='Kepatuhan Kebersihan Tangan', unit=None):
+        return IndikatorMutu.objects.create(
+            kode_indikator='INM-01', nama_indikator=nama, unit=unit or self.rs, jenis='INM',
+            dimensi_mutu='AMAN', numerator='n', denominator='d', target_nilai=Decimal('85'))
+
+    def _unit_hh(self, kode, nama, jenis='NASIONAL', **kw):
+        data = dict(kode_indikator=kode, nama_indikator=nama, unit=self.unit, jenis=jenis,
+                    dimensi_mutu='AMAN', numerator='', denominator='', target_nilai=Decimal('85'))
+        data.update(kw)
+        return IndikatorMutu.objects.create(**data)
+
+    def _kanonik_hh(self):
+        return [i for i in IndikatorMutu.objects.filter(
+            jenis__in=('INM', 'NASIONAL'), inm_induk__isnull=True)
+            if 'kebersihan tangan' in i.nama_indikator.casefold()]
+
+    def test_dengan_kanonik_baris_ditautkan_dan_katalog_hanya_satu(self):
+        kanonik = self._kanonik()
+        _seed()
+        baris = IndikatorMutu.objects.get(unit=self.unit, nama_indikator=NAMA_HH)
+        self.assertEqual(baris.inm_induk_id, kanonik.pk)
+        self.assertEqual(self._kanonik_hh(), [kanonik])
+
+    def test_realisasi_unit_yang_ada_dipakai_ulang(self):
+        kanonik = self._kanonik()
+        ada = self._unit_hh('BAB-INTERNA-INM-01', 'Kepatuhan Kebersihan Tangan (\u2265 85%)',
+                            inm_induk=kanonik, tujuan='Tujuan sendiri')
+        stempel = IndikatorMutu.objects.get(pk=ada.pk).definisi_diubah_at
+        sebelum = IndikatorMutu.objects.count()
+        _seed()
+        # empat indikator lain dibuat; baris kebersihan tangan tidak bertambah
+        self.assertEqual(IndikatorMutu.objects.count(), sebelum + 4)
+        self.assertFalse(IndikatorMutu.objects.filter(
+            unit=self.unit, nama_indikator=NAMA_HH).exists())
+        ada.refresh_from_db()
+        self.assertEqual(ada.tujuan, 'Tujuan sendiri')
+        self.assertTrue(ada.definisi_operasional)
+        self.assertTrue(ada.pj)
+        self.assertEqual(ada.nama_indikator, 'Kepatuhan Kebersihan Tangan (\u2265 85%)')
+        self.assertEqual(ada.definisi_diubah_at, stempel)
+        self.assertEqual(
+            CapaianTahunanManual.objects.get(indikator=ada, tahun=2026).nilai, Decimal('86.50'))
+        self.assertEqual(TargetIndikator.objects.get(indikator=ada, tahun=2027).nilai, Decimal('100'))
+        self.assertEqual(self._kanonik_hh(), [kanonik])
+
+    def test_baris_nasional_unit_tanpa_tautan_dipakai_ulang_dan_ditautkan(self):
+        kanonik = self._kanonik()
+        ada = self._unit_hh('BAB-INTERNA-INM-02', 'Hand hygiene: Kebersihan Tangan petugas')
+        _seed()
+        ada.refresh_from_db()
+        self.assertEqual(ada.inm_induk_id, kanonik.pk)
+        self.assertEqual(ada.jenis, 'NASIONAL')
+        self.assertFalse(IndikatorMutu.objects.filter(
+            unit=self.unit, nama_indikator=NAMA_HH).exists())
+        self.assertEqual(CapaianTahunanManual.objects.get(indikator=ada, tahun=2026).nilai,
+                         Decimal('86.50'))
+        self.assertEqual(self._kanonik_hh(), [kanonik])
+
+    def test_tanpa_kanonik_baris_dibuat_mandiri(self):
+        _seed()
+        baris = IndikatorMutu.objects.get(unit=self.unit, nama_indikator=NAMA_HH)
+        self.assertEqual(baris.jenis, 'INM')
+        self.assertIsNone(baris.inm_induk)
+
+    def test_kanonik_dengan_nama_lain_dianggap_tidak_ada(self):
+        self._kanonik(nama='Kepatuhan Identifikasi Pasien')
+        _seed()
+        baris = IndikatorMutu.objects.get(unit=self.unit, nama_indikator=NAMA_HH)
+        self.assertIsNone(baris.inm_induk)
+
+    def test_seed_ulang_dengan_kanonik_idempoten(self):
+        kanonik = self._kanonik()
+        _seed()
+        sebelum = IndikatorMutu.objects.count()
+        _seed()
+        self.assertEqual(IndikatorMutu.objects.count(), sebelum)
+        self.assertEqual(
+            IndikatorMutu.objects.get(unit=self.unit, nama_indikator=NAMA_HH).inm_induk_id, kanonik.pk)
+        self.assertEqual(self._kanonik_hh(), [kanonik])
+
+    def test_baris_contoh_lama_tanpa_tautan_ditautkan_saat_kanonik_ada(self):
+        _seed()  # data lama: dibuat mandiri
+        kanonik = self._kanonik()
+        _seed()
+        self.assertEqual(
+            IndikatorMutu.objects.get(unit=self.unit, nama_indikator=NAMA_HH).inm_induk_id, kanonik.pk)
