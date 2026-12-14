@@ -1,6 +1,7 @@
 """Struktur perencanaan program kerja: pemetaan unit ke jenjang L1-L4."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 
 from akreditasi.models import UnitKerja
 
@@ -109,6 +110,24 @@ def turunan_ids(unit):
         anak = set(
             UnitKerja.objects.filter(induk_proker_id__in=frontier)
             .values_list('pk', flat=True)
+        ) - ids
+        ids |= anak
+        frontier = list(anak)
+    return ids
+
+
+def cakupan_ids(unit):
+    """Id unit beserta seluruh turunannya lewat induk_proker DAN parent organisasi.
+
+    Rekursif tanpa batas kedalaman dan tahan siklus. Dipakai untuk semua agregasi per unit.
+    """
+    ids = {unit.pk}
+    frontier = [unit.pk]
+    while frontier:
+        anak = set(
+            UnitKerja.objects.filter(
+                Q(induk_proker_id__in=frontier) | Q(parent_id__in=frontier)
+            ).values_list('pk', flat=True)
         ) - ids
         ids |= anak
         frontier = list(anak)
