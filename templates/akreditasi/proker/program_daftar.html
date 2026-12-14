@@ -1,0 +1,38 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <div class="pmkp-bar mb-3"><h1 class="h5 mb-0">Program Kerja Unit</h1></div>
+    {% include "akreditasi/proker/_zona1.html" %}
+
+    <form method="get" class="d-flex align-items-end gap-2 my-3">
+        <div>
+            <label class="form-label small mb-1" for="filter-tahun">Tahun</label>
+            <select class="form-select form-select-sm" id="filter-tahun" name="tahun">
+                <option value="">Semua tahun</option>
+                {% for t in tahun_ada %}<option value="{{ t }}"{% if t == tahun_dipilih %} selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Terapkan</button>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Nomor</th><th>Jenis</th><th>Unit</th><th>Tahun</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for p in program %}
+                <tr>
+                    <td><a href="{% url 'akreditasi:proker_program_layar' p.pk %}">{{ p.nomor }}</a></td>
+                    <td>{{ p.get_jenis_display }}</td>
+                    <td>{{ p.unit.name }}</td>
+                    <td>{{ p.tahun }}</td>
+                    <td>{{ p.get_status_display }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5" class="text-muted">Belum ada program kerja dalam lingkup Anda.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -28,17 +28,21 @@
             });
         }
 
+        // Pengaman respons usang: hanya permintaan terakhir per select yang boleh mengisi.
+        var urutan = selects.map(function () { return 0; });
+
         selects.forEach(function (select, indeks) {
             select.addEventListener('change', function () {
-                for (var i = indeks + 1; i < selects.length; i++) { kosongkan(selects[i]); }
+                for (var i = indeks + 1; i < selects.length; i++) { kosongkan(selects[i]); urutan[i]++; }
+                var nomor = urutan[indeks + 1];
                 var berikut = selects[indeks + 1];
                 if (!berikut || !select.value) { return; }
                 var url = select.getAttribute('data-url') + '?induk=' +
                     encodeURIComponent(select.value) + '&jenjang=' + (indeks + 2);
                 fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
                     .then(function (resp) { return resp.ok ? resp.json() : { unit: [] }; })
-                    .then(function (data) { isi(berikut, data.unit || []); })
-                    .catch(function () { isi(berikut, []); });
+                    .then(function (data) { if (nomor === urutan[indeks + 1]) { isi(berikut, data.unit || []); } })
+                    .catch(function () { if (nomor === urutan[indeks + 1]) { isi(berikut, []); } });
             });
         });
     }

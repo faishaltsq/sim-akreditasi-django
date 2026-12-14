@@ -1,0 +1,109 @@
+"""Pembuatan program kerja dan tampilan warisan dari program induk."""
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+
+from akreditasi.models import AuditLog
+from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
+from akreditasi.proker_services.penomoran import nomor_berikut
+
+
+# Nama tahap stepper disalin dari kolom "Nama Tahapan" berkas kutipan (baris 61-73).
+# Versi ternormalisasi: kapital awal kata, tanpa koma setelah "Pelaksanaan",
+# dan "resiko" ditulis "risiko".
+TAHAP_STEPPER = (
+    (1, 'Pengumpulan Data & Log Insiden'),
+    (2, 'Validasi Data & Grading Insiden'),
+    (3, 'Agregasi, Analisis Statistik, Benchmarking, & Efisiensi'),
+    (4, 'Penyusunan Profil Unit, Latar Belakang, & Tujuan Program'),
+    (5, 'Prioritas Masalah (USG & Risiko)'),
+    (6, 'Penetapan Indikator Mutu (IMUT) & 20 Elemen Profil'),
+    (7, 'Mitigasi Risiko, Perencanaan BSC, Program Kerja, Rincian Kegiatan & RAB'),
+    (8, 'Pelaksanaan'),
+    (9, 'Evaluasi dan Monitoring (Traffic Light & Evidence Vault), & RCA/RTL'),
+    (10, 'Penilaian Kinerja Unit; Bidang Manajemen'),
+)
+
+#: Templat isian tiap tahap yang sudah dibangun; tahap lain tampil "Segera tersedia".
+#: Fase berikutnya cukup menambah entri.
+TAHAP_TEMPLATE = {4: 'akreditasi/proker/_isian_bab.html'}
+
+#: Isian bab (nama field ProgramKerja) yang boleh disimpan lewat rute isian.
+BAB_FIELD = (
+    'pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus',
+    'cara_melaksanakan', 'evaluasi_pelaporan', 'pencatatan_pelaporan', 'penutup',
+)
+#: Bab yang diisi pada Tahap 4.
+BAB_TAHAP_4 = ('pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus')
+
+
+def perbarui_sumber(program, field, nilai_baru):
+    """Isian bersumber AI yang diubah pengguna menjadi MANUAL. True bila sumber berubah."""
+    sumber = dict(program.sumber_isian or {})
+    if sumber.get(field) == 'AI' and nilai_baru != getattr(program, field):
+        sumber[field] = 'MANUAL'
+        program.sumber_isian = sumber
+        return True
+    return False
+
+
+def _ganda(jenis, unit, tahun):
+    ada = ProgramKerja.objects.filter(jenis=jenis, unit=unit, tahun=tahun).first()
+    return ValidationError(
+        'Program kerja untuk unit dan tahun ini sudah ada.', code='ganda',
+        params={'pk': ada.pk if ada else None})
+
+
+def buat_program(unit, tahun, user):
+    """Buat program kerja DRAF untuk unit; jenis dari jenjang, induk dari induk_proker."""
+    if unit.jenjang_proker is None:
+        raise ValueError('Unit belum berjenjang perencanaan')
+    jenis = JENIS_PER_JENJANG[unit.jenjang_proker]
+    if ProgramKerja.objects.filter(jenis=jenis, unit=unit, tahun=tahun).exists():
+        raise _ganda(jenis, unit, tahun)
+    induk = None
+    if unit.induk_proker_id:
+        induk = ProgramKerja.objects.filter(unit_id=unit.induk_proker_id, tahun=tahun).first()
+    try:
+        with transaction.atomic():
+            program = ProgramKerja.objects.create(
+                jenis=jenis, unit=unit, tahun=tahun, nomor=nomor_berikut(jenis, unit, tahun),
+                induk=induk, dibuat_oleh=user)
+            # Program unit anak yang dibuat lebih dulu belum punya induk: adopsi.
+            ProgramKerja.objects.filter(
+                unit__induk_proker=unit, tahun=tahun, induk__isnull=True,
+            ).exclude(pk=program.pk).update(induk=program)
+    except IntegrityError:
+        raise _ganda(jenis, unit, tahun)
+    AuditLog.objects.create(
+        user=user, aksi='CREATE', model_name='ProgramKerja', object_repr=program.nomor,
+        detail=f'Program kerja {program.get_jenis_display()} {unit.code} tahun {tahun}.')
+    return program
+
+
+def _ambil(pk):
+    """Baca program dari DB (bukan salinan di memori) agar warisan selalu terbaru."""
+    if pk is None:
+        return None
+    return ProgramKerja.objects.select_related('unit').filter(pk=pk).first()
+
+
+def warisan(program):
+    """Tampilan baca-saja warisan dari rantai program induk (L3 -> L2 -> L1)."""
+    tujuan, regulasi, terlihat = [], [], set()
+    ids_regulasi = set()
+    induk = _ambil(program.induk_id)
+    while induk is not None and induk.pk not in terlihat:
+        terlihat.add(induk.pk)
+        if induk.tujuan_umum.strip():
+            tujuan.append({'unit': induk.unit, 'teks': induk.tujuan_umum})
+        for berkas in induk.regulasi_acuan.all():
+            if berkas.pk not in ids_regulasi:
+                ids_regulasi.add(berkas.pk)
+                regulasi.append(berkas)
+        induk = _ambil(induk.induk_id)
+    return {
+        'tujuan_umum': tujuan,
+        'regulasi': regulasi,
+        'ep_terkait': set(),
+        'ringkasan_uang': {},
+    }

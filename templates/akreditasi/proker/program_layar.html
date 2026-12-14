@@ -1,0 +1,31 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block proker_content %}
+<div class="container-fluid py-3 pmkp-layar-program">
+    <div class="pmkp-bar mb-3">
+        <h1 class="h5 mb-0">{{ program.get_jenis_display }} - {{ program.unit.name }}</h1>
+        <span>{{ program.nomor }} &middot; Tahun {{ program.tahun }} &middot; {{ program.get_status_display }}</span>
+    </div>
+
+    {% include "akreditasi/proker/_zona1.html" %}
+
+    <div class="pmkp-zona2 mt-3">
+        {% include "akreditasi/proker/_panel_kiri.html" %}
+        <div class="pmkp-zona2b" data-zona="2b">
+            {% include "akreditasi/proker/_stepper.html" %}
+            <div class="pmkp-isi-tahap card card-body mt-3">
+                {% if templat_tahap %}
+                    {% include templat_tahap %}
+                {% else %}
+                    <div class="text-center text-muted py-4" data-tahap-segera="{{ tahap }}">
+                        <p class="fw-semibold mb-1">Segera tersedia</p>
+                        <p class="small mb-0">Tahap ini belum dibangun.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% include "akreditasi/proker/_bilah_aksi.html" %}
+</div>
+{% endblock %}

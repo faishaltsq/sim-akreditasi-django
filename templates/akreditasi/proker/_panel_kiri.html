@@ -1,0 +1,58 @@
+{# Zona 2A: panel warisan 28% (kuning muda). Konteks: warisan, berkas_terpilih, berkas_lain, filter_berkas, bisa_tulis. #}
+<aside class="pmkp-panel-warisan pmkp-zona2a" data-zona="2a">
+    <h2 class="h6">Warisan dari program induk</h2>
+    <h3 class="h6 small mt-3 mb-1">Tujuan induk</h3>
+    {% for t in warisan.tujuan_umum %}
+        <p class="small mb-2"><strong>{{ t.unit.name }}</strong><br>{{ t.teks|linebreaksbr }}</p>
+    {% empty %}
+        <p class="small text-muted mb-2">Belum ada tujuan dari program induk.</p>
+    {% endfor %}
+
+    <h3 class="h6 small mt-3 mb-1">Regulasi dan acuan</h3>
+    <form method="post" action="{% url 'akreditasi:proker_program_regulasi' program.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="tahap" value="{{ tahap }}">
+        <ul class="list-unstyled small mb-2">
+            {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span></li>{% endfor %}
+            {% for f in berkas_terpilih %}
+                <li>{% if bisa_tulis %}<input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %}</li>
+            {% endfor %}
+            {% if bisa_tulis %}
+                {% for f in berkas_lain %}
+                    <li><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}"> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label></li>
+                {% endfor %}
+            {% endif %}
+        </ul>
+        {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan regulasi</button>{% endif %}
+    </form>
+    {% if total_kandidat > batas_berkas %}
+        <p class="small mt-2 mb-1">Menampilkan {{ batas_berkas }} dari {{ total_kandidat }} dokumen; persempit dengan pencarian.</p>
+    {% endif %}
+    <div class="small mt-2" role="group" aria-label="Filter dokumen Pusat Berkas">
+        Tampilkan:
+        {% for kode, nama in filter_pilihan %}
+            <a href="?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
+        {% endfor %}
+    </div>
+    <form method="get" class="d-flex gap-1 mt-2" role="search">
+        <input type="hidden" name="tahap" value="{{ tahap }}">
+        <input type="hidden" name="berkas" value="{{ filter_berkas }}">
+        <label class="visually-hidden" for="cari-berkas">Cari dokumen</label>
+        <input type="search" class="form-control form-control-sm" id="cari-berkas" name="cari" value="{{ cari }}" maxlength="100" placeholder="Cari nama dokumen">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Cari</button>
+    </form>
+
+    <h3 class="h6 small mt-3 mb-1">Elemen penilaian terkait</h3>
+    {% if warisan.ep_terkait %}
+        <ul class="small">{% for ep in warisan.ep_terkait %}<li>{{ ep }}</li>{% endfor %}</ul>
+    {% else %}
+        <p class="small text-muted mb-2">Belum ada elemen penilaian terkait.</p>
+    {% endif %}
+
+    <h3 class="h6 small mt-3 mb-1">Ringkasan UANG</h3>
+    {% if warisan.ringkasan_uang %}
+        <ul class="small">{% for k, v in warisan.ringkasan_uang.items %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>
+    {% else %}
+        <p class="small text-muted mb-0">Belum ada ringkasan.</p>
+    {% endif %}
+</aside>

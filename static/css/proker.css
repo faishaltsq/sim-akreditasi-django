@@ -40,11 +40,62 @@
   border-color: var(--pmkp-navy);
 }
 
-/* Langkah aktif pada penanda tahap: navy dengan teks putih */
-.modul-pmkp .pmkp-langkah-aktif {
+/* Langkah aktif pada penanda tahap: kuning dengan teks navy */
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif {
+  background: var(--pmkp-kuning);
+  color: var(--pmkp-navy);
+  font-weight: 600;
+}
+
+/* Zona 1: pemilih unit berantai di atas latar navy */
+.modul-pmkp .pmkp-zona1 {
   background: var(--pmkp-navy);
   color: #FFFFFF;
-  font-weight: 600;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+}
+.modul-pmkp .pmkp-zona1 .form-label { color: #FFFFFF; }
+
+/* Zona 2: panel warisan 28% di kiri, stepper dan isi tahap di kanan */
+.modul-pmkp .pmkp-zona2 {
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 575.98px) {
+  .modul-pmkp .pmkp-zona2 { grid-template-columns: 1fr; }
+}
+
+/* Stepper 10 tahap */
+.modul-pmkp .pmkp-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.modul-pmkp .pmkp-langkah {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--pmkp-navy);
+  border-radius: 1rem;
+  color: var(--pmkp-navy);
+  background: #FFFFFF;
+  text-decoration: none;
+  font-size: 0.8125rem;
+}
+.modul-pmkp .pmkp-langkah:hover { background: var(--pmkp-kuning-muda); }
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif:hover { background: var(--pmkp-kuning); }
+.modul-pmkp .pmkp-langkah-nomor { font-weight: 700; }
+
+/* Zona 3: bilah aksi */
+.modul-pmkp .pmkp-bilah-aksi {
+  border-top: 2px solid var(--pmkp-navy);
+  padding-top: 0.75rem;
 }
 
 /* Panel isian warisan dari tahun atau tingkat sebelumnya */
