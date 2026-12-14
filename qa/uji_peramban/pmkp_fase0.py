@@ -105,17 +105,37 @@ def siapkan_data(laporan):
     def unit(kode):
         return UnitKerja.objects.filter(code=kode).first()
 
+    # Pilih jalur L1-L4 secara dinamis dari hasil pemetaan (bukan kode tetap).
+    aktif = UnitKerja.objects.filter(is_active=True).select_related('induk_proker')
     irin = unit('IRIN')
-    if irin is None:
-        raise RuntimeError('unit IRIN tidak ada di basis data CI')
-    UnitKerja.objects.create(
-        code=KODE_NONAKTIF, name='Unit Uji PMKP Nonaktif', level=4, parent=irin, is_active=False,
-        jenjang_proker=4, induk_proker=irin)
-    UnitKerja.objects.create(code=KODE_UBAH, name=NAMA_UBAH, level=4, is_active=True)
+    l4 = None
+    if irin is not None and irin.jenjang_proker == 3:
+        l4 = aktif.filter(jenjang_proker=4, induk_proker=irin).order_by('code').first()
+    if l4 is None:
+        l4 = aktif.filter(jenjang_proker=4, induk_proker__jenjang_proker=3).order_by('code').first()
+    l3 = l4.induk_proker if l4 else None
+    l2 = l3.induk_proker if l3 else None
+    l1 = l2.induk_proker if l2 else None
+    luar = None
+    if l3 is not None:
+        luar = unit('IRJ') if (unit('IRJ') and unit('IRJ').jenjang_proker == 3 and unit('IRJ').pk != l3.pk) else None
+        if luar is None:
+            luar = aktif.filter(jenjang_proker=3).exclude(pk=l3.pk).order_by('code').first()
+    dirut = unit('DIRUT')
+    galat = []
+    for nama, u in (('L1', l1), ('L2', l2), ('L3', l3), ('L4', l4), ('L3 luar jalur', luar)):
+        if u is None:
+            galat.append(nama)
+    kode = lambda u: u.code if u else None  # noqa: E731
+    jalur_teks = (f'L1={kode(l1)}, L2={kode(l2)}, L3={kode(l3)}, L4={kode(l4)}, L3 luar={kode(luar)}; '
+                  f'DIRUT jenjang={dirut.jenjang_proker if dirut else None}')
+    galat_jalur = (f'jalur tidak lengkap (kosong: {", ".join(galat)}); {jalur_teks}' if galat else '')
+    laporan.tambah_catatan(f'Jalur uji terpilih: {jalur_teks}')
 
-    bangsal = unit('BANGSAL-INTERNA')
-    if bangsal is None:
-        raise RuntimeError('unit BANGSAL-INTERNA tidak ada di basis data CI')
+    UnitKerja.objects.create(
+        code=KODE_NONAKTIF, name='Unit Uji PMKP Nonaktif', level=4, parent=l3, is_active=False,
+        jenjang_proker=4 if l3 else None, induk_proker=l3)
+    UnitKerja.objects.create(code=KODE_UBAH, name=NAMA_UBAH, level=4, is_active=True)
 
     def akun(username, role, unit_kerja=None, superuser=False):
         if superuser:
@@ -128,13 +148,13 @@ def siapkan_data(laporan):
 
     super_ = akun('uji.pmkp.super', 'SUPER_ADMIN', superuser=True)
     admin = akun('uji.pmkp.admin', 'ADMIN_RS')
-    kepala = akun('uji.pmkp.kepala', 'KEPALA_UNIT', bangsal)
+    kepala = akun('uji.pmkp.kepala', 'KEPALA_UNIT', l4)
 
     return {
         'sandi': sandi, 'ringkasan': ringkasan,
         'super': super_, 'admin': admin, 'kepala': kepala,
-        'dirut': unit('DIRUT'), 'bid_yanmed': unit('BID-YANMED'), 'irin': irin, 'irj': unit('IRJ'),
-        'bangsal': bangsal, 'nonaktif': unit(KODE_NONAKTIF), 'ubah': unit(KODE_UBAH),
+        'dirut': l1, 'bid_yanmed': l2, 'irin': l3, 'irj': luar, 'bangsal': l4, 'dirut_kode': dirut,
+        'galat_jalur': galat_jalur, 'jalur': jalur_teks, 'nonaktif': unit(KODE_NONAKTIF), 'ubah': unit(KODE_UBAH),
     }
 
 
@@ -183,12 +203,13 @@ def isi(keluaran, laporan, base, browser):
     # ---- s1
     def s1():
         j = {n: UnitKerja.objects.filter(jenjang_proker=n, is_active=True).count() for n in (1, 2, 3, 4)}
-        dirut = data['dirut']
-        dirut.refresh_from_db()
+        dirut = data['dirut_kode']
+        if dirut is not None:
+            dirut.refresh_from_db()
         ok = ('Pemetaan diterapkan' in data['ringkasan'] and dirut is not None and dirut.jenjang_proker == 1
               and all(v >= 1 for v in j.values()))
         return ok, (f'DIRUT jenjang={dirut.jenjang_proker if dirut else None}; unit aktif per jenjang={j}; '
-                    f'ringkasan perintah: {potong(data["ringkasan"], 400)}')
+                    f'jalur: {data["jalur"]}; ringkasan perintah: {potong(data["ringkasan"], 400)}')
     uji('s1 Pemetaan jenjang berjalan; DIRUT jenjang 1; tiap jenjang 1-4 punya >= 1 unit', None, s1)
 
     # ---- l1
@@ -222,6 +243,10 @@ def isi(keluaran, laporan, base, browser):
         return resp
 
     pa = pg('admin')
+
+    def perlu_jalur():
+        if data['galat_jalur']:
+            raise RuntimeError(data['galat_jalur'])
 
     # ---- p1
     def p1():
@@ -293,6 +318,7 @@ def isi(keluaran, laporan, base, browser):
             f"() => document.querySelectorAll('#proker-l{n} option').length >= {minimal}", timeout=10000)
 
     def p3():
+        perlu_jalur()
         buka('admin', URL_STRUKTUR)
         for n in (1, 2, 3, 4):
             page_vis = pa.locator(f'#proker-l{n}').is_visible()
@@ -327,8 +353,8 @@ def isi(keluaran, laporan, base, browser):
         d.screenshot(pa, keluaran, 'p3_cascading_dikosongkan')
         ok = (ada_dirut and l2 and l3 and l4 and l4_tanpa_nonaktif
               and kosong_setelah_l2 == (1, 1) and kosong_setelah_l1 == (1, 1, 1))
-        return ok, (f'L1 memuat DIRUT={ada_dirut}; L2 memuat BID-YANMED={l2}; L3 memuat IRIN={l3}; '
-                    f'L4 memuat BANGSAL-INTERNA={l4}; L4 tanpa {KODE_NONAKTIF}={l4_tanpa_nonaktif}; '
+        return ok, (f'L1 memuat {data["dirut"].code}={ada_dirut}; L2 memuat {data["bid_yanmed"].code}={l2}; L3 memuat {data["irin"].code}={l3}; '
+                    f'L4 memuat {data["bangsal"].code}={l4}; L4 tanpa {KODE_NONAKTIF}={l4_tanpa_nonaktif}; '
                     f'jumlah opsi (L3,L4) setelah L2 dikosongkan={kosong_setelah_l2}; '
                     f'(L2,L3,L4) setelah L1 dikosongkan={kosong_setelah_l1}')
     uji('p3 Empat select berantai #proker-l1..#proker-l4 mengisi dan mengosongkan jenjang di bawahnya', pa, p3)
@@ -371,6 +397,7 @@ def isi(keluaran, laporan, base, browser):
         return rapat(' '.join(pa.locator('.alert').all_inner_texts()))
 
     def p5():
+        perlu_jalur()
         unit = data['ubah']
         def n_audit():
             return AuditLog.objects.filter(model_name='UnitKerja', aksi='UPDATE', object_repr__startswith=KODE_UBAH,
@@ -389,7 +416,7 @@ def isi(keluaran, laporan, base, browser):
         tolak = (PESAN_SIKLUS_J1 in pesan_tolak and unit.jenjang_proker == 4 and log2 == 1
                  and '/proker/struktur' in pa.url)
         return sah and tolak, (f'pesan sukses="{potong(pesan_ok, 100)}"; DB jenjang={unit.jenjang_proker}, '
-                               f'induk_id={unit.induk_proker_id} (IRIN={data["irin"].pk}), manual={unit.jenjang_proker_manual}; '
+                               f'induk_id={unit.induk_proker_id} ({data["irin"].code}={data["irin"].pk}), manual={unit.jenjang_proker_manual}; '
                                f'AuditLog baru={log}; perubahan tidak sah: pesan="{potong(pesan_tolak, 100)}", '
                                f'jenjang tetap={unit.jenjang_proker}, AuditLog total baru={log2}')
     uji('p5 ADMIN_RS mengubah jenjang/induk unit lewat formulir (AuditLog); perubahan tidak sah ditolak tanpa 500', pa, p5)
@@ -398,6 +425,7 @@ def isi(keluaran, laporan, base, browser):
     pk_ = pg('kepala')
 
     def p6():
+        perlu_jalur()
         resp = buka('kepala', URL_STRUKTUR)
         form_ubah = pk_.locator('form[action="' + URL_UBAH + '"]').count()
         unit_ubah = pk_.locator('#ubah-unit').count()
@@ -410,9 +438,10 @@ def isi(keluaran, laporan, base, browser):
         return (resp.status == 200 and form_ubah == 0 and unit_ubah == 0 and r.status == 403 and utuh,
                 f'GET status={resp.status}; formulir ubah={form_ubah}; POST ubah sebagai KEPALA_UNIT status={r.status} '
                 f'(lewat request konteks dengan token CSRF cookie); data tidak berubah={utuh}')
-    uji('p6 KEPALA_UNIT BANGSAL-INTERNA: halaman 200 tanpa formulir ubah; POST ubah ditolak 403', pk_, p6)
+    uji('p6 KEPALA_UNIT pada unit L4 terpilih: halaman 200 tanpa formulir ubah; POST ubah ditolak 403', pk_, p6)
 
     def p7():
+        perlu_jalur()
         c = ctx_('kepala')
         luar = c.request.get(f'{base}{URL_ANAK}?jenjang=4&induk={data["irj"].pk}', max_redirects=0)
         daftar = luar.json().get('unit') if luar.status == 200 else None
@@ -426,7 +455,7 @@ def isi(keluaran, laporan, base, browser):
             anon_ctx.close()
         ok = (luar.status == 200 and daftar == [] and jenjang_x.status == 400
               and status_anon == 302 and '/accounts/login' in lokasi)
-        return ok, (f'induk IRJ (di luar lingkup) -> status {luar.status}, unit={daftar}; jenjang=x -> {jenjang_x.status}; '
+        return ok, (f'induk {data["irj"].code} (L3 di luar lingkup) -> status {luar.status}, unit={daftar}; jenjang=x -> {jenjang_x.status}; '
                     f'anonim -> {status_anon} Location={lokasi}')
     uji('p7 Endpoint JSON anak: di luar lingkup kosong, jenjang=x 400, anonim 302 ke login', pk_, p7)
 
