@@ -1,0 +1,52 @@
+{# Tahap 5: Masalah Prioritas (10 teratas) dan risk register. Konteks: baris_prioritas, rollup. #}
+<div data-tahap-prioritas>
+    <h3 class="h6">Masalah Prioritas</h3>
+    {% if baris_prioritas %}
+    <div class="table-responsive">
+    <table class="table table-sm align-middle" data-tabel-prioritas>
+        <thead>
+            <tr><th>No</th><th>Masalah</th>{% if rollup %}<th>Program asal</th>{% endif %}<th style="min-width: 10rem;">Skor USG</th></tr>
+        </thead>
+        <tbody>
+        {% for b in baris_prioritas %}
+            <tr data-prioritas="{{ b.masalah.pk }}" data-usg="{{ b.usg }}">
+                <td>{{ forloop.counter }}</td>
+                <td>{{ b.masalah.judul }}</td>
+                {% if rollup %}<td>{{ b.program_asal.nomor }} - {{ b.program_asal.unit.name }}</td>{% endif %}
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="progress flex-grow-1" role="img" aria-label="Skor USG {{ b.usg }} dari 15" data-bar-usg="{{ b.persen }}">
+                            <div class="progress-bar" style="width: {{ b.persen }}%; background-color: var(--pmkp-navy);"></div>
+                        </div>
+                        <span class="small fw-semibold" data-angka-usg>{{ b.usg }}</span>
+                    </div>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+    <h3 class="h6">Risk register menurut prioritas</h3>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle" data-tabel-risk-register>
+        <thead><tr><th>No</th><th>Masalah</th><th>Dampak</th><th>Probabilitas</th><th>Skor</th><th>Tingkat</th><th>Risiko</th></tr></thead>
+        <tbody>
+        {% for b in baris_prioritas %}
+            <tr data-risk-row="{{ b.masalah.pk }}">
+                <td>{{ forloop.counter }}</td>
+                <td>{{ b.masalah.judul }}</td>
+                <td>{{ b.masalah.dampak }}</td>
+                <td>{{ b.masalah.probabilitas }}</td>
+                <td>{{ b.risiko }}</td>
+                <td>{{ b.tingkat }}</td>
+                <td>{% if b.masalah.risiko_id %}<a href="{% url 'akreditasi:risiko_detail' b.masalah.risiko_id %}" data-tautan-risiko>Lihat risiko</a>{% else %}-{% endif %}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+        <p class="text-muted" data-prioritas-kosong>Belum ada masalah untuk diprioritaskan.</p>
+    {% endif %}
+</div>

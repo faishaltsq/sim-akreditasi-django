@@ -1,0 +1,30 @@
+{# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", atau "program"), pemilik_id (opsional), jenis_bukti_pilihan, sumber_data_pilihan. #}
+<form method="post" action="{% url 'akreditasi:proker_bukti_unggah' program.pk %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}">
+    {% csrf_token %}
+    <input type="hidden" name="pemilik" value="{{ pemilik }}">
+    {% if pemilik_id %}<input type="hidden" name="pemilik_id" value="{{ pemilik_id }}">{% endif %}
+    <div class="col-12 col-md-4">
+        <label class="form-label small mb-0">Berkas</label>
+        <input type="file" name="berkas" class="form-control form-control-sm" required>
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label small mb-0">Jenis</label>
+        <select name="jenis" class="form-select form-select-sm">
+            {% for kode, nama in jenis_bukti_pilihan %}
+                <option value="{{ kode }}"{% if pemilik == 'data_unit' and kode == 'DATA_SUMBER' %} selected{% endif %}>{{ nama }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-6 col-md-4">
+        <label class="form-label small mb-0">Sumber Data (untuk jenis Data Sumber)</label>
+        <select name="sumber_data" class="form-select form-select-sm">
+            <option value="">-</option>
+            {% for kode, nama in sumber_data_pilihan %}
+                <option value="{{ kode }}">{{ kode }}. {{ nama }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-12 col-md-2">
+        <button type="submit" class="btn btn-sm pmkp-btn-primer">Unggah</button>
+    </div>
+</form>

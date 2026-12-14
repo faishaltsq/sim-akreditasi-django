@@ -1,0 +1,95 @@
+{# Tahap 5: daftar masalah, kandidat, rubrik USG, lalu prioritas. Konteks: program, daftar_masalah, form_masalah, kandidat, rubrik_usg, bisa_tulis. #}
+<div data-tahap-masalah>
+    <h2 class="h6" data-label-tahun-data>Masalah unit (data tahun {{ tahun_data }})</h2>
+
+    <details class="mb-3" data-rubrik-usg>
+        <summary class="small fw-semibold">Rubrik penilaian USG (nilai 1 sampai 5)</summary>
+        <div class="table-responsive mt-2">
+        <table class="table table-sm table-bordered small mb-0">
+            <thead><tr><th>Nilai</th><th>Urgency</th><th>Seriousness</th><th>Growth</th></tr></thead>
+            <tbody>
+            {% for nilai, u, s, g in rubrik_usg %}
+                <tr><td>{{ nilai }}</td><td>{{ u }}</td><td>{{ s }}</td><td>{{ g }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <p class="small text-muted mt-1 mb-0">Skor USG adalah jumlah U, S, dan G (3 sampai 15).</p>
+    </details>
+
+    {% if daftar_masalah %}
+    <div class="mb-3" data-daftar-masalah>
+        {% for item in daftar_masalah %}
+        <div class="border rounded p-2 mb-2" data-masalah="{{ item.masalah.pk }}">
+            <div class="d-flex flex-wrap justify-content-between gap-2">
+                <strong>{{ item.masalah.judul }}</strong>
+                <span class="small">USG {{ item.usg }}{% if item.masalah.metode_analisis %} &middot; {{ item.masalah.metode_analisis }}{% endif %}</span>
+            </div>
+            {% if item.masalah.uraian %}<p class="small mb-1">{{ item.masalah.uraian }}</p>{% endif %}
+            {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti %}
+            {% if bisa_tulis %}
+            <details class="mt-1">
+                <summary class="small">Ubah masalah, analisis, dan bukti</summary>
+                <form method="post" action="{% url 'akreditasi:proker_masalah_ubah' program.pk item.masalah.pk %}" data-form-masalah-ubah="{{ item.masalah.pk }}" class="mt-2">
+                    {% csrf_token %}
+                    {% for field in item.form %}
+                        <div class="mb-1"><label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
+                    {% endfor %}
+                    <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Simpan perubahan</button>
+                </form>
+                <div class="d-flex gap-2 mt-2">
+                    <form method="post" action="{% url 'akreditasi:proker_masalah_analisis' program.pk item.masalah.pk %}" data-form-analisis="RCA">
+                        {% csrf_token %}<input type="hidden" name="metode" value="RCA">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" data-tombol-analisis="RCA">RCA</button>
+                    </form>
+                    <form method="post" action="{% url 'akreditasi:proker_masalah_analisis' program.pk item.masalah.pk %}" data-form-analisis="FMEA">
+                        {% csrf_token %}<input type="hidden" name="metode" value="FMEA">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" data-tombol-analisis="FMEA">FMEA</button>
+                    </form>
+                </div>
+                {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="masalah" pemilik_id=item.masalah.pk %}
+            </details>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+        <p class="text-muted" data-masalah-kosong>Belum ada masalah.</p>
+    {% endif %}
+
+    {% if bisa_tulis %}
+    <h3 class="h6">Tambah masalah</h3>
+    <form method="post" action="{% url 'akreditasi:proker_masalah_tambah' program.pk %}" data-form-masalah class="mb-3">
+        {% csrf_token %}
+        {% for field in form_masalah %}
+            <div class="mb-1"><label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
+        {% endfor %}
+        <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Tambah masalah</button>
+    </form>
+    {% endif %}
+
+    <h3 class="h6">Kandidat masalah dari data</h3>
+    {% if kandidat %}
+    <ul class="list-unstyled" data-daftar-kandidat>
+        {% for k in kandidat %}
+        <li class="border rounded p-2 mb-2" data-kandidat="{{ k.kunci }}">
+            <strong>{{ k.judul }}</strong>
+            <span class="small text-muted">Sumber Data {{ k.sumber_data }}</span>
+            <p class="small mb-1">{{ k.uraian }} {{ k.data_pendukung }}</p>
+            {% if bisa_tulis %}
+            <form method="post" action="{% url 'akreditasi:proker_masalah_jadikan' program.pk %}" data-form-kandidat>
+                {% csrf_token %}
+                <input type="hidden" name="kunci" value="{{ k.kunci }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary" data-tombol-jadikan>Jadikan masalah</button>
+            </form>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+        <p class="small text-muted">Tidak ada kandidat dari data saat ini.</p>
+    {% endif %}
+
+    <hr>
+    {% include "akreditasi/proker/tahap_prioritas.html" %}
+</div>
