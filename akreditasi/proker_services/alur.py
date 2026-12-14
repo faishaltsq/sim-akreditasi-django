@@ -85,13 +85,14 @@ def muat_pemeriksa():
 
 
 def semua_rk_unit_disetujui(program):
-    """P5: PRG-INST tidak dapat diajukan bila ada RK-UNIT turunan yang belum disetujui."""
+    """P5: PRG-INST tidak dapat diajukan bila ada RK-UNIT turunan yang belum disetujui
+    (berstatus Disetujui atau Ditetapkan dianggap memenuhi; Ditetapkan muncul setelah BUKA_REVISI)."""
     if program.jenis != 'PRG_INST':
         return []
-    belum = program.turunan.filter(jenis='RK_UNIT').exclude(status='DISETUJUI').order_by('nomor')
+    belum = program.turunan.filter(jenis='RK_UNIT').exclude(status__in=('DISETUJUI', 'DITETAPKAN')).order_by('nomor')
     return [
         f'RK-UNIT {rk.nomor} masih berstatus {rk.get_status_display()}; '
-        'semua RK-UNIT turunan harus disetujui lebih dulu.'
+        'semua RK-UNIT turunan harus disetujui atau ditetapkan lebih dulu.'
         for rk in belum
     ]
 

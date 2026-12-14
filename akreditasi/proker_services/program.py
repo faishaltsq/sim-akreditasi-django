@@ -68,6 +68,10 @@ def buat_program(unit, tahun, user):
             program = ProgramKerja.objects.create(
                 jenis=jenis, unit=unit, tahun=tahun, nomor=nomor_berikut(jenis, unit, tahun),
                 induk=induk, dibuat_oleh=user)
+            # Program unit anak yang dibuat lebih dulu belum punya induk: adopsi.
+            ProgramKerja.objects.filter(
+                unit__induk_proker=unit, tahun=tahun, induk__isnull=True,
+            ).exclude(pk=program.pk).update(induk=program)
     except IntegrityError:
         raise _ganda(jenis, unit, tahun)
     AuditLog.objects.create(

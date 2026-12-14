@@ -1,10 +1,14 @@
 """Tes alur status, gatekeeping, dan penetapan berantai Program Kerja Unit."""
+import fnmatch
+import importlib
+import pkgutil
 import sys
 from unittest import mock
 
 from django.db.models.query import QuerySet
 from django.test import TestCase
 
+import akreditasi
 from akreditasi.models import AuditLog
 from akreditasi.proker_models import PersetujuanProker, ProgramKerja
 from akreditasi.proker_services import alur
@@ -205,6 +209,43 @@ class GatekeepingTests(AlurDasar):
         self.assertTrue(
             AuditLog.objects.filter(object_repr=rk_ok.nomor, detail__contains='TETAPKAN').exists())
 
+    def test_rk_unit_lebih_dulu_diadopsi_prg_inst_dan_memblokir(self):
+        rk = self.program(self.l4)
+        rk_lain_tahun = self.program(self.l4b, tahun=2026)
+        self.assertIsNone(rk.induk)
+        inst = self.program(self.l3)
+        rk.refresh_from_db()
+        rk_lain_tahun.refresh_from_db()
+        self.assertEqual(rk.induk, inst)
+        self.assertIsNone(rk_lain_tahun.induk)
+        with self.assertRaises(AlurDitolak) as ctx:
+            jalankan_aksi(inst, 'AJUKAN', self.k3)
+        self.assertIn(rk.nomor, str(ctx.exception))
+
+    def test_adopsi_tidak_menyentuh_rk_unit_yang_sudah_punya_induk(self):
+        lain = make_unit('A13-IRIN2', 'Instalasi 2', level=3, jenjang_proker=3, induk_proker=self.l2)
+        inst_lain = self.program(lain)
+        rk = self.program(self.l4)
+        ProgramKerja.objects.filter(pk=rk.pk).update(induk=inst_lain)
+        inst = self.program(self.l3)
+        rk.refresh_from_db()
+        self.assertEqual(rk.induk, inst_lain)
+        self.assertNotEqual(rk.induk, inst)
+
+    def test_p5_menerima_rk_unit_ditetapkan_setelah_buka_revisi(self):
+        inst = self.program(self.l3)
+        rk = self.program(self.l4)
+        jalankan_aksi(rk, 'AJUKAN', self.k4)
+        jalankan_aksi(rk, 'SETUJUI', self.k3)
+        jalankan_aksi(inst, 'AJUKAN', self.k3)
+        jalankan_aksi(inst, 'TERUSKAN', self.k2)
+        jalankan_aksi(inst, 'TETAPKAN', self.k1)
+        rk.refresh_from_db()
+        self.assertEqual(rk.status, 'DITETAPKAN')
+        jalankan_aksi(inst, 'BUKA_REVISI', self.k1, CATATAN)
+        jalankan_aksi(inst, 'AJUKAN', self.k3)
+        self.assertEqual(inst.status, 'DIAJUKAN')
+
     def test_pemeriksa_terdaftar_menghalangi(self):
         def pemeriksa_uji(program):
             return ['Dokumen belum lengkap.']
@@ -220,7 +261,7 @@ class GatekeepingTests(AlurDasar):
             self.assertEqual(p.jejak.count(), 0)
 
     def test_muat_pemeriksa_lazy_dari_modul_terdaftar(self):
-        nama = 'akreditasi.tests_proker_alur_stub'
+        nama = 'akreditasi._uji_proker_alur_stub'
         sys.modules.pop(nama, None)
         self.addCleanup(sys.modules.pop, nama, None)
         with mock.patch.object(alur, 'PEMERIKSA_AJUKAN', []), \
@@ -233,11 +274,19 @@ class GatekeepingTests(AlurDasar):
             self.assertIn('Peringatan stub.', alur.peringatan_ajukan(p))
 
     def test_galat_dalam_modul_pemeriksa_tidak_ditelan(self):
-        with mock.patch.object(alur, 'MODUL_PEMERIKSA', ('akreditasi.tests_proker_alur_rusak',)), \
-                mock.patch.object(alur.importlib.util, 'find_spec', return_value=object()), \
-                mock.patch.object(alur.importlib, 'import_module', side_effect=RuntimeError('rusak')):
-            with self.assertRaisesMessage(RuntimeError, 'rusak'):
+        with mock.patch.object(alur, 'MODUL_PEMERIKSA', ('akreditasi._uji_proker_alur_rusak',)):
+            with self.assertRaisesMessage(RuntimeError, 'modul pemeriksa uji rusak'):
                 alur.muat_pemeriksa()
+
+    def test_registri_tidak_tercemar_modul_uji(self):
+        """Simulasi penemuan tes Django: mengimpor semua test*.py tidak boleh mengisi registri nyata."""
+        for info in pkgutil.iter_modules(akreditasi.__path__):
+            if fnmatch.fnmatch(info.name + '.py', 'test*.py'):
+                importlib.import_module(f'akreditasi.{info.name}')
+        for fn in list(alur.PEMERIKSA_AJUKAN) + list(alur.PERINGATAN_AJUKAN):
+            self.assertTrue(
+                fn.__module__.startswith('akreditasi.proker_services.'),
+                f'{fn.__module__}.{fn.__name__} mencemari registri')
 
 
 class RevisiTests(AlurDasar):
