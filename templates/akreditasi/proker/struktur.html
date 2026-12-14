@@ -1,0 +1,75 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <h1 class="h4 mb-1">Struktur Perencanaan</h1>
+    <p class="text-muted small mb-3">Pohon perencanaan program kerja dari jenjang 1 (rumah sakit) sampai jenjang 4 (unit atau bangsal).</p>
+
+    <div class="row g-3">
+        <div class="col-12 col-xl-7">
+            <div class="card">
+                <div class="card-header fw-semibold">Pohon perencanaan</div>
+                <div class="card-body">
+                    {% for baris in pohon %}
+                        <div class="d-flex align-items-center gap-2 py-1" style="margin-left: {% widthratio baris.kedalaman 1 1.5 %}rem;">
+                            <span class="badge" style="background:#1E3A5F;color:#fff;">L{{ baris.unit.jenjang_proker }}</span>
+                            <span>{{ baris.unit.name }}</span>
+                            <code class="small text-muted">{{ baris.unit.code }}</code>
+                            {% if baris.unit.jenjang_proker_manual %}<span class="badge bg-light text-dark border">Manual</span>{% endif %}
+                        </div>
+                    {% empty %}
+                        <p class="text-muted mb-0">Belum ada unit berjenjang dalam lingkup Anda.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-5">
+            <div class="card mb-3">
+                <div class="card-header fw-semibold">Telusuri unit</div>
+                <div class="card-body">
+                    {% include "akreditasi/proker/_cascading.html" %}
+                </div>
+            </div>
+
+            {% if bisa_ubah %}
+            <div class="card">
+                <div class="card-header fw-semibold">Ubah jenjang dan induk</div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'akreditasi:proker_struktur_ubah' %}">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label small mb-1" for="ubah-unit">Unit</label>
+                            <select class="form-select form-select-sm" id="ubah-unit" name="unit" required>
+                                <option value="">Pilih unit</option>
+                                {% for u in semua_unit %}
+                                    <option value="{{ u.pk }}">{{ u.code }} - {{ u.name }}{% if u.jenjang_proker %} (L{{ u.jenjang_proker }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small mb-1" for="ubah-jenjang">Jenjang</label>
+                            <select class="form-select form-select-sm" id="ubah-jenjang" name="jenjang" required>
+                                {% for n, nama in jenjang_nama.items %}
+                                    <option value="{{ n }}">L{{ n }} - {{ nama }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small mb-1" for="ubah-induk">Induk (kosong untuk jenjang 1)</label>
+                            <select class="form-select form-select-sm" id="ubah-induk" name="induk">
+                                <option value="">Tanpa induk</option>
+                                {% for u in calon_induk %}
+                                    <option value="{{ u.pk }}">{{ u.code }} - {{ u.name }} (L{{ u.jenjang_proker }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan perubahan</button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

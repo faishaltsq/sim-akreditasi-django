@@ -12,5 +12,9 @@
         {% empty %}
             <li><span class="dropdown-item-text text-muted">Program Kerja (belum ada)</span></li>
         {% endfor %}
+        {% if bisa_struktur %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{% url 'akreditasi:proker_struktur' %}">Struktur Perencanaan</a></li>
+        {% endif %}
     </ul>
 </div>

@@ -4,6 +4,7 @@ import logging
 from django import template
 from django.utils import timezone
 
+from akreditasi import proker_akses
 from akreditasi import pusat_berkas as pb
 from akreditasi.models import EvidenceFile
 
@@ -22,7 +23,10 @@ def proker_menu_topbar(request):
     saat model program tersedia (Fase 1).
     """
     tahun_ini = timezone.localdate().year
-    return {'kelompok': [], 'tahun_ini': tahun_ini, 'tahun_depan': tahun_ini + 1}
+    return {
+        'kelompok': [], 'tahun_ini': tahun_ini, 'tahun_depan': tahun_ini + 1,
+        'bisa_struktur': proker_akses.bisa_kelola_struktur(getattr(request, 'user', None)),
+    }
 
 
 @register.inclusion_tag('akreditasi/proker/_menu_dokumen.html')

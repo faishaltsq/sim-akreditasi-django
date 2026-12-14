@@ -1,0 +1,32 @@
+{# Pilihan unit berantai L1 sampai L4. Konteks: cascading (dari proker_views.konteks_cascading). #}
+{% load static %}
+<div class="pmkp-cascading" data-url="{% url 'akreditasi:proker_struktur_anak' %}">
+    <div id="proker-cascading-js" class="row g-2" hidden>
+        {% for t in cascading.tingkat %}
+            <div class="col-12 col-md-6 col-xl-3">
+                <label class="form-label small mb-1" for="proker-l{{ t.n }}">L{{ t.n }} - {{ t.nama }}</label>
+                <select class="form-select form-select-sm" id="proker-l{{ t.n }}" name="proker_l{{ t.n }}"
+                        data-jenjang="{{ t.n }}" data-url="{% url 'akreditasi:proker_struktur_anak' %}">
+                    <option value="">Pilih {{ t.nama }}</option>
+                    {% for u in t.opsi %}
+                        <option value="{{ u.pk }}"{% if u.pk == t.terpilih %} selected{% endif %}>{{ u.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        {% endfor %}
+    </div>
+    <noscript>
+        <label class="form-label small mb-1" for="proker-unit-semua">Unit</label>
+        <select class="form-select form-select-sm" id="proker-unit-semua" name="proker_unit">
+            <option value="">Pilih unit</option>
+            {% for k in cascading.kelompok %}
+                <optgroup label="{{ k.nama }}">
+                    {% for u in k.opsi %}
+                        <option value="{{ u.pk }}">{{ u.name }}</option>
+                    {% endfor %}
+                </optgroup>
+            {% endfor %}
+        </select>
+    </noscript>
+</div>
+<script src="{% static 'js/proker_cascading.js' %}" defer></script>

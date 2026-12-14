@@ -138,3 +138,23 @@ class CssProkerTests(TestCase):
         for pemilih, _ in self.aturan():
             for bagian in pemilih.split(','):
                 self.assertIn('.modul-pmkp', bagian, f'Di luar lingkup modul: {bagian.strip()}')
+
+
+class MenuStrukturPerencanaanTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = make_user('t04_menu_admin', 'ADMIN_RS')
+        cls.staf = make_user('t04_menu_staf', 'STAF_NAKES')
+
+    def html(self, user):
+        self.client.force_login(user)
+        return self.client.get(reverse('akreditasi:dashboard')).content.decode()
+
+    def test_tautan_struktur_muncul_untuk_admin(self):
+        html = self.html(self.admin)
+        self.assertIn(reverse('akreditasi:proker_struktur'), html)
+        self.assertIn('Struktur Perencanaan', html)
+
+    def test_tautan_struktur_tidak_muncul_untuk_staf(self):
+        html = self.html(self.staf)
+        self.assertNotIn(reverse('akreditasi:proker_struktur'), html)
