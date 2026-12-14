@@ -45,6 +45,15 @@ class ProfilIndikatorForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         _gaya(self)
 
+    def clean(self):
+        """Samakan akhir baris ke LF: peramban mengirim CRLF, sehingga kirim ulang tanpa ubahan
+        bukan perubahan (dan tidak menandai definisi_diubah_at)."""
+        data = super().clean()
+        for nama, nilai in data.items():
+            if isinstance(nilai, str):
+                data[nama] = nilai.replace('\r\n', '\n').replace('\r', '\n')
+        return data
+
 
 class IndikatorBaruForm(forms.ModelForm):
     """Indikator mutu unit baru dari masalah; kode, jenis, dan unit ditetapkan oleh sistem."""

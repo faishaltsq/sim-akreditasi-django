@@ -157,6 +157,7 @@ class AksesTests(IndikatorViewDasar):
 class ProfilDanTargetTests(IndikatorViewDasar):
     def test_profil_menyimpan_13_elemen_dan_label_imp_unit(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         self.assertEqual(self.client.get(
             self.url('proker_indikator_profil', self.prog_a, ind.pk)).status_code, 200)
@@ -175,6 +176,7 @@ class ProfilDanTargetTests(IndikatorViewDasar):
 
     def test_profil_tidak_mengubah_kode_unit_dan_jenis(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         self.client.post(self.url('proker_indikator_profil', self.prog_a, ind.pk),
                          {**PROFIL, 'kode_indikator': 'X', 'jenis': 'INM', 'unit': self.unit_b.pk})
@@ -183,6 +185,7 @@ class ProfilDanTargetTests(IndikatorViewDasar):
 
     def test_target_tersimpan_5_baris(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         resp = self.client.post(
             self.url('proker_indikator_target', self.prog_a, ind.pk),
@@ -196,6 +199,7 @@ class ProfilDanTargetTests(IndikatorViewDasar):
 
     def test_target_kosong_menghapus_triwulan(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         url = self.url('proker_indikator_target', self.prog_a, ind.pk)
         self.client.post(url, {'tahunan': '90', 'tw1': '80', 'tw2': '85'})
@@ -204,6 +208,7 @@ class ProfilDanTargetTests(IndikatorViewDasar):
 
     def test_tahunan_bukan_angka_tidak_500_dan_tidak_menyimpan(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         resp = self.client.post(
             self.url('proker_indikator_target', self.prog_a, ind.pk), {'tahunan': 'abc', 'tw1': 'x'})
@@ -213,6 +218,7 @@ class ProfilDanTargetTests(IndikatorViewDasar):
 
     def test_target_tidak_valid_ditolak_dengan_pesan(self):
         ind = self.ind(self.unit_a, 'T33-A1')
+        self.usulan(self.prog_a, ind)
         self.client.force_login(self.kepala_a)
         url = self.url('proker_indikator_target', self.prog_a, ind.pk)
         for isian in ({'tahunan': '150'}, {'tahunan': 'abc'}, {'tahunan': ''},
@@ -459,3 +465,141 @@ class CalonIndikatorTests(IndikatorViewDasar):
         resp = self.client.post(self.url('proker_indikator_usul', self.prog_a), {'indikator': ind.pk})
         self.assertIn('Indikator ini tidak dapat diusulkan untuk program ini.', self.pesan(resp))
         self.assertFalse(ProgramIndikator.objects.exists())
+
+
+class PerubahanIndikatorDisetujuiTests(IndikatorViewDasar):
+    """I2: baris usulan wajib ada; perubahan nyata mengembalikan indikator disetujui ke usulan."""
+
+    INFO_KEMBALI = 'Perubahan disimpan. Indikator kembali menjadi usulan dan perlu disetujui ulang oleh atasan.'
+    INFO_SAMA = 'Tidak ada perubahan yang disimpan.'
+
+    def setUp(self):
+        self.ind_a = self.ind(self.unit_a, 'T33-A1', **{k: v for k, v in PROFIL.items()})
+        self.client.force_login(self.kepala_a)
+
+    def setujui(self, status='DISETUJUI'):
+        return self.usulan(
+            self.prog_a, self.ind_a, status_penetapan=status, disetujui_oleh=self.kepala_irin,
+            disetujui_at=timezone.now() if status == 'DISETUJUI' else None)
+
+    def url_profil(self):
+        return self.url('proker_indikator_profil', self.prog_a, self.ind_a.pk)
+
+    def url_target(self):
+        return self.url('proker_indikator_target', self.prog_a, self.ind_a.pk)
+
+    def test_tanpa_baris_di_program_ini_404_foreign_tetap_403(self):
+        self.assertEqual(self.client.get(self.url_profil()).status_code, 404)
+        self.assertEqual(self.client.post(self.url_profil(), PROFIL).status_code, 404)
+        self.assertEqual(self.client.post(self.url_target(), {'tahunan': '90'}).status_code, 404)
+        self.assertFalse(TargetIndikator.objects.exists())
+        foreign = self.ind(self.unit_b, 'T33-B1')
+        self.assertEqual(self.client.get(
+            self.url('proker_indikator_profil', self.prog_a, foreign.pk)).status_code, 403)
+        self.assertEqual(self.client.post(
+            self.url('proker_indikator_target', self.prog_a, foreign.pk), {'tahunan': '90'}).status_code, 403)
+
+    def test_baris_di_program_lain_tidak_cukup(self):
+        self.usulan(self.prog_b, self.ind_a)
+        self.assertEqual(self.client.get(self.url_profil()).status_code, 404)
+
+    def test_ubah_profil_disetujui_kembali_ke_usulan(self):
+        pi = self.setujui()
+        resp = self.client.post(self.url_profil(), {**PROFIL, 'tujuan': 'Tujuan baru'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp['Location'].endswith('?tahap=6'))
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'USULAN')
+        self.assertIsNone(pi.disetujui_oleh)
+        self.assertIsNone(pi.disetujui_at)
+        self.ind_a.refresh_from_db()
+        self.assertEqual(self.ind_a.tujuan, 'Tujuan baru')
+        self.assertTrue(AuditLog.objects.filter(
+            model_name='ProgramIndikator', object_repr__contains='T33-A1',
+            detail__contains='USULAN').exists())
+        self.assertIn(self.INFO_KEMBALI, self.pesan(resp))
+
+    def test_ubah_target_disetujui_kembali_ke_usulan(self):
+        pi = self.setujui()
+        resp = self.client.post(self.url_target(), {'tahunan': '90', 'tw1': '80'})
+        self.assertEqual(resp.status_code, 302)
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'USULAN')
+        self.assertIsNone(pi.disetujui_oleh)
+        self.assertIsNone(pi.disetujui_at)
+        self.assertEqual(TargetIndikator.objects.filter(indikator=self.ind_a).count(), 2)
+        self.assertTrue(AuditLog.objects.filter(
+            model_name='ProgramIndikator', object_repr__contains='T33-A1',
+            detail__contains='USULAN').exists())
+        self.assertIn(self.INFO_KEMBALI, self.pesan(resp))
+
+    def test_ubah_profil_usulan_tetap_usulan_dan_pesan_biasa(self):
+        pi = self.setujui('USULAN')
+        resp = self.client.post(self.url_profil(), {**PROFIL, 'tujuan': 'Lain'})
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'USULAN')
+        self.assertIn('Profil indikator berhasil disimpan.', self.pesan(resp))
+        self.assertFalse(AuditLog.objects.filter(model_name='ProgramIndikator').exclude(
+            detail__contains='diusulkan').exists())
+
+    def test_ubah_ditolak_tetap_ditolak(self):
+        pi = self.setujui('DITOLAK')
+        self.client.post(self.url_profil(), {**PROFIL, 'tujuan': 'Lain'})
+        self.client.post(self.url_target(), {'tahunan': '70'})
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'DITOLAK')
+        self.assertEqual(TargetIndikator.objects.filter(indikator=self.ind_a).count(), 1)
+
+    def test_profil_sama_tidak_mengubah_apa_pun(self):
+        # nilai tersimpan memakai \n, peramban mengirim ulang dengan \r\n
+        IndikatorMutu.objects.filter(pk=self.ind_a.pk).update(tujuan='Baris satu\nBaris dua')
+        pi = self.setujui()
+        awal = IndikatorMutu.objects.get(pk=self.ind_a.pk)
+        log_awal = AuditLog.objects.count()
+        resp = self.client.post(self.url_profil(), {**PROFIL, 'tujuan': 'Baris satu\r\nBaris dua'})
+        self.assertEqual(resp.status_code, 302)
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'DISETUJUI')
+        self.assertIsNotNone(pi.disetujui_at)
+        self.assertEqual(AuditLog.objects.count(), log_awal)
+        akhir = IndikatorMutu.objects.get(pk=self.ind_a.pk)
+        self.assertEqual(akhir.tujuan, 'Baris satu\nBaris dua')
+        self.assertEqual(akhir.definisi_diubah_at, awal.definisi_diubah_at)
+        self.assertIn(self.INFO_SAMA, self.pesan(resp))
+
+    def test_crlf_di_definisi_tidak_menandai_definisi_diubah(self):
+        IndikatorMutu.objects.filter(pk=self.ind_a.pk).update(definisi_operasional='A\nB')
+        self.setujui()
+        self.client.post(self.url_profil(), {**PROFIL, 'definisi_operasional': 'A\r\nB'})
+        self.assertIsNone(IndikatorMutu.objects.get(pk=self.ind_a.pk).definisi_diubah_at)
+
+    def test_profil_disimpan_dinormalkan_ke_lf(self):
+        self.setujui('USULAN')
+        self.client.post(self.url_profil(), {**PROFIL, 'tujuan': 'A\r\nB\rC'})
+        self.assertEqual(IndikatorMutu.objects.get(pk=self.ind_a.pk).tujuan, 'A\nB\nC')
+
+    def test_target_sama_tidak_mengubah_apa_pun(self):
+        TargetIndikator.objects.create(
+            indikator=self.ind_a, tahun=self.prog_a.tahun, triwulan=0, nilai=Decimal('90.00'))
+        TargetIndikator.objects.create(
+            indikator=self.ind_a, tahun=self.prog_a.tahun, triwulan=2, nilai=Decimal('85'))
+        pi = self.setujui()
+        log_awal = AuditLog.objects.count()
+        resp = self.client.post(self.url_target(), {'tahunan': '90', 'tw2': '85.00'})
+        self.assertEqual(resp.status_code, 302)
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'DISETUJUI')
+        self.assertEqual(AuditLog.objects.count(), log_awal)
+        self.assertEqual(TargetIndikator.objects.filter(indikator=self.ind_a).count(), 2)
+        self.assertIn(self.INFO_SAMA, self.pesan(resp))
+
+    def test_target_hapus_triwulan_dihitung_berubah(self):
+        TargetIndikator.objects.create(
+            indikator=self.ind_a, tahun=self.prog_a.tahun, triwulan=0, nilai=Decimal('90'))
+        TargetIndikator.objects.create(
+            indikator=self.ind_a, tahun=self.prog_a.tahun, triwulan=2, nilai=Decimal('85'))
+        pi = self.setujui()
+        resp = self.client.post(self.url_target(), {'tahunan': '90'})
+        pi.refresh_from_db()
+        self.assertEqual(pi.status_penetapan, 'USULAN')
+        self.assertIn(self.INFO_KEMBALI, self.pesan(resp))

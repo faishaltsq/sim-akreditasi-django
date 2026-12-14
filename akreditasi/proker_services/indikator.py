@@ -77,6 +77,37 @@ def putuskan_indikator(pi, keputusan, user, catatan=''):
     return pi
 
 
+def kembalikan_ke_usulan(pi, user, alasan):
+    """Kembalikan indikator DISETUJUI ke USULAN setelah isinya berubah; True bila berubah.
+
+    Memakai transaksi pemanggil bila ada, mengunci barisnya, dan mencatat jejak audit."""
+    with transaction.atomic():
+        terkini = ProgramIndikator.objects.select_for_update().select_related(
+            'program', 'indikator').get(pk=pi.pk)
+        if terkini.status_penetapan != 'DISETUJUI':
+            return False
+        terkini.status_penetapan = 'USULAN'
+        terkini.disetujui_oleh = None
+        terkini.disetujui_at = None
+        terkini.save()
+        _audit(user, 'UPDATE', terkini,
+               f'Indikator {terkini.indikator.kode_indikator} kembali dari DISETUJUI menjadi USULAN: {alasan}')
+    pi.status_penetapan = 'USULAN'
+    pi.disetujui_oleh = None
+    pi.disetujui_at = None
+    return True
+
+
+def target_berubah(indikator, tahun, tahunan, tw):
+    """Apakah target yang diajukan berbeda dari baris TargetIndikator yang ada (dibandingkan sebagai Decimal)."""
+    ada = {t.triwulan: t.nilai for t in TargetIndikator.objects.filter(indikator=indikator, tahun=tahun)}
+    diajukan = {0: tahunan}
+    for nomor, nilai in (tw or {}).items():
+        if nilai is not None:
+            diajukan[nomor] = nilai
+    return {k: Decimal(v) for k, v in ada.items()} != {k: Decimal(v) for k, v in diajukan.items()}
+
+
 def indikator_disetujui(program):
     """Indikator program yang sudah disetujui (bahan Tahap 7)."""
     return program.indikator.filter(status_penetapan='DISETUJUI').select_related('indikator')

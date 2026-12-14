@@ -724,21 +724,43 @@ def indikator_usul(request, pk):
     return _ke_tahap(program, 6)
 
 
+def _baris_usulan_atau_404(program, indikator):
+    return get_object_or_404(ProgramIndikator, program=program, indikator=indikator)
+
+
+def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_sukses):
+    """Jalankan `simpan` dalam transaksi; indikator disetujui kembali ke usulan bila ada perubahan."""
+    with transaction.atomic():
+        simpan()
+        _audit_indikator(request, 'UPDATE', indikator, alasan)
+        kembali = layanan_indikator.kembalikan_ke_usulan(pi, request.user, alasan)
+    if kembali:
+        messages.info(request, 'Perubahan disimpan. Indikator kembali menjadi usulan dan perlu '
+                               'disetujui ulang oleh atasan.')
+    else:
+        messages.success(request, pesan_sukses)
+
+
 @login_required
 def indikator_profil(request, pk, iid):
     if request.method not in ('GET', 'HEAD', 'POST'):
         return HttpResponseNotAllowed(['GET', 'POST'])
     program = _program_atau_403(request, pk, tulis=request.method == 'POST')
     indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    pi = _baris_usulan_atau_404(program, indikator)
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     if request.method == 'POST':
         form = ProfilIndikatorForm(request.POST, instance=indikator)
         if form.is_valid():
-            with transaction.atomic():
-                form.save()
-                _audit_indikator(request, 'UPDATE', indikator,
-                                 f'Profil indikator diubah lewat program {program.nomor}.')
-            messages.success(request, 'Profil indikator berhasil disimpan.')
+            # form.initial dibuat sebelum instance diubah oleh validasi form
+            berubah = any((form.initial.get(k) or '') != (v or '') for k, v in form.cleaned_data.items())
+            if berubah:
+                _simpan_bila_berubah(
+                    request, pi, program, indikator, form.save,
+                    f'Profil indikator diubah lewat program {program.nomor}.',
+                    'Profil indikator berhasil disimpan.')
+            else:
+                messages.info(request, 'Tidak ada perubahan yang disimpan.')
             return _ke_tahap(program, 6)
     else:
         form = ProfilIndikatorForm(instance=indikator)
@@ -753,22 +775,25 @@ def indikator_profil(request, pk, iid):
 def indikator_target(request, pk, iid):
     program = _program_atau_403(request, pk, tulis=True)
     indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    pi = _baris_usulan_atau_404(program, indikator)
     form = TargetForm(request.POST)
     if not form.is_valid():
         _pesan_form(request, form)
         return _ke_tahap(program, 6)
     data = form.cleaned_data
     tw = {n: data[f'tw{n}'] for n in LABEL_TW}
+    if not layanan_indikator.target_berubah(indikator, program.tahun, data['tahunan'], tw):
+        messages.info(request, 'Tidak ada perubahan yang disimpan.')
+        return _ke_tahap(program, 6)
     try:
-        with transaction.atomic():
-            layanan_indikator.atur_target(indikator, program.tahun, data['tahunan'], tw)
-            _audit_indikator(request, 'UPDATE', indikator,
-                             f'Target {program.tahun} diatur lewat program {program.nomor}.')
+        _simpan_bila_berubah(
+            request, pi, program, indikator,
+            lambda: layanan_indikator.atur_target(indikator, program.tahun, data['tahunan'], tw),
+            f'Target {program.tahun} diatur lewat program {program.nomor}.',
+            'Target indikator berhasil disimpan.')
     except ValidationError as exc:
         for pesan in exc.messages:
             messages.error(request, pesan)
-    else:
-        messages.success(request, 'Target indikator berhasil disimpan.')
     return _ke_tahap(program, 6)
 
 
