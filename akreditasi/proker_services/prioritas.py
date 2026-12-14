@@ -3,6 +3,11 @@ from akreditasi.proker_models import MasalahUnit
 from akreditasi.proker_services import alur
 from akreditasi.risiko_models import tingkat_risiko
 
+LABEL_TINGKAT = {
+    'SANGAT_RENDAH': 'Sangat rendah', 'RENDAH': 'Rendah', 'SEDANG': 'Sedang',
+    'TINGGI': 'Tinggi', 'SANGAT_TINGGI': 'Sangat tinggi',
+}
+
 PESAN_TANPA_MASALAH = 'Tambahkan minimal satu masalah di Tahap 5 sebelum mengajukan.'
 
 
@@ -25,7 +30,9 @@ def peringkat(masalah):
 
 def _baris(m):
     risiko = skor_risiko(m)
-    return {'masalah': m, 'usg': skor_usg(m), 'risiko': risiko, 'tingkat': tingkat_risiko(risiko)}
+    tingkat = tingkat_risiko(risiko)
+    return {'masalah': m, 'usg': skor_usg(m), 'risiko': risiko, 'tingkat': tingkat,
+            'tingkat_label': LABEL_TINGKAT[tingkat]}
 
 
 def prioritas_teratas(program, n=10):

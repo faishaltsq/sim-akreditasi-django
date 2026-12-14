@@ -39,7 +39,7 @@
                 <td>{{ b.masalah.dampak }}</td>
                 <td>{{ b.masalah.probabilitas }}</td>
                 <td>{{ b.risiko }}</td>
-                <td>{{ b.tingkat }}</td>
+                <td>{{ b.tingkat_label }}</td>
                 <td>{% if b.masalah.risiko_id %}<a href="{% url 'akreditasi:risiko_detail' b.masalah.risiko_id %}" data-tautan-risiko>Lihat risiko</a>{% else %}-{% endif %}</td>
             </tr>
         {% endfor %}

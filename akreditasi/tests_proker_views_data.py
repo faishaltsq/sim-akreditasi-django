@@ -1,4 +1,6 @@
 """Tes layar Tahap 1 dan 5 (data unit, masalah, prioritas) serta unduh bukti."""
+import html as html_lib
+import re
 from unittest import mock
 
 from django.contrib.messages import get_messages
@@ -7,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from akreditasi.models import UnitKerja
+from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP, ProgramKerja,
 )
@@ -371,3 +373,124 @@ class Tahap5Tests(DataViewDasar):
                 'berkas': SimpleUploadedFile('b.pdf', PDF, content_type='application/pdf')})
         self.assertEqual(BuktiProker.objects.get().masalah, m)
         self.assertIn('data-form-unggah="masalah"', self.layar(self.prog_a, 5).content.decode())
+
+
+class KandidatBrowserDanTandaTests(DataViewDasar):
+    def risiko_tinggi(self, nama):
+        return RisikoUnit.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, periode='TAHUNAN', kategori_risiko='KLINIS',
+            jenis_risiko=nama, masalah='x', deskripsi_risiko='d', dampak=5, probabilitas=5,
+            strategi_mitigasi='KURANGI', rencana_aksi='x', pj_mitigasi='-')
+
+    def kunci_di_layar(self, html):
+        return [html_lib.unescape(x) for x in re.findall(r'<input type="hidden" name="kunci" value="([^"]*)"', html)]
+
+    def test_kunci_multibaris_dari_html_dapat_diposting(self):
+        self.risiko_tinggi('Pasien jatuh\nSalah obat')
+        self.client.force_login(self.kepala_a)
+        kunci = self.kunci_di_layar(self.layar(self.prog_a, 5).content.decode())
+        self.assertEqual(len(kunci), 1)
+        # peramban mengirim baris baru sebagai CRLF; kunci dari HTML tidak boleh memuatnya
+        self.assertNotIn('\n', kunci[0])
+        resp = self.client.post(self.url('proker_masalah_jadikan', self.prog_a), {'kunci': kunci[0]})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(MasalahUnit.objects.filter(program=self.prog_a).count(), 1)
+        self.assertNotIn('Kandidat sudah tidak berlaku.', self.pesan(resp))
+
+    def test_kandidat_xss_di_escape_dan_dapat_diposting(self):
+        self.risiko_tinggi('<script>alert(1)</script>')
+        self.client.force_login(self.kepala_a)
+        html = self.layar(self.prog_a, 5).content.decode()
+        self.assertNotIn('<script>alert(1)</script>', html)
+        mentah = re.findall(r'name="kunci" value="([^"]*)"', html)
+        self.assertEqual(len(mentah), 1)
+        self.assertNotIn('<script>', mentah[0])
+        resp = self.client.post(self.url('proker_masalah_jadikan', self.prog_a),
+                                {'kunci': html_lib.unescape(mentah[0])})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(MasalahUnit.objects.filter(program=self.prog_a).count(), 1)
+
+    def test_sudah_dijadikan_ditandai_dan_ulang_tidak_menggandakan(self):
+        self.risiko_tinggi('Pasien jatuh')
+        self.client.force_login(self.kepala_a)
+        kunci = self.kunci_di_layar(self.layar(self.prog_a, 5).content.decode())[0]
+        url = self.url('proker_masalah_jadikan', self.prog_a)
+        resp = self.client.post(url, {'kunci': kunci})
+        self.assertIn('Kandidat dijadikan masalah.', self.pesan(resp))
+        m = MasalahUnit.objects.get(program=self.prog_a)
+        # ubah judul lewat layar ubah
+        data = self.isian_masalah(judul='Judul diganti', sumber_data=m.sumber_data or '')
+        self.client.post(self.url('proker_masalah_ubah', self.prog_a, m.pk), data)
+        m.refresh_from_db()
+        self.assertEqual(m.judul, 'Judul diganti')
+        html = self.layar(self.prog_a, 5).content.decode()
+        self.assertIn('Sudah menjadi masalah', html)
+        self.assertIn('data-sudah-masalah', html)
+        self.assertNotIn('data-tombol-jadikan', html)
+        resp = self.client.post(url, {'kunci': kunci})
+        self.assertIn('Kandidat ini sudah menjadi masalah.', self.pesan(resp))
+        self.assertEqual(MasalahUnit.objects.filter(program=self.prog_a).count(), 1)
+
+
+class MasalahHapusTests(DataViewDasar):
+    def hapus(self, program, mid, metode='post'):
+        return getattr(self.client, metode)(self.url('proker_masalah_hapus', program, mid))
+
+    def test_penulis_menghapus_dengan_audit_dan_bukti_ikut_hilang(self):
+        m = self.masalah(self.prog_a, judul='Hapus saya')
+        b = self.bukti(masalah=m)
+        self.client.force_login(self.kepala_a)
+        resp = self.hapus(self.prog_a, m.pk)
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(MasalahUnit.objects.filter(pk=m.pk).exists())
+        self.assertFalse(BuktiProker.objects.filter(pk=b.pk).exists())
+        log = AuditLog.objects.get(aksi='DELETE', model_name='MasalahUnit')
+        self.assertEqual(log.object_repr, 'Hapus saya')
+        self.assertIn('Masalah dihapus.', self.pesan(resp))
+
+    def test_kepala_unit_lain_403(self):
+        m = self.masalah(self.prog_a)
+        self.client.force_login(self.make_kepala_b())
+        self.assertEqual(self.hapus(self.prog_a, m.pk).status_code, 403)
+        self.assertTrue(MasalahUnit.objects.filter(pk=m.pk).exists())
+
+    def make_kepala_b(self):
+        return make_user('t26_kepala_b_hapus', 'KEPALA_UNIT', unit=self.unit_b)
+
+    def test_mid_asing_404(self):
+        m_b = self.masalah(self.prog_b)
+        self.client.force_login(self.kepala_a)
+        self.assertEqual(self.hapus(self.prog_a, m_b.pk).status_code, 404)
+        self.assertTrue(MasalahUnit.objects.filter(pk=m_b.pk).exists())
+
+    def test_get_405(self):
+        m = self.masalah(self.prog_a)
+        self.client.force_login(self.kepala_a)
+        self.assertEqual(self.hapus(self.prog_a, m.pk, 'get').status_code, 405)
+        self.assertTrue(MasalahUnit.objects.filter(pk=m.pk).exists())
+
+    def test_setelah_diajukan_403(self):
+        m = self.masalah(self.prog_a)
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DIAJUKAN')
+        self.client.force_login(self.kepala_a)
+        self.assertEqual(self.hapus(self.prog_a, m.pk).status_code, 403)
+        self.assertTrue(MasalahUnit.objects.filter(pk=m.pk).exists())
+
+    def test_tombol_hapus_hanya_untuk_penulis(self):
+        self.masalah(self.prog_a)
+        self.client.force_login(self.kepala_a)
+        self.assertIn('data-tombol-hapus-masalah', self.layar(self.prog_a, 5).content.decode())
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DIAJUKAN')
+        self.assertNotIn('data-tombol-hapus-masalah', self.layar(self.prog_a, 5).content.decode())
+
+
+class TingkatRisikoLabelTests(DataViewDasar):
+    def test_risk_register_memakai_label_bukan_kode(self):
+        self.masalah(self.prog_a, dampak=5, probabilitas=5)
+        self.masalah(self.prog_a, judul='Kecil', dampak=1, probabilitas=1)
+        self.client.force_login(self.kepala_a)
+        html = self.layar(self.prog_a, 5).content.decode()
+        self.assertIn('Sangat tinggi', html)
+        self.assertIn('Sangat rendah', html)
+        for kode in ('SANGAT_', '_RENDAH', '_TINGGI'):
+            self.assertNotIn(kode, html)

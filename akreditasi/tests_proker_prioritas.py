@@ -80,7 +80,7 @@ class PeringkatTests(PrioritasDasar):
             self.masalah(judul=f'm{i}', u=1 + i % 5)
         hasil = prioritas.prioritas_teratas(self.rk)
         self.assertEqual(len(hasil), 10)
-        self.assertEqual(set(hasil[0]), {'masalah', 'usg', 'risiko', 'tingkat'})
+        self.assertEqual(set(hasil[0]), {'masalah', 'usg', 'risiko', 'tingkat', 'tingkat_label'})
         self.assertEqual(len(prioritas.prioritas_teratas(self.rk, n=3)), 3)
 
     def test_prioritas_teratas_hanya_milik_program_sendiri(self):
@@ -112,7 +112,7 @@ class RollupTests(PrioritasDasar):
         self.assertEqual(hasil[0]['program_asal'], rk2)
         self.assertEqual(hasil[2]['program_asal'], self.rk)
         self.assertEqual(
-            set(hasil[0]), {'masalah', 'usg', 'risiko', 'tingkat', 'program_asal'})
+            set(hasil[0]), {'masalah', 'usg', 'risiko', 'tingkat', 'tingkat_label', 'program_asal'})
 
     def test_rollup_rekursif_tahan_siklus_satu_query_masalah(self):
         inst = buat_program(self.l3, 2027, self.admin)
