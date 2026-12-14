@@ -556,13 +556,12 @@ def masalah_analisis(request, pk, mid):
     program = _program_atau_403(request, pk, tulis=True)
     masalah = _masalah_program(program, mid)
     try:
-        layanan_kandidat.tautkan_analisis(masalah, request.POST.get('metode', ''), request.user)
+        risiko = layanan_kandidat.tautkan_analisis(masalah, request.POST.get('metode', ''), request.user)
     except ValueError as exc:
         messages.error(request, str(exc))
         return _ke_tahap(program, 5)
     messages.success(request, 'Analisis risiko ditautkan; lanjutkan di layar RCA/FMEA.')
-    return redirect(
-        reverse('akreditasi:risiko_fmea_rca') + f'?unit={program.unit_id}&tahun={program.tahun}')
+    return redirect(reverse('akreditasi:risiko_detail', kwargs={'risiko_id': risiko.pk}))
 
 
 @login_required

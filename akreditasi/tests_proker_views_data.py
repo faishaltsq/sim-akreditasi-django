@@ -269,12 +269,13 @@ class Tahap5Tests(DataViewDasar):
         self.assertEqual(m.sumber_isian, {'judul': 'MANUAL', 'uraian': 'AI'})
 
     def test_tahap_5_menampilkan_urutan_dan_skor_14(self):
-        self.masalah(self.prog_a, judul='Rendah', u=1, s=1, g=1)
-        self.masalah(self.prog_a, judul='Tinggi', u=5, s=5, g=4)
+        rendah = self.masalah(self.prog_a, judul='Rendah', u=1, s=1, g=1)
+        tinggi = self.masalah(self.prog_a, judul='Tinggi', u=5, s=5, g=4)
         self.client.force_login(self.kepala_a)
         html = self.layar(self.prog_a, 5).content.decode()
-        self.assertLess(html.index('data-prioritas="2"'), html.index('data-prioritas="1"'))
-        baris = html.split('data-prioritas="2"')[1].split('</tr>')[0]
+        self.assertLess(html.index(f'data-prioritas="{tinggi.pk}"'),
+                        html.index(f'data-prioritas="{rendah.pk}"'))
+        baris = html.split(f'data-prioritas="{tinggi.pk}"')[1].split('</tr>')[0]
         self.assertIn('data-usg="14"', html)
         self.assertIn('data-angka-usg>14<', baris)
         self.assertIn('data-bar-usg="93"', baris)
@@ -347,7 +348,8 @@ class Tahap5Tests(DataViewDasar):
         m.refresh_from_db()
         self.assertEqual(m.metode_analisis, 'RCA')
         self.assertIsNotNone(m.risiko)
-        self.assertTrue(resp['Location'].startswith(reverse('akreditasi:risiko_fmea_rca')))
+        self.assertEqual(
+            resp['Location'], reverse('akreditasi:risiko_detail', kwargs={'risiko_id': m.risiko.pk}))
 
     def test_analisis_metode_tidak_valid_pesan_galat(self):
         m = self.masalah(self.prog_a)
