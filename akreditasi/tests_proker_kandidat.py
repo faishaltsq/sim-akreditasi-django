@@ -142,15 +142,29 @@ class KandidatTests(KandidatDasar):
     def test_kandidat_tidak_menulis_db(self):
         self.indikator('K-MERAH', num=10)
         self.risiko('Tinggi', 5, 5)
-        with mock.patch.object(kandidat.kapasitas, 'kapasitas_unit',
-                               return_value={'bor': {'nilai': 10.0, 'alasan': ''}}):
-            def hitung():
-                return tuple(m.objects.count() for m in
-                             (MasalahUnit, RisikoUnit, DataUnitTahunan, BuktiProker))
-            sebelum = hitung()
-            hasil = kandidat_masalah(self.program)
-            self.assertEqual(hitung(), sebelum)
+        DataUnitTahunan.objects.create(unit=self.unit, tahun=TAHUN)
+
+        def hitung():
+            return tuple(m.objects.count() for m in
+                         (MasalahUnit, RisikoUnit, DataUnitTahunan, BuktiProker))
+        sebelum = hitung()
+        hasil = kandidat_masalah(self.program)  # kapasitas_unit asli, tanpa mock
+        self.assertEqual(hitung(), sebelum)
         self.assertTrue(hasil)
+
+    def test_judul_kandidat_dipotong_sesuai_batas_model(self):
+        batas = MasalahUnit._meta.get_field('judul').max_length
+        ind = self.indikator('K-PANJANG', num=10)
+        ind.nama_indikator = 'I' * 300
+        ind.save()
+        self.risiko('R' * 300, 5, 5)
+        hasil = kandidat_masalah(self.program)
+        self.assertEqual(
+            {'INDIKATOR_MERAH_KUNING', 'RISIKO_TINGGI'}, {k['jenis'] for k in hasil})
+        for k in hasil:
+            self.assertLessEqual(len(k['judul']), batas)
+            masalah = jadikan_masalah(self.program, k, self.admin)
+            self.assertLessEqual(len(masalah.judul), batas)
 
 
 class JadikanMasalahTests(KandidatDasar):

@@ -1,7 +1,5 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
-from django.apps import apps
 from django.db import transaction
-from django.db.models import Avg
 
 from akreditasi.models import AuditLog, QualityRecord
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit
@@ -11,14 +9,14 @@ from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import IndikatorMutu, RisikoUnit, tingkat_risiko
 
-AMBANG_SURVEI = 3.5
 STATUS_RISIKO_DITUTUP = ('SELESAI',)
 SUMBER_VALID = {kode for kode, _ in SUMBER_DATA_CHOICES}
 KOLOM_DARI_DATA = ('judul', 'uraian', 'sumber_data', 'data_pendukung')
 
 
 def _kandidat(jenis, judul, uraian, sumber_data, data_pendukung):
-    return {'jenis': jenis, 'judul': judul, 'uraian': uraian,
+    batas = MasalahUnit._meta.get_field('judul').max_length  # SQLite tidak menegakkan batas
+    return {'jenis': jenis, 'judul': judul[:batas], 'uraian': uraian,
             'sumber_data': sumber_data, 'data_pendukung': data_pendukung}
 
 
@@ -75,19 +73,7 @@ def _ep(S):
 
 
 def _survei(S, tahun):
-    try:
-        Respons = apps.get_model('akreditasi', 'ResponSurvei')
-        Jawaban = apps.get_model('akreditasi', 'JawabanSurvei')
-    except LookupError:
-        return []
-    rerata = Jawaban.objects.filter(
-        respons__unit_id__in=S, respons__dibuat_at__year=tahun).aggregate(r=Avg('nilai'))['r']
-    if rerata is None or rerata >= AMBANG_SURVEI:
-        return []
-    return [_kandidat(
-        'SURVEI_RENDAH', 'Kepuasan pelanggan rendah',
-        f'Rerata survei kepuasan tahun {tahun} di bawah {AMBANG_SURVEI}.', '9',
-        f'Rerata nilai survei {rerata:.2f} dari skala 5.')]
+    return []  # T9.2 menyambungkannya ke rekap_survei (preflight F13)
 
 
 def _bor(unit, tahun):
