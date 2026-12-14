@@ -1,0 +1,128 @@
+"""Aturan akses modul Program Kerja Unit (PMKP): lingkup baca, sunting, catat, validasi, setujui."""
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.utils import timezone
+
+from accounts.models import UserProfile
+from akreditasi.models import UnitKerja
+from akreditasi.proker_models import PenugasanPMKP
+from akreditasi.proker_services.struktur import turunan_ids
+
+STATUS_BISA_DISUNTING = ('DRAF', 'DIKEMBALIKAN')
+PERAN_BACA_SEMUA = ('SUPER_ADMIN', 'ADMIN_RS', 'ASESOR')
+
+
+def _profil(user):
+    """Profil pengguna dengan unit kerjanya (satu query), atau None."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return None
+    return UserProfile.objects.select_related('unit_kerja').filter(user_id=user.pk).first()
+
+
+def _penugasan_aktif(user, peran, unit_ids):
+    hari_ini = timezone.localdate()
+    return PenugasanPMKP.objects.filter(
+        user_id=user.pk, peran=peran, unit_id__in=unit_ids, aktif=True, mulai__lte=hari_ini,
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).exists()
+
+
+def wajib(kondisi):
+    if not kondisi:
+        raise PermissionDenied
+    return True
+
+
+def unit_lingkup_baca(user):
+    """Id unit yang boleh dibaca; None berarti semua unit."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return set()
+    if user.is_superuser:
+        return None
+    profil = _profil(user)
+    if profil is None:
+        return set()
+    if profil.role in PERAN_BACA_SEMUA:
+        return None
+    unit = profil.unit_kerja
+    if unit is None:
+        return set()
+    if unit.jenjang_proker == 1:
+        return None
+    return turunan_ids(unit)
+
+
+def bisa_baca(user, unit):
+    lingkup = unit_lingkup_baca(user)
+    return lingkup is None or unit.pk in lingkup
+
+
+def bisa_sunting(user, unit, status):
+    if status not in STATUS_BISA_DISUNTING:
+        return False
+    return _penyunting(user, unit)
+
+
+def _penyunting(user, unit):
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    profil = _profil(user)
+    if profil is not None:
+        if profil.role == 'KEPALA_UNIT' and profil.unit_kerja_id == unit.pk:
+            return True
+        if profil.role == 'ADMIN_RS' and unit.jenjang_proker == 1:
+            return True
+    return _penugasan_aktif(user, 'PJ_PMKP_UNIT', [unit.pk])
+
+
+def bisa_catat(user, unit):
+    if _penyunting(user, unit):
+        return True
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    return _penugasan_aktif(user, 'PENGUMPUL_DATA', [unit.pk])
+
+
+def bisa_validasi(user, unit):
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    return _penugasan_aktif(user, 'VALIDATOR_DATA', _id_leluhur_dan_sendiri(unit))
+
+
+def _id_leluhur_dan_sendiri(unit):
+    ids, saat_ini = [], unit
+    while saat_ini is not None and saat_ini.pk not in ids:
+        ids.append(saat_ini.pk)
+        saat_ini = saat_ini.induk_proker
+    return ids
+
+
+def kepala_di(user, unit):
+    if unit is None:
+        return False
+    profil = _profil(user)
+    return bool(
+        profil is not None and profil.role == 'KEPALA_UNIT' and profil.unit_kerja_id == unit.pk
+    )
+
+
+def bisa_setujui(user, unit):
+    if unit.jenjang_proker == 1:
+        return kepala_di(user, unit)
+    return kepala_di(user, unit.induk_proker)
+
+
+def bisa_kelola_struktur(user):
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if user.is_superuser:
+        return True
+    profil = _profil(user)
+    return profil is not None and profil.role in ('SUPER_ADMIN', 'ADMIN_RS')
+
+
+def unit_l1():
+    return UnitKerja.objects.filter(jenjang_proker=1, is_active=True).order_by('pk').first()
+
+
+def kepala_l1(user):
+    return kepala_di(user, unit_l1())
