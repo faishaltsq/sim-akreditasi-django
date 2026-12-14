@@ -1,0 +1,19 @@
+{# Zona 3: bilah aksi alur. Konteks: program, aksi (kode, label), peringatan. #}
+<section class="pmkp-bilah-aksi mt-3" data-zona="3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="small">Status: <strong>{{ program.get_status_display }}</strong></span>
+        {% if aksi %}
+        <form method="post" action="{% url 'akreditasi:proker_program_aksi' program.pk %}" class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+            {% csrf_token %}
+            <label class="visually-hidden" for="aksi-catatan">Catatan</label>
+            <input type="text" class="form-control form-control-sm w-auto flex-grow-1" id="aksi-catatan" name="catatan" placeholder="Catatan (wajib untuk Kembalikan dan Buka revisi)">
+            {% for kode, label in aksi %}
+                <button type="submit" name="aksi" value="{{ kode }}" class="btn btn-sm {% if forloop.first %}pmkp-btn-primer{% else %}btn-outline-secondary{% endif %}">{{ label }}</button>
+            {% endfor %}
+        </form>
+        {% else %}
+            <span class="small text-muted">Tidak ada aksi yang tersedia untuk Anda pada status ini.</span>
+        {% endif %}
+    </div>
+    {% for p in peringatan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ p }}</div>{% endfor %}
+</section>

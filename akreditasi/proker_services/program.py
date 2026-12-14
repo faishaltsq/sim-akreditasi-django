@@ -7,6 +7,45 @@ from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
 from akreditasi.proker_services.penomoran import nomor_berikut
 
 
+# Nama tahap stepper disalin dari kolom "Nama Tahapan" berkas kutipan (baris 61-73).
+# Versi ternormalisasi: kapital awal kata, tanpa koma setelah "Pelaksanaan",
+# dan "resiko" ditulis "risiko".
+TAHAP_STEPPER = (
+    (1, 'Pengumpulan Data & Log Insiden'),
+    (2, 'Validasi Data & Grading Insiden'),
+    (3, 'Agregasi, Analisis Statistik, Benchmarking, & Efisiensi'),
+    (4, 'Penyusunan Profil Unit, Latar Belakang, & Tujuan Program'),
+    (5, 'Prioritas Masalah (USG & Risiko)'),
+    (6, 'Penetapan Indikator Mutu (IMUT) & 20 Elemen Profil'),
+    (7, 'Mitigasi Risiko, Perencanaan BSC, Program Kerja, Rincian Kegiatan & RAB'),
+    (8, 'Pelaksanaan'),
+    (9, 'Evaluasi dan Monitoring (Traffic Light & Evidence Vault), & RCA/RTL'),
+    (10, 'Penilaian Kinerja Unit; Bidang Manajemen'),
+)
+
+#: Templat isian tiap tahap yang sudah dibangun; tahap lain tampil "Segera tersedia".
+#: Fase berikutnya cukup menambah entri.
+TAHAP_TEMPLATE = {4: 'akreditasi/proker/_isian_bab.html'}
+
+#: Isian bab (nama field ProgramKerja) yang boleh disimpan lewat rute isian.
+BAB_FIELD = (
+    'pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus',
+    'cara_melaksanakan', 'evaluasi_pelaporan', 'pencatatan_pelaporan', 'penutup',
+)
+#: Bab yang diisi pada Tahap 4.
+BAB_TAHAP_4 = ('pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus')
+
+
+def perbarui_sumber(program, field, nilai_baru):
+    """Isian bersumber AI yang diubah pengguna menjadi MANUAL. True bila sumber berubah."""
+    sumber = dict(program.sumber_isian or {})
+    if sumber.get(field) == 'AI' and nilai_baru != getattr(program, field):
+        sumber[field] = 'MANUAL'
+        program.sumber_isian = sumber
+        return True
+    return False
+
+
 def _ganda(jenis, unit, tahun):
     ada = ProgramKerja.objects.filter(jenis=jenis, unit=unit, tahun=tahun).first()
     return ValidationError(

@@ -1,0 +1,22 @@
+{# Tahap 4: isian bab Pendahuluan, Latar Belakang, dan Tujuan. Konteks: program, bab, bisa_tulis, tahap. #}
+{% if bisa_tulis %}
+<form method="post" action="{% url 'akreditasi:proker_program_isian' program.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="tahap" value="{{ tahap }}">
+    {% for field, label, nilai in bab %}
+        <div class="mb-3">
+            <label class="form-label fw-semibold" for="bab-{{ field }}">{{ label }}</label>
+            <textarea class="form-control" id="bab-{{ field }}" name="{{ field }}" rows="5">{{ nilai }}</textarea>
+        </div>
+    {% endfor %}
+    <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan isian</button>
+</form>
+{% else %}
+    {% for field, label, nilai in bab %}
+        <div class="mb-3">
+            <h2 class="h6">{{ label }}</h2>
+            <p class="mb-0" style="white-space: pre-wrap;">{{ nilai|default:"Belum diisi." }}</p>
+        </div>
+    {% endfor %}
+    <p class="small text-muted mb-0">Isian hanya dapat diubah saat program berstatus Draf atau Dikembalikan.</p>
+{% endif %}

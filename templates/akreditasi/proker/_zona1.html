@@ -1,0 +1,26 @@
+{# Zona 1 (navy): pilih unit berantai, jenis dokumen sesuai jenjang, dan tahun. Konteks: cascading, jenis_per_jenjang, tahun_pilihan. #}
+{% load static %}
+<section class="pmkp-zona1" data-zona="1">
+    <form method="post" action="{% url 'akreditasi:proker_program_buat' %}" class="pmkp-form-buat"
+          data-jenis='{% for n, nama in jenis_per_jenjang.items %}{% if not forloop.first %}|{% endif %}{{ n }}={{ nama }}{% endfor %}'>
+        {% csrf_token %}
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-xl-8">
+                {% include "akreditasi/proker/_cascading.html" %}
+            </div>
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small mb-1" for="proker-tahun">Tahun</label>
+                <select class="form-select form-select-sm" id="proker-tahun" name="tahun">
+                    {% for t in tahun_pilihan %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-9 col-xl-2">
+                <label class="form-label small mb-1">Jenis dokumen</label>
+                <div class="pmkp-jenis-terpilih" aria-live="polite">Pilih unit</div>
+            </div>
+        </div>
+        <input type="hidden" name="unit" value="">
+        <button type="submit" class="btn btn-sm pmkp-btn-primer mt-2">Buat program kerja</button>
+    </form>
+    <script src="{% static 'js/proker_stepper.js' %}" defer></script>
+</section>

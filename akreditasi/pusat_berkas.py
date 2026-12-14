@@ -34,6 +34,11 @@ class BerkasDitolak(Exception):
     """Berkas tidak lolos validasi; pesan siap tampil."""
 
 
+def dokumen_tampil():
+    """Berkas induk yang tampil di Pusat Berkas (bukan bukti EP biasa)."""
+    return EvidenceFile.objects.filter(kelompok__in=KELOMPOK, requirement__isnull=True)
+
+
 def bisa_lihat(user):
     """Membaca, mencetak, dan mengunduh: staf berprofil atau superuser."""
     if not getattr(user, 'is_authenticated', False):

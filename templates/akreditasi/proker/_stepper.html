@@ -1,0 +1,13 @@
+{# Stepper 10 tahap tanpa pustaka JS: tiap langkah adalah tautan ke ?tahap=n. Konteks: langkah. #}
+<nav aria-label="Tahap penyusunan program">
+    <ol class="pmkp-stepper">
+        {% for l in langkah %}
+            <li>
+                <a href="{{ l.url }}" data-langkah="{{ l.nomor }}" class="pmkp-langkah{% if l.aktif %} pmkp-langkah-aktif{% endif %}"{% if l.aktif %} aria-current="step"{% endif %}>
+                    <span class="pmkp-langkah-nomor">{{ l.nomor }}</span>
+                    <span class="pmkp-langkah-nama">{{ l.nama }}</span>
+                </a>
+            </li>
+        {% endfor %}
+    </ol>
+</nav>

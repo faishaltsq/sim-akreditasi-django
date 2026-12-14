@@ -3,12 +3,20 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.http import HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
+from akreditasi import pusat_berkas
 from akreditasi.models import AuditLog, UnitKerja
+from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
+from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
+from akreditasi.proker_services.program import (
+    BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
+)
 from akreditasi.proker_services.struktur import JENJANG_NAMA, jalur_unit, ubah_struktur
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -153,3 +161,178 @@ def struktur_anak(request):
         filter_['induk_proker_id'] = induk_id
     unit = _unit_terlihat(request.user, **filter_).values('id', 'code', 'name')
     return JsonResponse({'unit': [{'id': u['id'], 'kode': u['code'], 'nama': u['name']} for u in unit]})
+
+
+# ---------------------------------------------------------------- program kerja
+
+LABEL_AKSI = {
+    'AJUKAN': 'Ajukan', 'SETUJUI': 'Setujui', 'TERUSKAN': 'Teruskan',
+    'TETAPKAN': 'Tetapkan', 'KEMBALIKAN': 'Kembalikan', 'BUKA_REVISI': 'Buka revisi',
+}
+BATAS_BERKAS_PANEL = 50
+FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'spo': 'SOP'}
+
+
+def _program_atau_403(request, pk, tulis=False):
+    """Satu pintu akses program: 404 bila tidak ada, 403 di luar lingkup atau tak boleh sunting."""
+    program = get_object_or_404(ProgramKerja.objects.select_related('unit', 'induk'), pk=pk)
+    akses.wajib(akses.bisa_baca(request.user, program.unit))
+    if tulis:
+        akses.wajib(akses.bisa_sunting(request.user, program.unit, program.status))
+    return program
+
+
+def _url_layar(program, **params):
+    url = reverse('akreditasi:proker_program_layar', args=[program.pk])
+    if params:
+        url += '?' + '&'.join(f'{k}={v}' for k, v in params.items())
+    return url
+
+
+def _konteks_zona1(user):
+    tahun = timezone.localdate().year
+    return {
+        'cascading': konteks_cascading(user),
+        'jenis_per_jenjang': {
+            n: dict(ProgramKerja.JENIS_CHOICES)[kode] for n, kode in JENIS_PER_JENJANG.items()},
+        'tahun_pilihan': [tahun, tahun + 1],
+    }
+
+
+@login_required
+@require_GET
+def program_daftar(request):
+    qs = ProgramKerja.objects.select_related('unit')
+    lingkup = akses.unit_lingkup_baca(request.user)
+    if lingkup is not None:
+        qs = qs.filter(unit_id__in=lingkup)
+    tahun_ada = sorted(set(qs.values_list('tahun', flat=True)), reverse=True)
+    tahun = _int_atau_none(request.GET.get('tahun'))
+    if tahun is not None:
+        qs = qs.filter(tahun=tahun)
+    konteks = {'program': qs, 'tahun_ada': tahun_ada, 'tahun_dipilih': tahun}
+    konteks.update(_konteks_zona1(request.user))
+    return render(request, 'akreditasi/proker/program_daftar.html', konteks)
+
+
+@login_required
+@require_POST
+def program_buat(request):
+    unit_id = _int_atau_none(request.POST.get('unit') or request.POST.get('proker_unit'))
+    tahun = _int_atau_none(request.POST.get('tahun'))
+    unit = (UnitKerja.objects.filter(pk=unit_id, is_active=True, jenjang_proker__isnull=False).first()
+            if unit_id is not None else None)
+    if unit is None:
+        return HttpResponseBadRequest('Pilih unit aktif yang sudah berjenjang perencanaan.')
+    if tahun is None or not 2000 <= tahun <= 2100:
+        return HttpResponseBadRequest('Tahun tidak valid.')
+    akses.wajib(akses.bisa_sunting(request.user, unit, 'DRAF'))
+    try:
+        program = buat_program(unit, tahun, request.user)
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
+    except ValidationError as exc:
+        pk = (getattr(exc, 'params', None) or {}).get('pk')
+        if exc.code == 'ganda' and pk:
+            messages.info(request, 'Program kerja untuk unit dan tahun ini sudah ada; dibuka yang ada.')
+            return redirect('akreditasi:proker_program_layar', pk=pk)
+        for pesan in exc.messages:
+            messages.error(request, pesan)
+        return redirect('akreditasi:proker_program_daftar')
+    messages.success(request, f'Program kerja {program.nomor} berhasil dibuat.')
+    return redirect(_url_layar(program, tahap=4))
+
+
+def _berkas_panel(program, kode_filter):
+    """Berkas Pusat Berkas untuk panel kiri: yang sudah dipilih lebih dulu, lalu hasil filter."""
+    terpilih = list(program.regulasi_acuan.order_by('file_name'))
+    ids = {f.pk for f in terpilih}
+    qs = pusat_berkas.dokumen_tampil().order_by('file_name')
+    kelompok = FILTER_BERKAS.get(kode_filter)
+    if kelompok:
+        qs = qs.filter(kelompok=kelompok)
+    lainnya = [f for f in qs.exclude(pk__in=ids)[:BATAS_BERKAS_PANEL]]
+    return terpilih, lainnya
+
+
+@login_required
+@require_GET
+def program_layar(request, pk):
+    program = _program_atau_403(request, pk)
+    tahap = _int_atau_none(request.GET.get('tahap'))
+    if tahap not in dict(TAHAP_STEPPER):
+        tahap = 1
+    bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
+    aksi = aksi_tersedia(program, request.user)
+    kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
+    terpilih, lainnya = _berkas_panel(program, kode_filter)
+    konteks = {
+        'program': program,
+        'tahap': tahap,
+        'langkah': [
+            {'nomor': n, 'nama': nama, 'aktif': n == tahap, 'url': _url_layar(program, tahap=n)}
+            for n, nama in TAHAP_STEPPER
+        ],
+        'templat_tahap': TAHAP_TEMPLATE.get(tahap),
+        'bab': [(f, program._meta.get_field(f).verbose_name, getattr(program, f))
+                for f in BAB_TAHAP_4],
+        'bisa_tulis': bisa_tulis,
+        'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
+        'peringatan': peringatan_ajukan(program) if 'AJUKAN' in aksi else [],
+        'warisan': warisan(program),
+        'berkas_terpilih': terpilih,
+        'berkas_lain': lainnya,
+        'filter_berkas': kode_filter,
+        'filter_pilihan': [('semua', 'Semua'), ('regulasi', 'Regulasi'), ('spo', 'SPO')],
+    }
+    konteks.update(_konteks_zona1(request.user))
+    return render(request, 'akreditasi/proker/program_layar.html', konteks)
+
+
+@login_required
+@require_POST
+def program_isian(request, pk):
+    program = _program_atau_403(request, pk, tulis=True)
+    data = {k: v for k, v in request.POST.items() if k not in ('csrfmiddlewaretoken', 'tahap')}
+    asing = [k for k in data if k not in BAB_FIELD]
+    if asing or not data:
+        return HttpResponseBadRequest('Isian tidak dikenal atau kosong.')
+    bidang = ['diubah_at']
+    for field, nilai in data.items():
+        if perbarui_sumber(program, field, nilai):
+            bidang.append('sumber_isian')
+        setattr(program, field, nilai)
+        bidang.append(field)
+    program.save(update_fields=list(dict.fromkeys(bidang)))
+    messages.success(request, 'Isian berhasil disimpan.')
+    return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 4))
+
+
+@login_required
+@require_POST
+def program_regulasi(request, pk):
+    program = _program_atau_403(request, pk, tulis=True)
+    mentah = request.POST.getlist('dokumen')
+    ids = [_int_atau_none(x) for x in mentah]
+    if any(i is None for i in ids):
+        return HttpResponseBadRequest('Id dokumen tidak valid.')
+    ditemukan = list(pusat_berkas.dokumen_tampil().filter(pk__in=ids))
+    if len(ditemukan) != len(set(ids)):
+        return HttpResponseBadRequest('Ada dokumen yang tidak tersedia di Pusat Berkas.')
+    program.regulasi_acuan.set(ditemukan)
+    messages.success(request, 'Regulasi acuan berhasil disimpan.')
+    return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 1))
+
+
+@login_required
+@require_POST
+def program_aksi(request, pk):
+    program = _program_atau_403(request, pk)
+    aksi = request.POST.get('aksi', '')
+    try:
+        jalankan_aksi(program, aksi, request.user, request.POST.get('catatan', ''))
+    except AlurDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'Aksi {LABEL_AKSI.get(aksi, aksi)} berhasil dijalankan.')
+    return redirect(_url_layar(program))
