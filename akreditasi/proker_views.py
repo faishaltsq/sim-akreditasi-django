@@ -32,7 +32,7 @@ from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
-from akreditasi.risiko_models import IndikatorMutu
+from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, IndikatorMutu
 from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -642,6 +642,15 @@ def bukti_unduh(request, bid):
 
 LABEL_TW = (1, 2, 3, 4)
 
+# Himpunan indikator yang boleh diusulkan pada Tahap 6: INM, IMP-RS, dan IMP-Unit (termasuk kode lama).
+JENIS_IMUT = ('INM', 'NASIONAL', 'IMRS', 'IMP_RS', 'IMU', 'IMP_UNIT')
+
+
+def _indikator_dapat_diusulkan(program):
+    """Indikator aktif dalam lingkup unit program dengan jenis INM, IMP-RS, atau IMP-Unit."""
+    return IndikatorMutu.objects.filter(
+        unit_id__in=cakupan_ids(program.unit), aktif=True, jenis__in=JENIS_IMUT)
+
 
 def _konteks_tahap_6(program, user, bisa_tulis):
     tahun_capaian = program.tahun - 1
@@ -667,10 +676,10 @@ def _konteks_tahap_6(program, user, bisa_tulis):
     if bisa_tulis:
         terpakai = set(program.indikator.exclude(status_penetapan='DITOLAK').values_list(
             'indikator_id', flat=True))
-        konteks['calon_indikator'] = list(
-            IndikatorMutu.objects.filter(
-                unit_id__in=cakupan_ids(program.unit), aktif=True, jenis__in=('IMU', 'IMP_UNIT'))
-            .exclude(pk__in=terpakai).order_by('kode_indikator'))
+        konteks['calon_indikator'] = [
+            (i, _LABEL_JENIS_PROFIL.get(i.jenis_standar, ''))
+            for i in _indikator_dapat_diusulkan(program).exclude(pk__in=terpakai)
+            .order_by('kode_indikator')]
         konteks['masalah_pilihan'] = list(program.masalah.order_by('pk'))
     return konteks
 
@@ -706,6 +715,9 @@ def indikator_usul(request, pk):
     if iid is None:
         return HttpResponseBadRequest('Pilih indikator yang akan diusulkan.')
     indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    if not _indikator_dapat_diusulkan(program).filter(pk=indikator.pk).exists():
+        messages.error(request, 'Indikator ini tidak dapat diusulkan untuk program ini.')
+        return _ke_tahap(program, 6)
     mid = _int_atau_none(request.POST.get('masalah'))
     masalah = _masalah_program(program, mid) if mid is not None else None
     _usulkan(request, program, indikator, masalah)

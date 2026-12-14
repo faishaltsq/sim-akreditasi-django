@@ -378,3 +378,84 @@ class LayarTahap6Tests(IndikatorViewDasar):
         html = self.layar(self.prog_a).content.decode()
         self.assertNotIn('<script>x</script>', html)
         self.assertIn('&lt;script&gt;x&lt;/script&gt;', html)
+
+
+class CalonIndikatorTests(IndikatorViewDasar):
+    """Himpunan pilihan Tahap 6: INM, IMP-RS, dan IMP-Unit yang aktif dan dalam lingkup."""
+
+    def opsi(self, resp):
+        html = resp.content.decode()
+        bagian = html.split('id="usul_indikator"', 1)[1].split('</select>', 1)[0]
+        return bagian
+
+    def test_dropdown_memuat_inm_nasional_imrs_imu_dengan_label(self):
+        self.ind(self.unit_a, 'T33-INM', jenis='INM')
+        self.ind(self.unit_a, 'T33-NAS', jenis='NASIONAL')
+        self.ind(self.unit_a, 'T33-IMRS', jenis='IMRS')
+        self.ind(self.unit_a, 'T33-IMU', jenis='IMU')
+        self.client.force_login(self.kepala_a)
+        opsi = self.opsi(self.layar(self.prog_a))
+        self.assertIn('T33-INM - Kepatuhan Cuci Tangan (INM)', opsi)
+        self.assertIn('T33-NAS - Kepatuhan Cuci Tangan (INM)', opsi)
+        self.assertIn('T33-IMRS - Kepatuhan Cuci Tangan (IMP-RS)', opsi)
+        self.assertIn('T33-IMU - Kepatuhan Cuci Tangan (IMP-Unit)', opsi)
+
+    def test_dropdown_memuat_imp_legacy_dan_mengecualikan_sni(self):
+        self.ind(self.unit_a, 'T33-IMPRS', jenis='IMP_RS')
+        self.ind(self.unit_a, 'T33-IMPU', jenis='IMP_UNIT')
+        self.ind(self.unit_a, 'T33-SNI', jenis='SNI')
+        self.client.force_login(self.kepala_a)
+        opsi = self.opsi(self.layar(self.prog_a))
+        self.assertIn('T33-IMPRS - Kepatuhan Cuci Tangan (IMP-RS)', opsi)
+        self.assertIn('T33-IMPU - Kepatuhan Cuci Tangan (IMP-Unit)', opsi)
+        self.assertNotIn('T33-SNI', opsi)
+
+    def test_dropdown_mengecualikan_nonaktif_dan_luar_lingkup(self):
+        self.ind(self.unit_a, 'T33-ADA', jenis='INM')
+        self.ind(self.unit_a, 'T33-MATI', jenis='INM', aktif=False)
+        self.ind(self.unit_b, 'T33-LUAR', jenis='INM')
+        self.client.force_login(self.kepala_a)
+        opsi = self.opsi(self.layar(self.prog_a))
+        self.assertIn('T33-ADA', opsi)
+        self.assertNotIn('T33-MATI', opsi)
+        self.assertNotIn('T33-LUAR', opsi)
+
+    def test_dropdown_mengecualikan_yang_sudah_diusulkan_bukan_ditolak(self):
+        ind = self.ind(self.unit_a, 'T33-PAKAI', jenis='INM')
+        ditolak = self.ind(self.unit_a, 'T33-TOLAK', jenis='INM')
+        self.ind(self.unit_a, 'T33-LAIN', jenis='INM')
+        self.usulan(self.prog_a, ind)
+        self.usulan(self.prog_a, ditolak, status_penetapan='DITOLAK')
+        self.client.force_login(self.kepala_a)
+        opsi = self.opsi(self.layar(self.prog_a))
+        self.assertNotIn('T33-PAKAI', opsi)
+        self.assertIn('T33-TOLAK', opsi)
+        self.assertIn('T33-LAIN', opsi)
+
+    def test_teks_kosong_baru(self):
+        self.client.force_login(self.kepala_a)
+        html = self.layar(self.prog_a).content.decode()
+        self.assertIn('Tidak ada indikator aktif unit ini atau subunitnya yang dapat diusulkan.', html)
+
+    def test_usul_inm_dalam_lingkup_membuat_baris(self):
+        ind = self.ind(self.unit_a, 'T33-INM', jenis='INM')
+        self.client.force_login(self.kepala_a)
+        resp = self.client.post(self.url('proker_indikator_usul', self.prog_a), {'indikator': ind.pk})
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(ProgramIndikator.objects.filter(program=self.prog_a, indikator=ind).exists())
+
+    def test_usul_nonaktif_tidak_membuat_baris_dan_menampilkan_galat(self):
+        ind = self.ind(self.unit_a, 'T33-MATI', jenis='INM', aktif=False)
+        self.client.force_login(self.kepala_a)
+        resp = self.client.post(self.url('proker_indikator_usul', self.prog_a), {'indikator': ind.pk})
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp['Location'].endswith('?tahap=6'))
+        self.assertIn('Indikator ini tidak dapat diusulkan untuk program ini.', self.pesan(resp))
+        self.assertFalse(ProgramIndikator.objects.exists())
+
+    def test_usul_jenis_sni_ditolak(self):
+        ind = self.ind(self.unit_a, 'T33-SNI', jenis='SNI')
+        self.client.force_login(self.kepala_a)
+        resp = self.client.post(self.url('proker_indikator_usul', self.prog_a), {'indikator': ind.pk})
+        self.assertIn('Indikator ini tidak dapat diusulkan untuk program ini.', self.pesan(resp))
+        self.assertFalse(ProgramIndikator.objects.exists())

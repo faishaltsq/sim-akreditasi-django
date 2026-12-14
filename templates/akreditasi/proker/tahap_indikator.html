@@ -65,7 +65,7 @@
         <div class="mb-1">
             <label class="form-label small mb-0" for="usul_indikator">Indikator</label>
             <select name="indikator" id="usul_indikator" class="form-select form-select-sm" required>
-                {% for i in calon_indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
+                {% for i, label in calon_indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}{% if label %} ({{ label }}){% endif %}</option>{% endfor %}
             </select>
         </div>
         <div class="mb-1">
@@ -78,7 +78,7 @@
         <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Usulkan</button>
     </form>
     {% else %}
-        <p class="small text-muted">Tidak ada indikator unit lain yang dapat diusulkan.</p>
+        <p class="small text-muted">Tidak ada indikator aktif unit ini atau subunitnya yang dapat diusulkan.</p>
     {% endif %}
     <p class="small text-muted">Untuk membuat indikator baru, gunakan tombol "Buat indikator" pada masalah di Tahap 5.</p>
     {% endif %}
