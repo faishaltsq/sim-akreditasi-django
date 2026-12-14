@@ -181,6 +181,20 @@ class IsianTests(ProgramViewsDasar):
         self.assertEqual(self.prog_a.sumber_isian['pendahuluan'], 'MANUAL')
         self.assertEqual(self.prog_a.sumber_isian['latar_belakang'], 'AI')
 
+    def test_crlf_dari_peramban_tidak_mengubah_sumber_ai(self):
+        teks = 'Baris satu\nBaris dua\nBaris tiga'
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(
+            pendahuluan=teks, sumber_isian={'pendahuluan': 'AI'})
+        self.client.force_login(self.kepala_a)
+        self.isian(self.prog_a, pendahuluan=teks.replace('\n', '\r\n'))
+        self.prog_a.refresh_from_db()
+        self.assertEqual(self.prog_a.sumber_isian['pendahuluan'], 'AI')
+        self.assertEqual(self.prog_a.pendahuluan, teks)
+        self.isian(self.prog_a, pendahuluan='Baris satu\r\nBerubah\rlagi')
+        self.prog_a.refresh_from_db()
+        self.assertEqual(self.prog_a.sumber_isian['pendahuluan'], 'MANUAL')
+        self.assertEqual(self.prog_a.pendahuluan, 'Baris satu\nBerubah\nlagi')
+
     def test_perbarui_sumber_helper(self):
         from akreditasi.proker_services.program import perbarui_sumber
         program = ProgramKerja(pendahuluan='a', sumber_isian={'pendahuluan': 'AI'})
@@ -320,6 +334,38 @@ class RegulasiTests(ProgramViewsDasar):
         self.assertNotIn('sop-uji.pdf', regulasi)
         self.assertLessEqual({'sop-uji.pdf', 'reg-uji.pdf'}, semua)
         self.assertNotIn('bukti-ep.pdf', semua)
+
+
+class RegulasiLanjutanTests(ProgramViewsDasar):
+    def test_daftar_kandidat_terpotong_dapat_dicari(self):
+        from akreditasi.proker_views import BATAS_BERKAS_PANEL
+        EvidenceFile.objects.filter(kelompok__in=['REGULASI', 'PEDOMAN', 'SOP'],
+                                    requirement__isnull=True).delete()
+        for i in range(BATAS_BERKAS_PANEL + 1):
+            EvidenceFile.objects.create(file_name=f'dok-{i:03d}.pdf', kelompok='SOP')
+        terakhir = f'dok-{BATAS_BERKAS_PANEL:03d}.pdf'
+        self.client.force_login(self.kepala_a)
+        resp = self.layar(self.prog_a)
+        self.assertNotIn(terakhir, {f.file_name for f in resp.context['berkas_lain']})
+        self.assertContains(resp, f'Menampilkan {BATAS_BERKAS_PANEL} dari {BATAS_BERKAS_PANEL + 1} dokumen')
+        resp = self.layar(self.prog_a, cari=f'{BATAS_BERKAS_PANEL:03d}')
+        self.assertEqual([f.file_name for f in resp.context['berkas_lain']], [terakhir])
+        self.assertNotContains(resp, 'Menampilkan')
+
+    def test_lampiran_basi_tidak_memblokir_simpan(self):
+        basi = EvidenceFile.objects.create(file_name='lama.pdf', kelompok='SOP')
+        baru = EvidenceFile.objects.create(file_name='baru.pdf', kelompok='SOP')
+        tersembunyi = EvidenceFile.objects.create(file_name='tersembunyi.pdf', kelompok='')
+        self.prog_a.regulasi_acuan.add(basi)
+        EvidenceFile.objects.filter(pk=basi.pk).update(kelompok='')
+        url = reverse('akreditasi:proker_program_regulasi', args=[self.prog_a.pk])
+        self.client.force_login(self.kepala_a)
+        resp = self.client.post(url, {'dokumen': [basi.pk, baru.pk]})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(set(self.prog_a.regulasi_acuan.values_list('pk', flat=True)), {basi.pk, baru.pk})
+        resp = self.client.post(url, {'dokumen': [basi.pk, baru.pk, tersembunyi.pk]})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(set(self.prog_a.regulasi_acuan.values_list('pk', flat=True)), {basi.pk, baru.pk})
 
 
 class MenuProgramTests(ProgramViewsDasar):

@@ -3,6 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -11,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas
-from akreditasi.models import AuditLog, UnitKerja
+from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
 from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
 from akreditasi.proker_services.program import (
@@ -243,16 +244,20 @@ def program_buat(request):
     return redirect(_url_layar(program, tahap=4))
 
 
-def _berkas_panel(program, kode_filter):
-    """Berkas Pusat Berkas untuk panel kiri: yang sudah dipilih lebih dulu, lalu hasil filter."""
+def _berkas_panel(program, kode_filter, cari=''):
+    """Berkas Pusat Berkas untuk panel kiri: yang sudah dipilih lebih dulu, lalu hasil filter.
+
+    Mengembalikan (terpilih, lainnya, total_kandidat); lainnya dipotong BATAS_BERKAS_PANEL.
+    """
     terpilih = list(program.regulasi_acuan.order_by('file_name'))
     ids = {f.pk for f in terpilih}
-    qs = pusat_berkas.dokumen_tampil().order_by('file_name')
+    qs = pusat_berkas.dokumen_tampil().order_by('file_name').exclude(pk__in=ids)
     kelompok = FILTER_BERKAS.get(kode_filter)
     if kelompok:
         qs = qs.filter(kelompok=kelompok)
-    lainnya = [f for f in qs.exclude(pk__in=ids)[:BATAS_BERKAS_PANEL]]
-    return terpilih, lainnya
+    if cari:
+        qs = qs.filter(file_name__icontains=cari)
+    return terpilih, list(qs[:BATAS_BERKAS_PANEL]), qs.count()
 
 
 @login_required
@@ -265,7 +270,8 @@ def program_layar(request, pk):
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
-    terpilih, lainnya = _berkas_panel(program, kode_filter)
+    cari = (request.GET.get('cari') or '').strip()[:100]
+    terpilih, lainnya, total_kandidat = _berkas_panel(program, kode_filter, cari)
     konteks = {
         'program': program,
         'tahap': tahap,
@@ -283,6 +289,9 @@ def program_layar(request, pk):
         'berkas_terpilih': terpilih,
         'berkas_lain': lainnya,
         'filter_berkas': kode_filter,
+        'cari': cari,
+        'total_kandidat': total_kandidat,
+        'batas_berkas': BATAS_BERKAS_PANEL,
         'filter_pilihan': [('semua', 'Semua'), ('regulasi', 'Regulasi'), ('spo', 'SPO')],
     }
     konteks.update(_konteks_zona1(request.user))
@@ -299,6 +308,8 @@ def program_isian(request, pk):
         return HttpResponseBadRequest('Isian tidak dikenal atau kosong.')
     bidang = ['diubah_at']
     for field, nilai in data.items():
+        # Peramban mengirim baris baru textarea sebagai CRLF; simpan sebagai LF.
+        nilai = nilai.replace('\r\n', '\n').replace('\r', '\n')
         if perbarui_sumber(program, field, nilai):
             bidang.append('sumber_isian')
         setattr(program, field, nilai)
@@ -316,7 +327,11 @@ def program_regulasi(request, pk):
     ids = [_int_atau_none(x) for x in mentah]
     if any(i is None for i in ids):
         return HttpResponseBadRequest('Id dokumen tidak valid.')
-    ditemukan = list(pusat_berkas.dokumen_tampil().filter(pk__in=ids))
+    # Lampiran lama yang kini tak tampil di Pusat Berkas tetap boleh dipertahankan;
+    # hanya id BARU di luar Pusat Berkas yang ditolak.
+    sudah = Q(pk__in=program.regulasi_acuan.values('pk'))
+    ditemukan = list(EvidenceFile.objects.filter(pk__in=ids).filter(
+        sudah | Q(pk__in=pusat_berkas.dokumen_tampil().values('pk'))))
     if len(ditemukan) != len(set(ids)):
         return HttpResponseBadRequest('Ada dokumen yang tidak tersedia di Pusat Berkas.')
     program.regulasi_acuan.set(ditemukan)

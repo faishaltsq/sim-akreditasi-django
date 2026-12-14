@@ -25,12 +25,22 @@
         </ul>
         {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan regulasi</button>{% endif %}
     </form>
+    {% if total_kandidat > batas_berkas %}
+        <p class="small mt-2 mb-1">Menampilkan {{ batas_berkas }} dari {{ total_kandidat }} dokumen; persempit dengan pencarian.</p>
+    {% endif %}
     <div class="small mt-2" role="group" aria-label="Filter dokumen Pusat Berkas">
         Tampilkan:
         {% for kode, nama in filter_pilihan %}
-            <a href="?tahap={{ tahap }}&berkas={{ kode }}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
+            <a href="?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
         {% endfor %}
     </div>
+    <form method="get" class="d-flex gap-1 mt-2" role="search">
+        <input type="hidden" name="tahap" value="{{ tahap }}">
+        <input type="hidden" name="berkas" value="{{ filter_berkas }}">
+        <label class="visually-hidden" for="cari-berkas">Cari dokumen</label>
+        <input type="search" class="form-control form-control-sm" id="cari-berkas" name="cari" value="{{ cari }}" maxlength="100" placeholder="Cari nama dokumen">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Cari</button>
+    </form>
 
     <h3 class="h6 small mt-3 mb-1">Elemen penilaian terkait</h3>
     {% if warisan.ep_terkait %}
