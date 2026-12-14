@@ -41,7 +41,7 @@
 }
 
 /* Langkah aktif pada penanda tahap: kuning dengan teks navy */
-.modul-pmkp .pmkp-langkah-aktif {
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif {
   background: var(--pmkp-kuning);
   color: var(--pmkp-navy);
   font-weight: 600;
@@ -89,7 +89,7 @@
   font-size: 0.8125rem;
 }
 .modul-pmkp .pmkp-langkah:hover { background: var(--pmkp-kuning-muda); }
-.modul-pmkp .pmkp-langkah-aktif:hover { background: var(--pmkp-kuning); }
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif:hover { background: var(--pmkp-kuning); }
 .modul-pmkp .pmkp-langkah-nomor { font-weight: 700; }
 
 /* Zona 3: bilah aksi */
