@@ -147,12 +147,29 @@ class StrukturProkerTests(TestCase):
         self.assertEqual(irin.induk_proker.code, 'BID-KEP')
 
     def test_perintah_dry_run(self):
+        usulan = usulan_pemetaan()
+        jumlah = {j: sum(1 for u in usulan if u['jenjang'] == j) for j in JENJANG_NAMA}
+        self.assertEqual(jumlah[1], 1)
+        self.assertGreater(jumlah[4], 0)
         out = StringIO()
         call_command('petakan_jenjang_proker', '--dry-run', stdout=out)
-        teks = out.getvalue()
-        self.assertIn('ORPHAN-X', teks)
-        self.assertIn('Bangsal', teks.replace('Unit/Bangsal', 'Bangsal'))
+        baris = out.getvalue().splitlines()
+        self.assertIn('Simulasi (tidak menulis).', baris)
+        for j, nama in JENJANG_NAMA.items():
+            self.assertIn(f'Jenjang {j} ({nama}): {jumlah[j]} unit', baris)
+        self.assertIn('  - ORPHAN-X', baris)
         self.assertFalse(UnitKerja.objects.exclude(jenjang_proker=None).exists())
+
+    def test_induk_manual_menentukan_anak(self):
+        self._terapkan()
+        ubah_struktur(_u('IRIN'), 4, _u('BID-YANMED'))
+        UnitKerja.objects.filter(code='BANGSAL-INTERNA').update(
+            jenjang_proker=None, induk_proker=None)
+        hasil = self._terapkan()
+        self.assertIn('IRIN', hasil['dilewati_manual'])
+        self.assertIn('BANGSAL-INTERNA', hasil['tidak_dipetakan'])
+        self.assertIsNone(_u('BANGSAL-INTERNA').jenjang_proker)
+        self.assertNotIn('BANGSAL-INTERNA', [u['unit'].code for u in usulan_pemetaan()])
 
     def test_perintah_menulis(self):
         call_command('petakan_jenjang_proker', stdout=StringIO())

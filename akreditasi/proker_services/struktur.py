@@ -32,6 +32,14 @@ def usulan_pemetaan():
     def catat(unit, jenjang, induk, alasan):
         hasil[unit.pk] = {'unit': unit, 'jenjang': jenjang, 'induk': induk, 'alasan': alasan}
 
+    def efektif(unit):
+        """Jenjang yang berlaku: nilai manual di DB untuk baris manual, usulan untuk lainnya."""
+        if unit is None:
+            return None
+        if unit.jenjang_proker_manual and unit.jenjang_proker is not None:
+            return unit.jenjang_proker
+        return hasil[unit.pk]['jenjang'] if unit.pk in hasil else None
+
     dirut = by_code.get(KODE_L1)
     if dirut:
         catat(dirut, 1, None, 'Kode DIRUT: pimpinan rumah sakit.')
@@ -44,22 +52,21 @@ def usulan_pemetaan():
 
     for kode, kode_induk in INDUK_L3.items():
         unit, induk = by_code.get(kode), by_code.get(kode_induk)
-        if unit and induk and unit.pk not in hasil and induk.pk in hasil \
-                and hasil[induk.pk]['jenjang'] == 2:
+        if unit and induk and unit.pk not in hasil and efektif(induk) == 2:
             catat(unit, 3, induk, f'Tabel eksplisit: di bawah {kode_induk}.')
 
     for unit in units:
         if unit.pk in hasil or unit.code in INDUK_L3 or not unit.code.startswith(AWALAN_SUB):
             continue
         induk = unit.parent
-        if induk and induk.pk in hasil and hasil[induk.pk]['jenjang'] == 2:
+        if efektif(induk) == 2:
             catat(unit, 3, induk, 'Awalan SUB- di bawah bidang atau bagian.')
 
     for unit in units:
         if unit.pk in hasil or not unit.is_active:
             continue
         induk = unit.parent
-        if induk and induk.pk in hasil and hasil[induk.pk]['jenjang'] == 3:
+        if efektif(induk) == 3:
             catat(unit, 4, induk, 'Unit aktif di bawah instalasi.')
 
     return list(hasil.values())
