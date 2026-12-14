@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/proker.css' %}">{% block extra_css_proker %}{% endblock %}{% endblock %}
+
+{% block content %}
+<div class="modul-pmkp">
+    {% block proker_content %}{% endblock %}
+</div>
+{% endblock %}

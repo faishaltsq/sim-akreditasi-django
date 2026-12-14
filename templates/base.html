@@ -1,4 +1,4 @@
-{% load static peringatan_kritis %}
+{% load static peringatan_kritis proker_tags %}
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -108,6 +108,8 @@
                     <li><a class="dropdown-item" href="{% url 'akreditasi:pusat_berkas' %}?kelompok=SOP">SOP (Prosedur)</a></li>
                 </ul>
             </div>
+            {% proker_menu_topbar request %}
+            {% dokumen_menu_topbar request %}
             {% endif %}
 
             <div class="user-pill">

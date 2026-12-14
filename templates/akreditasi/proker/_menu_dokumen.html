@@ -1,0 +1,15 @@
+<div class="dropdown dokumen-menu">
+    <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1" type="button"
+            id="dokumenMenu" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-file-earmark-text" aria-hidden="true"></i> Dokumen
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="dokumenMenu">
+        {% for d in daftar %}
+            <li><a class="dropdown-item text-truncate" style="max-width:320px;" href="{% url 'akreditasi:pusat_berkas_unduh' d.f.pk %}" title="{{ d.nama }}"><i class="bi bi-download me-1" aria-hidden="true"></i>{{ d.nama }}</a></li>
+        {% empty %}
+            <li><span class="dropdown-item-text text-muted">Belum ada dokumen</span></li>
+        {% endfor %}
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item" href="{% url 'akreditasi:pusat_berkas' %}">Buka Pusat Berkas</a></li>
+    </ul>
+</div>
