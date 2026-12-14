@@ -55,6 +55,17 @@ def _atribusi(S):
     return Q(bed__ruangan__unit_kerja_id__in=S) | Q(bed__isnull=True, unit_kerja_id__in=S)
 
 
+def kunjungan_milik(S):
+    """Kunjungan (semua jenis, bukan BATAL) milik cakupan unit ``S``.
+
+    Dipakai untuk volume kunjungan dan agregat diagnosis: unit kunjungan di ``S``,
+    atau bila unit kosong, unit ruangan bed-nya di ``S``.
+    """
+    return KunjunganPasien.objects.exclude(status='BATAL').filter(
+        Q(unit_kerja_id__in=S) | Q(unit_kerja__isnull=True, bed__ruangan__unit_kerja_id__in=S)
+    )
+
+
 def _hari_pasien(kunjungan, keluar, awal, akhir):
     """Jumlah tengah malam pasien ini yang jatuh di [awal, akhir]."""
     masuk = _lokal(kunjungan.tanggal_masuk)
@@ -103,10 +114,8 @@ def kapasitas_unit(unit, tahun, bulan=None):
         d += 1
         ld += max(1, (_lokal(rec.tanggal_discharge) - _lokal(rec.kunjungan.tanggal_masuk)).days)
 
-    volume = KunjunganPasien.objects.exclude(status='BATAL').filter(
+    volume = kunjungan_milik(S).filter(
         tanggal_masuk__gte=_aware(awal), tanggal_masuk__lt=batas_atas,
-    ).filter(
-        Q(unit_kerja_id__in=S) | Q(unit_kerja__isnull=True, bed__ruangan__unit_kerja_id__in=S)
     ).count()
 
     if tt == 0:
