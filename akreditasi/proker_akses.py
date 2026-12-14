@@ -133,3 +133,14 @@ def unit_l1():
 
 def kepala_l1(user):
     return kepala_di(user, unit_l1())
+
+
+def indikator_dalam_lingkup(user, program, indikator):
+    """Indikator boleh diakses lewat program ini: pengguna boleh membaca unit program dan
+    unit indikator berada dalam cakupan unit program (unit sendiri atau turunannya)."""
+    from akreditasi.proker_services.struktur import cakupan_ids
+    return bool(
+        bisa_baca(user, program.unit)
+        and indikator.unit_id is not None
+        and indikator.unit_id in cakupan_ids(program.unit)
+    )

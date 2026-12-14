@@ -591,6 +591,42 @@ class InsidenKeselamatan(models.Model):
         return f"[{self.jenis_insiden}] {self.tanggal_kejadian} — {self.lokasi_kejadian}"
 
 
+# 20 elemen profil indikator (P10): urutan dan teks mengikuti format profil PMKP.
+ELEMEN_PROFIL = [
+    'Judul Indikator',
+    'Dasar pemikiran',
+    'Dimensi mutu',
+    'Tujuan',
+    'Definisi operasional',
+    'Jenis indikator',
+    'Satuan pengukuran',
+    'Numerator (Pembilang)',
+    'Denominator (Penyebut)',
+    'Target pencapaian (termasuk target bertahap)',
+    'Kriteria inklusi dan eksklusi',
+    'Formula',
+    'Metode pengumpulan data',
+    'Sumber data',
+    'Instrumen pengambilan data',
+    'Populasi/Sampel',
+    'Periode pengumpulan data',
+    'Periode analisis dan pelaporan data',
+    'Penyajian data',
+    'Penanggung jawab',
+]
+
+_LABEL_JENIS_PROFIL = {'INM': 'INM', 'IMRS': 'IMP-RS', 'IMU': 'IMP-Unit'}
+
+
+def _angka_teks(nilai):
+    """Tampilkan angka tanpa nol di belakang koma yang tidak perlu."""
+    d = Decimal(str(nilai))
+    teks = format(d, 'f')
+    if '.' in teks:
+        teks = teks.rstrip('0').rstrip('.')
+    return teks
+
+
 # ---------------------------------------------------------------------------
 # 4. IndikatorMutu — INM, IMRS, IMU (3-Tier Mutu)
 # ---------------------------------------------------------------------------
@@ -750,6 +786,67 @@ class IndikatorMutu(models.Model):
             'IMP_UNIT': 'IMU',
         }
         return mapping.get(self.jenis, self.jenis)
+
+    def _teks_target(self, tahun=None):
+        teks = f'{_angka_teks(self.target_nilai)} {self.satuan}'.strip()
+        if tahun is not None:
+            bertahap = list(self.target_tahunan.filter(tahun=tahun).order_by('triwulan'))
+            if bertahap:
+                bagian = []
+                for t in bertahap:
+                    nama = 'Tahunan' if t.triwulan == 0 else f'TW{t.triwulan}'
+                    bagian.append(f'{nama}: {_angka_teks(t.nilai)}')
+                teks += ' (' + '; '.join(bagian) + ')'
+        return teks
+
+    def _teks_formula(self):
+        if self.tipe_pengukuran == 'persen':
+            faktor = 100
+        else:
+            faktor = self.faktor_pengali or 100
+        return f'(Numerator / Denominator) \u00d7 {faktor}'
+
+    def profil_20_elemen(self, tahun=None):
+        """20 pasangan (label, nilai) mengikuti ELEMEN_PROFIL; nilai kosong ''."""
+        jenis = _LABEL_JENIS_PROFIL.get(self.jenis_standar, '')
+        inklusi = (self.kriteria_inklusi or '').strip()
+        eksklusi = (self.kriteria_eksklusi or '').strip()
+        kriteria = ''
+        if inklusi or eksklusi:
+            kriteria = f'Inklusi: {inklusi}; Eksklusi: {eksklusi}'
+        nilai = [
+            self.nama_indikator,
+            self.dasar_pemikiran,
+            self.get_dimensi_mutu_display() if self.dimensi_mutu else '',
+            self.tujuan,
+            self.definisi_operasional,
+            jenis,
+            self.satuan,
+            self.numerator,
+            self.denominator,
+            self._teks_target(tahun),
+            kriteria,
+            self._teks_formula(),
+            self.metode_pengumpulan,
+            self.sumber_data,
+            self.instrumen,
+            self.populasi_sampel,
+            self.periode_pengumpulan,
+            self.periode_analisis,
+            self.penyajian_data,
+            self.pj,
+        ]
+        return [(label, v if v is not None else '')
+                for label, v in zip(ELEMEN_PROFIL, nilai)]
+
+    def kelengkapan_profil(self):
+        """(terisi, 20); elemen terisi bila nilainya tidak kosong setelah strip()."""
+        terisi = sum(1 for _, v in self.profil_20_elemen() if str(v).strip())
+        return terisi, len(ELEMEN_PROFIL)
+
+    def rujukan_regulasi_teks(self):
+        """Rujukan regulasi sebagai field tambahan; bukan bagian 20 elemen."""
+        return self.rujukan_regulasi or ''
 
     def agregat_capaian(self, tahun):
         """Agregat capaian satu tahun dari CatatanIndikator.
