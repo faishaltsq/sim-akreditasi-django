@@ -309,3 +309,106 @@ class BuktiProker(models.Model):
 
     def __str__(self):
         return self.nama
+
+
+class TargetIndikator(models.Model):
+    """Target bertahap per triwulan (0 = target tahunan) untuk satu indikator."""
+
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', on_delete=models.CASCADE,
+        related_name='target_tahunan', verbose_name='Indikator',
+    )
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    triwulan = models.PositiveSmallIntegerField(
+        'Triwulan', default=0, validators=[MaxValueValidator(4)],
+        help_text='0 = target tahunan; 1-4 = triwulan.',
+    )
+    nilai = models.DecimalField('Nilai Target', max_digits=5, decimal_places=2)
+
+    class Meta:
+        verbose_name = 'Target Indikator'
+        verbose_name_plural = 'Target Indikator'
+        ordering = ['indikator_id', 'tahun', 'triwulan']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['indikator', 'tahun', 'triwulan'], name='uniq_target_indikator'),
+        ]
+
+    def __str__(self):
+        return f'{self.indikator_id} {self.tahun} TW{self.triwulan}: {self.nilai}'
+
+
+class CapaianTahunanManual(models.Model):
+    """Capaian tahunan di luar CatatanIndikator (data sebelum sistem dipakai atau contoh).
+
+    Tidak pernah dibaca lampu lalu lintas, run chart, maupun pemicu validasi;
+    baris bulanan CatatanIndikator tetap satu-satunya sumber ketiganya.
+    """
+
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', on_delete=models.CASCADE,
+        related_name='capaian_manual', verbose_name='Indikator',
+    )
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    nilai = models.DecimalField('Nilai Capaian', max_digits=6, decimal_places=2)
+    sumber = models.CharField('Sumber', max_length=200)
+    dicatat_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='capaian_manual_dicatat', verbose_name='Dicatat Oleh',
+    )
+    dicatat_at = models.DateTimeField('Dicatat', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Capaian Tahunan Manual'
+        verbose_name_plural = 'Capaian Tahunan Manual'
+        ordering = ['indikator_id', 'tahun']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['indikator', 'tahun'], name='uniq_capaian_tahunan_manual'),
+        ]
+
+    def __str__(self):
+        return f'{self.indikator_id} {self.tahun}: {self.nilai}'
+
+
+class ProgramIndikator(models.Model):
+    """Indikator yang diusulkan atau ditetapkan pada satu program kerja."""
+
+    STATUS_CHOICES = [
+        ('USULAN', 'Usulan'),
+        ('DISETUJUI', 'Disetujui'),
+        ('DITOLAK', 'Ditolak'),
+    ]
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='indikator',
+        verbose_name='Program',
+    )
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', on_delete=models.CASCADE,
+        related_name='program_indikator', verbose_name='Indikator',
+    )
+    masalah = models.ForeignKey(
+        'MasalahUnit', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='program_indikator', verbose_name='Masalah',
+    )
+    status_penetapan = models.CharField(
+        'Status Penetapan', max_length=10, choices=STATUS_CHOICES, default='USULAN')
+    disetujui_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='program_indikator_disetujui', verbose_name='Disetujui Oleh',
+    )
+    disetujui_at = models.DateTimeField('Disetujui Pada', null=True, blank=True)
+    catatan = models.TextField('Catatan', blank=True)
+
+    class Meta:
+        verbose_name = 'Indikator Program'
+        verbose_name_plural = 'Indikator Program'
+        ordering = ['program_id', 'pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['program', 'indikator'], name='uniq_program_indikator'),
+        ]
+
+    def __str__(self):
+        return f'{self.program_id} - {self.indikator_id}'
