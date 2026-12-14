@@ -18,6 +18,7 @@ ia berjalan lebih dulu, butir akses akan melihat status yang sudah bergeser.
 import io
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -301,7 +302,18 @@ def isi(keluaran, laporan, base, browser):
         konteks[peran] = (ctx, page)
         return ctx, page
 
+    waktu_login = []
+
     def masuk(peran, username):
+        # Batas login 8 panggilan/60 detik per IP (GET + POST dihitung): tahan
+        # diri maksimal 3 percobaan per 62 detik agar 429 tidak pernah terjadi.
+        while True:
+            sekarang = time.monotonic()
+            terakhir = [t for t in waktu_login if sekarang - t < 62]
+            if len(terakhir) < 3:
+                break
+            time.sleep(max(0.5, 62 - (sekarang - terakhir[0]) + 0.5))
+        waktu_login.append(time.monotonic())
         ctx, page = buat(peran)
         akhir = d.login(page, username, sandi, base)
         if '/accounts/login' in akhir:
