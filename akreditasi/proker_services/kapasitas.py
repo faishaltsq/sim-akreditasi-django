@@ -79,9 +79,13 @@ def _hari_pasien(kunjungan, keluar, awal, akhir):
 
 
 def kapasitas_unit(unit, tahun, bulan=None):
-    awal, akhir = _periode(tahun, bulan)
-    hari = (akhir - awal).days + 1
-    akhir_hp = min(akhir, timezone.localdate())
+    awal, akhir_penuh = _periode(tahun, bulan)
+    hari_ini = timezone.localdate()
+    belum_mulai = awal > hari_ini
+    # Periode efektif: dari awal sampai min(akhir periode, hari ini), kedua ujung inklusif.
+    akhir = akhir_penuh if belum_mulai else min(akhir_penuh, hari_ini)
+    hari = 0 if belum_mulai else (akhir - awal).days + 1
+    akhir_hp = akhir
     S = cakupan_ids(unit)
 
     tt = Bed.objects.filter(
@@ -100,12 +104,18 @@ def kapasitas_unit(unit, tahun, bulan=None):
         for d in DischargeRecord.objects.filter(kunjungan__in=ranap)
     }
 
-    hp = 0
-    for k in ranap.filter(tanggal_masuk__lt=batas_atas):
-        keluar = discharge_di.get(k.pk) or k.tanggal_keluar
-        if keluar is not None and _lokal(keluar) < awal:
-            continue
-        hp += _hari_pasien(k, keluar, awal, akhir_hp)
+    hp = tanpa_keluar = 0
+    if not belum_mulai:
+        for k in ranap.filter(tanggal_masuk__lt=batas_atas):
+            keluar = discharge_di.get(k.pk) or k.tanggal_keluar
+            if keluar is None and k.status != 'RANAP':
+                # Tanggal keluar tidak diketahui (mis. rujuk tanpa discharge): jangan dihitung.
+                if _lokal(k.tanggal_masuk) <= akhir_hp:
+                    tanpa_keluar += 1
+                continue
+            if keluar is not None and _lokal(keluar) < awal:
+                continue
+            hp += _hari_pasien(k, keluar, awal, akhir_hp)
 
     d = ld = 0
     for rec in DischargeRecord.objects.filter(
@@ -118,7 +128,9 @@ def kapasitas_unit(unit, tahun, bulan=None):
         tanggal_masuk__gte=_aware(awal), tanggal_masuk__lt=batas_atas,
     ).count()
 
-    if tt == 0:
+    if belum_mulai:
+        bor = avlos = toi = bto = _nilai(None, 'Periode belum berjalan')
+    elif tt == 0:
         bor = avlos = toi = bto = _nilai(None, ALASAN_TT)
     else:
         bor = _nilai(hp / (tt * hari) * 100)
@@ -131,7 +143,8 @@ def kapasitas_unit(unit, tahun, bulan=None):
     return {
         'tt': tt, 'hari': hari, 'hp': hp, 'd': d, 'ld': ld,
         'bor': bor, 'avlos': avlos, 'toi': toi, 'bto': bto,
-        'volume_kunjungan': volume,
+        'volume_kunjungan': volume, 'tanpa_tanggal_keluar': tanpa_keluar,
+        'sampai': None if belum_mulai else akhir.isoformat(),
         'ruangan_belum_dipetakan': [f'Ruangan belum dipetakan: {k}' for k in belum],
     }
 

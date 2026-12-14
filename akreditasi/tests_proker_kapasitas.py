@@ -151,3 +151,29 @@ class KapasitasTests(TestCase):
         with mock.patch('akreditasi.proker_services.kapasitas.timezone.localdate',
                         return_value=dt.date(2027, 1, 10)):
             self.assertEqual(kapasitas_unit(self.unit, 2027, 1)['hp'], 6)  # malam 5..10
+
+    def test_bulan_berjalan_memakai_hari_terlewat(self):
+        for _ in range(2):
+            self._ranap(_dt(2027, 1, 1), None)
+        with mock.patch('akreditasi.proker_services.kapasitas.timezone.localdate',
+                        return_value=dt.date(2027, 1, 10)):
+            h = kapasitas_unit(self.unit, 2027, 1)
+        self.assertEqual((h['hari'], h['hp'], h['sampai']), (10, 20, '2027-01-10'))
+        self.assertAlmostEqual(h['bor']['nilai'], 20 / (10 * 10) * 100, delta=0.01)
+
+    def test_periode_belum_mulai_tidak_tersedia(self):
+        with mock.patch('akreditasi.proker_services.kapasitas.timezone.localdate',
+                        return_value=dt.date(2027, 1, 10)):
+            h = kapasitas_unit(self.unit, 2027, 3)
+            bulanan = kapasitas_bulanan(self.unit, 2027)
+        for k in ('bor', 'avlos', 'toi', 'bto'):
+            self.assertEqual(h[k], {'nilai': None, 'alasan': 'Periode belum berjalan'})
+        self.assertEqual((h['hari'], h['hp'], h['d'], h['ld'], h['sampai']), (0, 0, 0, 0, None))
+        self.assertIsNone(bulanan[5]['bor']['nilai'])
+        self.assertIsNotNone(bulanan[0]['bor']['nilai'])
+
+    def test_rujuk_tanpa_tanggal_keluar_tidak_dihitung(self):
+        self._ranap(_dt(2027, 1, 5), None, bed=False, unit=self.unit, status='RUJUK')
+        h = kapasitas_unit(self.unit, 2027, 1)
+        self.assertEqual(h['hp'], 0)
+        self.assertEqual(h['tanpa_tanggal_keluar'], 1)
