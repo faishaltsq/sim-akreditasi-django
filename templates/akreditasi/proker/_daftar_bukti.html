@@ -1,0 +1,13 @@
+{# Daftar bukti; tautan hanya lewat rute unduh. Konteks: bukti_daftar. #}
+{% if bukti_daftar %}
+<ul class="list-unstyled small mb-0" data-daftar-bukti>
+    {% for b in bukti_daftar %}
+        <li>
+            <a href="{% url 'akreditasi:proker_bukti_unduh' b.pk %}" data-bukti-unduh="{{ b.pk }}">{{ b.nama }}</a>
+            <span class="text-muted">({{ b.get_jenis_display }}{% if b.sumber_data %}, Sumber Data {{ b.sumber_data }}{% endif %})</span>
+        </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="small text-muted mb-0">Belum ada bukti.</p>
+{% endif %}

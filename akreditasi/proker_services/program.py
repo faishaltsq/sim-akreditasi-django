@@ -25,7 +25,11 @@ TAHAP_STEPPER = (
 
 #: Templat isian tiap tahap yang sudah dibangun; tahap lain tampil "Segera tersedia".
 #: Fase berikutnya cukup menambah entri.
-TAHAP_TEMPLATE = {4: 'akreditasi/proker/_isian_bab.html'}
+TAHAP_TEMPLATE = {
+    1: 'akreditasi/proker/tahap_data.html',
+    4: 'akreditasi/proker/_isian_bab.html',
+    5: 'akreditasi/proker/tahap_masalah.html',
+}
 
 #: Isian bab (nama field ProgramKerja) yang boleh disimpan lewat rute isian.
 BAB_FIELD = (

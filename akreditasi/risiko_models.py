@@ -17,6 +17,22 @@ from .models import UnitKerja, StandardItem
 # 1. RisikoUnit — manajemen risiko per unit (PDCA)
 # ---------------------------------------------------------------------------
 
+
+def tingkat_risiko(skor):
+    """Tingkat risiko dari skor menurut ambang SystemConfig (satu sumber kebenaran)."""
+    from .system_models import SystemConfig
+    cfg = SystemConfig.get_solo()
+    if skor >= cfg.risk_threshold_sangat_tinggi:
+        return 'SANGAT_TINGGI'
+    if skor >= cfg.risk_threshold_tinggi:
+        return 'TINGGI'
+    if skor >= cfg.risk_threshold_sedang:
+        return 'SEDANG'
+    if skor >= cfg.risk_threshold_rendah:
+        return 'RENDAH'
+    return 'SANGAT_RENDAH'
+
+
 class RisikoUnit(models.Model):
     PERIODE_CHOICES = [
         ('TRIWULAN_1', 'Triwulan I (Jan–Mar)'),
@@ -444,18 +460,7 @@ class RisikoUnit(models.Model):
 
     @property
     def risk_level(self):
-        from .system_models import SystemConfig
-        cfg = SystemConfig.get_solo()
-        skor = self.skor_inherent
-        if skor >= cfg.risk_threshold_sangat_tinggi:
-            return 'SANGAT_TINGGI'
-        if skor >= cfg.risk_threshold_tinggi:
-            return 'TINGGI'
-        if skor >= cfg.risk_threshold_sedang:
-            return 'SEDANG'
-        if skor >= cfg.risk_threshold_rendah:
-            return 'RENDAH'
-        return 'SANGAT_RENDAH'
+        return tingkat_risiko(self.skor_inherent)
 
     @property
     def risk_color(self):

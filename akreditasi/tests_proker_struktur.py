@@ -6,7 +6,7 @@ from django.test import TestCase
 
 from akreditasi.models import UnitKerja
 from akreditasi.proker_services.struktur import (
-    JENJANG_NAMA, jalur_unit, terapkan_pemetaan, turunan_ids, ubah_struktur,
+    JENJANG_NAMA, cakupan_ids, jalur_unit, terapkan_pemetaan, turunan_ids, ubah_struktur,
     usulan_pemetaan,
 )
 from akreditasi.tests_utils import make_unit
@@ -174,3 +174,23 @@ class StrukturProkerTests(TestCase):
     def test_perintah_menulis(self):
         call_command('petakan_jenjang_proker', stdout=StringIO())
         self.assertEqual(_u('DIRUT').jenjang_proker, 1)
+
+
+class CakupanUnitTests(TestCase):
+    def test_cakupan_menggabungkan_induk_proker_dan_parent(self):
+        a = make_unit('CAK-A', 'A', level=3)
+        b = make_unit('CAK-B', 'B', level=4, parent=a)          # anak organisasi
+        c = make_unit('CAK-C', 'C', level=4)
+        UnitKerja.objects.filter(pk=c.pk).update(induk_proker=a)  # anak induk_proker
+        d = make_unit('CAK-D', 'D', level=5, parent=c)          # cucu lewat parent dari anak induk_proker
+        e = make_unit('CAK-E', 'E', level=4)
+        UnitKerja.objects.filter(pk=e.pk).update(induk_proker=b)  # cucu lewat induk_proker dari anak parent
+        luar = make_unit('CAK-X', 'X', level=3)
+        self.assertEqual(cakupan_ids(a), {a.pk, b.pk, c.pk, d.pk, e.pk})
+        self.assertNotIn(luar.pk, cakupan_ids(a))
+
+    def test_cakupan_tahan_siklus(self):
+        a = make_unit('CAK-S1', 'S1', level=3)
+        b = make_unit('CAK-S2', 'S2', level=4, parent=a)
+        UnitKerja.objects.filter(pk=a.pk).update(induk_proker=b)
+        self.assertEqual(cakupan_ids(a), {a.pk, b.pk})

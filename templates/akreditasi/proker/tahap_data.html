@@ -1,0 +1,110 @@
+{# Tahap 1: data unit tahunan. Konteks: program, tahun_data, data_unit, otomatis, baris_kapasitas, kelompok_data, isian_manual, bukti_data, bisa_catat_data. #}
+<div data-tahap-data>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h2 class="h6 mb-0" data-label-tahun-data>Data tahun {{ tahun_data }}</h2>
+            {% if data_unit and data_unit.disegarkan_at %}
+                <span class="small text-muted">Terakhir disegarkan {{ data_unit.disegarkan_at|date:"d/m/Y H:i" }}.</span>
+            {% endif %}
+        </div>
+        {% if bisa_catat_data %}
+        <form method="post" action="{% url 'akreditasi:proker_data_segarkan' program.pk %}" data-form-segarkan>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm pmkp-btn-primer" data-tombol-segarkan>Segarkan data</button>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if not data_unit or not data_unit.disegarkan_at %}
+        <p class="text-muted" data-data-kosong>Data belum pernah disegarkan.</p>
+    {% else %}
+        {% for kel in kelompok_data %}
+        <section class="mb-3" data-kelompok="{{ kel.kunci }}">
+            <h3 class="h6 mb-1">{{ kel.judul }}</h3>
+            <p class="small text-muted">Rincian: {{ kel.keterangan }}</p>
+
+            {% if kel.kunci == 'profil_produktivitas' %}
+                <p class="small mb-1">Periode kapasitas
+                    {% if tahunan.sampai %}s.d. {{ tahunan.sampai }}{% else %}belum berjalan{% endif %};
+                    {{ tahunan.hari }} hari, {{ tahunan.hp }} hari perawatan, {{ tahunan.d }} pasien keluar.</p>
+                <div class="table-responsive">
+                <table class="table table-sm align-middle" data-tabel-kapasitas>
+                    <thead><tr><th>Metrik</th><th>Nilai</th><th>Pita Depkes (acuan)</th></tr></thead>
+                    <tbody>
+                    {% for m in baris_kapasitas %}
+                        <tr data-metrik="{{ m.kunci }}">
+                            <td>{{ m.label }}</td>
+                            <td>
+                                {% if m.nilai is None %}
+                                    <span data-tidak-tersedia>Tidak tersedia</span>{% if m.alasan %} <span class="small text-muted">({{ m.alasan }})</span>{% endif %}
+                                {% else %}
+                                    {{ m.nilai }}{% if m.satuan %} {{ m.satuan }}{% endif %}
+                                    {% if m.luar_pita %}<span class="badge text-bg-warning">di luar pita</span>{% endif %}
+                                {% endif %}
+                            </td>
+                            <td>{% if m.pita %}{{ m.pita }}{% if m.satuan %} {{ m.satuan }}{% endif %}{% else %}-{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                </div>
+                {% if tahunan.tanpa_tanggal_keluar %}
+                    <p class="small text-muted" data-catatan-tanpa-keluar>{{ tahunan.tanpa_tanggal_keluar }} kunjungan selesai tanpa tanggal keluar tidak dihitung dalam hari perawatan.</p>
+                {% endif %}
+                {% for r in tahunan.ruangan_belum_dipetakan %}
+                    <p class="small text-muted mb-0" data-ruangan-belum>{{ r }}</p>
+                {% endfor %}
+                <h4 class="h6 mt-2">10 diagnosis terbanyak</h4>
+                {% if otomatis.diagnosis_top10 %}
+                    <ol class="small">{% for d in otomatis.diagnosis_top10 %}<li>{{ d.kode }} {{ d.nama }}: {{ d.jumlah }}</li>{% endfor %}</ol>
+                {% else %}<p class="small text-muted">Belum ada diagnosis utama tercatat.</p>{% endif %}
+
+            {% elif kel.kunci == 'mutu_keselamatan' %}
+                <h4 class="h6">Baseline indikator mutu</h4>
+                {% if otomatis.baseline_indikator %}
+                    <ul class="small">{% for i in otomatis.baseline_indikator %}<li>{{ i.kode }} {{ i.nama }}: {% if i.capaian is None %}Tidak tersedia{% else %}{{ i.capaian }}{% endif %}</li>{% endfor %}</ul>
+                {% else %}<p class="small text-muted">Belum ada indikator mutu unit.</p>{% endif %}
+                <h4 class="h6">Rekap insiden</h4>
+                <p class="small">{% for k, v in otomatis.insiden.items %}{{ k }} {% if v is None %}tidak tersedia{% else %}{{ v }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+
+            {% elif kel.kunci == 'sdm' %}
+                {% if otomatis.sdm.tersedia %}
+                    <p class="small mb-1">Total staf aktif: {{ otomatis.sdm.total }}.</p>
+                    <p class="small mb-1">Per profesi: {% for k, v in otomatis.sdm.per_profesi.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
+                    <p class="small mb-0">Per jenjang: {% for k, v in otomatis.sdm.per_jenjang.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
+                {% else %}<p class="small text-muted">Data SDM tidak tersedia.</p>{% endif %}
+
+            {% elif kel.kunci == 'risiko_umpan_balik' %}
+                <p class="small mb-1">Risiko menurut tingkat: {% for k, v in otomatis.risiko_per_level.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
+                <p class="small mb-0">Survei kepuasan: {% if otomatis.survei %}tersedia{% else %}belum tersedia{% endif %}.</p>
+            {% endif %}
+        </section>
+        {% endfor %}
+    {% endif %}
+
+    <hr>
+    <h3 class="h6">Data manual</h3>
+    {% if bisa_catat_data %}
+    <form method="post" action="{% url 'akreditasi:proker_data_manual' program.pk %}" data-form-manual>
+        {% csrf_token %}
+        {% for f in isian_manual %}
+            <div class="mb-2">
+                <label class="form-label small mb-0" for="manual-{{ f.kunci }}">{{ f.label }}</label>
+                <textarea class="form-control form-control-sm" id="manual-{{ f.kunci }}" name="{{ f.kunci }}" rows="2">{{ f.nilai }}</textarea>
+            </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan data manual</button>
+    </form>
+    {% else %}
+        {% for f in isian_manual %}
+            <p class="small mb-1"><strong>{{ f.label }}:</strong> {{ f.nilai|default:"Belum diisi." }}</p>
+        {% endfor %}
+    {% endif %}
+
+    <hr>
+    <h3 class="h6">Bukti data</h3>
+    {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=bukti_data %}
+    {% if bisa_catat_data %}
+        {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="data_unit" %}
+    {% endif %}
+</div>

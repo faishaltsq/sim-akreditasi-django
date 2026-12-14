@@ -1,6 +1,7 @@
 """Model Program Kerja Unit (PMKP): penugasan peran per unit."""
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -163,3 +164,148 @@ class NomorDokumenProker(models.Model):
 
     def __str__(self):
         return f'{self.jenis}-{self.kode_unit}-{self.tahun}: {self.terakhir}'
+
+
+SUMBER_DATA_CHOICES = [
+    ('1', 'Capaian indikator mutu tahun berjalan'),
+    ('2', 'Proses operasional/kepatuhan prosedur'),
+    ('3', 'Output operasional (kesembuhan, pulang, rujuk, meninggal, HAIs)'),
+    ('4', 'Kapasitas & utilisasi TT (TT, BOR, AvLOS, TOI, BTO)'),
+    ('5', 'Hasil temuan audit'),
+    ('6', 'Kebijakan pimpinan'),
+    ('7', 'Isu nasional dan global'),
+    ('8', 'Laporan insiden tahunan (IKP: KPCS/KNC/KTC/KTD/Sentinel & K3)'),
+    ('9', 'Hasil survei kepuasan pelanggan'),
+    ('10', 'Hasil Rapat Tinjauan Manajemen (RTM)'),
+    ('11', 'Hasil studi banding'),
+]
+
+
+def _skala_1_5(label):
+    return models.PositiveSmallIntegerField(
+        label, default=1, validators=[MinValueValidator(1), MaxValueValidator(5)])
+
+
+class DataUnitTahunan(models.Model):
+    """Data tahunan satu unit; ``tahun`` adalah tahun data (bukan tahun program)."""
+
+    unit = models.ForeignKey(
+        'akreditasi.UnitKerja', on_delete=models.PROTECT, related_name='data_tahunan',
+        verbose_name='Unit Kerja',
+    )
+    tahun = models.IntegerField('Tahun Data')
+    otomatis = models.JSONField('Data Otomatis', default=dict, blank=True)
+    manual = models.JSONField('Data Manual', default=dict, blank=True)
+    disegarkan_at = models.DateTimeField('Disegarkan', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Data Unit Tahunan'
+        verbose_name_plural = 'Data Unit Tahunan'
+        ordering = ['-tahun', 'unit__code']
+        constraints = [
+            models.UniqueConstraint(fields=['unit', 'tahun'], name='uniq_data_unit_tahunan'),
+        ]
+
+    def __str__(self):
+        return f'{self.unit_id} - {self.tahun}'
+
+
+class MasalahUnit(models.Model):
+    """Masalah yang diidentifikasi pada Tahap 1; skor USG dan risiko dihitung, tidak disimpan."""
+
+    METODE_CHOICES = [('', '-'), ('RCA', 'RCA'), ('FMEA', 'FMEA')]
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='masalah', verbose_name='Program',
+    )
+    judul = models.CharField('Judul Masalah', max_length=250)
+    uraian = models.TextField('Uraian', blank=True)
+    sumber_data = models.CharField(
+        'Sumber Data', max_length=2, choices=SUMBER_DATA_CHOICES, blank=True)
+    data_pendukung = models.TextField('Data Pendukung', blank=True)
+    u = _skala_1_5('Urgency')
+    s = _skala_1_5('Seriousness')
+    g = _skala_1_5('Growth')
+    dampak = _skala_1_5('Dampak')
+    probabilitas = _skala_1_5('Probabilitas')
+    ep_terkait = models.ManyToManyField(
+        'akreditasi.StandardItem', blank=True, related_name='masalah_unit',
+        verbose_name='EP Terkait',
+    )
+    risiko = models.ForeignKey(
+        'akreditasi.RisikoUnit', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='masalah_unit', verbose_name='Risiko',
+    )
+    metode_analisis = models.CharField(
+        'Metode Analisis', max_length=4, choices=METODE_CHOICES, blank=True)
+    sumber_isian = models.JSONField('Sumber Isian', default=dict, blank=True)
+    dibuat_at = models.DateTimeField('Dibuat', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Masalah Unit'
+        verbose_name_plural = 'Masalah Unit'
+        ordering = ['program_id', 'pk']
+
+    def __str__(self):
+        return self.judul
+
+
+class BuktiProker(models.Model):
+    JENIS_CHOICES = [
+        ('UNDANGAN', 'Undangan'),
+        ('ABSENSI', 'Absensi'),
+        ('MATERI', 'Materi'),
+        ('NOTULEN', 'Notulen'),
+        ('LAPORAN', 'Laporan'),
+        ('TOR', 'TOR'),
+        ('DATA_SUMBER', 'Data Sumber'),
+        ('LAINNYA', 'Lainnya'),
+    ]
+
+    jenis = models.CharField('Jenis', max_length=12, choices=JENIS_CHOICES)
+    nama = models.CharField('Nama', max_length=250)
+    path = models.CharField('Path', max_length=500, blank=True)
+    file_url = models.TextField('URL Berkas', blank=True)
+    content_type = models.CharField('Tipe Konten', max_length=100, blank=True)
+    ukuran = models.IntegerField('Ukuran (byte)', default=0)
+    sumber_data = models.CharField(
+        'Sumber Data', max_length=2, choices=SUMBER_DATA_CHOICES, blank=True)
+    ep_terkait = models.ForeignKey(
+        'akreditasi.StandardItem', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='bukti_proker', verbose_name='EP Terkait',
+    )
+    program = models.ForeignKey(
+        ProgramKerja, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='Program',
+    )
+    masalah = models.ForeignKey(
+        MasalahUnit, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='Masalah',
+    )
+    data_unit = models.ForeignKey(
+        DataUnitTahunan, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='Data Unit',
+    )
+    diunggah_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='bukti_proker',
+        verbose_name='Diunggah Oleh',
+    )
+    waktu = models.DateTimeField('Waktu', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Bukti Program Kerja'
+        verbose_name_plural = 'Bukti Program Kerja'
+        ordering = ['waktu', 'pk']
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(program__isnull=False, masalah__isnull=True, data_unit__isnull=True)
+                    | models.Q(program__isnull=True, masalah__isnull=False, data_unit__isnull=True)
+                    | models.Q(program__isnull=True, masalah__isnull=True, data_unit__isnull=False)
+                ),
+                name='proker_bukti_satu_pemilik',
+            ),
+        ]
+
+    def __str__(self):
+        return self.nama

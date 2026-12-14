@@ -59,10 +59,12 @@
 /* Zona 2: panel warisan 28% di kiri, stepper dan isi tahap di kanan */
 .modul-pmkp .pmkp-zona2 {
   display: grid;
-  grid-template-columns: 28% 1fr;
+  grid-template-columns: 28% minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
 }
+/* Anak grid tidak boleh melebihi lajurnya; tabel menggulir di dalam .table-responsive */
+.modul-pmkp .pmkp-zona2 > * { min-width: 0; }
 @media (max-width: 575.98px) {
   .modul-pmkp .pmkp-zona2 { grid-template-columns: 1fr; }
 }

@@ -10,7 +10,7 @@ from django.test import TestCase
 
 import akreditasi
 from akreditasi.models import AuditLog
-from akreditasi.proker_models import PersetujuanProker, ProgramKerja
+from akreditasi.proker_models import MasalahUnit, PersetujuanProker, ProgramKerja
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.alur import AlurDitolak, jalankan_aksi
 from akreditasi.proker_services.program import buat_program
@@ -36,7 +36,11 @@ class AlurDasar(TestCase):
         self.super.save()
 
     def program(self, unit, tahun=2027):
-        return buat_program(unit, tahun, self.admin)
+        program = buat_program(unit, tahun, self.admin)
+        if program.jenis == 'RK_UNIT':
+            # Pemeriksa USG (Tahap 5) menolak RK-UNIT tanpa masalah; alur diuji dengan satu masalah.
+            MasalahUnit.objects.create(program=program, judul='Masalah uji alur')
+        return program
 
 
 class RkUnitTests(AlurDasar):

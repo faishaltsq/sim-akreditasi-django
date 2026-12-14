@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponseBadRequest, JsonResponse
+from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -13,12 +13,21 @@ from django.views.decorators.http import require_GET, require_POST
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas
 from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
-from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
+from akreditasi.proker_forms import MasalahForm
+from akreditasi.proker_models import (
+    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, ProgramKerja,
+)
+from akreditasi.proker_services import bukti as layanan_bukti
+from akreditasi.proker_services import data_unit as layanan_data
+from akreditasi.proker_services import kandidat as layanan_kandidat
+from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
+from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, jalur_unit, ubah_struktur
+from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
 
@@ -295,6 +304,10 @@ def program_layar(request, pk):
         'filter_pilihan': [('semua', 'Semua'), ('regulasi', 'Regulasi'), ('spo', 'SPO')],
     }
     konteks.update(_konteks_zona1(request.user))
+    if tahap == 1:
+        konteks.update(_konteks_tahap_1(program, request.user))
+    elif tahap == 5:
+        konteks.update(_konteks_tahap_5(program))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
 
 
@@ -351,3 +364,267 @@ def program_aksi(request, pk):
     else:
         messages.success(request, f'Aksi {LABEL_AKSI.get(aksi, aksi)} berhasil dijalankan.')
     return redirect(_url_layar(program))
+
+
+# ------------------------------------------------------- Tahap 1 dan 5: data, masalah, prioritas
+
+METRIK_KAPASITAS = (
+    ('tt', 'Tempat tidur (TT)', ''), ('bor', 'BOR', '%'), ('avlos', 'AvLOS', 'hari'),
+    ('toi', 'TOI', 'hari'), ('bto', 'BTO', 'kali'),
+    ('volume_kunjungan', 'Volume kunjungan', ''),
+)
+JENIS_BUKTI_DATA = [(k, n) for k, n in BuktiProker.JENIS_CHOICES]
+
+
+def _tahun_data(program):
+    return program.tahun - 1
+
+
+def _baris_kapasitas(tahunan):
+    """Baris tampil metrik kapasitas; nilai None tampil "Tidak tersedia" beserta alasannya."""
+    baris = []
+    for kunci, label, satuan in METRIK_KAPASITAS:
+        mentah = tahunan.get(kunci)
+        alasan = ''
+        if isinstance(mentah, dict):
+            nilai, alasan = mentah.get('nilai'), mentah.get('alasan', '')
+        else:
+            nilai = mentah
+        pita = PITA_DEPKES.get(kunci)
+        baris.append({
+            'kunci': kunci, 'label': label, 'satuan': satuan, 'nilai': nilai, 'alasan': alasan,
+            'pita': f'{pita[0]}-{pita[1]}' if pita else '',
+            'luar_pita': di_luar_pita(kunci, nilai) if pita and nilai is not None else None,
+        })
+    return baris
+
+
+def _konteks_tahap_1(program, user):
+    tahun_data = _tahun_data(program)
+    data = layanan_data.ambil_data_unit(program.unit, tahun_data)
+    konteks = {
+        'tahun_data': tahun_data,
+        'data_unit': data,
+        'bisa_catat_data': akses.bisa_catat(user, program.unit),
+        'kelompok_data': [
+            {'kunci': k, 'judul': j, 'keterangan': KETERANGAN_KELOMPOK[k]}
+            for k, j in layanan_data.KELOMPOK_DATA],
+        'sumber_data_pilihan': SUMBER_DATA_CHOICES,
+        'jenis_bukti_pilihan': JENIS_BUKTI_DATA,
+        'isian_manual': [],
+        'baris_kapasitas': [],
+        'bukti_data': [],
+    }
+    if data is not None:
+        otomatis = data.otomatis or {}
+        tahunan = (otomatis.get('kapasitas') or {}).get('tahunan') or {}
+        konteks['otomatis'] = otomatis
+        konteks['tahunan'] = tahunan
+        konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
+        konteks['bukti_data'] = list(data.bukti.select_related('diunggah_oleh'))
+    konteks['isian_manual'] = [
+        {'kunci': k, 'label': LABEL_MANUAL[k], 'nilai': ((data.manual if data else {}) or {}).get(k, '')}
+        for k in layanan_data.SKEMA_MANUAL]
+    return konteks
+
+
+def _baris_usg(baris):
+    for b in baris:
+        b['persen'] = round(b['usg'] / 15 * 100)
+    return baris
+
+
+def _konteks_tahap_5(program):
+    masalah = list(program.masalah.prefetch_related('bukti').order_by('pk'))
+    kandidat = layanan_kandidat.kandidat_masalah(program)
+    for k in kandidat:
+        k['kunci'] = f"{k['jenis']}|{k['judul']}"
+    if program.jenis == 'RK_UNIT':
+        baris = layanan_prioritas.prioritas_teratas(program)
+    else:
+        baris = layanan_prioritas.rollup_masalah(program)[:10]
+    return {
+        'tahun_data': _tahun_data(program),
+        'daftar_masalah': [
+            {'masalah': m, 'form': MasalahForm(instance=m, auto_id=f'm{m.pk}_%s'),
+             'usg': layanan_prioritas.skor_usg(m), 'bukti': list(m.bukti.all())}
+            for m in masalah],
+        'form_masalah': MasalahForm(auto_id='baru_%s'),
+        'kandidat': kandidat,
+        'baris_prioritas': _baris_usg(baris),
+        'rollup': program.jenis != 'RK_UNIT',
+        'rubrik_usg': RUBRIK_USG,
+        'sumber_data_pilihan': SUMBER_DATA_CHOICES,
+        'jenis_bukti_pilihan': JENIS_BUKTI_DATA,
+    }
+
+
+def _ke_tahap(program, tahap):
+    return redirect(_url_layar(program, tahap=tahap))
+
+
+def _masalah_program(program, mid):
+    return get_object_or_404(MasalahUnit, pk=mid, program=program)
+
+
+def _data_unit_program(program):
+    return DataUnitTahunan.objects.get_or_create(unit=program.unit, tahun=_tahun_data(program))[0]
+
+
+@login_required
+@require_POST
+def data_segarkan(request, pk):
+    program = _program_atau_403(request, pk)
+    akses.wajib(akses.bisa_catat(request.user, program.unit))
+    layanan_data.segarkan_data_unit(program.unit, _tahun_data(program))
+    messages.success(request, f'Data tahun {_tahun_data(program)} berhasil disegarkan.')
+    return _ke_tahap(program, 1)
+
+
+@login_required
+@require_POST
+def data_manual(request, pk):
+    program = _program_atau_403(request, pk)
+    akses.wajib(akses.bisa_catat(request.user, program.unit))
+    isian = {k: request.POST.get(k) for k in layanan_data.SKEMA_MANUAL}
+    layanan_data.simpan_manual(_data_unit_program(program), isian)
+    messages.success(request, 'Data manual berhasil disimpan.')
+    return _ke_tahap(program, 1)
+
+
+def _pesan_form(request, form):
+    for kolom, galat in form.errors.items():
+        label = form.fields[kolom].label if kolom in form.fields else kolom
+        for pesan in galat:
+            messages.error(request, f'{label}: {pesan}')
+
+
+@login_required
+@require_POST
+def masalah_tambah(request, pk):
+    program = _program_atau_403(request, pk, tulis=True)
+    form = MasalahForm(request.POST)
+    if form.is_valid():
+        masalah = form.save(commit=False)
+        masalah.program = program
+        masalah.save()
+        messages.success(request, 'Masalah berhasil ditambahkan.')
+    else:
+        _pesan_form(request, form)
+    return _ke_tahap(program, 5)
+
+
+@login_required
+@require_POST
+def masalah_ubah(request, pk, mid):
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = _masalah_program(program, mid)
+    form = MasalahForm(request.POST, instance=masalah)
+    if form.is_valid():
+        sumber = dict(masalah.sumber_isian or {})
+        for kolom in form.changed_data:
+            if sumber.get(kolom) == 'AI':
+                sumber[kolom] = 'MANUAL'
+        masalah = form.save(commit=False)
+        masalah.sumber_isian = sumber
+        masalah.save()
+        messages.success(request, 'Masalah berhasil diubah.')
+    else:
+        _pesan_form(request, form)
+    return _ke_tahap(program, 5)
+
+
+@login_required
+@require_POST
+def masalah_jadikan(request, pk):
+    program = _program_atau_403(request, pk, tulis=True)
+    kunci = request.POST.get('kunci', '')
+    # Kandidat dihitung ulang di server; isian dari klien tidak dipercaya.
+    cocok = next((k for k in layanan_kandidat.kandidat_masalah(program)
+                  if f"{k['jenis']}|{k['judul']}" == kunci), None)
+    if cocok is None:
+        messages.warning(request, 'Kandidat sudah tidak berlaku.')
+    else:
+        _, dibuat = layanan_kandidat.jadikan_masalah(program, cocok, request.user)
+        if dibuat:
+            messages.success(request, 'Kandidat dijadikan masalah.')
+        else:
+            messages.info(request, 'Kandidat ini sudah menjadi masalah.')
+    return _ke_tahap(program, 5)
+
+
+@login_required
+@require_POST
+def masalah_hapus(request, pk, mid):
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = _masalah_program(program, mid)
+    with transaction.atomic():
+        judul = masalah.judul
+        masalah.delete()  # bukti milik masalah ikut terhapus (CASCADE)
+        AuditLog.objects.create(
+            user=request.user, aksi='DELETE', model_name='MasalahUnit', object_repr=judul[:250],
+            detail=f'Masalah dihapus dari program {program.nomor}.')
+    messages.success(request, 'Masalah dihapus.')
+    return _ke_tahap(program, 5)
+
+
+@login_required
+@require_POST
+def masalah_analisis(request, pk, mid):
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = _masalah_program(program, mid)
+    try:
+        risiko = layanan_kandidat.tautkan_analisis(masalah, request.POST.get('metode', ''), request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return _ke_tahap(program, 5)
+    messages.success(request, 'Analisis risiko ditautkan; lanjutkan di layar RCA/FMEA.')
+    return redirect(reverse('akreditasi:risiko_detail', kwargs={'risiko_id': risiko.pk}))
+
+
+@login_required
+@require_POST
+def bukti_unggah(request, pk):
+    pemilik_jenis = request.POST.get('pemilik', '')
+    if pemilik_jenis == 'data_unit':
+        program = _program_atau_403(request, pk)
+        akses.wajib(akses.bisa_catat(request.user, program.unit))
+        tahap = 1
+    elif pemilik_jenis in ('program', 'masalah'):
+        program = _program_atau_403(request, pk, tulis=True)
+        tahap = 5
+    else:
+        return HttpResponseBadRequest('Pemilik bukti tidak dikenal.')
+    if pemilik_jenis == 'masalah':
+        mid = _int_atau_none(request.POST.get('pemilik_id'))
+        if mid is None:
+            return HttpResponseBadRequest('Masalah pemilik bukti tidak valid.')
+        pemilik = _masalah_program(program, mid)
+    elif pemilik_jenis == 'program':
+        pemilik = program
+    else:
+        pemilik = _data_unit_program(program)
+    berkas = request.FILES.get('berkas')
+    if berkas is None:
+        messages.error(request, 'Pilih berkas yang akan diunggah.')
+        return _ke_tahap(program, tahap)
+    try:
+        layanan_bukti.unggah_bukti(
+            berkas, request.POST.get('jenis', ''), pemilik, request.user,
+            sumber_data=request.POST.get('sumber_data', ''))
+    except layanan_bukti.BuktiDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Bukti berhasil diunggah.')
+    return _ke_tahap(program, tahap)
+
+
+@login_required
+@require_GET
+def bukti_unduh(request, bid):
+    """Satu-satunya jalan ke berkas bukti dari aplikasi; tautan berkas tidak pernah dirender."""
+    bukti = get_object_or_404(BuktiProker, pk=bid)
+    akses.wajib(layanan_bukti.bisa_akses_bukti(request.user, bukti))
+    if not bukti.file_url:
+        raise Http404('Berkas tidak tersedia.')
+    return HttpResponseRedirect(bukti.file_url)
