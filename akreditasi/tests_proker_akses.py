@@ -64,6 +64,26 @@ class ProkerAksesTests(TestCase):
             akses.wajib(akses.bisa_baca(self.kepala_a, self.bangsal_b))
         akses.wajib(True)
 
+    def test_penugasan_aktif_di_unit_lain_memperluas_lingkup_baca(self):
+        kmkp = make_unit('T03-KMKP', 'Komite Mutu Uji', jenjang_proker=3, induk_proker=self.bidang)
+        user = make_user('t03_kmkp', 'STAF_NAKES', unit=kmkp)
+        self.assertFalse(akses.bisa_baca(user, self.inst))
+        self.tugaskan(user, self.inst, 'VALIDATOR_DATA')
+        self.assertTrue(akses.bisa_baca(user, self.inst))
+        self.assertTrue(akses.bisa_baca(user, self.bangsal_a))
+        self.assertTrue(akses.bisa_baca(user, kmkp))
+        self.assertIs(akses.bisa_baca(user, self.irj), False)
+
+    def test_penugasan_kedaluwarsa_atau_belum_mulai_tidak_memperluas_lingkup(self):
+        kmkp = make_unit('T03-KMKP2', 'Komite Mutu Uji 2', jenjang_proker=3, induk_proker=self.bidang)
+        hari_ini = timezone.localdate()
+        lewat = make_user('t03_lewat', 'STAF_NAKES', unit=kmkp)
+        self.tugaskan(lewat, self.inst, 'VALIDATOR_DATA', selesai=hari_ini - timedelta(days=1))
+        depan = make_user('t03_depan', 'STAF_NAKES', unit=kmkp)
+        self.tugaskan(depan, self.inst, 'PENGUMPUL_DATA', mulai=hari_ini + timedelta(days=1))
+        self.assertIs(akses.bisa_baca(lewat, self.inst), False)
+        self.assertIs(akses.bisa_baca(depan, self.inst), False)
+
     # sunting dan catat
     def test_sunting_hanya_status_draf_atau_dikembalikan(self):
         for status in ('DRAF', 'DIKEMBALIKAN'):

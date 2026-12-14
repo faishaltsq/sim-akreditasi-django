@@ -39,16 +39,23 @@ def unit_lingkup_baca(user):
     if user.is_superuser:
         return None
     profil = _profil(user)
-    if profil is None:
-        return set()
-    if profil.role in PERAN_BACA_SEMUA:
-        return None
-    unit = profil.unit_kerja
-    if unit is None:
-        return set()
-    if unit.jenjang_proker == 1:
-        return None
-    return turunan_ids(unit)
+    if profil is not None:
+        if profil.role in PERAN_BACA_SEMUA:
+            return None
+        if profil.unit_kerja is not None and profil.unit_kerja.jenjang_proker == 1:
+            return None
+    lingkup = set()
+    if profil is not None and profil.unit_kerja is not None:
+        lingkup |= turunan_ids(profil.unit_kerja)
+    hari_ini = timezone.localdate()
+    unit_tugas = UnitKerja.objects.filter(
+        pk__in=PenugasanPMKP.objects.filter(
+            user_id=user.pk, aktif=True, mulai__lte=hari_ini,
+        ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values('unit_id'),
+    )
+    for unit in unit_tugas:
+        lingkup |= turunan_ids(unit)
+    return lingkup
 
 
 def bisa_baca(user, unit):
