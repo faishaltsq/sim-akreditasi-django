@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import EvidenceFile, UnitKerja
-from akreditasi.proker_models import PersetujuanProker, ProgramKerja
+from akreditasi.proker_models import MasalahUnit, PersetujuanProker, ProgramKerja
 from akreditasi.proker_services.program import TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program
 from akreditasi.templatetags.proker_tags import proker_menu_topbar
 from akreditasi.tests_utils import make_unit, make_user
@@ -261,6 +261,8 @@ class LayarTests(ProgramViewsDasar):
         self.assertNotIn('Setujui', html)
 
     def test_aksi_ajukan_lalu_kepala_induk_setujui(self):
+        # Pemeriksa USG (Tahap 5) menolak RK-UNIT tanpa masalah.
+        MasalahUnit.objects.create(program=self.prog_a, judul='Masalah uji alur')
         self.client.force_login(self.kepala_a)
         resp = self.aksi(self.prog_a, aksi='AJUKAN')
         self.assertRedirects(resp, reverse('akreditasi:proker_program_layar', args=[self.prog_a.pk]),
