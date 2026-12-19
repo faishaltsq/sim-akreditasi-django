@@ -1,1 +1,218 @@
-[]
+[
+  {
+    "kode": "NB-1.1",
+    "domain": "NB",
+    "label": "Kurangnya pengetahuan terkait gizi dan makanan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NB-1.3",
+    "domain": "NB",
+    "label": "Ketidaksiapan dalam menjalankan diet/ perubahan gaya hidup",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NB-1.6",
+    "domain": "NB",
+    "label": "Keterbatasan/ketidakpatuhan dalam menjalankan rekomendasi diet",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NB-2.1",
+    "domain": "NB",
+    "label": "Kurangnya aktivitas fisik",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NB-2.6",
+    "domain": "NB",
+    "label": "Ketidakmampuan makan sendiri",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NB-3.2",
+    "domain": "NB",
+    "label": "Keterbatasan akses terhadap makanan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-1.1",
+    "domain": "NC",
+    "label": "Kesulitan menelan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-1.2",
+    "domain": "NC",
+    "label": "Kesulitan mengunyah",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-1.3",
+    "domain": "NC",
+    "label": "Kesulitan menyusu atau menyusui",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-1.4",
+    "domain": "NC",
+    "label": "Perubahan fungsi saluran cerna",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-2.2",
+    "domain": "NC",
+    "label": "Perubahan nilai laboratorium, spesifik penjelasan hasil lab yang sesuai dengan diagnosis dan diet yang diberikan (free text)",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-3.1",
+    "domain": "NC",
+    "label": "Berat badan kurang",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-3.2",
+    "domain": "NC",
+    "label": "Penurunan berat badan yang tidak diinginkan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-3.3",
+    "domain": "NC",
+    "label": "Berat badan lebih atau obesitas",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-3.4",
+    "domain": "NC",
+    "label": "Penambahan berat badan yang tidak diinginkan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-3.5",
+    "domain": "NC",
+    "label": "Pertumbuhan tidak optimal",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1",
+    "domain": "NC",
+    "label": "Malnutrisi",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1.1",
+    "domain": "NC",
+    "label": "Malnutrisi terkait kelaparan",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1.2",
+    "domain": "NC",
+    "label": "Malnutrisi pada penyakit kronik",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1.3",
+    "domain": "NC",
+    "label": "Malnutrisi pada penyakit akut",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1.4",
+    "domain": "NC",
+    "label": "Malnutrisi pada anak (tidak terkait penyakit)",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NC-4.1.5",
+    "domain": "NC",
+    "label": "Malnutrisi pada anak (terkait penyakit)",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-1.1",
+    "domain": "NI",
+    "label": "Peningkatan kebutuhan energi",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-1.2",
+    "domain": "NI",
+    "label": "Asupan energi tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-1.3",
+    "domain": "NI",
+    "label": "Asupan energi berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-1.4",
+    "domain": "NI",
+    "label": "Prediksi asupan energi tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-1.5",
+    "domain": "NI",
+    "label": "Prediksi asupan energi berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-2.1",
+    "domain": "NI",
+    "label": "Asupan oral tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-3.1",
+    "domain": "NI",
+    "label": "Asupan cairan tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-3.2",
+    "domain": "NI",
+    "label": "Asupan cairan berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.5.2",
+    "domain": "NI",
+    "label": "Asupan lemak berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.6.1",
+    "domain": "NI",
+    "label": "Asupan protein tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.6.2",
+    "domain": "NI",
+    "label": "Asupan protein berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.8.2",
+    "domain": "NI",
+    "label": "Asupan karbohidrat berlebih",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.8.5",
+    "domain": "NI",
+    "label": "Asupan serat tidak adekuat",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  },
+  {
+    "kode": "NI-5.10.2",
+    "domain": "NI",
+    "label": "Asupan mineral berlebih (spesifik)",
+    "sumber": "SATUSEHAT Platform Kemenkes — Lampiran Terminologi Gizi, tabel Condition.code.coding (Masalah Gizi), satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi, diakses 2026-12-19"
+  }
+]

@@ -51,11 +51,10 @@ Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetu
   - Diputuskan user 2026-12-19: tetap pedoman ASA — cairan jernih ≥ 2 jam, makanan padat ≥ 6 jam.
   - Kode saat ini: `pasien/services/asesmen_pra_bedah.py:18-19` (`PUASA_CAIR_MIN_JAM = 2`, `PUASA_PADAT_MIN_JAM = 6`); `usulan_puasa` hanya menyarankan, `puasa_memenuhi` tetap diisi manual dan tidak pernah diturunkan dari usulan. Tidak ada perubahan kode.
 
-- [ ] **B3. Isi master IDNT.**
-  - Pertanyaan: siapa sumber resmi daftar diagnosis gizi IDNT (PERSAGI/RS) dan DRP yang disahkan?
-  - Default: `fixtures/master_idnt.json` berisi **0 butir** (seed jalan, tidak memuat apa pun); `fixtures/master_drp.json` 56 butir bertanda `perlu_verifikasi=True`.
-  - Aksi: isi fixture dari sumber yang bias dikutip, lalu `seed_master_idnt` / `seed_master_drp`; bila sumber tidak dapat diakses, biarkan kosong dan laporkan (S5), jangan tulis dari ingatan.
-  - Tes: `pasien.tests_bedah_asuhan`, `pasien.tests_bedah_asuhan_ui`.
+- [x] **B3. Isi master IDNT.**
+  - Diputuskan user 2026-12-19: pakai sumber resmi yang dapat dikutip — SATUSEHAT Platform Kemenkes, Lampiran Terminologi Gizi (tabel `Condition.code.coding` Masalah Gizi), `satusehat.kemkes.go.id/platform/docs/id/terminology/lampiran-terminologi/gizi`, diakses 2026-12-19.
+  - Fixture `fixtures/master_idnt.json` kini 36 baris (NI 14, NC 16, NB 6); setiap baris mencantumkan `sumber` lengkap, seed menandai `perlu_verifikasi=True` (S5). `seed_master_drp` tetap 56 baris PCNE.
+  - Tes: `klinis.tests_master_asuhan`, `pasien.tests_bedah_asuhan`, `pasien.tests_bedah_asuhan_ui` → 69 tes OK.
 
 - [x] **B4. Definisi "dokter jaga" untuk eskalasi nilai kritis.**
   - Diputuskan user 2026-12-19: pakai definisi sekarang — dokter (profesi dokter) pada rantai unit `IGD`, atau pengganti aktif (`SUBSTITUTE`) pada episode itu; ditambah Kepala Unit `POLI-BEDAH` (`kepala_unit_bedah`).
@@ -86,7 +85,7 @@ Prasyarat yang terbukti saat uji lokal 2026-12-19 (rincian `docs/qa/2026-12-19-p
 - `seed_master_idnt` memuat 0 baris selama B3 belum diisi; `seed_master_drp` 56 baris.
 
 - [x] **C1. Seed produksi berurutan**: dicek read-only di Supabase produksi (`gwaeuzbbdawbekrmrvfd`) pada 2026-12-19 — indikator `IMU-POLBED-*` 8, item penunjang `bedah-*` 30, aturan EP asesmen `RAJAL_BEDAH` 16, aturan EP tindakan 2, master tindakan 9, ICD-9 21, DRP 56, IDNT 0 (B3), tautan regulasi eksternal 4, evidence 9 (6 draf regulasi + 3 SPO). Unit radiologi produksi berkode `RAD-IMAGING`, bukan `RAD`; sejak fallback alias (`UNIT_ALIASES` di `klinis/management/commands/seed_poli_jantung_penunjang.py`) pemetaan bawaan `RAD` otomatis memakai `RAD-IMAGING` bila `RAD` tidak ada, jadi `--map` tidak wajib. `--map RAD=<kode>` eksplisit yang tidak ada tetap ditolak.
-- [ ] **C2. Data RS (B5)**: impor Excel nilai rujukan dan tarif CBG; tandai `ItemPenunjang.butuh_consent` untuk CT kontras/FNAB/biopsi; isi kuota `JadwalDokterPoli`; daftar LASA/High Alert. Status produksi 2026-12-19: `pasien_paketinacbg` 0, `pasien_aturanpemetaancbg` 0, `klinis_nilairujukan` 0 — belum ada data.
+- [ ] **C2. Data RS (B5)**: impor Excel nilai rujukan dan tarif CBG; tandai `ItemPenunjang.butuh_consent` untuk CT kontras/FNAB/biopsi; isi kuota `JadwalDokterPoli`; daftar LASA/High Alert. Status produksi 2026-12-19: `pasien_paketinacbg` 0, `pasien_aturanpemetaancbg` 0, `klinis_nilairujukan` 0 — belum ada data. Template kosong siap diisi RS: `docs/templates/c2/template_nilai_rujukan.xlsx`, `docs/templates/c2/template_paket_cbg.xlsx` (keduanya lolos importer `--dry-run` dengan 0 baris), panduan di `docs/templates/c2/README.md`.
 - [x] **C3. Konfigurasi**: produksi 2026-12-19 — `SystemConfig.idle_lock_menit = 10`, `ai_enable_poli = false` (bawaan; AI poli belum diaktifkan). `POLI_BEDAH_WORKFLOW_ENABLED` bawaan kode `true`; `POLI_CONSENT_TTD_WAJIB` tetap `false` sampai pelatihan petugas; `IBS_UNIT_KONSUL_ANESTESI='KSM-ANESTESI'`, `IBS_UNIT_PERMINTAAN_DARAH='LAB-BDRS'` (keduanya unit ada di produksi).
 - [ ] **C4. Cek pasca-deploy**: buka `/pasien/rajal/?poli=Poli Bedah`, pastikan menu Poli Spesialis Bedah muncul, antrean memuat kolom DPJP, dan Pusat Berkas menampilkan regulasi hasil seed.
 
