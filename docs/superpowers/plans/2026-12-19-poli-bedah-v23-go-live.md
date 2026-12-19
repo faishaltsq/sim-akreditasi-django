@@ -43,11 +43,9 @@ python manage.py makemigrations --check --dry-run
 
 Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetujui** → **Tes yang harus ikut berubah**.
 
-- [ ] **B1. Target 8 indikator mutu unit Bedah.**
-  - Pertanyaan: apakah target memakai batas minimal rentang docx (80/60/100/100/80/85/0/80) atau angka resmi RS?
-  - Default: batas minimal rentang. `akreditasi/management/commands/seed_indikator_unit_bedah.py:41` dst.
-  - Aksi: ubah `target_nilai`/`arah_target` di seed, perbarui `akreditasi/tests_seed_indikator_bedah.py`, jalankan `seed_indikator_unit_bedah` (idempoten: target manual pengguna tidak ditimpa).
-  - Tes: `akreditasi.tests_seed_indikator_bedah`.
+- [x] **B1. Target 8 indikator mutu unit Bedah.**
+  - Diputuskan user 2026-12-19: pakai batas minimal rentang docx (80/60/100/100/80/85/0/80).
+  - Verifikasi produksi 2026-12-19: kedelapan nilai di `akreditasi_indikatormutu` sudah sama persis (01 80 MIN TEPAT_WAKTU, 02 60 MAX TEPAT_WAKTU `rate_absolut`, 03 100 MIN AMAN, 04 100 MIN BERPUSAT_PASIEN, 05 80 MIN EFEKTIF, 06 85 MIN AMAN, 07 0 MAX AMAN, 08 80 MIN BERPUSAT_PASIEN; semua `aktif=true`). Tidak ada perubahan kode.
 
 - [ ] **B2. Durasi puasa pra-operasi.**
   - Pertanyaan: tetap pedoman ASA (cairan jernih ≥ 2 jam, makanan padat ≥ 6 jam) atau angka lain yang disahkan klinisi?
@@ -73,11 +71,8 @@ Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetu
   - Aksi: `python manage.py impor_nilai_rujukan <xlsx>` (lalu disahkan kepala lab), `python manage.py impor_paket_cbg <xlsx>`, tandai `ProdukFarmasi.flags` LASA/High Alert lewat admin. Shadow billing tetap tidak tampil sebagai tarif resmi.
   - Tes: `pasien.tests_bedah_nilai_rujukan`, `pasien.tests_bedah_shadow_billing`.
 
-- [ ] **B6. Regulasi dicabut dengan lencana "Dicabut".**
-  - Pertanyaan: konfirmasi tampilan sekarang (PP 47/2021 → PP 28/2024, KMK 1128/2022 → KMK 1596/2024, baris dicabut tetap tampil).
-  - Default: ditampilkan dengan status `DICABUT` + tautan pengganti (`akreditasi/pusat_berkas_regulasi.py:22-38`).
-  - Aksi: tidak ada bila disetujui; bila tidak, sembunyikan baris `status='DICABUT'` di tampilan dan sesuaikan tes.
-  - Tes: `akreditasi.tests_pusat_berkas_regulasi`.
+- [x] **B6. Regulasi dicabut dengan lencana "Dicabut".**
+  - Diputuskan user 2026-12-19: tampilan sekarang dipertahankan (PP 47/2021 → PP 28/2024, KMK 1128/2022 → KMK 1596/2024, baris `DICABUT` tetap tampil dengan tautan pengganti; `akreditasi/pusat_berkas_regulasi.py:22-38`). Tidak ada perubahan kode.
 
 - [x] **B7. Pengecualian Lapis 1 diisi perawat sebelum DPJP ditetapkan (S13).**
   - Pertanyaan dijawab user 2026-12-19: boleh.
