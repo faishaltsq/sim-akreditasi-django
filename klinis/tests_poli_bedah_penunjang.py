@@ -101,6 +101,18 @@ class SeedPoliBedahPenunjangTests(TestCase):
         self.seed(map=['LAB=LAB-LAIN'])
         self.assertEqual(ItemPenunjang.objects.get(kode='bedah-gds').destination.code, 'LAB-LAIN')
 
+    def test_radiologi_memakai_alias_rad_imaging_bila_rad_tidak_ada(self):
+        """Produksi memakai RAD-IMAGING; kode bawaan RAD dipetakan ke sana tanpa --map."""
+        UnitKerja.objects.filter(code__in=('RAD', 'RAD-IMAGING')).delete()
+        UnitKerja.objects.create(code='RAD-IMAGING', name='Instalasi Radiologi', level=3)
+        self.seed()
+        self.assertEqual(
+            ItemPenunjang.objects.get(kode='bedah-rontgen-thorax').destination.code, 'RAD-IMAGING')
+
+    def test_map_eksplisit_ke_unit_tidak_ada_tidak_memakai_alias(self):
+        with self.assertRaises(CommandError):
+            self.seed(map=['RAD=RAD-TIDAK-ADA'])
+
     def test_kunci_map_tidak_dikenal_ditolak(self):
         with self.assertRaises(CommandError):
             self.seed(map=['KARDIO=POLI-JANTUNG'])

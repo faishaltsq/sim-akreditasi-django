@@ -13,11 +13,16 @@ from klinis.models import ItemPenunjang, KategoriPenunjang
 
 DEFAULT_DATA = Path(__file__).resolve().parents[2] / 'data' / 'penunjang_kardio.json'
 DEFAULT_MAP = {'LAB': 'LAB-BDRS', 'RAD': 'RAD', 'KARDIO': 'POLI-JANTUNG'}
+#: Kode unit alternatif bila kode bawaan tidak ada di basis data. Produksi memakai
+#: ``RAD-IMAGING`` untuk instalasi radiologi, bukan ``RAD``. Hanya berlaku untuk
+#: pemetaan bawaan; ``--map`` eksplisit ke kode yang tidak ada tetap ditolak.
+UNIT_ALIASES = {'RAD': ('RAD-IMAGING',)}
 
 
 class Command(BaseCommand):
     label_katalog = 'kardiovaskular'
     help = 'Muat katalog penunjang kardiovaskular tiga tingkat dari spec poli jantung.'
+    MAP_DEFAULT = DEFAULT_MAP
 
     def add_arguments(self, parser):
         parser.add_argument('--reviewer', metavar='USERNAME',
@@ -58,15 +63,17 @@ class Command(BaseCommand):
         return payload
 
     def build_map(self, pairs):
-        mapping = dict(DEFAULT_MAP)
+        mapping = {key: (kode, *UNIT_ALIASES.get(kode, ()))
+                   for key, kode in self.MAP_DEFAULT.items()}
         for pair in pairs:
             key, sep, kode = pair.partition('=')
             key = key.strip().upper()
             if not sep or not key or not kode.strip():
                 raise CommandError(f'Format --map tidak valid: {pair}. Gunakan KEY=KODE.')
-            if key not in DEFAULT_MAP:
-                raise CommandError(f'Kunci --map tidak dikenal: {key}. Pilihan: {", ".join(DEFAULT_MAP)}')
-            mapping[key] = kode.strip()
+            if key not in self.MAP_DEFAULT:
+                raise CommandError(
+                    f'Kunci --map tidak dikenal: {key}. Pilihan: {", ".join(self.MAP_DEFAULT)}')
+            mapping[key] = (kode.strip(),)
         return mapping
 
     def walk_units(self, node):
@@ -81,12 +88,16 @@ class Command(BaseCommand):
             for key in self.walk_units(node):
                 if key in units:
                     continue
-                kode = mapping.get(key)
-                if not kode:
+                kandidat = mapping.get(key)
+                if not kandidat:
                     raise CommandError(f'Kunci unit tujuan belum dipetakan: {key}')
-                unit = UnitKerja.objects.filter(code=kode).first()
+                unit = None
+                for kode in kandidat:
+                    unit = UnitKerja.objects.filter(code=kode).first()
+                    if unit is not None:
+                        break
                 if unit is None:
-                    raise CommandError(f'Unit tujuan tidak ditemukan: {kode}')
+                    raise CommandError(f'Unit tujuan tidak ditemukan: {kandidat[0]}')
                 units[key] = unit
         return units
 
