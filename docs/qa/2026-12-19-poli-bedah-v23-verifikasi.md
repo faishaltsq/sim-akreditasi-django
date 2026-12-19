@@ -71,7 +71,29 @@ Prasyarat yang ditemukan (bukan bug, tapi wajib masuk runbook produksi):
 - Tangkapan layar ada di artefak run tersebut (a1–a12, i1–i4, j1–j2).
 - Catatan cakupan: skrip ini tidak menguji skenario S13 (perawat Lapis 1 tanpa DPJP) di peramban; skenario itu dikunci di tes HTTP `pasien/tests_bedah_soap_rujukan.py`.
 
-## 6. Belum dijalankan
+## 6. Produksi (2026-12-19 setelah PR #43 merge)
 
-- Operasi produksi (Fase C): seed di produksi, impor data RS, flag (`POLI_CONSENT_TTD_WAJIB`, `idle_lock_menit`) — menunggu izin user dan data RS.
+- PR #43 merged ke `master` sebagai `3121199` (2026-12-19 06:49 UTC).
+- Deployment Vercel Production `8683011434` untuk `3121199`: status **success**; `https://sim-akreditasi-django.vercel.app/accounts/login/` → HTTP 200 (4,2 dtk). Tidak ada migrasi baru di PR ini.
+- Cek read-only Supabase produksi (`gwaeuzbbdawbekrmrvfd`):
+
+| Data | Jumlah di produksi |
+|---|---|
+| `akreditasi_indikatormutu` `IMU-POLBED-*` | 8 |
+| `klinis_itempenunjang` `bedah-*` | 30 |
+| `klinis_aturanepasesmen` `RAJAL_BEDAH` | 16 |
+| `klinis_aturaneptindakan` `RAJAL_BEDAH` | 2 |
+| `pasien_tindakanpolimaster` / `pasien_tindakanpoliicd9` | 9 / 21 |
+| `klinis_masterdrp` / `klinis_masteridnt` | 56 / 0 (B3 belum diisi) |
+| `akreditasi_tautanregulasieksternal` | 4 |
+| `akreditasi_evidencefile` | 9 (6 draf regulasi + 3 SPO) |
+| `pasien_paketinacbg` / `pasien_aturanpemetaancbg` / `klinis_nilairujukan` | 0 / 0 / 0 (data RS, B5) |
+
+- Unit kerja produksi: `POLI-BEDAH`, `POLI-JANTUNG`, `LAB-BDRS`, `PATOLOGI-MIKRO` ada; **tidak ada `RAD`** — unit radiologi produksi berkode `RAD-IMAGING`. Seed penunjang ulang wajib `--map RAD=RAD-IMAGING`.
+- `SystemConfig`: `idle_lock_menit = 10`, `ai_enable_poli = false`. `POLI_CONSENT_TTD_WAJIB` tetap bawaan `false`.
+
+## 7. Belum dijalankan
+
+- C2 (data RS): impor tarif CBG, nilai rujukan lab, daftar LASA/High Alert, kuota `JadwalDokterPoli`, `butuh_consent` item — menunggu berkas RS.
+- C4: cek UI pasca-deploy dengan akun ber-login (tidak dilakukan; butuh kredensial).
 - Enam keputusan lain (B1–B6) masih memakai nilai bawaan.
