@@ -87,17 +87,26 @@ Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetu
 
 ## Fase C: Operasi produksi (hanya atas izin user; satu kali, idempoten)
 
-- [ ] **C1. Seed produksi berurutan**: `seed_poli_bedah_penunjang`, `seed_tindakan_poli_bedah`, `seed_icd9_poli_bedah`, `seed_poli_bedah_ep`, `seed_indikator_unit_bedah`, `seed_master_drp` (IDNT hanya bila B3 terisi), `seed_draf_regulasi_bedah`, `seed_draf_spo_poli_bedah`, `seed_tautan_regulasi_eksternal` (tambahkan `--url-kmk-1596` hanya setelah URL terverifikasi manual). Catat keluaran tiap perintah.
+Prasyarat yang terbukti saat uji lokal 2026-12-19 (rincian `docs/qa/2026-12-19-poli-bedah-v23-verifikasi.md` bagian 5):
+
+- `seed_poli_bedah_penunjang` **wajib `--reviewer <username>`** akun aktif (katalog mencatat peninjau klinis per item) dan unit tujuan default `LAB-BDRS`, `RAD`, `PATOLOGI-MIKRO`, `POLI-JANTUNG` harus ada; bisa diganti lewat `--map KEY=KODE`.
+- `seed_poli_bedah_ep` menuntut katalog STARKES 2024 aktif berisi tepat 800 EP; bila masih 2022 perintah berhenti dengan pesan `Jalankan cutover STARKES 2024 lebih dulu (ADR-7)`.
+- Urutan `seed_icd9_poli_bedah` lalu `seed_tindakan_poli_bedah` (yang pertama hanya membuat kode, yang kedua menautkan ke master tindakan: 9 tindakan, 30 komponen BMHP).
+- `seed_master_idnt` memuat 0 baris selama B3 belum diisi; `seed_master_drp` 56 baris.
+
+- [ ] **C1. Seed produksi berurutan**: `seed_icd9_poli_bedah`, `seed_tindakan_poli_bedah`, `seed_poli_bedah_penunjang --reviewer <akun>`, `seed_poli_bedah_ep`, `seed_indikator_unit_bedah`, `seed_master_drp` (IDNT hanya bila B3 terisi), `seed_draf_regulasi_bedah`, `seed_draf_spo_poli_bedah`, `seed_tautan_regulasi_eksternal` (tambahkan `--url-kmk-1596` hanya setelah URL terverifikasi manual). Catat keluaran tiap perintah.
 - [ ] **C2. Data RS (B5)**: impor Excel nilai rujukan dan tarif CBG; tandai `ItemPenunjang.butuh_consent` untuk CT kontras/FNAB/biopsi; isi kuota `JadwalDokterPoli`; daftar LASA/High Alert.
 - [ ] **C3. Konfigurasi**: `SystemConfig.idle_lock_menit` (bawaan 10; `akreditasi/system_models.py:82`); `POLI_BEDAH_WORKFLOW_ENABLED=true` (`config/settings.py:53`, sudah bawaan true); `POLI_CONSENT_TTD_WAJIB` (`:55`, bawaan false — aktifkan setelah pelatihan petugas); konfirmasi `IBS_UNIT_KONSUL_ANESTESI='KSM-ANESTESI'` dan `IBS_UNIT_PERMINTAAN_DARAH='LAB-BDRS'` (`:363-364`).
 - [ ] **C4. Cek pasca-deploy**: buka `/pasien/rajal/?poli=Poli Bedah`, pastikan menu Poli Spesialis Bedah muncul, antrean memuat kolom DPJP, dan Pusat Berkas menampilkan regulasi hasil seed.
 
-## Fase D: Uji peramban Playwright dan regresi Jantung
+## Fase D: Uji peramban Playwright dan regresi Jantung (dijalankan di GitHub Actions)
 
-- [ ] **D1. Langkah 1–10 Bedah sebagai DPJP, perawat, gizi, farmasi** (server dev, data dummy + seed lokal): asesmen pra-bedah, surat operasi `SPO-BED-…`, asuhan terstruktur, nilai rujukan, consent penunjang, tiket anestesi, booking kontrol, estimasi BPJS, unduh dokumen Langkah 10, cetak RM lengkap.
-- [ ] **D2. Ketahanan perangkat**: simulasi offline pada Langkah 9, periksa `indexedDB.databases()` (nama pasien tidak boleh tersimpan sebagai teks biasa), logout, muat ulang (kunci draf hilang), auto-lock idle.
-- [ ] **D3. Regresi Jantung**: satu kunjungan Jantung langkah 1–10 utuh; tidak ada kunci idle/draf; indikator `IMU-POLJAN-*` tetap tercatat saat finalisasi.
-- [ ] **D4. Konsol peramban bebas galat JS**; simpan tangkapan layar ke scratchpad.
+Skrip: `qa/uji_peramban/bedah_fase9.py` lewat workflow `uji-peramban.yml`, ref `docs/poli-bedah-v23-go-live`, run `50453376736` (2026-12-19, **success**). Laporan artefak: semua butir **LULUS** (l1, s1, a1–a13c, j1–j3, i1–i4, u1–u2), 0 galat JavaScript, 0 respons 5xx, 17 halaman dibuka.
+
+- [x] **D1. Langkah 1–10 Bedah sebagai DPJP, perawat, gizi, farmasi**: a1 nilai rujukan + H/L, a2 consent penunjang, a3 surat operasi `SPO-BED-2026-0001`, a4 asesmen pra-bedah DOC-BED-01, a5 tiket anestesi, a6–a9 asuhan terstruktur SDKI/IDNT/DRP, a10 booking kontrol, a11 estimasi BPJS, a12 finalisasi, a13a–c PDF laporan tindakan, insiden, RM lengkap.
+- [x] **D2. Ketahanan perangkat**: i1 offline mengetik, i2 dump IndexedDB tanpa nama pasien sebagai teks polos, i3 logout + muat ulang ditolak, i4 kunci draf baru menggantikan yang lama.
+- [x] **D3. Regresi Jantung**: j1 Langkah 1–10 tanpa kunci idle/draf (pembanding Bedah punya `[data-idle-menit]`), j2 draf resep High Alert utuh, j3 `IMU-POLJAN-01` tercatat saat finalisasi.
+- [x] **D4. Konsol peramban bebas galat JS**: u1 galat=0, 5xx=0; tangkapan layar ada di artefak `uji-peramban` run 50453376736.
 
 ## Risiko dan rollback
 

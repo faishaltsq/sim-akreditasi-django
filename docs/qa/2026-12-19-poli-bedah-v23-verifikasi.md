@@ -42,8 +42,36 @@ Aturan yang berlaku setelah perubahan:
 
 Putaran antara: suite Bedah pertama setelah perubahan memberi `1267 tests, failures=1` pada `pasien.tests_bedah_step12.BedahRedFlagTest.test_dpjp_wajib_sebelum_langkah_klinis` (masih mengharapkan aturan lama: perawat ditolak di Langkah 2 tanpa DPJP). Tes itu disesuaikan ke aturan S13, lalu suite penuh dijalankan ulang dan hijau (`1267 OK`).
 
-## 4. Belum dijalankan
+## 4. Fase C: uji lokal perintah seed (SQLite baru, worktree)
 
-- Uji peramban Playwright langkah 1–10 Bedah dan regresi Jantung (Fase D plan).
-- Operasi produksi: seed, impor data RS, flag (`POLI_CONSENT_TTD_WAJIB`, `idle_lock_menit`) — Fase C plan, menunggu izin user.
+Yang berhasil dan terbukti idempoten di putaran ulang:
+
+| Perintah | Putaran 1 | Putaran 2 |
+|---|---|---|
+| `seed_indikator_unit_bedah` | 8 indikator siap | 8 indikator siap |
+| `seed_master_drp` | 56 baris diproses | 56 baris diproses |
+| `seed_master_idnt` | 0 baris (fixture kosong, B3 belum diisi) | 0 baris |
+| `seed_draf_regulasi_bedah` | 6 dibuat | 0 dibuat, 6 dilewati |
+| `seed_draf_spo_poli_bedah` | 3 dibuat | 0 dibuat, 3 dilewati |
+| `seed_tautan_regulasi_eksternal` | 4 tautan (KMK 1596/2024 tanpa URL) | 4 tautan |
+| `seed_icd9_poli_bedah` | 21 kode dibuat | 21 sudah ada, tidak diubah |
+| `seed_tindakan_poli_bedah` | 9 tindakan, 30 komponen BMHP, semua kode ICD-9 cocok | sama |
+| `seed_poli_bedah_penunjang --reviewer peninjau_klinis_uji` | 20 kategori, 30 item | 0 baru, 20 diperbarui, 30 item diperbarui |
+
+Prasyarat yang ditemukan (bukan bug, tapi wajib masuk runbook produksi):
+
+- `seed_poli_bedah_penunjang` berhenti `CommandError: --reviewer wajib diisi` tanpa `--reviewer <username>`; tanpa itu item tidak punya peninjau klinis. Unit tujuan default `LAB-BDRS`, `RAD`, `PATOLOGI-MIKRO`, `POLI-JANTUNG` harus ada (bisa `--map KEY=KODE`). Di DB baru lokal, unit `RAD` harus dibuat dulu, di produksi sudah ada.
+- `seed_poli_bedah_ep` berhenti `Katalog aktif versi 2022, bukan 2024` lalu `Katalog aktif memuat 110 EP, bukan 800` bila katalog STARKES 2024 belum aktif lengkap. Di lokal, `starkes_2024_cutover --apply --skip-backup-check --reset-scores --fixture fixtures/standar_akreditasi_2024.json` menghasilkan dua katalog aktif (`id=1`, `id=2`) sehingga `lengkapi_katalog_2024` menolak; jalur cutover produksi harus lewat alur aktivasi katalog yang sah, bukan ditambal dari lokal.
+- Urutan penting: `seed_icd9_poli_bedah` lebih dulu, `seed_tindakan_poli_bedah` menautkan kode ke master tindakan.
+
+## 5. Fase D: uji peramban Playwright (GitHub Actions)
+
+- Workflow: `uji-peramban.yml`, run **50453376736** (2026-12-19, `success`), ref `docs/poli-bedah-v23-go-live`, skrip `qa/uji_peramban/bedah_fase9.py`.
+- Laporan artefak `uji-peramban`: semua butir **LULUS**, 0 galat JavaScript, 0 respons 5xx, 17 halaman dibuka. Rincian butir: lihat `docs/superpowers/plans/2026-12-19-poli-bedah-v23-go-live.md` Fase D.
+- Tangkapan layar ada di artefak run tersebut (a1–a12, i1–i4, j1–j2).
+- Catatan cakupan: skrip ini tidak menguji skenario S13 (perawat Lapis 1 tanpa DPJP) di peramban; skenario itu dikunci di tes HTTP `pasien/tests_bedah_soap_rujukan.py`.
+
+## 6. Belum dijalankan
+
+- Operasi produksi (Fase C): seed di produksi, impor data RS, flag (`POLI_CONSENT_TTD_WAJIB`, `idle_lock_menit`) — menunggu izin user dan data RS.
 - Enam keputusan lain (B1–B6) masih memakai nilai bawaan.
