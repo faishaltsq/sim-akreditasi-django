@@ -47,11 +47,9 @@ Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetu
   - Diputuskan user 2026-12-19: pakai batas minimal rentang docx (80/60/100/100/80/85/0/80).
   - Verifikasi produksi 2026-12-19: kedelapan nilai di `akreditasi_indikatormutu` sudah sama persis (01 80 MIN TEPAT_WAKTU, 02 60 MAX TEPAT_WAKTU `rate_absolut`, 03 100 MIN AMAN, 04 100 MIN BERPUSAT_PASIEN, 05 80 MIN EFEKTIF, 06 85 MIN AMAN, 07 0 MAX AMAN, 08 80 MIN BERPUSAT_PASIEN; semua `aktif=true`). Tidak ada perubahan kode.
 
-- [ ] **B2. Durasi puasa pra-operasi.**
-  - Pertanyaan: tetap pedoman ASA (cairan jernih ≥ 2 jam, makanan padat ≥ 6 jam) atau angka lain yang disahkan klinisi?
-  - Default: `pasien/services/asesmen_pra_bedah.py:18-19` (`PUASA_CAIR_MIN_JAM=2`, `PUASA_PADAT_MIN_JAM=6`).
-  - Aksi: ubah dua konstanta. `puasa_memenuhi` tetap diisi manual; usulan tidak pernah menurunkan centang.
-  - Tes: `pasien.tests_bedah_prabedah_service`, `pasien.tests_bedah_prabedah_ui`.
+- [x] **B2. Durasi puasa pra-operasi.**
+  - Diputuskan user 2026-12-19: tetap pedoman ASA — cairan jernih ≥ 2 jam, makanan padat ≥ 6 jam.
+  - Kode saat ini: `pasien/services/asesmen_pra_bedah.py:18-19` (`PUASA_CAIR_MIN_JAM = 2`, `PUASA_PADAT_MIN_JAM = 6`); `usulan_puasa` hanya menyarankan, `puasa_memenuhi` tetap diisi manual dan tidak pernah diturunkan dari usulan. Tidak ada perubahan kode.
 
 - [ ] **B3. Isi master IDNT.**
   - Pertanyaan: siapa sumber resmi daftar diagnosis gizi IDNT (PERSAGI/RS) dan DRP yang disahkan?
@@ -59,11 +57,9 @@ Format tiap task: **Pertanyaan** → **Default sekarang** → **Aksi bila disetu
   - Aksi: isi fixture dari sumber yang bias dikutip, lalu `seed_master_idnt` / `seed_master_drp`; bila sumber tidak dapat diakses, biarkan kosong dan laporkan (S5), jangan tulis dari ingatan.
   - Tes: `pasien.tests_bedah_asuhan`, `pasien.tests_bedah_asuhan_ui`.
 
-- [ ] **B4. Definisi "dokter jaga" untuk eskalasi nilai kritis.**
-  - Pertanyaan: apakah "dokter jaga" = dokter di rantai unit `IGD` atau `SUBSTITUTE` aktif pada episode (default), atau definisi lain?
-  - Default: `pasien/services/eskalasi_kritis.py:21,44` (`UNIT_DOKTER_JAGA='IGD'`, `dokter_jaga(user, visit=None)`).
-  - Aksi: ubah konstanta/fungsi + perbarui tes yang menyebut definisi. Penerima default sudah `dokter_jaga or kepala_unit_bedah`.
-  - Tes: `pasien.tests_bedah_eskalasi_kritis`.
+- [x] **B4. Definisi "dokter jaga" untuk eskalasi nilai kritis.**
+  - Diputuskan user 2026-12-19: pakai definisi sekarang — dokter (profesi dokter) pada rantai unit `IGD`, atau pengganti aktif (`SUBSTITUTE`) pada episode itu; ditambah Kepala Unit `POLI-BEDAH` (`kepala_unit_bedah`).
+  - Kode saat ini: `pasien/services/eskalasi_kritis.py:21` (`UNIT_DOKTER_JAGA='IGD'`), `:44` (`dokter_jaga(user, visit=None)`), `:56` (`kepala_unit_bedah`), `:63` (`boleh_eskalasi = dokter_jaga or kepala_unit_bedah`). Tidak ada perubahan kode.
 
 - [ ] **B5. Data milik RS (tarif CBG, nilai rujukan lab, daftar LASA/High Alert).**
   - Pertanyaan: minta berkas Excel/PDF resmi dari RS (tarif paket CBG + aturan pemetaan, nilai rujukan per usia/jenis kelamin, daftar LASA/High Alert formularium).
