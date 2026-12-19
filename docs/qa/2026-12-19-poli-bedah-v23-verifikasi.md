@@ -89,7 +89,7 @@ Prasyarat yang ditemukan (bukan bug, tapi wajib masuk runbook produksi):
 | `akreditasi_evidencefile` | 9 (6 draf regulasi + 3 SPO) |
 | `pasien_paketinacbg` / `pasien_aturanpemetaancbg` / `klinis_nilairujukan` | 0 / 0 / 0 (data RS, B5) |
 
-- Unit kerja produksi: `POLI-BEDAH`, `POLI-JANTUNG`, `LAB-BDRS`, `PATOLOGI-MIKRO` ada; **tidak ada `RAD`** — unit radiologi produksi berkode `RAD-IMAGING`. Seed penunjang ulang wajib `--map RAD=RAD-IMAGING`.
+- Unit kerja produksi: `POLI-BEDAH`, `POLI-JANTUNG`, `LAB-BDRS`, `PATOLOGI-MIKRO` ada; **tidak ada `RAD`** — unit radiologi produksi berkode `RAD-IMAGING`. Perbaikan: `klinis/management/commands/seed_poli_jantung_penunjang.py` kini punya `UNIT_ALIASES = {'RAD': ('RAD-IMAGING',)}` untuk pemetaan bawaan (dipakai juga oleh `seed_poli_bedah_penunjang`), jadi seed penunjang ulang tidak butuh `--map`; `--map` eksplisit ke kode yang tidak ada tetap ditolak. Tes: `klinis/tests_poli_bedah_penunjang.py` (`test_radiologi_memakai_alias_rad_imaging_bila_rad_tidak_ada`, `test_map_eksplisit_ke_unit_tidak_ada_tidak_memakai_alias`).
 - `SystemConfig`: `idle_lock_menit = 10`, `ai_enable_poli = false`. `POLI_CONSENT_TTD_WAJIB` tetap bawaan `false`.
 
 ## 7. Belum dijalankan
