@@ -1,4 +1,4 @@
-"""Task 6.5: kunci blokir SOAP/langkah Bedah tanpa DPJP aktif (ADR-11 butir 4) dan tombol Cek rujukan."""
+"""Task 6.5: kunci blokir SOAP/langkah Bedah tanpa DPJP aktif (ADR-11 butir 4, dengan pengecualian Lapis 1 S13) dan tombol Cek rujukan."""
 import json
 import uuid
 from datetime import timedelta
@@ -72,7 +72,7 @@ class BedahSoapFixture(Langkah9Fixture):
 
 @override_settings(POLI_BEDAH_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
 class KunciDpjpBedahTest(BedahSoapFixture):
-    """Empat tes pengunci: aturan sudah ada di kode; tes ini mencegah pelonggaran."""
+    """Tes pengunci: SOAP tetap diblokir tanpa DPJP; Lapis 1 Bedah terbuka untuk perawat (S13)."""
 
     def test_soap_bedah_ditolak_tanpa_dpjp_aktif(self):
         visit = self.visit_bedah('QA65-SOAP-1')
@@ -112,15 +112,58 @@ class KunciDpjpBedahTest(BedahSoapFixture):
         self.assertEqual(workflow.service_line, BEDAH)
         self.assertEqual(workflow.draft_payload['9']['cppt_ringkas'], isi['cppt_ringkas'])
 
-    def test_simpan_langkah_bedah_ditolak_tanpa_dpjp_aktif(self):
+    def test_perawat_boleh_isi_lapis1_bedah_tanpa_dpjp_aktif(self):
+        """S13: perawat Poli Bedah mengisi Langkah 1-6 sebelum DPJP ditetapkan."""
         visit = self.visit_bedah('QA65-STEP-1')
         self.client.force_login(self.nurse)
         res = self.client.post(
             reverse('pasien:poli_workflow_draft', args=[visit.pk, 1]),
-            data=json.dumps({'fields': {'penjamin': 'UMUM'}, 'version': 0}),
+            data=json.dumps({'fields': {'penjamin_bedah': 'UMUM'}, 'version': 0}),
+            content_type='application/json')
+        self.assertEqual(res.status_code, 200, res.content[:400])
+        workflow = IgdAssessmentWorkflow.objects.get(kunjungan=visit)
+        self.assertEqual(workflow.draft_payload['1']['penjamin_bedah'], 'UMUM')
+
+    def test_lapis1_tanpa_dpjp_hanya_bedah_dan_hanya_perawat(self):
+        from pasien.services.poli_rbac import (
+            LAPIS1_TANPA_DPJP, READONLY_TANPA_DPJP, alasan_hanya_baca, boleh_tanpa_dpjp,
+        )
+        visit = self.visit_bedah('QA65-STEP-S13')
+        for step in range(1, 11):
+            harapan = step in LAPIS1_TANPA_DPJP
+            self.assertEqual(boleh_tanpa_dpjp(visit, step, user=self.nurse), harapan, f'langkah {step}')
+            self.assertFalse(boleh_tanpa_dpjp(visit, step, user=self.doctor), f'langkah {step}')
+        self.assertEqual(alasan_hanya_baca(self.nurse, visit, 1, None), '')
+        self.assertEqual(alasan_hanya_baca(self.nurse, visit, 7, None), READONLY_TANPA_DPJP)
+        self.assertEqual(alasan_hanya_baca(self.doctor, visit, 1, None), READONLY_TANPA_DPJP)
+        jantung = KunjunganPasien.objects.create(
+            pasien=self.patient_b, no_kunjungan='QA65-JTG-1', jenis_kunjungan='RAJAL',
+            tanggal_masuk=timezone.now(), unit_kerja=self.unit, poliklinik='POLI_JANTUNG',
+            penjamin='BPJS',
+        )
+        self.assertFalse(boleh_tanpa_dpjp(jantung, 1, user=self.nurse))
+        self.assertEqual(alasan_hanya_baca(self.nurse, jantung, 1, None), READONLY_TANPA_DPJP)
+
+    def test_perawat_ditolak_di_langkah_7_tanpa_dpjp_aktif(self):
+        visit = self.visit_bedah('QA65-STEP-7')
+        self.client.force_login(self.nurse)
+        res = self.client.post(
+            reverse('pasien:poli_workflow_draft', args=[visit.pk, 7]),
+            data=json.dumps({'fields': {'status_radiologi_bedah': 'BELUM_DIORDER'}, 'version': 0}),
             content_type='application/json')
         self.assertEqual(res.status_code, 403)
-        self.assertIn('DPJP', res.json()['error'])
+        self.assertIn('Episode belum memiliki DPJP aktif', res.json()['error'])
+        self.assertFalse(IgdAssessmentWorkflow.objects.filter(kunjungan=visit).exists())
+
+    def test_perawat_ditolak_tanpa_dpjp_bila_penugasan_ambigu(self):
+        visit = self.visit_bedah('QA65-STEP-AMB', dpjp=2)
+        self.client.force_login(self.nurse)
+        res = self.client.post(
+            reverse('pasien:poli_workflow_draft', args=[visit.pk, 1]),
+            data=json.dumps({'fields': {'penjamin_bedah': 'UMUM'}, 'version': 0}),
+            content_type='application/json')
+        self.assertEqual(res.status_code, 403)
+        self.assertIn('Penugasan DPJP ambigu', res.json()['error'])
         self.assertFalse(IgdAssessmentWorkflow.objects.filter(kunjungan=visit).exists())
 
 
