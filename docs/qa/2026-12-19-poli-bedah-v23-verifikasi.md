@@ -94,6 +94,6 @@ Prasyarat yang ditemukan (bukan bug, tapi wajib masuk runbook produksi):
 
 ## 7. Belum dijalankan
 
-- C2 (data RS): impor tarif CBG, nilai rujukan lab, daftar LASA/High Alert, kuota `JadwalDokterPoli`, `butuh_consent` item — menunggu berkas RS.
-- C4: cek UI pasca-deploy dengan akun ber-login (tidak dilakukan; butuh kredensial).
-- Enam keputusan lain (B1–B6) masih memakai nilai bawaan.
+- C2 (data RS): impor tarif CBG, nilai rujukan lab, daftar LASA/High Alert, kuota `JadwalDokterPoli`, `butuh_consent` item — menunggu berkas RS. Template kosong siap: `docs/templates/c2/template_nilai_rujukan.xlsx`, `docs/templates/c2/template_paket_cbg.xlsx`, `docs/templates/c2/README.md`.
+- C4: cek UI pasca-deploy dengan akun ber-login (tidak dilakukan; butuh kredensial — vault peramban tidak menyimpan akun ARIMA).
+- B3 selesai 2026-12-19: `fixtures/master_idnt.json` 36 baris dari SATUSEHAT Platform Kemenkes (Lampiran Terminologi Gizi); tes `klinis.tests_master_asuhan`, `pasien.tests_bedah_asuhan`, `pasien.tests_bedah_asuhan_ui` 69 OK.
