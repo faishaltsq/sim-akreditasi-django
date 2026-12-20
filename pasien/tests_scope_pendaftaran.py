@@ -59,9 +59,10 @@ class _ScopeFixtures(TestCase):
             tanggal_lahir=timezone.localdate() - timedelta(days=365 * 30),
             jenis_kelamin='L', alamat='Jl. Uji No. 1', no_hp='081200000000',
         )
-        # Kunjungan yang baru didaftarkan: ``kunjungan_baru`` menstempel
-        # unit_kerja ke unit petugas pendaftar (pasien/views.py), jadi fixture
-        # harus meniru itu supaya menguji alur nyata, bukan jalur lain.
+        # Kunjungan yang masih di loket: ``kunjungan_baru`` menstempel unit
+        # petugas pendaftar bila poli tujuan tidak punya unit (mis. Poli Umum);
+        # poli yang punya unit langsung distempel ke poli itu
+        # (tests_pendaftaran_stempel_poli).
         self.kunjungan = KunjunganPasien.objects.create(
             pasien=self.pasien, no_kunjungan='KJ-SCOPE-001',
             jenis_kunjungan='RAJAL', tanggal_masuk=timezone.now(), status='DAFTAR',

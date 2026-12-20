@@ -178,6 +178,27 @@ def visit_unit_code(kunjungan, index):
     return resolve_code(kunjungan.poliklinik, ruangan_nama, index)
 
 
+def unit_poli_tujuan(poliklinik):
+    """UnitKerja aktif milik poliklinik tujuan, dari kode ATAU label pilihan.
+
+    Dipakai saat mendaftar RAJAL: Poli Tujuan di form pendaftaran sama dengan
+    routing, jadi kunjungan langsung distempel ke unit poli itu. Hanya
+    kecocokan persis kode/label ``POLIKLINIK_CHOICES`` (form mengirim label,
+    klien lama mengirim kode); teks bebas atau poli tanpa unit
+    (``POLI_UMUM``) mengembalikan ``None`` supaya tidak ada unit yang ditebak.
+    """
+    from .models import UnitKerja
+    from pasien.models import POLIKLINIK_CHOICES
+
+    nilai = (poliklinik or '').strip()
+    kode_poli = next((code for code, label in POLIKLINIK_CHOICES
+                      if nilai in (code, label)), None)
+    kode_unit = POLI_UNIT_CODE.get(kode_poli)
+    if not kode_unit:
+        return None
+    return UnitKerja.objects.filter(code=kode_unit, is_active=True).first()
+
+
 def unit_poli_jantung_untuk(poliklinik):
     """UnitKerja POLI-JANTUNG aktif bila ``poliklinik`` persis menunjuk poli jantung.
 
