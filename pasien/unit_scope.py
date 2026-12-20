@@ -95,7 +95,8 @@ def kunjungan_scope_q(profile):
     daftar kunjungan terlebih dahulu lalu memakainya sebagai ``pk__in``.
 
     KEPEMILIKAN: stempel ``unit_kerja`` menang — itu yang menjawab "pasien
-    sedang di unit mana" (``kunjungan_baru`` menstempel unit petugas pendaftar,
+    sedang di unit mana" (``kunjungan_baru`` menstempel unit poli tujuan untuk
+    RAJAL, atau unit petugas pendaftar bila poli itu tak punya unit;
     ``KunjunganPasien.save`` menstempel unit IGD, bed/ruangan menentukan unit
     rawat inap). Peta poliklinik/ruangan hanya dipakai untuk kunjungan lama
     yang belum punya stempel.
