@@ -36,6 +36,8 @@ def is_bedah_episode(visit, workflow=None):
         return True
     unit = getattr(visit, 'unit_kerja', None)
     return bool(unit and unit.code == KODE_UNIT_BEDAH)
+
+
 def verifikator_readback(visit, actor):
     """Verifikator read-back nilai kritis, ditentukan server (temuan audit #1).
 
