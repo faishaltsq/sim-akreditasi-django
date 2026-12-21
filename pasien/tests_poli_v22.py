@@ -718,9 +718,18 @@ class QueueRedesignTests(PoliV22Fixture):
         row = [k for k in resp.context['pasien_rajal_list'] if k.pk == self.visit.pk][0]
         self.assertTrue(row.unit_label)
 
+    def _login_admin(self):
+        from django.contrib.auth.models import User
+        admin = User.objects.create_superuser('admin.antrean', 'admin@rs.test', 'pass123-rahasia')
+        self.client.force_login(admin)
+
     def test_no_hero_banner_and_toolbar_kept(self):
         body = self.client.get(self.URL).content.decode()
         self.assertNotIn('Dasbor Poli Rawat Jalan (Spesialis)', body)
+        # Perawat poli tidak memegang modul pendaftaran: tombolnya akan 403.
+        self.assertNotIn('href="/pasien/pendaftaran/"', body)
+        self._login_admin()
+        body = self.client.get(self.URL).content.decode()
         self.assertIn('href="/pasien/pendaftaran/"', body)
         self.assertIn('Pendaftaran Baru', body)
 
@@ -751,6 +760,10 @@ class QueueRedesignTests(PoliV22Fixture):
         self.visit.save(update_fields=['status'])
         body = self.client.get(self.URL).content.decode()
         self.assertIn('Belum ada pasien aktif', body)
+        self.assertNotIn('Daftarkan pasien', body)
+        self.assertIn('didaftarkan di loket Pendaftaran', body)
+        self._login_admin()
+        body = self.client.get(self.URL).content.decode()
         self.assertIn('Daftarkan pasien', body)
 
     def test_card_header_and_empty_state_use_poli_label(self):

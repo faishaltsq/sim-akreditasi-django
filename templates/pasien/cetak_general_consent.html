@@ -114,7 +114,7 @@
             <div>Petugas Admisi / Saksi RS,</div>
             <div><small style="color:#555;">Unit Admisi & Rekam Medis</small></div>
             <div class="ttd-line">
-                ( {{ consent.petugas_saksi.get_full_name|default:consent.petugas_saksi.username|default:request.user.get_full_name|default:request.user.username|default:"Petugas Admisi RS" }} )
+                ( {% if consent.petugas_saksi %}{{ consent.petugas_saksi.get_full_name|default:consent.petugas_saksi.username }}{% else %}{{ request.user.get_full_name|default:request.user.username|default:"Petugas Admisi RS" }}{% endif %} )
             </div>
         </div>
     </div>

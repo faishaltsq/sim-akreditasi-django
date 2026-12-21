@@ -15,11 +15,13 @@
     <!-- Bilah alat: aksi utama di atas antrean (judul halaman ada di header). -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h2 class="h5 mb-0 fw-semibold">Antrean Poliklinik Spesialis</h2>
+        {% if boleh_pendaftaran %}
         <div class="d-flex gap-2">
             <a href="{% url 'pasien:pendaftaran_dashboard' %}" class="btn btn-primary btn-sm">
                 <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Pendaftaran Baru
             </a>
         </div>
+        {% endif %}
     </div>
 
     {% include "pasien/_poli_kritis_badge.html" %}
@@ -289,7 +291,11 @@
                     Belum ada pasien aktif di Poli Rawat Jalan hari ini.
                     {% endif %}
                 </p>
+                {% if boleh_pendaftaran %}
                 <a class="btn btn-sm btn-outline-primary mt-3" href="{% url 'pasien:pendaftaran_dashboard' %}">Daftarkan pasien</a>
+                {% else %}
+                <p class="small text-muted mt-2 mb-0">Pasien masuk antrean ini setelah didaftarkan di loket Pendaftaran.</p>
+                {% endif %}
             </div>
             {% endif %}
         </div>
