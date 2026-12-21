@@ -331,10 +331,17 @@ class Command(BaseCommand):
             if dry_run:
                 return
             raise CommandError('Dibatalkan: tidak ada framework arsip untuk EP yang dipindah. Tidak ada yang ditulis.')
-        if not (rencana['absen'] or rencana['ekstra']):
+        katalog_sama = not (rencana['absen'] or rencana['ekstra'])
+        if katalog_sama:
             self.stdout.write(self.style.SUCCESS('Katalog aktif sudah sama dengan fixture (800 EP); tidak ada perubahan.'))
-            return
         if dry_run:
+            self._cetak_bukti(self._bukti_kurang(framework, sumber), dihitung_pada_kode_kini=not katalog_sama)
+            return
+        if katalog_sama:
+            # 4. Kerangka bukti tetap dilengkapi walau kode sudah sama (laporan 2026-12-21).
+            with transaction.atomic():
+                n_bukti = self._lengkapi_bukti_aktif(framework, sumber)
+            self.stdout.write(self.style.SUCCESS(f'Bukti RDWOS: {n_bukti} jenis bukti ditambahkan.'))
             return
 
         with transaction.atomic():
@@ -351,6 +358,8 @@ class Command(BaseCommand):
             ref_sesudah = _semua_referensi()
             if any(ref_sesudah.get(pk) != n for pk, n in ref_sebelum.items()):
                 raise CommandError('Dibatalkan: penilaian/bukti pada sebuah EP berubah. Tidak ada yang ditulis.')
+            n_bukti = self._lengkapi_bukti_aktif(framework, sumber)
+        self.stdout.write(self.style.SUCCESS(f'Bukti RDWOS: {n_bukti} jenis bukti ditambahkan.'))
         from akreditasi.context_processors import invalidate_catalogue_caches
         invalidate_catalogue_caches()
         self.stdout.write(self.style.SUCCESS(
@@ -396,6 +405,47 @@ class Command(BaseCommand):
         for prefix in {sumber[k][0] for k in sumber}:
             Category.objects.filter(framework=framework, code=prefix).update(
                 target_ep_count=sum(1 for v in sumber.values() if v[0] == prefix))
+
+    def _bukti_kurang(self, framework, sumber):
+        """``[(item_pk, kode, [jenis])]``: jenis RDWOS fixture yang belum ada pada EP aktif.
+
+        Hanya menambah; EvidenceReq yang sudah ada (judul buatan RS, berkas) dibiarkan.
+        Tanpa baris ini dropdown "Jenis bukti RDWOS" di Matriks PDCA kosong dan
+        unggah bukti EP itu tertolak.
+        """
+        ada = {}
+        for item_id, tipe in EvidenceReq.objects.filter(
+                standard_item__category__framework=framework).values_list(
+                'standard_item_id', 'category_type'):
+            ada.setdefault(item_id, set()).add(tipe)
+        kurang = []
+        for pk, kode in StandardItem.objects.filter(
+                category__framework=framework, code__in=list(sumber)).values_list('pk', 'code').order_by('pk'):
+            tipe = [t for t in sumber[kode][3]['evidence_types'] if t not in ada.get(pk, set())]
+            if tipe:
+                kurang.append((pk, kode, tipe))
+        return kurang
+
+    def _lengkapi_bukti_aktif(self, framework, sumber):
+        baris = [
+            EvidenceReq(standard_item_id=pk, category_type=tipe, is_mandatory=True,
+                        title=(sumber[kode][3].get('evidence_detail') or f'Bukti {tipe} — {kode}')[:300])
+            for pk, kode, daftar in self._bukti_kurang(framework, sumber) for tipe in daftar
+        ]
+        EvidenceReq.objects.bulk_create(baris)
+        return len(baris)
+
+    def _cetak_bukti(self, kurang, dihitung_pada_kode_kini):
+        w = self.stdout.write
+        n = sum(len(t) for _pk, _kode, t in kurang)
+        w('')
+        w(f'4. LENGKAPI BUKTI RDWOS: {len(kurang)} EP aktif kekurangan {n} jenis bukti fixture')
+        if dihitung_pada_kode_kini:
+            w('  (dihitung pada kode saat ini; EP yang dikodekan ulang/dibuat ikut dilengkapi saat penulisan)')
+        for _pk, kode, tipe in kurang:
+            w(f'  {kode}: {"".join(tipe)}')
+        if not kurang:
+            w('  (tidak ada)')
 
     def _lengkapi_bukti(self, item, kode, ep):
         """Tambah jenis bukti RDWOS fixture yang belum ada; yang sudah ada (mungkin berisi berkas) dibiarkan."""

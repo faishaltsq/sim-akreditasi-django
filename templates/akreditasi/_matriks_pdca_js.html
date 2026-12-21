@@ -175,10 +175,18 @@ function openBuktiModal(itemId, itemCode) {
         linkSelect.innerHTML = '';
 
         data.reqs.forEach(req => {
-            const opt = `<option value="${req.id}">[${req.type}] ${req.title}</option>`;
+            const opt = `<option value="${req.id}">[${req.type}] ${escapeHtml(req.title)}</option>`;
             uploadSelect.innerHTML += opt;
             linkSelect.innerHTML += opt;
         });
+        // EP tanpa kebutuhan bukti RDWOS: jangan biarkan dropdown kosong menolak simpan diam-diam.
+        const tanpaReq = data.reqs.length === 0;
+        if (tanpaReq) {
+            const kosong = '<option value="">EP ini belum punya jenis bukti RDWOS. Hubungi admin akreditasi.</option>';
+            uploadSelect.innerHTML = kosong;
+            linkSelect.innerHTML = kosong;
+        }
+        document.getElementById('btnSubmitUpload').disabled = tanpaReq;
 
         // Populate Tab 3: Linked Files
         const linkedTbody = document.getElementById('linkedFilesTableBody');
