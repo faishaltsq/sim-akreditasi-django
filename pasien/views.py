@@ -13,7 +13,9 @@ from django.core.paginator import Paginator
 from django.conf import settings
 from pathlib import Path
 import re
-from .decorators import require_patient_module, get_unit_scope, scope_kunjungan_qs, scope_pasien_qs
+from .decorators import (
+    get_unit_scope, has_patient_module, require_patient_module, scope_kunjungan_qs, scope_pasien_qs,
+)
 from .services.poli_dpjp import (
     SOURCE_RAJAL_DASHBOARD, SOURCE_REGISTRATION, assert_display_writable,
 )
@@ -1654,6 +1656,9 @@ def rajal_dashboard(request):
         'assignable_dpjp_visit_ids': assignable_dpjp_visit_ids,
         'active_dpjp_doctor':  active_dpjp_doctor,
         'poli_deep_links':     poli_deep_links,
+        # Tombol pendaftaran hanya untuk akun yang boleh membuka dasbor
+        # pendaftaran; staf poli akan menerima 403 di sana.
+        'boleh_pendaftaran':   has_patient_module(request.user, 'pendaftaran'),
     }
     return render(request, 'pasien/rajal_dashboard.html', ctx)
 
