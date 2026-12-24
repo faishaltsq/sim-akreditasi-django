@@ -111,6 +111,8 @@ def buka_xlsx(path):
 
 # --------------------------------------------------------------------------- skenario
 def isi(keluaran, laporan, base, browser):
+    from django.conf import settings
+    from django.test import Client
     from django.urls import reverse
 
     keluaran = Path(keluaran)
@@ -232,12 +234,18 @@ def isi(keluaran, laporan, base, browser):
         page = pg('baca')
         buka(page, layar(prog, 1))
         path, nama = unduh(page, 'Dokumen program (PDF)')
-        lain = pg('lain')
+        # Sesi dibuat langsung: login dibatasi 3 kali per menit, sudah terpakai tiga akun lain.
+        klien = Client()
+        klien.force_login(data['u']['lain'])
+        ctx = browser.new_context()
+        ctx.add_cookies([{'name': settings.SESSION_COOKIE_NAME, 'url': base,
+                          'value': klien.cookies[settings.SESSION_COOKIE_NAME].value}])
         rute = [('proker_unduh_pdf', [prog.pk]), ('proker_unduh_docx', [prog.pk]),
                 ('proker_unduh_rab', [prog.pk]), ('proker_unduh_renop', [prog.pk]),
                 ('proker_unduh_triwulan', [prog.pk, 1]), ('proker_unduh_tor', [keg.pk])]
-        status = [lain.request.get(base + reverse(f'akreditasi:{n}', args=a)).status
+        status = [ctx.request.get(base + reverse(f'akreditasi:{n}', args=a)).status
                   for n, a in rute]
+        ctx.close()
         return path.stat().st_size > 0 and status == [403] * 6, f'pembaca={nama}; unit lain={status}'
     uji('7 pembaca boleh mengunduh, unit lain 403', None, b7)
 
