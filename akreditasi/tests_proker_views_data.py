@@ -255,7 +255,7 @@ class Tahap5Tests(DataViewDasar):
         self.client.force_login(self.kepala_a)
         resp = self.client.post(self.url('proker_masalah_tambah', self.prog_a),
                                 self.isian_masalah(u=6))
-        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.status_code, 200)
         self.assertFalse(MasalahUnit.objects.exists())
         self.assertTrue(self.pesan(resp))
         resp = self.client.post(self.url('proker_masalah_tambah', self.prog_a), self.isian_masalah())

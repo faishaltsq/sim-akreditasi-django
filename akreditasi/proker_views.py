@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.core.exceptions import PermissionDenied
 from django.http import (
     Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
@@ -15,9 +15,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas, unggah_langsung
-from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
+from akreditasi.models import AuditLog, EvidenceFile, StandardItem, UnitKerja
 from akreditasi.proker_forms import (
-    IndikatorBaruForm, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
+    IndikatorBaruForm, KatalogEP, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
 )
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP,
@@ -380,6 +380,11 @@ def program_layar(request, pk):
     tahap = _int_atau_none(request.GET.get('tahap'))
     if tahap not in dict(TAHAP_STEPPER):
         tahap = 1
+    return _render_layar(request, program, tahap)
+
+
+def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
+    """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya."""
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
@@ -388,6 +393,7 @@ def program_layar(request, pk):
     konteks = {
         'program': program,
         'tahap': tahap,
+        'url_layar': url_layar,
         'langkah': [
             {'nomor': n, 'nama': nama, 'aktif': n == tahap, 'url': _url_layar(program, tahap=n)}
             for n, nama in TAHAP_STEPPER
@@ -416,7 +422,7 @@ def program_layar(request, pk):
     if tahap == 1:
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 5:
-        konteks.update(_konteks_tahap_5(program))
+        konteks.update(_konteks_tahap_5(program, bisa_tulis, **isian_tahap_5))
     elif tahap == 6:
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
@@ -550,8 +556,13 @@ def _baris_usg(baris):
     return baris
 
 
-def _konteks_tahap_5(program):
-    masalah = list(program.masalah.prefetch_related('bukti').order_by('pk'))
+def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_ubah=None):
+    """``form_tambah``/``form_ubah`` = form yang ditolak; form masalah lain tetap dari DB."""
+    katalog = katalog or KatalogEP()
+    masalah = list(program.masalah.prefetch_related(
+        'bukti', Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
+    ).order_by('pk'))
+    ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
     kandidat = layanan_kandidat.kandidat_masalah(program)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
@@ -562,10 +573,13 @@ def _konteks_tahap_5(program):
     return {
         'tahun_data': _tahun_data(program),
         'daftar_masalah': [
-            {'masalah': m, 'form': MasalahForm(instance=m, auto_id=f'm{m.pk}_%s'),
+            {'masalah': m,
+             'form': ditolak.get(m.pk) or MasalahForm(
+                 instance=m, auto_id=f'm{m.pk}_%s', katalog=katalog),
              'usg': layanan_prioritas.skor_usg(m), 'bukti': list(m.bukti.all())}
             for m in masalah],
-        'form_masalah': MasalahForm(auto_id='baru_%s'),
+        'form_masalah': form_tambah or MasalahForm(auto_id='baru_%s', katalog=katalog),
+        'daftar_kode_ep': katalog.pilihan() if bisa_tulis else [],
         'kandidat': kandidat,
         'baris_prioritas': _baris_usg(baris),
         'rollup': program.jenis != 'RK_UNIT',
@@ -615,18 +629,27 @@ def _pesan_form(request, form):
             messages.error(request, f'{label}: {pesan}')
 
 
+def _tolak_masalah(request, program, form, **isian_tahap_5):
+    """Tampilkan lagi layar Tahap 5 (200) agar isian yang ditolak tidak hilang."""
+    _pesan_form(request, form)
+    return _render_layar(request, program, 5, url_layar=_url_layar(program, tahap=5),
+                         **isian_tahap_5)
+
+
 @login_required
 @require_POST
 def masalah_tambah(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
-    form = MasalahForm(request.POST)
-    if form.is_valid():
+    katalog = KatalogEP()
+    form = MasalahForm(request.POST, auto_id='baru_%s', katalog=katalog)
+    if not form.is_valid():
+        return _tolak_masalah(request, program, form, katalog=katalog, form_tambah=form)
+    with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.program = program
         masalah.save()
-        messages.success(request, 'Masalah berhasil ditambahkan.')
-    else:
-        _pesan_form(request, form)
+        form.save_m2m()
+    messages.success(request, 'Masalah berhasil ditambahkan.')
     return _ke_tahap(program, 5)
 
 
@@ -635,18 +658,20 @@ def masalah_tambah(request, pk):
 def masalah_ubah(request, pk, mid):
     program = _program_atau_403(request, pk, tulis=True)
     masalah = _masalah_program(program, mid)
-    form = MasalahForm(request.POST, instance=masalah)
-    if form.is_valid():
-        sumber = dict(masalah.sumber_isian or {})
-        for kolom in form.changed_data:
-            if sumber.get(kolom) == 'AI':
-                sumber[kolom] = 'MANUAL'
+    katalog = KatalogEP()
+    form = MasalahForm(request.POST, instance=masalah, auto_id=f'm{masalah.pk}_%s', katalog=katalog)
+    if not form.is_valid():
+        return _tolak_masalah(request, program, form, katalog=katalog, form_ubah=form)
+    sumber = dict(masalah.sumber_isian or {})
+    for kolom in form.changed_data:
+        if sumber.get(kolom) == 'AI':
+            sumber[kolom] = 'MANUAL'
+    with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.sumber_isian = sumber
         masalah.save()
-        messages.success(request, 'Masalah berhasil diubah.')
-    else:
-        _pesan_form(request, form)
+        form.save_m2m()
+    messages.success(request, 'Masalah berhasil diubah.')
     return _ke_tahap(program, 5)
 
 

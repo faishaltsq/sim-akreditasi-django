@@ -1,0 +1,9 @@
+{# Isian satu form masalah beserta galatnya. Konteks: form. #}
+{% for galat in form.non_field_errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}
+{% for field in form %}
+    <div class="mb-1">
+        <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% if field.help_text %}<div class="form-text small mt-0">{{ field.help_text }}</div>{% endif %}
+        {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+    </div>
+{% endfor %}

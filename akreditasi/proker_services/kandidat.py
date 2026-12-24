@@ -72,10 +72,10 @@ def _ep(S):
     rekaman = QualityRecord.objects.filter(unit_id__in=S, score=0).exclude(
         assessment_state='UNASSESSED').select_related('standard_item').order_by(
         'standard_item__code', 'pk')
-    return [_kandidat(
+    return [{**_kandidat(
         'EP_SKOR_0', f'EP {r.standard_item.code} belum terpenuhi',
-        r.standard_item.description, '5', 'Skor self-assessment 0 (belum terpenuhi).')
-        for r in rekaman]
+        r.standard_item.description, '5', 'Skor self-assessment 0 (belum terpenuhi).'),
+        'ep_id': r.standard_item_id} for r in rekaman]
 
 
 def _survei(S, tahun):
@@ -129,6 +129,8 @@ def jadikan_masalah(program, kandidat, user):
             uraian=kandidat.get('uraian', ''), data_pendukung=kandidat.get('data_pendukung', ''),
             u=1, s=1, g=1, dampak=1, probabilitas=1,
             sumber_isian={**{kolom: 'AI' for kolom in KOLOM_DARI_DATA}, 'kandidat': kunci})
+        if kandidat.get('ep_id'):  # dari kandidat_masalah, bukan dari permintaan
+            masalah.ep_terkait.add(kandidat['ep_id'])
         AuditLog.objects.create(
             user=user, aksi='CREATE', model_name='MasalahUnit', object_repr=masalah.judul[:250],
             detail=f'Masalah dari kandidat {kandidat.get("jenis", "")} pada program '

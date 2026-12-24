@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
-from akreditasi.models import AuditLog
+from akreditasi.models import AuditLog, StandardItem
 from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
 from akreditasi.proker_services.penomoran import nomor_berikut
 
@@ -106,9 +106,11 @@ def warisan(program):
                 ids_regulasi.add(berkas.pk)
                 regulasi.append(berkas)
         induk = _ambil(induk.induk_id)
+    ep_terkait = StandardItem.objects.filter(
+        masalah_unit__program_id__in=terlihat | {program.pk}).distinct().order_by('code', 'pk')
     return {
         'tujuan_umum': tujuan,
         'regulasi': regulasi,
-        'ep_terkait': set(),
+        'ep_terkait': list(ep_terkait),
         'ringkasan_uang': {},
     }

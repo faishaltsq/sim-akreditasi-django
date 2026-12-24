@@ -2,15 +2,44 @@
 from django import forms
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.utils.functional import cached_property
+from django.utils.text import Truncator
 
-from akreditasi.models import UnitKerja
+from akreditasi.models import Framework, StandardItem, UnitKerja
 from akreditasi.proker_models import MasalahUnit, PenugasanPMKP
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.risiko_models import IndikatorMutu
 
 
+def _kode_baku(kode):
+    """Bentuk pembanding kode EP: spasi dirapatkan, huruf besar/kecil diabaikan."""
+    return ' '.join(kode.split()).casefold()
+
+
+class KatalogEP:
+    """Katalog EP aktif; satu objek per permintaan agar ``Framework.active()`` dibaca sekali."""
+
+    @cached_property
+    def framework(self):
+        return Framework.active()
+
+    def pilihan(self):
+        """(kode, deskripsi singkat) seluruh EP katalog aktif untuk ``datalist``."""
+        if self.framework is None:
+            return []
+        baris = StandardItem.objects.filter(category__framework=self.framework).order_by(
+            'code', 'pk').values_list('code', 'description')
+        return [(kode, Truncator(deskripsi).chars(80)) for kode, deskripsi in baris]
+
+
 class MasalahForm(forms.ModelForm):
     """Tambah atau ubah masalah Tahap 5; U, S, G, dampak, dan probabilitas bernilai 1 sampai 5."""
+
+    kode_ep = forms.CharField(
+        label='Elemen penilaian terkait (kode EP)', required=False,
+        help_text='Pisahkan beberapa kode dengan koma.',
+        widget=forms.TextInput(attrs={'list': 'daftar-kode-ep', 'autocomplete': 'off'}))
+    field_order = ['judul', 'uraian', 'sumber_data', 'data_pendukung', 'kode_ep']
 
     class Meta:
         model = MasalahUnit
@@ -21,11 +50,60 @@ class MasalahForm(forms.ModelForm):
             'data_pendukung': forms.Textarea(attrs={'rows': 2}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, katalog=None, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            pilihan = isinstance(field.widget, forms.Select)
-            field.widget.attrs['class'] = 'form-select form-select-sm' if pilihan else 'form-control form-control-sm'
+        _gaya(self)
+        self.katalog = katalog or KatalogEP()
+        # EP yang sudah tertaut pada masalah ini, walau berasal dari katalog lama.
+        self._tertaut = list(self.instance.ep_terkait.all()) if self.instance.pk else []
+        self.initial['kode_ep'] = ', '.join(ep.code for ep in self._tertaut)
+
+    def clean_kode_ep(self):
+        """Ubah kode dipisah koma menjadi daftar id EP."""
+        diketik = {}
+        for bagian in self.cleaned_data['kode_ep'].split(','):
+            kode = ' '.join(bagian.split())
+            if kode:
+                diketik.setdefault(kode.casefold(), kode)
+        tertaut = {}
+        for ep in self._tertaut:
+            tertaut.setdefault(_kode_baku(ep.code), []).append(ep.pk)
+        ids = [pk for baku in diketik if baku in tertaut for pk in tertaut[baku]]
+        baru = {baku: kode for baku, kode in diketik.items() if baku not in tertaut}
+        if not baru:
+            return ids
+        aktif = self.katalog.framework
+        aktif_id = aktif.pk if aktif else None
+        di_aktif, di_lain = {}, set()
+        for pk, kode, framework_id in StandardItem.objects.values_list(
+                'pk', 'code', 'category__framework_id'):
+            if framework_id == aktif_id:
+                di_aktif.setdefault(_kode_baku(kode), []).append(pk)
+            else:
+                di_lain.add(_kode_baku(kode))
+        tidak_dikenal, lama, ganda = [], [], []
+        for baku, kode in baru.items():
+            cocok = di_aktif.get(baku, [])
+            if len(cocok) == 1:
+                ids.append(cocok[0])
+            elif cocok:
+                ganda.append(kode)
+            elif baku in di_lain:
+                lama.append(kode)
+            else:
+                tidak_dikenal.append(kode)
+        galat = [f'{pesan}: {", ".join(kode)}.' for pesan, kode in (
+            ('Kode EP tidak dikenal', tidak_dikenal),
+            ('Kode EP hanya ada di katalog lama, tidak di katalog aktif', lama),
+            ('Kode EP cocok dengan lebih dari satu elemen di katalog aktif', ganda),
+        ) if kode]
+        if galat:
+            raise forms.ValidationError(galat)
+        return ids
+
+    def _save_m2m(self):
+        super()._save_m2m()
+        self.instance.ep_terkait.set(self.cleaned_data['kode_ep'])
 
 
 def _gaya(form):

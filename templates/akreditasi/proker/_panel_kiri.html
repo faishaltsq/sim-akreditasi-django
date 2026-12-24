@@ -62,7 +62,7 @@
 
     <h3 class="h6 small mt-3 mb-1">Elemen penilaian terkait</h3>
     {% if warisan.ep_terkait %}
-        <ul class="small">{% for ep in warisan.ep_terkait %}<li>{{ ep }}</li>{% endfor %}</ul>
+        <ul class="small text-break">{% for ep in warisan.ep_terkait %}<li><a href="{% url 'akreditasi:ep_detail' ep.pk %}">{{ ep.code }}</a> {{ ep.description|truncatechars:80 }}</li>{% endfor %}</ul>
     {% else %}
         <p class="small text-muted mb-2">Belum ada elemen penilaian terkait.</p>
     {% endif %}
