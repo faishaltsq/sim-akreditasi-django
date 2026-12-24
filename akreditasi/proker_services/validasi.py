@@ -352,15 +352,55 @@ def sampel_acak_rme(indikator, tahun, bulan, seed=None):
     return {'seed': seed, 'kunjungan_ids': random.Random(seed).sample(ids, ukuran_sampel(len(ids)))}
 
 
+def indikator_program(program):
+    """Indikator program (selain yang ditolak) dan indikator aktif unit dalam cakupan program."""
+    return IndikatorMutu.objects.filter(
+        Q(pk__in=program.indikator.exclude(status_penetapan='DITOLAK').values('indikator_id'))
+        | Q(unit_id__in=cakupan_ids(program.unit), aktif=True),
+    ).select_related('unit').order_by('kode_indikator', 'pk')
+
+
+def pemicu_matriks(indikator_list, tahun):
+    """{(indikator_id, bulan): [pemicu]} untuk 12 bulan; satu kueri."""
+    indikator_list = list(indikator_list)
+    peta = _peta_catatan(indikator_list, tahun)
+    hari_ini = timezone.localdate()
+    return {
+        (i.pk, bulan): _pemicu(i, peta[i.pk], tahun, bulan, hari_ini)
+        for i in indikator_list for bulan in range(1, 13)}
+
+
+def riwayat_validasi(indikator_list, tahun):
+    """Validasi tahun itu, terbaru lebih dulu, ditandai ``data_berubah`` dan ``terbaru``.
+
+    ``data_berubah`` memakai aturan matriks: PERLU_KOREKSI tidak gugur oleh perubahan data.
+    ``terbaru`` = validasi terakhir untuk indikator, bulan, dan pemicu yang sama.
+    """
+    indikator_list = list(indikator_list)
+    peta = _peta_catatan(indikator_list, tahun)
+    baris = list(ValidasiDataIndikator.objects.filter(
+        indikator_id__in=peta, tahun=tahun,
+    ).select_related(
+        'indikator', 'indikator__unit', 'validator__profile', 'pengumpul__profile',
+        'disahkan_oleh__profile',
+    ).order_by('-waktu', '-pk'))
+    terlihat = set()
+    for v in baris:
+        rekaman = peta[v.indikator_id].get(_urutan(v.tahun, v.bulan))
+        v.data_berubah = v.status != 'PERLU_KOREKSI' and (
+            rekaman is None or (v.nilai_numerator, v.nilai_denominator) != _nilai(rekaman))
+        kunci = (v.indikator_id, v.bulan, v.pemicu)
+        v.terbaru = kunci not in terlihat
+        terlihat.add(kunci)
+    return baris
+
+
 def _periode_berstatus(program, dicari):
     """(status, kode, bulan, tahun) per indikator program dan unit program, urut ``dicari``."""
     if program.jenis != 'RK_UNIT':
         return []
     tahun = tahun_data(program)
-    indikator = list(IndikatorMutu.objects.filter(
-        Q(pk__in=program.indikator.exclude(status_penetapan='DITOLAK').values('indikator_id'))
-        | Q(unit_id__in=cakupan_ids(program.unit), aktif=True),
-    ).order_by('kode_indikator'))
+    indikator = list(indikator_program(program))
     matriks = matriks_validasi(indikator, tahun)
     hasil = []
     for status in dicari:

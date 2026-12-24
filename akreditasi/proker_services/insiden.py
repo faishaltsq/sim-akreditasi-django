@@ -55,7 +55,7 @@ def status_investigasi_tenggat(insiden, sekarang=None):
     return {'batas': batas, 'terlambat': terlambat, 'jenis': jenis}
 
 
-def _berwenang_grading(user, unit):
+def berwenang_grading(user, unit):
     """Kepala unit insiden atau kepala unit induknya; tanpa unit tidak ada yang berwenang."""
     return unit is not None and (kepala_di(user, unit) or kepala_di(user, unit.induk_proker))
 
@@ -64,7 +64,7 @@ def _berwenang_grading(user, unit):
 def beri_grading(insiden, grading, user):
     """Tetapkan grading risiko insiden; grading yang sama tidak mengubah apa pun."""
     terkunci = InsidenKeselamatan.objects.select_for_update().get(pk=insiden.pk)
-    if not _berwenang_grading(user, terkunci.unit):
+    if not berwenang_grading(user, terkunci.unit):
         raise GradingTidakBerwenang(
             'Hanya kepala unit insiden atau kepala unit induknya yang dapat memberi grading.')
     if grading not in TENGGAT_INVESTIGASI:

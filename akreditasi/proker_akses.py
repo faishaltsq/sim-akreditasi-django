@@ -1,4 +1,5 @@
 """Aturan akses modul Program Kerja Unit (PMKP): lingkup baca, sunting, catat, validasi, setujui."""
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.utils import timezone
@@ -117,6 +118,42 @@ def bisa_jadi_pengumpul(user, unit):
     return (kepala_di(user, unit)
             or _penugasan_aktif(user, 'PENGUMPUL_DATA', [unit.pk])
             or _penugasan_aktif(user, 'PJ_PMKP_UNIT', [unit.pk]))
+
+
+def calon_pengumpul(unit_ids):
+    """Pengguna yang memenuhi ``bisa_jadi_pengumpul`` di salah satu unit (dua kueri, untuk pilihan)."""
+    hari_ini = timezone.localdate()
+    ditugaskan = PenugasanPMKP.objects.filter(
+        peran__in=('PENGUMPUL_DATA', 'PJ_PMKP_UNIT'), unit_id__in=unit_ids, aktif=True,
+        mulai__lte=hari_ini,
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values('user_id')
+    kepala = UserProfile.objects.filter(
+        role='KEPALA_UNIT', unit_kerja_id__in=unit_ids).values('user_id')
+    return list(User.objects.filter(
+        Q(pk__in=ditugaskan) | Q(pk__in=kepala), is_active=True).select_related('profile'))
+
+
+def unit_divalidasi(user, unit_ids):
+    """Bagian ``unit_ids`` yang boleh divalidasi pengguna (aturan ``bisa_validasi``, dua kueri)."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return set()
+    hari_ini = timezone.localdate()
+    tugas = set(PenugasanPMKP.objects.filter(
+        user_id=user.pk, peran='VALIDATOR_DATA', aktif=True, mulai__lte=hari_ini,
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values_list('unit_id', flat=True))
+    if not tugas:
+        return set()
+    induk = dict(UnitKerja.objects.values_list('pk', 'induk_proker_id'))
+    hasil = set()
+    for awal in unit_ids:
+        pk, dilewati = awal, set()
+        while pk is not None and pk not in dilewati:
+            if pk in tugas:
+                hasil.add(awal)
+                break
+            dilewati.add(pk)
+            pk = induk.get(pk)
+    return hasil
 
 
 def bisa_validasi(user, unit):

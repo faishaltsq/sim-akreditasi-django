@@ -1,0 +1,239 @@
+{% load static %}
+{# Tahap 2: validasi data (PMKP 5) dan grading insiden. Konteks: program, tahun_data, baris_matriks, legenda, tindak_lanjut, riwayat, daftar_insiden, grading_pilihan, indikator_divalidasi, bukti_daftar, url_layar. #}
+<div data-tahap-validasi{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    <h2 class="h6 mb-0">Validasi data dan grading insiden</h2>
+    <p class="small text-muted" data-label-tahun-data>Data tahun {{ tahun_data }}</p>
+
+    <section class="mb-4" aria-labelledby="judul-matriks">
+        <h3 class="h6" id="judul-matriks">Matriks validasi indikator</h3>
+        {% if baris_matriks %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-matriks">
+            <table class="table table-sm table-bordered align-middle pmkp-matriks" data-matriks-validasi>
+                <thead><tr><th scope="col" class="pmkp-matriks-indikator">Indikator</th>{% for b in bulan_pendek %}<th scope="col">{{ b }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                {% for baris in baris_matriks %}
+                    <tr data-indikator="{{ baris.indikator.kode_indikator }}">
+                        <th scope="row" class="pmkp-matriks-indikator">{{ baris.indikator.kode_indikator }}<span class="d-block fw-normal">{{ baris.indikator.nama_indikator }}</span></th>
+                        {% for s in baris.sel %}
+                            <td class="pmkp-sel pmkp-sel-{{ s.status|lower }}" data-bulan="{{ s.bulan }}" data-status="{{ s.status }}" title="{{ s.nama_bulan }}: {{ s.keterangan }}">
+                                {% if s.status != 'BELUM_ADA_DATA' and baris.indikator in indikator_divalidasi %}
+                                    <a href="{{ url_program }}?tahap=2&amp;indikator={{ baris.indikator.pk }}&amp;bulan={{ s.bulan }}#catat-validasi" aria-label="{{ baris.indikator.kode_indikator }} {{ s.nama_bulan }}: {{ s.keterangan }}. Catat validasi">{{ s.teks }}</a>
+                                {% else %}{{ s.teks }}{% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <ul class="small text-muted list-inline mb-0" data-legenda-validasi>
+            {% for kode, isi in legenda %}<li class="list-inline-item"><strong>{{ isi.0 }}</strong>: {{ isi.1 }}.</li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="small text-muted">Belum ada indikator mutu pada program atau unit ini.</p>
+        {% endif %}
+
+        {% if tindak_lanjut %}
+        <h4 class="h6 mt-3">Periode yang perlu ditindaklanjuti</h4>
+        <ul class="small mb-0" data-tindak-lanjut>
+            {% for t in tindak_lanjut %}
+                <li>{{ t.indikator.kode_indikator }}, {{ t.nama_bulan }} {{ tahun_data }}: {{ t.keterangan }}{% if t.pemicu %} (pemicu: {{ t.pemicu }}){% endif %}.</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+
+    <section class="mb-4" id="catat-validasi" aria-labelledby="judul-catat">
+        <h3 class="h6" id="judul-catat">Catat validasi</h3>
+        {% if not indikator_divalidasi %}
+            <p class="small text-muted">Pencatatan validasi hanya untuk pengguna dengan penugasan Validator Data pada unit indikator.</p>
+        {% else %}
+            <form method="get" action="{{ url_program }}#catat-validasi" class="row g-2 align-items-end mb-2" data-form-pilih-periode>
+                <input type="hidden" name="tahap" value="2">
+                <div class="col-12 col-xl-6">
+                    <label class="form-label small mb-0" for="pilih-indikator">Indikator yang diperiksa</label>
+                    <select class="form-select form-select-sm" id="pilih-indikator" name="indikator">
+                        {% for i in indikator_divalidasi %}<option value="{{ i.pk }}"{% if i.pk == indikator_terpilih %} selected{% endif %}>{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-xl-2">
+                    <label class="form-label small mb-0" for="pilih-bulan">Bulan diperiksa</label>
+                    <select class="form-select form-select-sm" id="pilih-bulan" name="bulan">
+                        {% for n, nama in bulan_pilihan %}<option value="{{ n }}"{% if n == bulan_terpilih %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-secondary">Tampilkan periode</button></div>
+                <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-secondary" name="acak" value="1">Ambil sampel acak RME</button></div>
+            </form>
+
+            {% if periode_terpilih %}
+            <div class="small border rounded p-2 mb-2" data-periode-terpilih>
+                <p class="mb-0"><strong>{{ periode_terpilih.indikator.kode_indikator }}, {{ periode_terpilih.nama_bulan }} {{ tahun_data }}.</strong>
+                {% if periode_terpilih.catatan %}Numerator {{ periode_terpilih.catatan.nilai_numerator|floatformat:"-2" }}, denominator {{ periode_terpilih.catatan.nilai_denominator|floatformat:"-2" }}.{% else %}Belum ada data pada periode ini.{% endif %}
+                {% if periode_terpilih.pemicu %}Pemicu: {{ periode_terpilih.pemicu }}.{% else %}Tidak ada pemicu wajib; dapat dicatat sebagai validasi rutin.{% endif %}</p>
+            </div>
+            {% endif %}
+            {% if sampel_acak %}
+            <div class="small border rounded p-2 mb-2" data-sampel-acak>
+                <p class="mb-1">Seed: <code>{{ sampel_acak.seed }}</code></p>
+                <p class="mb-0 text-break">Id kunjungan: {% if sampel_acak.kunjungan_ids %}{{ sampel_acak.kunjungan_ids|join:", " }}{% else %}tidak ada kunjungan pada periode ini{% endif %}</p>
+            </div>
+            {% endif %}
+
+            <form method="post" action="{% url 'akreditasi:proker_validasi_catat' program.pk %}" class="row g-2" data-form-validasi>
+                {% csrf_token %}
+                <div class="col-12 col-xl-6">
+                    <label class="form-label small mb-0" for="v-indikator">Indikator</label>
+                    <select class="form-select form-select-sm" id="v-indikator" name="indikator">
+                        {% for i in indikator_divalidasi %}<option value="{{ i.pk }}"{% if i.pk == indikator_terpilih %} selected{% endif %}>{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-xl-2">
+                    <label class="form-label small mb-0" for="v-bulan">Bulan</label>
+                    <select class="form-select form-select-sm" id="v-bulan" name="bulan">
+                        {% for n, nama in bulan_pilihan %}<option value="{{ n }}"{% if n == bulan_terpilih %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-xl-4">
+                    <label class="form-label small mb-0" for="v-pemicu">Pemicu</label>
+                    <select class="form-select form-select-sm" id="v-pemicu" name="pemicu">
+                        {% for kode, nama in pemicu_pilihan %}<option value="{{ kode }}"{% if kode == nilai.pemicu %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 col-xl-6">
+                    <label class="form-label small mb-0" for="v-pengumpul">Pengumpul data yang diperiksa</label>
+                    <select class="form-select form-select-sm" id="v-pengumpul" name="pengumpul">
+                        <option value="">Pilih pengumpul data</option>
+                        {% for pk, nama in pengumpul_pilihan %}<option value="{{ pk }}"{% if pk == nilai.pengumpul %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-xl-3" data-untuk="BARU RUTIN PERUBAHAN_DEFINISI">
+                    <label class="form-label small mb-0" for="v-populasi">Populasi</label>
+                    <input type="number" min="0" inputmode="numeric" class="form-control form-control-sm" id="v-populasi" name="populasi" value="{{ nilai.populasi }}">
+                </div>
+                <div class="col-6 col-xl-3" data-untuk="BARU RUTIN PERUBAHAN_DEFINISI">
+                    <label class="form-label small mb-0" for="v-sesuai">Jumlah sesuai</label>
+                    <input type="number" min="0" inputmode="numeric" class="form-control form-control-sm" id="v-sesuai" name="sesuai" value="{{ nilai.sesuai }}">
+                </div>
+                <p class="col-12 small text-muted mb-0" data-untuk="BARU RUTIN">Sampel reabstraksi: 10% dari populasi, paling sedikit 30 (atau seluruhnya bila kurang). Lulus bila akurasi minimal 90%.</p>
+                <p class="col-12 small text-muted mb-0" data-untuk="PERUBAHAN_DEFINISI">Audit silang memeriksa seluruh populasi satu bulan kalender penuh.</p>
+                <div class="col-6 col-xl-3" data-untuk="PERUBAHAN_DEFINISI">
+                    <label class="form-label small mb-0" for="v-mulai">Periode audit mulai</label>
+                    <input type="date" class="form-control form-control-sm" id="v-mulai" name="periode_mulai" value="{{ nilai.periode_mulai }}">
+                </div>
+                <div class="col-6 col-xl-3" data-untuk="PERUBAHAN_DEFINISI">
+                    <label class="form-label small mb-0" for="v-selesai">Periode audit selesai</label>
+                    <input type="date" class="form-control form-control-sm" id="v-selesai" name="periode_selesai" value="{{ nilai.periode_selesai }}">
+                </div>
+
+                <fieldset class="col-12" data-untuk="LONJAKAN">
+                    <legend class="h6 mb-1">Penjelasan kasus lonjakan</legend>
+                    <p class="small text-muted mb-1" id="bantuan-kasus">Jangan menulis nama atau nomor rekam medis pasien. Kasus sejenis boleh digabung dalam satu baris dengan jumlahnya (kosong berarti 1). Semua kasus numerator harus terjelaskan.</p>
+                    <div data-daftar-kasus>
+                        {% for k in baris_kasus %}
+                        <div class="row g-1 mb-2 pmkp-baris-kasus" data-baris-kasus>
+                            <div class="col-9 col-md-4"><input type="text" class="form-control form-control-sm" name="kasus" value="{{ k.kasus }}" placeholder="Kasus" aria-label="Kasus baris {{ forloop.counter }}" aria-describedby="bantuan-kasus"></div>
+                            <div class="col-3 col-md-2"><input type="number" min="1" inputmode="numeric" class="form-control form-control-sm" name="jumlah" value="{{ k.jumlah }}" placeholder="Jumlah" aria-label="Jumlah kasus baris {{ forloop.counter }}"></div>
+                            <div class="col-12 col-md-3"><textarea class="form-control form-control-sm" name="bukti" rows="1" placeholder="Bukti" aria-label="Bukti baris {{ forloop.counter }}">{{ k.bukti }}</textarea></div>
+                            <div class="col-12 col-md-3"><textarea class="form-control form-control-sm" name="penyebab" rows="1" placeholder="Penyebab" aria-label="Penyebab baris {{ forloop.counter }}">{{ k.penyebab }}</textarea></div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-tambah-baris hidden>Tambah baris</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-hapus-baris hidden>Hapus baris terakhir</button>
+                </fieldset>
+
+                <div class="col-12">
+                    <label class="form-label small mb-0" for="v-catatan">Catatan</label>
+                    <textarea class="form-control form-control-sm" id="v-catatan" name="catatan" rows="2">{{ nilai.catatan }}</textarea>
+                </div>
+                <div class="col-12 col-xl-6">
+                    <label class="form-label small mb-0" for="v-seed">Seed sampel acak (bila dipakai)</label>
+                    <input type="text" maxlength="64" class="form-control form-control-sm" id="v-seed" name="seed_acak" value="{{ nilai.seed_acak }}">
+                </div>
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan validasi</button></div>
+            </form>
+            <script src="{% static 'js/proker_validasi.js' %}" defer></script>
+        {% endif %}
+    </section>
+
+    <section class="mb-4" aria-labelledby="judul-riwayat">
+        <h3 class="h6" id="judul-riwayat">Riwayat validasi dan berita acara</h3>
+        {% if riwayat %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-riwayat">
+            <table class="table table-sm align-middle small" data-riwayat-validasi>
+                <thead><tr><th scope="col">Berita acara</th><th scope="col">Indikator dan periode</th><th scope="col">Hasil</th><th scope="col">Pelaksana</th><th scope="col">Aksi</th></tr></thead>
+                <tbody>
+                {% for r in riwayat %}
+                    <tr data-validasi="{{ r.v.nomor_berita_acara }}">
+                        <td class="text-nowrap">{{ r.v.nomor_berita_acara }}<span class="d-block text-muted">{{ r.v.waktu|date:"d/m/Y H:i" }}</span></td>
+                        <td>{{ r.v.indikator.kode_indikator }}<span class="d-block">{{ r.nama_bulan }} {{ r.v.tahun }}</span><span class="d-block text-muted">{{ r.v.get_pemicu_display }}, {{ r.v.get_metode_display|lower }}</span></td>
+                        <td>
+                            {% if r.v.data_berubah %}
+                                <strong>Data berubah setelah divalidasi</strong>
+                                <span class="d-block text-muted">Status periode: {{ r.status_periode_teks }}</span>
+                            {% else %}
+                                <strong>{{ r.v.get_status_display }}</strong>
+                                {% if not r.v.terbaru %}<span class="d-block text-muted">Sudah ada validasi yang lebih baru</span>{% endif %}
+                            {% endif %}
+                            <span class="d-block text-muted">{{ r.v.sesuai }} dari {{ r.v.sampel }} sesuai</span>
+                        </td>
+                        <td>Validator: {{ r.validator|default:"-" }}<span class="d-block">Pengumpul: {{ r.pengumpul|default:"-" }}</span>{% if r.pengesah %}<span class="d-block">Disahkan: {{ r.pengesah }}, {{ r.v.disahkan_at|date:"d/m/Y" }}</span>{% endif %}</td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'akreditasi:proker_validasi_bav' r.v.pk %}" aria-label="Unduh berita acara {{ r.v.nomor_berita_acara }}">Unduh BAV</a>
+                            {% if r.bisa_sahkan %}
+                            <form method="post" action="{% url 'akreditasi:proker_validasi_sahkan' r.v.pk %}" data-form-sahkan>
+                                {% csrf_token %}<input type="hidden" name="program" value="{{ program.pk }}">
+                                <button type="submit" class="btn btn-sm pmkp-btn-primer" aria-label="Sahkan {{ r.v.nomor_berita_acara }}">Sahkan</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}<p class="small text-muted">Belum ada validasi untuk data tahun {{ tahun_data }}.</p>{% endif %}
+    </section>
+
+    <section class="mb-4" aria-labelledby="judul-insiden">
+        <h3 class="h6" id="judul-insiden">Insiden keselamatan tahun {{ tahun_data }}</h3>
+        <p class="small text-muted">Lapor paling lambat 48 jam sejak diketahui. Tenggat investigasi dihitung sejak grading: {% for kode, label, hari, jenis in grading_pilihan %}{{ label }} {{ hari }} hari ({{ jenis }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+        {% if daftar_insiden %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-insiden">
+            <table class="table table-sm align-middle small pmkp-tabel-insiden" data-tabel-insiden>
+                <thead><tr><th scope="col">Insiden</th><th scope="col">Ketepatan lapor</th><th scope="col">Grading</th><th scope="col">Tenggat investigasi</th></tr></thead>
+                <tbody>
+                {% for i in daftar_insiden %}
+                    <tr data-insiden="{{ i.pk }}">
+                        <td>#{{ i.pk }} {{ i.jenis }}, {{ i.tanggal|date:"d/m/Y" }}<span class="d-block text-muted">{{ i.unit }}; {{ i.keparahan }}</span></td>
+                        <td>{% if i.lapor == 'TEPAT' %}Tepat waktu{% elif i.lapor == 'TERLAMBAT' %}<strong>Terlambat lapor</strong>{% else %}Tidak dapat dinilai{% endif %}</td>
+                        <td>
+                            <span class="d-block">{% if i.grading %}{{ i.grading_label }}{% else %}Belum di-grading{% endif %}</span>
+                            {% if i.bisa_grading %}
+                            <form method="post" action="{% url 'akreditasi:proker_insiden_grading' i.pk %}" class="d-flex gap-1 mt-1" data-form-grading>
+                                {% csrf_token %}<input type="hidden" name="program" value="{{ program.pk }}">
+                                <select class="form-select form-select-sm w-auto" name="grading" aria-label="Grading risiko insiden #{{ i.pk }}">
+                                    <option value="">Pilih grading</option>
+                                    {% for kode, label, hari, jenis in grading_pilihan %}<option value="{{ kode }}"{% if kode == i.grading %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                                </select>
+                                <button type="submit" class="btn btn-sm pmkp-btn-primer" aria-label="Simpan grading insiden #{{ i.pk }}">Simpan</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if i.tenggat.batas %}{{ i.tenggat.jenis }}, batas {{ i.tenggat.batas|date:"d/m/Y" }}<span class="d-block">{{ i.keterangan }}</span>{% else %}-{% endif %}
+                            <span class="d-block text-muted">Status: {{ i.status }}</span>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}<p class="small text-muted" data-insiden-kosong>Tidak ada insiden tercatat pada tahun {{ tahun_data }}.</p>{% endif %}
+    </section>
+
+    <hr>
+    <h3 class="h6">Dokumen data yang sudah diunggah</h3>
+    {% include "akreditasi/proker/_daftar_bukti.html" %}
+</div>

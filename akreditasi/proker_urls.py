@@ -45,5 +45,11 @@ urlpatterns = [
          name='proker_indikator_capaian'),
     path('program/<int:pk>/indikator/<int:piid>/putus/', proker_views.indikator_putus,
          name='proker_indikator_putus'),
+    path('program/<int:pk>/validasi/', proker_views.validasi_daftar, name='proker_validasi_daftar'),
+    path('program/<int:pk>/validasi/catat/', proker_views.validasi_catat,
+         name='proker_validasi_catat'),
+    path('validasi/<int:vid>/sahkan/', proker_views.validasi_sahkan, name='proker_validasi_sahkan'),
+    path('validasi/<int:vid>/bav.pdf', proker_views.validasi_bav, name='proker_validasi_bav'),
+    path('insiden/<int:iid>/grading/', proker_views.insiden_grading, name='proker_insiden_grading'),
     path('bukti/<int:bid>/unduh/', proker_views.bukti_unduh, name='proker_bukti_unduh'),
 ]
