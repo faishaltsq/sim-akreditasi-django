@@ -14,6 +14,7 @@ from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_models import (
     KegiatanProker, MasalahUnit, PenugasanPMKP, SasaranBSC, TorKegiatan,
 )
+from akreditasi.proker_services.kegiatan import PESAN_MASIH_ADA_ITEM
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.risiko_models import IndikatorMutu
 
@@ -204,6 +205,8 @@ class KegiatanForm(_IsianKodeEP, forms.ModelForm):
         if (self.instance.pk and sasaran and 'sasaran_bsc' in self.changed_data
                 and data.get('perspektif') == self.instance.perspektif):
             data['perspektif'] = sasaran.perspektif
+        if data.get('tanpa_biaya') and self.instance.pk and self.instance.rab.exists():
+            self.add_error('tanpa_biaya', PESAN_MASIH_ADA_ITEM)
         return data
 
     def clean_jadwal_bulan(self):

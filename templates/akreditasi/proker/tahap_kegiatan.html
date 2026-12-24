@@ -50,6 +50,9 @@
         <dl class="row small mb-1">
             <dt class="col-sm-3">Perspektif</dt><dd class="col-sm-9 mb-0">{{ k.get_perspektif_display|default:"-" }}</dd>
             {% if k.sasaran_bsc %}<dt class="col-sm-3">Sasaran BSC</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc }}</dd>{% endif %}
+            {% if k.sasaran_bsc.kpi %}<dt class="col-sm-3">KPI</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.kpi|linebreaksbr }}</dd>{% endif %}
+            {% if k.sasaran_bsc.target_teks %}<dt class="col-sm-3">Target</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.target_teks|linebreaksbr }}</dd>{% endif %}
+            {% if k.sasaran_bsc.ep_teks %}<dt class="col-sm-3">EP STARKES</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.ep_teks }}</dd>{% endif %}
             {% if k.program_indikator %}<dt class="col-sm-3">Indikator</dt><dd class="col-sm-9 mb-0">{{ k.program_indikator.indikator.kode_indikator }} {{ k.program_indikator.indikator.nama_indikator }}{% if k.program_indikator.status_penetapan != 'DISETUJUI' %} ({{ k.program_indikator.get_status_penetapan_display }}){% endif %}</dd>{% endif %}
             {% if k.masalah %}<dt class="col-sm-3">Masalah</dt><dd class="col-sm-9 mb-0">{{ k.masalah.judul }}</dd>{% endif %}
             {% if k.mitigasi %}<dt class="col-sm-3">Mitigasi</dt><dd class="col-sm-9 mb-0">{{ k.mitigasi|linebreaksbr }}</dd>{% endif %}
@@ -89,6 +92,7 @@
 
         <a class="btn btn-sm btn-outline-secondary mt-1" href="{% url 'akreditasi:proker_tor' program.pk k.pk %}" data-buka-tor>{% if bisa_tulis %}Isi TOR{% else %}Lihat TOR{% endif %}</a>
         {% if bisa_tulis %}
+        {% if not k.tanpa_biaya %}
         <details class="mt-1" data-rab-tambah="{{ k.pk }}"{% if item.form_rab.is_bound %} open{% endif %}>
             <summary class="small">Tambah item RAB</summary>
             <form method="post" action="{% url 'akreditasi:proker_rab_item' program.pk k.pk %}" class="row g-2 mt-1" data-form-rab data-sekali>
@@ -103,6 +107,7 @@
                 <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah item</button></div>
             </form>
         </details>
+        {% endif %}
         <details class="mt-1" data-ubah-kegiatan="{{ k.pk }}"{% if item.form.is_bound %} open{% endif %}>
             <summary class="small">Ubah kegiatan</summary>
             <form method="post" action="{% url 'akreditasi:proker_kegiatan_ubah' program.pk k.pk %}" class="mt-1" data-form-kegiatan-ubah data-sekali>
@@ -142,7 +147,7 @@
                 <thead><tr><th scope="col">Unit</th><th scope="col">Program</th><th scope="col">Status</th><th scope="col">Total RAB</th></tr></thead>
                 <tbody>
                 {% for b in konsolidasi %}
-                    <tr><td>{{ b.unit.name }}</td><td><a href="{% url 'akreditasi:proker_program_layar' b.program.pk %}?tahap=7">{{ b.program.nomor }}</a></td><td>{{ b.program.get_status_display }}</td><td class="text-nowrap">{{ b.total|rupiah }}</td></tr>
+                    <tr><td>{{ b.unit.name }}</td><td>{% if b.bisa_buka %}<a href="{% url 'akreditasi:proker_program_layar' b.program.pk %}?tahap=7">{{ b.program.nomor }}</a>{% else %}{{ b.program.nomor }}{% endif %}</td><td>{{ b.program.get_status_display }}</td><td class="text-nowrap">{{ b.total|rupiah }}</td></tr>
                 {% endfor %}
                 </tbody>
                 <tfoot>

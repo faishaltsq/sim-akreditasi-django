@@ -4,6 +4,7 @@ Data ditolak dengan ``ValidationError``; wewenang dan keadaan dengan ``KegiatanD
 """
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 
@@ -29,6 +30,11 @@ FIELD_ISIAN = (
     'metode', 'jadwal_bulan', 'pj_teks', 'pj_user', 'tanpa_biaya', 'sumber_isian',
 )
 _SEN = Decimal('0.01')
+# "Tanpa biaya" dan item RAB tidak boleh berlaku bersama.
+PESAN_MASIH_ADA_ITEM = ('Kegiatan ini masih punya item RAB. Hapus itemnya dulu sebelum menandai '
+                        'tanpa biaya.')
+PESAN_TANPA_BIAYA = ('Kegiatan ini ditandai tanpa biaya. Hapus tanda itu dulu sebelum menambah '
+                     'item RAB.')
 
 
 class KegiatanDitolak(Exception):
@@ -200,6 +206,9 @@ def ubah_kegiatan(program, kegiatan_id, data, user):
         for f in FIELD_ISIAN:
             if f in data:
                 setattr(kegiatan, f, data[f])
+        # Diperiksa di bawah kunci program, sama dengan penambahan item.
+        if kegiatan.tanpa_biaya and kegiatan.rab.exists():
+            raise ValidationError({'tanpa_biaya': PESAN_MASIH_ADA_ITEM})
         kegiatan.sumber_isian = {
             k: v for k, v in (kegiatan.sumber_isian or {}).items() if v != 'USULAN'}
         kegiatan.full_clean()
@@ -231,7 +240,10 @@ def hapus_kegiatan(program, kegiatan_id, user):
 def tambah_item_rab(program, kegiatan_id, data, user):
     with transaction.atomic():
         terkini = _kunci_program(program, user)
-        item = ItemRAB(kegiatan=_ambil_kegiatan(terkini, kegiatan_id), **data)
+        kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        if kegiatan.tanpa_biaya:
+            raise KegiatanDitolak(PESAN_TANPA_BIAYA)
+        item = ItemRAB(kegiatan=kegiatan, **data)
         item.full_clean()
         item.save()
         _catat(terkini, user, 'CREATE', 'ItemRAB', item.uraian,

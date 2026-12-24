@@ -721,6 +721,81 @@ class TorLangsungTests(Dasar):
         self.assertIn('MP4', program.json()['error'])
 
 
+TOLAK_TANDA = ('Kegiatan ini masih punya item RAB. Hapus itemnya dulu sebelum menandai tanpa '
+               'biaya.')
+TOLAK_ITEM = ('Kegiatan ini ditandai tanpa biaya. Hapus tanda itu dulu sebelum menambah item '
+              'RAB.')
+
+
+class TanpaBiayaTests(Dasar):  # X1
+    def test_tandai_tanpa_biaya_pada_kegiatan_ber_rab_ditolak(self):
+        keg = self.keg()
+        self.item(keg)
+        resp = self.client.post(
+            self.url('proker_kegiatan_ubah', None, keg.pk),
+            self.isian(tanpa_biaya='on', rincian='Jangan hilang'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(TOLAK_TANDA, self.pesan(resp))
+        self.assertIn('Jangan hilang', resp.content.decode())
+        keg.refresh_from_db()
+        self.assertFalse(keg.tanpa_biaya)
+
+    def test_tambah_item_pada_kegiatan_tanpa_biaya_ditolak(self):
+        keg = self.keg(tanpa_biaya=True)
+        resp = self.client.post(
+            self.url('proker_rab_item', None, keg.pk), self.isian_rab(), follow=True)
+        self.assertIn(TOLAK_ITEM, self.pesan(resp))
+        self.assertFalse(ItemRAB.objects.exists())
+
+    def test_formulir_item_tidak_tampil_pada_kegiatan_tanpa_biaya(self):
+        gratis, biasa = self.keg(tanpa_biaya=True), self.keg()
+        html = self.html()
+        self.assertNotIn(f'data-rab-tambah="{gratis.pk}"', html)
+        self.assertNotIn(self.url('proker_rab_item', None, gratis.pk), html)
+        self.assertIn(f'data-rab-tambah="{biasa.pk}"', html)
+
+    def test_tandai_tanpa_biaya_tanpa_item_diterima(self):
+        keg = self.keg()
+        resp = self.client.post(
+            self.url('proker_kegiatan_ubah', None, keg.pk), self.isian(tanpa_biaya='on'))
+        self.assertRedirects(resp, self.ke_tahap_7(), fetch_redirect_response=False)
+        keg.refresh_from_db()
+        self.assertTrue(keg.tanpa_biaya)
+
+
+class RincianBSCTests(Dasar):  # X3
+    def test_kartu_menampilkan_kpi_target_dan_ep(self):
+        sasaran = SasaranBSC.objects.create(
+            perspektif='KEUANGAN', kode='T53-X3', sasaran='Efisiensi', kpi='KPI uji master',
+            target_teks='Target uji master', ep_teks='EP uji master')
+        keg = self.keg(sasaran_bsc=sasaran, perspektif='KEUANGAN')
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DITETAPKAN')
+        html = self.html()
+        kartu = html[html.index(f'data-kegiatan="{keg.pk}"'):html.index('data-gantt')]
+        for teks in ('KPI uji master', 'Target uji master', 'EP uji master'):
+            self.assertIn(teks, kartu)
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+        pilihan = self.layar().context['form_tambah'].fields['sasaran_bsc'].choices
+        self.assertIn((sasaran.pk, 'T53-X3 - Efisiensi'), list(pilihan))
+
+
+class TautanKonsolidasiTests(Dasar):  # X4
+    def test_unit_di_luar_lingkup_baca_tanpa_tautan(self):
+        # Anak organisasi instalasi, tetapi induk perencanaannya bidang: ikut dijumlah, tak terbaca.
+        luar = make_unit('T53-LUAR', 'Bangsal Luar', level=4, parent=self.irin,
+                         jenjang_proker=4, induk_proker=self.bidang)
+        prog_luar = buat_program(luar, 2027, self.admin)
+        self.item(self.keg(prog_luar), '1', '7000')
+        self.client.force_login(self.kepala_irin)
+        self.assertEqual(self.layar(prog_luar).status_code, 403)
+        html = self.html(self.prog_irin)
+        blok = html[html.index('data-konsolidasi'):html.index('data-zona="3"')]
+        self.assertIn(prog_luar.nomor, blok)
+        self.assertIn('Rp 7.000', blok)
+        self.assertNotIn(self.url('proker_program_layar', prog_luar), blok)
+        self.assertIn(self.url('proker_program_layar', self.prog_a), blok)
+
+
 class AdminTests(TestCase):
     def test_sasaran_bsc_terdaftar(self):  # F5-R12
         model_admin = admin.site._registry[SasaranBSC]

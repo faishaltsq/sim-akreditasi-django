@@ -484,7 +484,8 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
     elif tahap == 6:
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     elif tahap == 7:
-        konteks.update(_konteks_tahap_7(program, bisa_tulis, katalog, **isian_tahap_5))
+        konteks.update(_konteks_tahap_7(
+            program, request.user, bisa_tulis, katalog, **isian_tahap_5))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
 
 
@@ -1821,7 +1822,7 @@ def _usulan_tampil(program):
         for u in layanan_kegiatan.rancang_kegiatan(program)]
 
 
-def _konteks_tahap_7(program, bisa_tulis, katalog=None, form_tambah=None, form_ubah=None,
+def _konteks_tahap_7(program, user, bisa_tulis, katalog=None, form_tambah=None, form_ubah=None,
                      form_rab=None, rab_untuk=None):
     """Kegiatan beserta RAB, Gantt, usulan, dan konsolidasi; jumlah kueri tidak bergantung pada
     banyaknya kegiatan, item, atau unit turunan. Tidak menulis apa pun."""
@@ -1854,6 +1855,10 @@ def _konteks_tahap_7(program, bisa_tulis, katalog=None, form_tambah=None, form_u
     }
     if program.unit.jenjang_proker in (1, 2, 3):
         baris = layanan_kegiatan.rab_konsolidasi(program)
+        # Penjumlahan mencakup unit organisasi yang tidak selalu boleh dibaca pengguna.
+        lingkup = akses.unit_lingkup_baca(user)
+        for b in baris:
+            b['bisa_buka'] = lingkup is None or b['unit'].pk in lingkup
         konteks['konsolidasi'] = baris
         konteks['jumlah_konsolidasi'] = layanan_kegiatan.jumlah_konsolidasi(baris)
         konteks['ada_konsolidasi'] = True

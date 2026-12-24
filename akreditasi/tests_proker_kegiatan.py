@@ -84,6 +84,19 @@ class RabTests(Dasar):
         self.item(k)
         self.assertEqual(layanan.peringatan_rab(self.program), [])
 
+    def test_tanpa_biaya_dan_item_rab_tidak_berlaku_bersama(self):
+        ber_item, gratis = self.keg(), self.keg(tanpa_biaya=True)
+        self.item(ber_item)
+        with self.assertRaisesMessage(ValidationError, 'masih punya item RAB'):
+            layanan.ubah_kegiatan(self.program, ber_item.pk, {'tanpa_biaya': True}, self.k4)
+        with self.assertRaisesMessage(layanan.KegiatanDitolak, 'ditandai tanpa biaya'):
+            layanan.tambah_item_rab(self.program, gratis.pk, {
+                'uraian': 'x', 'satuan': 'x', 'volume': Decimal('1'),
+                'harga_satuan': Decimal('1')}, self.k4)
+        ber_item.refresh_from_db()
+        self.assertFalse(ber_item.tanpa_biaya)
+        self.assertEqual(gratis.rab.count(), 0)
+
     def test_peringatan_tidak_menghalangi_ajukan(self):
         self.program.mode_anggaran = 'USULAN_RAB'
         self.program.save()

@@ -110,14 +110,14 @@ def unit_l4_tanpa_rk_unit(program):
 
 
 def indikator_masih_usulan(program):
-    """Peringatan: indikator program yang belum diputus tidak masuk perencanaan Tahap 7."""
+    """Peringatan: indikator program yang belum diputus tidak ditawarkan sebagai usulan Tahap 7."""
     if program.jenis not in ('RK_UNIT', 'PRG_INST'):
         return []
     n = program.indikator.filter(status_penetapan='USULAN').count()
     if not n:
         return []
-    return [f'{n} indikator masih berstatus Usulan; indikator yang belum disetujui tidak masuk '
-            'ke perencanaan Tahap 7.']
+    return [f'{n} indikator masih berstatus Usulan; belum disetujui, sehingga tidak ditawarkan '
+            'sebagai usulan kegiatan baru di Tahap 7.']
 
 
 daftarkan_pemeriksa(semua_rk_unit_disetujui)
