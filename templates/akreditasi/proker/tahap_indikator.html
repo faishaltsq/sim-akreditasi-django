@@ -1,0 +1,85 @@
+{# Tahap 6: penetapan indikator mutu. Konteks: program, baris_indikator, tahun_capaian, bisa_tulis, calon_indikator, masalah_pilihan. #}
+<div data-tahap-indikator>
+    <h2 class="h6">Penetapan indikator mutu (IMUT) tahun {{ program.tahun }}</h2>
+
+    {% if baris_indikator %}
+    <div class="table-responsive">
+    <table class="table table-sm align-middle" data-tabel-indikator>
+        <thead>
+            <tr>
+                <th>Indikator</th><th>Status</th><th>Profil</th><th>Target {{ program.tahun }}</th>
+                <th>Capaian {{ tahun_capaian }}</th><th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for b in baris_indikator %}
+            <tr data-indikator="{{ b.pi.pk }}">
+                <td>{{ b.indikator.nama_indikator }}<br><span class="small text-muted">{{ b.indikator.kode_indikator }}</span></td>
+                <td data-status="{{ b.pi.status_penetapan }}">{{ b.pi.get_status_penetapan_display }}{% if b.pi.catatan %}<br><span class="small text-muted">{{ b.pi.catatan }}</span>{% endif %}</td>
+                <td data-kelengkapan>{{ b.terisi }}/{{ b.total }}</td>
+                <td class="small" data-target>
+                    Tahunan: {% if b.tahunan is not None %}{{ b.tahunan|floatformat:"-2" }}{% else %}-{% endif %}<br>
+                    {% for n, nilai in b.tw %}TW{{ n }}: {% if nilai is not None %}{{ nilai|floatformat:"-2" }}{% else %}-{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}
+                </td>
+                <td data-capaian="{{ b.sumber_capaian|default:'' }}">
+                    {% if b.capaian is not None %}{{ b.capaian|floatformat:"-2" }}{% if b.sumber_capaian == 'MANUAL' %} <span class="small text-muted">(manual)</span>{% endif %}{% else %}-{% endif %}
+                </td>
+                <td>
+                    <a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'akreditasi:proker_indikator_profil' program.pk b.indikator.pk %}">Profil</a>
+                    {% if bisa_tulis %}
+                    <details class="mb-1">
+                        <summary class="small">Atur target</summary>
+                        <form method="post" action="{% url 'akreditasi:proker_indikator_target' program.pk b.indikator.pk %}" data-form-target="{{ b.indikator.pk }}" class="mt-1">
+                            {% csrf_token %}
+                            <label class="form-label small mb-0">Tahunan <input type="number" step="0.01" min="0" name="tahunan" required class="form-control form-control-sm" value="{% if b.tahunan is not None %}{{ b.tahunan|stringformat:'s' }}{% endif %}"></label>
+                            {% for n, nilai in b.tw %}
+                            <label class="form-label small mb-0">TW{{ n }} <input type="number" step="0.01" min="0" name="tw{{ n }}" class="form-control form-control-sm" value="{% if nilai is not None %}{{ nilai|stringformat:'s' }}{% endif %}"></label>
+                            {% endfor %}
+                            <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Simpan target</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                    {% if b.bisa_putus %}
+                    <form method="post" action="{% url 'akreditasi:proker_indikator_putus' program.pk b.pi.pk %}" data-form-putus="{{ b.pi.pk }}" class="mt-1">
+                        {% csrf_token %}
+                        <input type="text" name="catatan" class="form-control form-control-sm mb-1" placeholder="Catatan (wajib bila menolak)" maxlength="500">
+                        <button type="submit" name="keputusan" value="SETUJUI" class="btn btn-sm btn-success">Setujui</button>
+                        <button type="submit" name="keputusan" value="TOLAK" class="btn btn-sm btn-outline-danger">Tolak</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+        <p class="text-muted" data-indikator-kosong>Belum ada indikator yang diusulkan.</p>
+    {% endif %}
+
+    {% if bisa_tulis %}
+    <h3 class="h6">Usulkan indikator</h3>
+    {% if calon_indikator %}
+    <form method="post" action="{% url 'akreditasi:proker_indikator_usul' program.pk %}" data-form-usul class="mb-3">
+        {% csrf_token %}
+        <div class="mb-1">
+            <label class="form-label small mb-0" for="usul_indikator">Indikator</label>
+            <select name="indikator" id="usul_indikator" class="form-select form-select-sm" required>
+                {% for i, label in calon_indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}{% if label %} ({{ label }}){% endif %}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="mb-1">
+            <label class="form-label small mb-0" for="usul_masalah">Masalah terkait (opsional)</label>
+            <select name="masalah" id="usul_masalah" class="form-select form-select-sm">
+                <option value="">Tanpa masalah</option>
+                {% for m in masalah_pilihan %}<option value="{{ m.pk }}">{{ m.judul }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Usulkan</button>
+    </form>
+    {% else %}
+        <p class="small text-muted">Tidak ada indikator aktif unit ini atau subunitnya yang dapat diusulkan.</p>
+    {% endif %}
+    <p class="small text-muted">Untuk membuat indikator baru, gunakan tombol "Buat indikator" pada masalah di Tahap 5.</p>
+    {% endif %}
+</div>

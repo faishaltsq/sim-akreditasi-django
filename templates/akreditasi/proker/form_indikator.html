@@ -1,0 +1,47 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block proker_content %}
+<div class="container-fluid py-3" data-form-indikator="{{ mode }}">
+    <div class="pmkp-bar mb-3">
+        <h1 class="h5 mb-0">{% if mode == 'baru' %}Buat indikator dari masalah{% else %}Profil indikator{% endif %}</h1>
+        <span>{{ program.nomor }} &middot; {{ program.unit.name }} &middot; Tahun {{ program.tahun }}</span>
+    </div>
+    <div class="card card-body">
+        {% if mode == 'baru' %}
+            <p class="small mb-2">Masalah: <strong>{{ masalah.judul }}</strong></p>
+            <p class="small text-muted">Kode indikator dibangkitkan otomatis, jenis indikator adalah indikator mutu unit, dan indikator milik {{ program.unit.name }}.</p>
+        {% else %}
+            <p class="small mb-1"><strong>{{ indikator.nama_indikator }}</strong> ({{ indikator.kode_indikator }})</p>
+            <p class="small text-muted">Ke-13 elemen berikut melengkapi 20 elemen profil; elemen lain diambil dari data indikator.</p>
+        {% endif %}
+
+        {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors }}</div>{% endif %}
+
+        {% if mode == 'baru' or bisa_tulis %}
+        <form method="post" data-form-isian>
+            {% csrf_token %}
+            {% for field in form %}
+                <div class="mb-2">
+                    <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for galat in field.errors %}<div class="text-danger small">{{ galat }}</div>{% endfor %}
+                </div>
+            {% endfor %}
+            <button type="submit" class="btn btn-sm pmkp-btn-primer">{% if mode == 'baru' %}Buat dan usulkan{% else %}Simpan profil{% endif %}</button>
+            <a href="{{ url_kembali }}" class="btn btn-sm btn-outline-secondary">Kembali</a>
+        </form>
+        {% else %}
+        <div class="table-responsive">
+        <table class="table table-sm small" data-tabel-profil>
+            <tbody>
+            {% for label, nilai in profil %}
+                <tr><th scope="row">{{ forloop.counter }}. {{ label }}</th><td>{{ nilai|default:"-" }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <a href="{{ url_kembali }}" class="btn btn-sm btn-outline-secondary">Kembali</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
