@@ -133,6 +133,28 @@ class HapusBerkasUjiTests(TestCase):
         self.hapus.assert_not_called()
         self.assertEqual(self.sisa(), {PDF})
 
+    def test_alamat_proyek_lain_menghentikan_semuanya(self):
+        self.bukti(PDF)
+        with override_settings(SUPABASE_URL='https://proyek-lain.test'):
+            with self.assertRaisesMessage(CommandError, 'bucket'):
+                self.jalankan('--jalankan')
+        self.hapus.assert_not_called()
+        self.assertEqual(self.sisa(), {PDF})
+
+    def test_simulasi_melaporkan_kesiapan_penyimpanan(self):
+        self.bukti(PDF)
+        self.assertIn('Penyimpanan siap.', self.jalankan())
+        with override_settings(SUPABASE_URL='https://proyek-lain.test'):
+            keluaran = self.jalankan()
+        self.assertIn('PERINGATAN: URL bukti', keluaran)
+        self.assertIn('akan dihapus', keluaran)
+        self.assertNotIn('Penyimpanan siap.', keluaran)
+        for rahasia in (KUNCI, BASIS, 'proyek-lain'):
+            self.assertNotIn(rahasia, keluaran)
+        self.hapus.assert_not_called()
+        self.assertEqual(self.sisa(), {PDF})
+        self.assertFalse(self.log_hapus().exists())
+
     def test_kunci_atau_pengaturan_kosong_gagal_sebelum_menghapus(self):
         self.bukti(PDF)
         with mock.patch.dict(os.environ, {'SUPABASE_STORAGE_SERVICE_KEY': '',

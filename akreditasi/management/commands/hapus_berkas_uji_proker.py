@@ -44,6 +44,12 @@ class Command(BaseCommand):
             self._periksa_penyimpanan(semua)
         else:
             self.stdout.write('Simulasi (tidak menghapus). Gunakan --jalankan untuk menghapus.')
+            try:
+                self._periksa_penyimpanan(semua)
+            except CommandError as exc:
+                self.stdout.write(f'PERINGATAN: {exc}')
+            else:
+                self.stdout.write('Penyimpanan siap.')
 
         for path in SASARAN:
             baris = [obj for obj in semua if obj.path == path]
@@ -61,15 +67,17 @@ class Command(BaseCommand):
         if not any(os.environ.get(nama, '').strip() for nama in VAR_KUNCI_SERVICE):
             raise CommandError(
                 f'{VAR_KUNCI_SERVICE[0]} belum diatur. Tidak ada yang dihapus.')
-        if ul._konfigurasi() is None or not ul._bucket():
+        konfigurasi = ul._konfigurasi()
+        if konfigurasi is None or not ul._bucket():
             raise CommandError(
                 'SUPABASE_URL, SUPABASE_KEY, atau SUPABASE_BUCKET belum diatur. '
                 'Tidak ada yang dihapus.')
-        # Bucket yang salah juga membalas "tidak ada"; URL tercatat harus menunjuk bucket ini.
+        # Proyek atau bucket yang salah juga membalas "tidak ada"; URL tercatat harus sama persis.
+        dasar = konfigurasi[0]
         for obj in semua:
-            if not obj.file_url.endswith(f'/object/public/{ul._bucket()}/{obj.path}'):
+            if obj.file_url != ul._url_publik(dasar, obj.path):
                 raise CommandError(
-                    f'URL bukti pk={obj.pk} tidak menunjuk bucket yang diatur. '
+                    f'URL bukti pk={obj.pk} tidak cocok dengan alamat dan bucket yang diatur. '
                     'Tidak ada yang dihapus.')
 
     def _hapus(self, path, baris):
