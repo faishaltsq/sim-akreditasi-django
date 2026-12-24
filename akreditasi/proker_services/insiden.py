@@ -132,3 +132,25 @@ def rekap_insiden(unit, tahun):
     except ImportError:
         hasil['K3'] = None
     return hasil
+
+
+def rincian_insiden(unit, tahun):
+    """Tren bulanan, grading, dan status RCA insiden ``JENIS_BAKU``; cakupan sama dengan rekap.
+
+    ``bulanan`` 12 angka Januari sampai Desember; ``grading`` per pita dengan kunci '' untuk yang
+    belum di-grading; RCA wajib menurut ``TENGGAT_INVESTIGASI``. Satu kueri selain cakupan.
+    """
+    bulanan = [0] * 12
+    grading = dict.fromkeys([*TENGGAT_INVESTIGASI, ''], 0)
+    rca_wajib = rca_dilakukan = 0
+    for tanggal, pita, rca in InsidenKeselamatan.objects.filter(
+            unit_id__in=cakupan_ids(unit), tanggal_kejadian__year=tahun,
+            jenis_insiden__in=JENIS_BAKU,
+    ).values_list('tanggal_kejadian', 'grading', 'rca_dilakukan'):
+        bulanan[tanggal.month - 1] += 1
+        grading[pita] += 1
+        if pita and TENGGAT_INVESTIGASI[pita][1] == 'RCA':
+            rca_wajib += 1
+            rca_dilakukan += rca
+    return {'bulanan': bulanan, 'grading': grading, 'rca_wajib': rca_wajib,
+            'rca_dilakukan': rca_dilakukan}
