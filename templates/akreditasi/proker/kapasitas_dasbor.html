@@ -1,9 +1,17 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 {% load static %}
 
+{% block title %}Kapasitas Unit | ARIMA{% endblock %}
+{% block page_title %}Kapasitas Unit{% endblock %}
+{% block page_subtitle %}Tempat tidur, BOR, AvLOS, TOI, BTO, dan kunjungan{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">Kapasitas Unit</li>
+{% endblock %}
+
 {% block proker_content %}
 <div class="container-fluid py-3">
-    <div class="pmkp-bar mb-3"><h1 class="h5 mb-0">TT, BOR, AvLOS, TOI, BTO, Kunjungan</h1></div>
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">TT, BOR, AvLOS, TOI, BTO, Kunjungan</h2></div>
 
     <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
         <div class="mw-100">

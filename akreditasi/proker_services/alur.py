@@ -108,8 +108,20 @@ def unit_l4_tanpa_rk_unit(program):
     return [f'Unit {u.name} belum memiliki RK-UNIT tahun {program.tahun}.' for u in unit]
 
 
+def indikator_masih_usulan(program):
+    """Peringatan: indikator program yang belum diputus tidak masuk perencanaan Tahap 7."""
+    if program.jenis not in ('RK_UNIT', 'PRG_INST'):
+        return []
+    n = program.indikator.filter(status_penetapan='USULAN').count()
+    if not n:
+        return []
+    return [f'{n} indikator masih berstatus Usulan; indikator yang belum disetujui tidak masuk '
+            'ke perencanaan Tahap 7.']
+
+
 daftarkan_pemeriksa(semua_rk_unit_disetujui)
 daftarkan_peringatan(unit_l4_tanpa_rk_unit)
+daftarkan_peringatan(indikator_masih_usulan)
 
 
 def _kumpulkan(registri, program):

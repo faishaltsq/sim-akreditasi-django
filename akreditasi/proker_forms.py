@@ -53,6 +53,7 @@ class MasalahForm(forms.ModelForm):
     def __init__(self, *args, katalog=None, **kwargs):
         super().__init__(*args, **kwargs)
         _gaya(self)
+        _pilihan_kosong(self.fields['sumber_data'], 'Pilih sumber data')
         self.katalog = katalog or KatalogEP()
         # EP yang sudah tertaut pada masalah ini, walau berasal dari katalog lama.
         self._tertaut = list(self.instance.ep_terkait.all()) if self.instance.pk else []
@@ -106,6 +107,11 @@ class MasalahForm(forms.ModelForm):
         self.instance.ep_terkait.set(self.cleaned_data['kode_ep'])
 
 
+def _pilihan_kosong(field, teks):
+    """Ganti teks pilihan kosong bawaan Django (belum diterjemahkan) khusus modul ini."""
+    field.choices = [('', teks), *(c for c in field.choices if c[0] != '')]
+
+
 def _gaya(form):
     for field in form.fields.values():
         pilihan = isinstance(field.widget, forms.Select)
@@ -148,6 +154,7 @@ class IndikatorBaruForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         _gaya(self)
+        _pilihan_kosong(self.fields['dimensi_mutu'], 'Pilih dimensi mutu')
 
     def clean(self):
         data = super().clean()
@@ -190,8 +197,10 @@ class PenugasanForm(forms.Form):
     """Penugasan PMKP per unit. Sengaja bukan ModelForm: kombinasi pengguna, unit, dan peran
     yang sudah ada diperbarui oleh view, bukan ditolak sebagai duplikat."""
 
-    user = _PilihanPengguna(label='Pengguna', queryset=User.objects.none())
-    unit = _PilihanUnit(label='Unit kerja', queryset=UnitKerja.objects.none())
+    user = _PilihanPengguna(label='Pengguna', queryset=User.objects.none(),
+                            empty_label='Pilih pengguna')
+    unit = _PilihanUnit(label='Unit kerja', queryset=UnitKerja.objects.none(),
+                        empty_label='Pilih unit')
     peran = forms.ChoiceField(label='Peran PMKP', choices=PenugasanPMKP.PERAN_CHOICES)
     mulai = forms.DateField(label='Mulai', initial=timezone.localdate,
                             widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))

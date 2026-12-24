@@ -93,11 +93,17 @@ def jalur_awal_pengguna(user):
     return [u for u in jalur_unit(profil.unit_kerja) if u.jenjang_proker in JENJANG_SEMUA]
 
 
-def konteks_cascading(user):
-    """Konteks partial _cascading.html: empat daftar pilihan beserta nilai terpilih."""
-    jalur = {u.jenjang_proker: u for u in jalur_awal_pengguna(user)}
-    ids_jalur = {u.pk for u in jalur.values()}
+def konteks_cascading(user, unit=None):
+    """Konteks partial _cascading.html: empat daftar pilihan beserta nilai terpilih.
+
+    Nilai terpilih adalah jalur ``unit``; tanpa ``unit``, jalur unit profil pengguna.
+    """
+    dipilih = jalur_awal_pengguna(user) if unit is None else jalur_unit(unit)
+    jalur = {u.jenjang_proker: u for u in dipilih if u.jenjang_proker in JENJANG_SEMUA}
     lingkup = akses.unit_lingkup_baca(user)
+    ids_jalur = {u.pk for u in jalur.values()}
+    if lingkup is not None:
+        ids_jalur |= akses.ids_jalur_unit(user)
     tingkat = []
     for n in JENJANG_SEMUA:
         qs = UnitKerja.objects.filter(is_active=True, jenjang_proker=n).order_by('code')
@@ -185,7 +191,12 @@ def struktur_anak(request):
     filter_ = {'jenjang_proker': jenjang}
     if jenjang > 1:
         filter_['induk_proker_id'] = induk_id
-    unit = _unit_terlihat(request.user, **filter_).values('id', 'code', 'name')
+    unit = UnitKerja.objects.filter(is_active=True, **filter_).order_by('code')
+    lingkup = akses.unit_lingkup_baca(request.user)
+    if lingkup is not None:
+        # Sama dengan konteks_cascading: leluhur unit sendiri dan unit tugas tampil sebagai jalur.
+        unit = unit.filter(pk__in=lingkup | akses.ids_jalur_unit(request.user))
+    unit = unit.values('id', 'code', 'name')
     return JsonResponse({'unit': [{'id': u['id'], 'kode': u['code'], 'nama': u['name']} for u in unit]})
 
 
@@ -279,8 +290,9 @@ def penugasan_akhiri(request, pid):
 # ---------------------------------------------------------------- program kerja
 
 LABEL_AKSI = {
-    'AJUKAN': 'Ajukan', 'SETUJUI': 'Setujui', 'TERUSKAN': 'Teruskan',
-    'TETAPKAN': 'Tetapkan', 'KEMBALIKAN': 'Kembalikan', 'BUKA_REVISI': 'Buka revisi',
+    'AJUKAN': 'Ajukan program', 'SETUJUI': 'Setujui program', 'TERUSKAN': 'Teruskan program',
+    'TETAPKAN': 'Tetapkan program', 'KEMBALIKAN': 'Kembalikan program',
+    'BUKA_REVISI': 'Buka revisi program',
 }
 BATAS_BERKAS_PANEL = 50
 FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'panduan': 'PEDOMAN', 'spo': 'SOP'}
@@ -309,13 +321,18 @@ def _url_layar(program, **params):
     return url
 
 
-def _konteks_zona1(user):
+def _konteks_zona1(user, program=None):
+    """Zona 1. Pada layar program, unit dan tahun terpilih milik program yang dibuka."""
     tahun = timezone.localdate().year
+    pilihan = {tahun, tahun + 1}
+    if program is not None:
+        pilihan.add(program.tahun)
     return {
-        'cascading': konteks_cascading(user),
+        'cascading': konteks_cascading(user, program and program.unit),
         'jenis_per_jenjang': {
             n: dict(ProgramKerja.JENIS_CHOICES)[kode] for n, kode in JENIS_PER_JENJANG.items()},
-        'tahun_pilihan': [tahun, tahun + 1],
+        'tahun_pilihan': sorted(pilihan),
+        'tahun_buat': program and program.tahun,
     }
 
 
@@ -410,7 +427,8 @@ def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
                 for f in BAB_TAHAP_4],
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
-        'peringatan': peringatan_ajukan(program) if 'AJUKAN' in aksi else [],
+        # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
+        'peringatan': peringatan_ajukan(program) if set(aksi) - {'BUKA_REVISI'} else [],
         'warisan': warisan(program),
         'kekurangan': kekurangan_unit(program.unit),
         'berkas_terpilih': terpilih,
@@ -425,7 +443,7 @@ def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
         'batas_video': unggah_langsung.BATAS_VIDEO,
         'maks_berkas': MAKS_BERKAS_UNGGAH,
     }
-    konteks.update(_konteks_zona1(request.user))
+    konteks.update(_konteks_zona1(request.user, program))
     if tahap == 1:
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 5:

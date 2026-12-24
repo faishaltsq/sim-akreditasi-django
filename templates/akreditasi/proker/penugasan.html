@@ -1,8 +1,16 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 
+{% block title %}Penugasan PMKP | ARIMA{% endblock %}
+{% block page_title %}Penugasan PMKP{% endblock %}
+{% block page_subtitle %}PJ PMKP, pengumpul data, dan validator data per unit{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">Penugasan PMKP</li>
+{% endblock %}
+
 {% block proker_content %}
 <div class="container-fluid py-3">
-    <h1 class="h4 mb-1">Penugasan PMKP</h1>
+    <h2 class="h4 mb-1">Penugasan PMKP</h2>
     <p class="text-muted small mb-3">PJ PMKP unit, pengumpul data, dan validator data per unit kerja. Jabatan yang masih kosong terlihat pada tabel kesiapan di layar <a href="{% url 'akreditasi:proker_struktur' %}">Struktur Perencanaan</a>.</p>
 
     <div class="row g-3">

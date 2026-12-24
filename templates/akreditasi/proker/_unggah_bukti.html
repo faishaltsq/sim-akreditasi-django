@@ -21,7 +21,7 @@
     <div class="col-6 col-md-4">
         <label class="form-label small mb-0">Sumber Data (untuk jenis Data Sumber)</label>
         <select name="sumber_data" class="form-select form-select-sm">
-            <option value="">-</option>
+            <option value="">Pilih sumber data</option>
             {% for kode, nama in sumber_data_pilihan %}
                 <option value="{{ kode }}">{{ kode }}. {{ nama }}</option>
             {% endfor %}

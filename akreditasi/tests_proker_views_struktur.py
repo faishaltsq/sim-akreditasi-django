@@ -135,7 +135,13 @@ class StrukturViewsTests(TestCase):
     def test_anak_json_induk_tak_ada_atau_luar_lingkup_kosong(self):
         self.client.force_login(self.kepala_a)
         self.assertEqual(self.anak(induk=999999, jenjang=4).json(), {'unit': []})
-        self.assertEqual(self.anak(induk=self.bidang.pk, jenjang=3).json(), {'unit': []})
+        # Leluhur unit sendiri tampil sebagai jalur, sama seperti pilihan berantai di halaman.
+        self.assertEqual(
+            [u['kode'] for u in self.anak(induk=self.bidang.pk, jenjang=3).json()['unit']],
+            ['T04-IRIN'])
+        lain = make_unit('T04-BID2', 'Bidang Lain Uji', level=2, jenjang_proker=2, induk_proker=self.rs)
+        make_unit('T04-INS2', 'Instalasi Lain Uji', jenjang_proker=3, induk_proker=lain)
+        self.assertEqual(self.anak(induk=lain.pk, jenjang=3).json(), {'unit': []})
 
     def test_anak_json_parameter_tidak_valid_400(self):
         self.client.force_login(self.admin)

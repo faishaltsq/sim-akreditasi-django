@@ -1,8 +1,16 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 
+{% block title %}Struktur Perencanaan | ARIMA{% endblock %}
+{% block page_title %}Struktur Perencanaan{% endblock %}
+{% block page_subtitle %}Jenjang dan induk perencanaan unit kerja{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">Struktur Perencanaan</li>
+{% endblock %}
+
 {% block proker_content %}
 <div class="container-fluid py-3">
-    <h1 class="h4 mb-1">Struktur Perencanaan</h1>
+    <h2 class="h4 mb-1">Struktur Perencanaan</h2>
     <p class="text-muted small mb-3">Pohon perencanaan program kerja dari jenjang 1 (rumah sakit) sampai jenjang 4 (unit atau bangsal).</p>
 
     <div class="row g-3">

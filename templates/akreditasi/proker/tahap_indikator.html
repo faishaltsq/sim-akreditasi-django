@@ -57,8 +57,8 @@
                     <form method="post" action="{% url 'akreditasi:proker_indikator_putus' program.pk b.pi.pk %}" data-form-putus="{{ b.pi.pk }}" class="mt-1">
                         {% csrf_token %}
                         <input type="text" name="catatan" class="form-control form-control-sm mb-1" placeholder="Catatan (wajib bila menolak)" maxlength="500">
-                        <button type="submit" name="keputusan" value="SETUJUI" class="btn btn-sm btn-success">Setujui</button>
-                        <button type="submit" name="keputusan" value="TOLAK" class="btn btn-sm btn-outline-danger">Tolak</button>
+                        <button type="submit" name="keputusan" value="SETUJUI" class="btn btn-sm btn-success">Setujui indikator</button>
+                        <button type="submit" name="keputusan" value="TOLAK" class="btn btn-sm btn-outline-danger">Tolak indikator</button>
                     </form>
                     {% endif %}
                 </td>
