@@ -28,6 +28,13 @@
         sinkron();
     }
 
+    // Tombol ber-data-konfirmasi (Tetapkan program). Peristiwa submit dipakai agar kirim lewat tombol
+    // Enter, yang memakai tombol pertama sebagai submitter, juga dikonfirmasi.
+    document.addEventListener('submit', function (e) {
+        var pesan = e.submitter && e.submitter.getAttribute('data-konfirmasi');
+        if (pesan && !window.confirm(pesan)) { e.preventDefault(); }
+    });
+
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('.pmkp-form-buat').forEach(inisialisasi);
     });

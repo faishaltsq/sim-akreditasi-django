@@ -1,9 +1,13 @@
 """Tampilan modul Program Kerja Unit: struktur perencanaan dan endpoint cascading."""
+import calendar
+import datetime as dt
+import re
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.core.exceptions import PermissionDenied
 from django.http import (
     Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
@@ -14,14 +18,15 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
-from akreditasi import pusat_berkas
-from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
+from akreditasi import pusat_berkas, unggah_langsung
+from akreditasi.models import AuditLog, EvidenceFile, StandardItem, UnitKerja
 from akreditasi.proker_forms import (
-    IndikatorBaruForm, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
+    CapaianForm, IndikatorBaruForm, KatalogEP, MasalahForm, PenugasanForm, ProfilIndikatorForm,
+    TargetForm,
 )
 from akreditasi.proker_models import (
-    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP,
-    ProgramIndikator, ProgramKerja, TargetIndikator,
+    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, CapaianTahunanManual, DataUnitTahunan,
+    MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja, TargetIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
@@ -29,13 +34,15 @@ from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
+from akreditasi.proker_services.insiden import JENIS_BAKU
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
+from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
-from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, IndikatorMutu
+from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu
 from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -87,11 +94,17 @@ def jalur_awal_pengguna(user):
     return [u for u in jalur_unit(profil.unit_kerja) if u.jenjang_proker in JENJANG_SEMUA]
 
 
-def konteks_cascading(user):
-    """Konteks partial _cascading.html: empat daftar pilihan beserta nilai terpilih."""
-    jalur = {u.jenjang_proker: u for u in jalur_awal_pengguna(user)}
-    ids_jalur = {u.pk for u in jalur.values()}
+def konteks_cascading(user, unit=None):
+    """Konteks partial _cascading.html: empat daftar pilihan beserta nilai terpilih.
+
+    Nilai terpilih adalah jalur ``unit``; tanpa ``unit``, jalur unit profil pengguna.
+    """
+    dipilih = jalur_awal_pengguna(user) if unit is None else jalur_unit(unit)
+    jalur = {u.jenjang_proker: u for u in dipilih if u.jenjang_proker in JENJANG_SEMUA}
     lingkup = akses.unit_lingkup_baca(user)
+    ids_jalur = {u.pk for u in jalur.values()}
+    if lingkup is not None:
+        ids_jalur |= akses.ids_jalur_unit(user)
     tingkat = []
     for n in JENJANG_SEMUA:
         qs = UnitKerja.objects.filter(is_active=True, jenjang_proker=n).order_by('code')
@@ -179,7 +192,12 @@ def struktur_anak(request):
     filter_ = {'jenjang_proker': jenjang}
     if jenjang > 1:
         filter_['induk_proker_id'] = induk_id
-    unit = _unit_terlihat(request.user, **filter_).values('id', 'code', 'name')
+    unit = UnitKerja.objects.filter(is_active=True, **filter_).order_by('code')
+    lingkup = akses.unit_lingkup_baca(request.user)
+    if lingkup is not None:
+        # Sama dengan konteks_cascading: leluhur unit sendiri dan unit tugas tampil sebagai jalur.
+        unit = unit.filter(pk__in=lingkup | akses.ids_jalur_unit(request.user))
+    unit = unit.values('id', 'code', 'name')
     return JsonResponse({'unit': [{'id': u['id'], 'kode': u['code'], 'nama': u['name']} for u in unit]})
 
 
@@ -273,11 +291,19 @@ def penugasan_akhiri(request, pid):
 # ---------------------------------------------------------------- program kerja
 
 LABEL_AKSI = {
-    'AJUKAN': 'Ajukan', 'SETUJUI': 'Setujui', 'TERUSKAN': 'Teruskan',
-    'TETAPKAN': 'Tetapkan', 'KEMBALIKAN': 'Kembalikan', 'BUKA_REVISI': 'Buka revisi',
+    'AJUKAN': 'Ajukan program', 'SETUJUI': 'Setujui program', 'TERUSKAN': 'Teruskan program',
+    'TETAPKAN': 'Tetapkan program', 'KEMBALIKAN': 'Kembalikan program',
+    'BUKA_REVISI': 'Buka revisi program',
 }
 BATAS_BERKAS_PANEL = 50
-FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'spo': 'SOP'}
+FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'panduan': 'PEDOMAN', 'spo': 'SOP'}
+FILTER_PILIHAN = (
+    ('semua', 'Semua'), ('regulasi', 'Regulasi (SK)'), ('panduan', 'Panduan'), ('spo', 'SPO'))
+#: Dokumen yang boleh diunggah unit dari panel: kelompok -> (label, sumber_regulasi).
+DOKUMEN_UNIT = {
+    'REGULASI': ('Regulasi (SK)', 'INTERNAL'), 'PEDOMAN': ('Panduan', ''), 'SOP': ('SPO', ''),
+}
+MAKS_BERKAS_UNGGAH = 10
 
 
 def _program_atau_403(request, pk, tulis=False):
@@ -296,13 +322,18 @@ def _url_layar(program, **params):
     return url
 
 
-def _konteks_zona1(user):
+def _konteks_zona1(user, program=None):
+    """Zona 1. Pada layar program, unit dan tahun terpilih milik program yang dibuka."""
     tahun = timezone.localdate().year
+    pilihan = {tahun, tahun + 1}
+    if program is not None:
+        pilihan.add(program.tahun)
     return {
-        'cascading': konteks_cascading(user),
+        'cascading': konteks_cascading(user, program and program.unit),
         'jenis_per_jenjang': {
             n: dict(ProgramKerja.JENIS_CHOICES)[kode] for n, kode in JENIS_PER_JENJANG.items()},
-        'tahun_pilihan': [tahun, tahun + 1],
+        'tahun_pilihan': sorted(pilihan),
+        'tahun_buat': program and program.tahun,
     }
 
 
@@ -373,6 +404,11 @@ def program_layar(request, pk):
     tahap = _int_atau_none(request.GET.get('tahap'))
     if tahap not in dict(TAHAP_STEPPER):
         tahap = 1
+    return _render_layar(request, program, tahap)
+
+
+def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
+    """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya."""
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
@@ -381,6 +417,8 @@ def program_layar(request, pk):
     konteks = {
         'program': program,
         'tahap': tahap,
+        'url_layar': url_layar,
+        'url_program': _url_layar(program),
         'langkah': [
             {'nomor': n, 'nama': nama, 'aktif': n == tahap, 'url': _url_layar(program, tahap=n)}
             for n, nama in TAHAP_STEPPER
@@ -390,7 +428,8 @@ def program_layar(request, pk):
                 for f in BAB_TAHAP_4],
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
-        'peringatan': peringatan_ajukan(program) if 'AJUKAN' in aksi else [],
+        # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
+        'peringatan': peringatan_ajukan(program) if set(aksi) - {'BUKA_REVISI'} else [],
         'warisan': warisan(program),
         'kekurangan': kekurangan_unit(program.unit),
         'berkas_terpilih': terpilih,
@@ -399,13 +438,17 @@ def program_layar(request, pk):
         'cari': cari,
         'total_kandidat': total_kandidat,
         'batas_berkas': BATAS_BERKAS_PANEL,
-        'filter_pilihan': [('semua', 'Semua'), ('regulasi', 'Regulasi'), ('spo', 'SPO')],
+        'filter_pilihan': FILTER_PILIHAN,
+        'kelompok_unggah': [(kode, label) for kode, (label, _) in DOKUMEN_UNIT.items()],
+        'batas_dokumen': unggah_langsung.BATAS_DOKUMEN,
+        'batas_video': unggah_langsung.BATAS_VIDEO,
+        'maks_berkas': MAKS_BERKAS_UNGGAH,
     }
-    konteks.update(_konteks_zona1(request.user))
+    konteks.update(_konteks_zona1(request.user, program))
     if tahap == 1:
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 5:
-        konteks.update(_konteks_tahap_5(program))
+        konteks.update(_konteks_tahap_5(program, bisa_tulis, **isian_tahap_5))
     elif tahap == 6:
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
@@ -436,18 +479,23 @@ def program_isian(request, pk):
 @require_POST
 def program_regulasi(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
-    mentah = request.POST.getlist('dokumen')
-    ids = [_int_atau_none(x) for x in mentah]
-    if any(i is None for i in ids):
+    ids = [_int_atau_none(x) for x in request.POST.getlist('dokumen')]
+    ids_awal = [_int_atau_none(x) for x in request.POST.getlist('terpilih_awal')]
+    if None in ids or None in ids_awal:
         return HttpResponseBadRequest('Id dokumen tidak valid.')
+    # Hanya perubahan dari halaman itu yang diterapkan, agar halaman lama tidak melepas
+    # dokumen yang ditambahkan sesudahnya. Tanpa ``terpilih_awal`` tidak ada yang dilepas.
+    tambah, lepas = set(ids) - set(ids_awal), set(ids_awal) - set(ids)
     # Lampiran lama yang kini tak tampil di Pusat Berkas tetap boleh dipertahankan;
     # hanya id BARU di luar Pusat Berkas yang ditolak.
     sudah = Q(pk__in=program.regulasi_acuan.values('pk'))
-    ditemukan = list(EvidenceFile.objects.filter(pk__in=ids).filter(
+    ditemukan = list(EvidenceFile.objects.filter(pk__in=tambah).filter(
         sudah | Q(pk__in=pusat_berkas.dokumen_tampil().values('pk'))))
-    if len(ditemukan) != len(set(ids)):
+    if len(ditemukan) != len(tambah):
         return HttpResponseBadRequest('Ada dokumen yang tidak tersedia di Pusat Berkas.')
-    program.regulasi_acuan.set(ditemukan)
+    with transaction.atomic():
+        program.regulasi_acuan.remove(*lepas)
+        program.regulasi_acuan.add(*ditemukan)
     messages.success(request, 'Regulasi acuan berhasil disimpan.')
     return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 1))
 
@@ -478,6 +526,41 @@ JENIS_BUKTI_DATA = [(k, n) for k, n in BuktiProker.JENIS_CHOICES]
 
 def _tahun_data(program):
     return program.tahun - 1
+
+
+def _tanggal_iso(nilai):
+    try:
+        return dt.date.fromisoformat(nilai)
+    except (TypeError, ValueError):
+        return None
+
+
+def _urut_baku(isi, urutan):
+    """Pasangan (kunci, nilai) menurut ``urutan``; kunci lain di akhir. jsonb mengacak urutan kunci."""
+    isi = isi or {}
+    kunci = [k for k in urutan if k in isi] + sorted(k for k in isi if k not in urutan)
+    return [(k, isi[k]) for k in kunci]
+
+
+def _terbanyak_dulu(isi):
+    pasangan = [('Belum diisi' if k == '-' else k, v) for k, v in (isi or {}).items()]
+    return sorted(pasangan, key=lambda p: (-p[1], p[0].casefold()))
+
+
+def _ringkasan_tahap_1(otomatis, tahunan):
+    """Rincian data otomatis dengan urutan dan label tampil yang tetap."""
+    sdm = otomatis.get('sdm') or {}
+    return {
+        'periode_sampai': _tanggal_iso(tahunan.get('sampai')),
+        'risiko_tingkat': [
+            (LABEL_TINGKAT.get(k, k), v)
+            for k, v in _urut_baku(otomatis.get('risiko_per_level'), layanan_data.TINGKAT)],
+        'insiden_rekap': [
+            ('Sentinel' if k == 'SENTINEL' else k, v)
+            for k, v in _urut_baku(otomatis.get('insiden'), (*JENIS_BAKU, 'K3'))],
+        'sdm_profesi': _terbanyak_dulu(sdm.get('per_profesi')),
+        'sdm_jenjang': _terbanyak_dulu(sdm.get('per_jenjang')),
+    }
 
 
 def _baris_kapasitas(tahunan):
@@ -511,7 +594,6 @@ def _konteks_tahap_1(program, user):
             for k, j in layanan_data.KELOMPOK_DATA],
         'sumber_data_pilihan': SUMBER_DATA_CHOICES,
         'jenis_bukti_pilihan': JENIS_BUKTI_DATA,
-        'isian_manual': [],
         'baris_kapasitas': [],
         'bukti_data': [],
     }
@@ -521,10 +603,14 @@ def _konteks_tahap_1(program, user):
         konteks['otomatis'] = otomatis
         konteks['tahunan'] = tahunan
         konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
+        konteks.update(_ringkasan_tahap_1(otomatis, tahunan))
         konteks['bukti_data'] = list(data.bukti.select_related('diunggah_oleh'))
-    konteks['isian_manual'] = [
-        {'kunci': k, 'label': LABEL_MANUAL[k], 'nilai': ((data.manual if data else {}) or {}).get(k, '')}
-        for k in layanan_data.SKEMA_MANUAL]
+    manual = (data.manual if data else None) or {}
+    konteks['kelompok_manual'] = [
+        {'kunci': kunci, 'judul': judul, 'isian': [
+            {'kunci': k, 'label': LABEL_MANUAL[k], 'nilai': manual.get(k, '')}
+            for k in layanan_data.MANUAL_PER_KELOMPOK[kunci]]}
+        for kunci, judul in layanan_data.KELOMPOK_DATA]
     return konteks
 
 
@@ -534,24 +620,34 @@ def _baris_usg(baris):
     return baris
 
 
-def _konteks_tahap_5(program):
-    masalah = list(program.masalah.prefetch_related('bukti').order_by('pk'))
-    kandidat = layanan_kandidat.kandidat_masalah(program)
+def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_ubah=None):
+    """``form_tambah``/``form_ubah`` = form yang ditolak; form masalah lain tetap dari DB."""
+    katalog = katalog or KatalogEP()
+    masalah = list(program.masalah.prefetch_related(
+        'bukti', Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
+    ).order_by('pk'))
+    ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
+    kandidat = layanan_kandidat.kandidat_masalah(program, katalog)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
-    if program.jenis == 'RK_UNIT':
-        baris = layanan_prioritas.prioritas_teratas(program)
-    else:
-        baris = layanan_prioritas.rollup_masalah(program)[:10]
+    register = layanan_prioritas.semua_prioritas(program)
+    tabel = layanan_prioritas.tabel_masalah_indikator(program)
+    for b in tabel:
+        b['pasangan'] = list(zip(b['indikator'], b['target']))
     return {
         'tahun_data': _tahun_data(program),
         'daftar_masalah': [
-            {'masalah': m, 'form': MasalahForm(instance=m, auto_id=f'm{m.pk}_%s'),
+            {'masalah': m,
+             'form': ditolak.get(m.pk) or MasalahForm(
+                 instance=m, auto_id=f'm{m.pk}_%s', katalog=katalog),
              'usg': layanan_prioritas.skor_usg(m), 'bukti': list(m.bukti.all())}
             for m in masalah],
-        'form_masalah': MasalahForm(auto_id='baru_%s'),
+        'form_masalah': form_tambah or MasalahForm(auto_id='baru_%s', katalog=katalog),
+        'daftar_kode_ep': katalog.pilihan() if bisa_tulis else [],
         'kandidat': kandidat,
-        'baris_prioritas': _baris_usg(baris),
+        'baris_prioritas': _baris_usg(register[:10]),
+        'risk_register': register,
+        'tabel_masalah': tabel,
         'rollup': program.jenis != 'RK_UNIT',
         'rubrik_usg': RUBRIK_USG,
         'sumber_data_pilihan': SUMBER_DATA_CHOICES,
@@ -581,13 +677,30 @@ def data_segarkan(request, pk):
     return _ke_tahap(program, 1)
 
 
+def _isian_manual_berubah(post):
+    """Isian yang berbeda dari nilai tampil (``awal-<kunci>``), agar halaman lama tidak menimpa.
+
+    Tanpa ``awal-<kunci>`` isian dianggap diubah. Akhiran baris dan spasi tepi diabaikan.
+    """
+    def rapi(teks):
+        return teks.replace('\r\n', '\n').strip()
+
+    hasil = {}
+    for k in layanan_data.SKEMA_MANUAL:
+        nilai, awal = post.get(k), post.get(f'awal-{k}')
+        if nilai is not None and (awal is None or rapi(nilai) != rapi(awal)):
+            hasil[k] = nilai
+    return hasil
+
+
 @login_required
 @require_POST
 def data_manual(request, pk):
     program = _program_atau_403(request, pk)
     akses.wajib(akses.bisa_catat(request.user, program.unit))
-    isian = {k: request.POST.get(k) for k in layanan_data.SKEMA_MANUAL}
-    layanan_data.simpan_manual(_data_unit_program(program), isian)
+    isian = _isian_manual_berubah(request.POST)
+    if isian:
+        layanan_data.simpan_manual(_data_unit_program(program), isian)
     messages.success(request, 'Data manual berhasil disimpan.')
     return _ke_tahap(program, 1)
 
@@ -599,18 +712,27 @@ def _pesan_form(request, form):
             messages.error(request, f'{label}: {pesan}')
 
 
+def _tolak_masalah(request, program, form, **isian_tahap_5):
+    """Tampilkan lagi layar Tahap 5 (200) agar isian yang ditolak tidak hilang."""
+    _pesan_form(request, form)
+    return _render_layar(request, program, 5, url_layar=_url_layar(program, tahap=5),
+                         **isian_tahap_5)
+
+
 @login_required
 @require_POST
 def masalah_tambah(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
-    form = MasalahForm(request.POST)
-    if form.is_valid():
+    katalog = KatalogEP()
+    form = MasalahForm(request.POST, auto_id='baru_%s', katalog=katalog)
+    if not form.is_valid():
+        return _tolak_masalah(request, program, form, katalog=katalog, form_tambah=form)
+    with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.program = program
         masalah.save()
-        messages.success(request, 'Masalah berhasil ditambahkan.')
-    else:
-        _pesan_form(request, form)
+        form.save_m2m()
+    messages.success(request, 'Masalah berhasil ditambahkan.')
     return _ke_tahap(program, 5)
 
 
@@ -619,18 +741,20 @@ def masalah_tambah(request, pk):
 def masalah_ubah(request, pk, mid):
     program = _program_atau_403(request, pk, tulis=True)
     masalah = _masalah_program(program, mid)
-    form = MasalahForm(request.POST, instance=masalah)
-    if form.is_valid():
-        sumber = dict(masalah.sumber_isian or {})
-        for kolom in form.changed_data:
-            if sumber.get(kolom) == 'AI':
-                sumber[kolom] = 'MANUAL'
+    katalog = KatalogEP()
+    form = MasalahForm(request.POST, instance=masalah, auto_id=f'm{masalah.pk}_%s', katalog=katalog)
+    if not form.is_valid():
+        return _tolak_masalah(request, program, form, katalog=katalog, form_ubah=form)
+    sumber = dict(masalah.sumber_isian or {})
+    for kolom in form.changed_data:
+        if sumber.get(kolom) == 'AI':
+            sumber[kolom] = 'MANUAL'
+    with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.sumber_isian = sumber
         masalah.save()
-        messages.success(request, 'Masalah berhasil diubah.')
-    else:
-        _pesan_form(request, form)
+        form.save_m2m()
+    messages.success(request, 'Masalah berhasil diubah.')
     return _ke_tahap(program, 5)
 
 
@@ -682,41 +806,189 @@ def masalah_analisis(request, pk, mid):
     return redirect(reverse('akreditasi:risiko_detail', kwargs={'risiko_id': risiko.pk}))
 
 
+def _sasaran_bukti(request, pk):
+    """Program, jenis pemilik, tahap, dan sasaran unggahan, setelah hak akses diperiksa.
+
+    Sasaran: masalah untuk pemilik "masalah", kelompok dokumen untuk "dokumen", selain itu None.
+    Tidak membuat baris apa pun; DataUnitTahunan baru dibuat oleh ``_pemilik_bukti``.
+    """
+    jenis = request.POST.get('pemilik', '')
+    if jenis == 'data_unit':
+        program = _program_atau_403(request, pk)
+        akses.wajib(akses.bisa_catat(request.user, program.unit))
+        return program, jenis, 1, None
+    if jenis not in ('program', 'masalah', 'dokumen'):
+        raise layanan_bukti.BuktiDitolak('Pemilik bukti tidak dikenal.')
+    program = _program_atau_403(request, pk, tulis=True)
+    if jenis == 'dokumen':
+        kelompok = request.POST.get('kelompok', '')
+        if kelompok not in DOKUMEN_UNIT:
+            raise layanan_bukti.BuktiDitolak('Kelompok dokumen tidak dikenal.')
+        return program, jenis, 1, kelompok
+    masalah = None
+    if jenis == 'masalah':
+        mid = _int_atau_none(request.POST.get('pemilik_id'))
+        if mid is None:
+            raise layanan_bukti.BuktiDitolak('Masalah pemilik bukti tidak valid.')
+        masalah = _masalah_program(program, mid)
+    return program, jenis, 5, masalah
+
+
+def _pemilik_bukti(program, jenis, masalah):
+    if jenis == 'data_unit':
+        return _data_unit_program(program)
+    return masalah or program
+
+
+def _tujuan_tiket(program, jenis, sasaran):
+    if jenis == 'dokumen':
+        return f'dokumen:{program.pk}:{sasaran}'
+    return f'{jenis}:{sasaran.pk if sasaran else program.pk}'
+
+
+def _periksa_unggahan(jenis_pemilik, jenis, sumber_data):
+    if jenis_pemilik != 'dokumen':
+        layanan_bukti.periksa_isian(jenis, sumber_data)
+
+
+def _dari_skrip(request):
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+
+def _unggah_banyak(request, program, tahap, simpan, ditolak, satuan, periksa=None):
+    """Simpan tiap berkas sendiri-sendiri; yang gagal disebut nama dan alasannya.
+
+    Jawaban untuk skrip berupa JSON; formulir biasa dialihkan dengan satu pesan per hasil.
+    """
+    berkas = request.FILES.getlist('berkas')
+    galat, berhasil, gagal = '', [], []
+    if not berkas:
+        galat = 'Pilih berkas yang akan diunggah.'
+    elif len(berkas) > MAKS_BERKAS_UNGGAH:
+        galat = (f'Paling banyak {MAKS_BERKAS_UNGGAH} berkas sekali unggah. '
+                 'Tidak ada berkas yang disimpan.')
+    else:
+        try:
+            if periksa:
+                periksa()  # isian formulir: satu pesan, bukan per berkas
+        except ditolak as exc:
+            galat = str(exc)
+        else:
+            for f in berkas:
+                try:
+                    simpan(f)
+                except ditolak as exc:
+                    gagal.append({'nama': f.name, 'alasan': str(exc)})
+                else:
+                    berhasil.append(f.name)
+
+    if _dari_skrip(request):
+        if galat or not berhasil:
+            galat = galat or ' '.join(g['alasan'] for g in gagal)
+            return JsonResponse({'error': galat}, status=400)
+        return JsonResponse({'berhasil': berhasil, 'gagal': gagal})
+
+    if galat:
+        messages.error(request, galat)
+    if len(berhasil) == 1:
+        messages.success(request, f'{satuan.capitalize()} berhasil diunggah.')
+    elif berhasil:
+        messages.success(
+            request, f'{len(berhasil)} {satuan} berhasil diunggah: {", ".join(berhasil)}.')
+    if gagal:
+        rincian = '; '.join(f"{g['nama']}: {g['alasan'].rstrip('.')}" for g in gagal)
+        messages.error(request, f'Berkas tidak diunggah. {rincian}.')
+    return redirect(_url_layar(program, tahap=tahap))
+
+
 @login_required
 @require_POST
 def bukti_unggah(request, pk):
-    pemilik_jenis = request.POST.get('pemilik', '')
-    if pemilik_jenis == 'data_unit':
-        program = _program_atau_403(request, pk)
-        akses.wajib(akses.bisa_catat(request.user, program.unit))
-        tahap = 1
-    elif pemilik_jenis in ('program', 'masalah'):
-        program = _program_atau_403(request, pk, tulis=True)
-        tahap = 5
-    else:
-        return HttpResponseBadRequest('Pemilik bukti tidak dikenal.')
-    if pemilik_jenis == 'masalah':
-        mid = _int_atau_none(request.POST.get('pemilik_id'))
-        if mid is None:
-            return HttpResponseBadRequest('Masalah pemilik bukti tidak valid.')
-        pemilik = _masalah_program(program, mid)
-    elif pemilik_jenis == 'program':
-        pemilik = program
-    else:
-        pemilik = _data_unit_program(program)
-    berkas = request.FILES.get('berkas')
-    if berkas is None:
-        messages.error(request, 'Pilih berkas yang akan diunggah.')
-        return _ke_tahap(program, tahap)
     try:
-        layanan_bukti.unggah_bukti(
-            berkas, request.POST.get('jenis', ''), pemilik, request.user,
-            sumber_data=request.POST.get('sumber_data', ''))
+        program, jenis_pemilik, tahap, masalah = _sasaran_bukti(request, pk)
     except layanan_bukti.BuktiDitolak as exc:
-        messages.error(request, str(exc))
-    else:
-        messages.success(request, 'Bukti berhasil diunggah.')
-    return _ke_tahap(program, tahap)
+        return HttpResponseBadRequest(str(exc))
+    if jenis_pemilik == 'dokumen':
+        return HttpResponseBadRequest('Pemilik bukti tidak dikenal.')
+    jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
+
+    def simpan(berkas):
+        layanan_bukti.unggah_bukti(
+            berkas, jenis, _pemilik_bukti(program, jenis_pemilik, masalah), request.user,
+            sumber_data=sumber_data)
+
+    return _unggah_banyak(
+        request, program, tahap, simpan, layanan_bukti.BuktiDitolak, 'bukti',
+        periksa=lambda: layanan_bukti.periksa_isian(jenis, sumber_data))
+
+
+@login_required
+@require_POST
+def dokumen_unggah(request, pk):
+    """SK, panduan, dan SPO diunggah unit sendiri: masuk draf Pusat Berkas dan acuan program."""
+    program = _program_atau_403(request, pk, tulis=True)
+    kelompok = request.POST.get('kelompok', '')
+    if kelompok not in DOKUMEN_UNIT:
+        return HttpResponseBadRequest('Kelompok dokumen tidak dikenal.')
+    tahap = _int_atau_none(request.POST.get('tahap')) or 1
+
+    def simpan(berkas):
+        program.regulasi_acuan.add(pusat_berkas.unggah_berkas(
+            berkas, kelompok, request.user, DOKUMEN_UNIT[kelompok][1], periksa_isi=True))
+
+    return _unggah_banyak(
+        request, program, tahap, simpan, pusat_berkas.BerkasDitolak, 'dokumen')
+
+
+@login_required
+@require_POST
+def unggah_tiket(request, pk):
+    """Tiket unggah langsung; tidak membuat baris apa pun."""
+    try:
+        program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
+        _periksa_unggahan(
+            jenis_pemilik, request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+        dokumen = jenis_pemilik == 'dokumen'
+        hasil = unggah_langsung.buat_tiket(
+            request.user, request.POST.get('nama', ''),
+            _int_atau_none(request.POST.get('ukuran')),
+            _tujuan_tiket(program, jenis_pemilik, sasaran),
+            pusat_berkas.FOLDER if dokumen else layanan_bukti.FOLDER, video=not dokumen)
+    except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return JsonResponse(hasil)
+
+
+@login_required
+@require_POST
+def unggah_selesai(request, pk):
+    """Periksa berkas yang sudah diunggah langsung lalu catat sebagai bukti atau dokumen."""
+    jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
+    try:
+        program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
+        _periksa_unggahan(jenis_pemilik, jenis, sumber_data)
+        tersimpan = unggah_langsung.selesaikan(
+            request.POST.get('tiket', ''), request.user,
+            _tujuan_tiket(program, jenis_pemilik, sasaran))
+        if jenis_pemilik == 'dokumen':
+            with transaction.atomic():
+                # Kunci dulu, agar dua penyelesaian serentak menghasilkan satu dokumen.
+                ProgramKerja.objects.select_for_update().get(pk=program.pk)
+                obj = pusat_berkas.daftarkan_berkas(
+                    tersimpan, sasaran, request.user, DOKUMEN_UNIT[sasaran][1])
+                program.regulasi_acuan.add(obj)
+            nama = obj.file_name
+        else:
+            obj = layanan_bukti.catat_bukti(
+                tersimpan, jenis, _pemilik_bukti(program, jenis_pemilik, sasaran), request.user,
+                sumber_data=sumber_data)
+            nama = obj.nama
+    except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
+        jawab = {'error': str(exc)}
+        if isinstance(exc, unggah_langsung.TiketMati):
+            jawab['tiket_mati'] = True
+        return JsonResponse(jawab, status=400)
+    return JsonResponse({'id': obj.pk, 'nama': nama, 'ukuran': tersimpan.ukuran})
 
 
 @login_required
@@ -752,6 +1024,11 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             indikator_id__in=[pi.indikator_id for pi in daftar], tahun=program.tahun):
         target.setdefault(t.indikator_id, {})[t.triwulan] = t.nilai
     bisa_putus = akses.bisa_setujui(user, program.unit)
+    ids = [pi.indikator_id for pi in daftar]
+    ada_bulanan = set(CatatanIndikator.objects.filter(
+        indikator_id__in=ids, tahun=tahun_capaian).values_list('indikator_id', flat=True))
+    manual = {c.indikator_id: c for c in CapaianTahunanManual.objects.filter(
+        indikator_id__in=ids, tahun=tahun_capaian)}
     baris = []
     for pi in daftar:
         nilai = target.get(pi.indikator_id, {})
@@ -761,10 +1038,18 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'pi': pi, 'indikator': pi.indikator, 'terisi': terisi, 'total': total,
             'tahunan': nilai.get(0), 'tw': [(n, nilai.get(n)) for n in LABEL_TW],
             'capaian': capaian, 'sumber_capaian': sumber,
+            'jenis_label': _LABEL_JENIS_PROFIL.get(
+                pi.indikator.jenis_standar, pi.indikator.get_jenis_display()),
+            'manual': manual.get(pi.indikator_id),
+            'bisa_isi_capaian': bisa_tulis and pi.indikator_id not in ada_bulanan,
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
-               'bisa_putus_indikator': bisa_putus}
+               'bisa_putus_indikator': bisa_putus,
+               'imut_unit_dipilih': sum(
+                   pi.status_penetapan != 'DITOLAK' and pi.indikator.jenis_standar == 'IMU'
+                   for pi in daftar),
+               'jumlah_imut_unit': layanan_indikator.JUMLAH_IMUT_UNIT}
     if bisa_tulis:
         terpakai = set(program.indikator.exclude(status_penetapan='DITOLAK').values_list(
             'indikator_id', flat=True))
@@ -891,6 +1176,29 @@ def indikator_target(request, pk, iid):
 
 @login_required
 @require_POST
+def indikator_capaian(request, pk, iid):
+    program = _program_atau_403(request, pk, tulis=True)
+    indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    _baris_usulan_atau_404(program, indikator)
+    form = CapaianForm(request.POST)
+    if not form.is_valid():
+        _pesan_form(request, form)
+        return _ke_tahap(program, 6)
+    try:
+        # Tahun selalu dihitung di server; isian tahun dari klien diabaikan.
+        layanan_indikator.simpan_capaian_manual(
+            indikator, program.tahun - 1, form.cleaned_data['nilai'], form.cleaned_data['sumber'],
+            request.user)
+    except ValidationError as exc:
+        for pesan in exc.messages:
+            messages.error(request, pesan)
+    else:
+        messages.success(request, f'Capaian {program.tahun - 1} berhasil disimpan.')
+    return _ke_tahap(program, 6)
+
+
+@login_required
+@require_POST
 def indikator_putus(request, pk, piid):
     program = _program_atau_403(request, pk)
     pi = get_object_or_404(ProgramIndikator.objects.select_related('indikator'), pk=piid)
@@ -964,3 +1272,149 @@ def indikator_dari_masalah(request, pk, mid):
     return render(request, 'akreditasi/proker/form_indikator.html', {
         'program': program, 'masalah': masalah, 'form': form, 'mode': 'baru', 'bisa_tulis': True,
         'url_kembali': _url_layar(program, tahap=5)})
+
+
+# ---------------------------------------------------------------- dasbor kapasitas
+
+TAHUN_KAPASITAS_AWAL = 2020
+NAMA_BULAN = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des')
+METRIK_BERNILAI_ALASAN = ('bor', 'avlos', 'toi', 'bto')
+
+
+def _tahun_kapasitas(teks):
+    """Tahun yang sah (2020 sampai tahun berjalan) atau None."""
+    if re.fullmatch(r'[0-9]{4}', teks or ''):
+        tahun = int(teks)
+        if TAHUN_KAPASITAS_AWAL <= tahun <= timezone.localdate().year:
+            return tahun
+    return None
+
+
+def _unit_kapasitas(request):
+    """Unit dari ``?unit=``, atau unit profil bila tidak disebut; None bila tidak ada keduanya."""
+    teks = request.GET.get('unit', '')
+    if not teks:
+        profil = getattr(request.user, 'profile', None)
+        return profil.unit_kerja if profil else None
+    if not re.fullmatch(r'[0-9]{1,9}', teks):
+        raise Http404
+    return get_object_or_404(UnitKerja, pk=int(teks))
+
+
+def _bulanan_sah(bulanan):
+    """Data bulanan tersimpan lengkap 12 baris; bentuk lama dianggap tidak tersedia."""
+    def angka(nilai):
+        return nilai is None or isinstance(nilai, (int, float))
+
+    def sah(baris):
+        if not isinstance(baris, dict) or 'sampai' not in baris:
+            return False
+        for kunci, _, _ in METRIK_KAPASITAS:
+            if kunci not in baris:
+                return False
+            nilai = baris[kunci]
+            if kunci in METRIK_BERNILAI_ALASAN:
+                if not isinstance(nilai, dict) or 'nilai' not in nilai:
+                    return False
+                nilai = nilai['nilai']
+            if not angka(nilai):
+                return False
+        if baris['sampai'] is None:
+            return True
+        try:
+            dt.date.fromisoformat(baris['sampai'])
+        except (TypeError, ValueError):
+            return False
+        return True
+
+    return isinstance(bulanan, list) and len(bulanan) == 12 and all(map(sah, bulanan))
+
+
+def _grafik_kapasitas(bulanan, tahun):
+    """Enam metrik, masing-masing 12 baris tabel; nilai None = celah pada grafik."""
+    grafik = []
+    for kunci, label, satuan in METRIK_KAPASITAS:
+        baris = []
+        for bulan, data in enumerate(bulanan, start=1):
+            sampai = data['sampai'] and dt.date.fromisoformat(data['sampai'])
+            nilai, alasan = data[kunci], ''
+            if isinstance(nilai, dict):
+                nilai, alasan = nilai['nilai'], nilai.get('alasan', '')
+            if sampai is None:
+                nilai = None
+            berjalan = sampai is not None and sampai.day < calendar.monthrange(tahun, bulan)[1]
+            baris.append({
+                'bulan': bulan, 'nama': NAMA_BULAN[bulan - 1], 'belum': sampai is None,
+                'sampai': f's.d. {sampai:%d/%m/%Y}' if berjalan else '',
+                'nilai': nilai, 'alasan': alasan,
+                'luar_pita': kunci in PITA_DEPKES and di_luar_pita(kunci, nilai, bulanan=True),
+            })
+        pita = PITA_DEPKES.get(kunci) if kunci != 'bto' else None
+        grafik.append({
+            'kunci': kunci, 'label': label, 'satuan': satuan, 'baris': baris,
+            'pita': list(pita) if pita else None,
+            'ada_nilai': any(b['nilai'] is not None for b in baris),
+        })
+    return grafik
+
+
+def _sampai_sebelum_akhir_tahun(tahunan, tahun):
+    """Tanggal akhir ringkasan tahunan bila tahunnya belum penuh, selain itu None."""
+    sampai = _tanggal_iso(tahunan.get('sampai')) if isinstance(tahunan, dict) else None
+    return sampai if sampai and sampai < dt.date(tahun, 12, 31) else None
+
+
+@login_required
+@require_GET
+def kapasitas_dasbor(request):
+    """Membaca data tersimpan saja: GET tidak menghitung dan tidak membuat baris."""
+    tahun_ini = timezone.localdate().year
+    tahun = _tahun_kapasitas(request.GET.get('tahun')) or tahun_ini
+    unit = _unit_kapasitas(request)
+    if unit is not None:
+        akses.wajib(akses.bisa_baca(request.user, unit))
+    daftar_unit = list(_unit_terlihat(request.user))
+    if unit is not None and unit not in daftar_unit:
+        daftar_unit.append(unit)  # unit nonaktif yang dibuka langsung tetap terpilih
+    konteks = {
+        'unit': unit, 'tahun': tahun, 'daftar_unit': daftar_unit,
+        'daftar_tahun': range(tahun_ini, TAHUN_KAPASITAS_AWAL - 1, -1),
+    }
+    if unit is not None:
+        data = layanan_data.ambil_data_unit(unit, tahun)
+        otomatis = data.otomatis if data and data.disegarkan_at else None
+        kapasitas = otomatis.get('kapasitas') if isinstance(otomatis, dict) else None
+        if not isinstance(kapasitas, dict):
+            kapasitas = {}
+        tahunan, bulanan = kapasitas.get('tahunan'), kapasitas.get('bulanan')
+        konteks.update({
+            'data_unit': data,
+            'ringkasan_sampai': _sampai_sebelum_akhir_tahun(tahunan, tahun),
+            'bisa_catat_data': akses.bisa_catat(request.user, unit),
+            'ringkasan': _baris_kapasitas(tahunan) if isinstance(tahunan, dict) and tahunan else [],
+        })
+        if _bulanan_sah(bulanan):
+            grafik = _grafik_kapasitas(bulanan, tahun)
+            konteks['grafik'] = grafik
+            konteks['data_grafik'] = {
+                'label': list(NAMA_BULAN),
+                'catatan': [b['sampai'] for b in grafik[0]['baris']],
+                'grafik': [
+                    {'kunci': g['kunci'], 'satuan': g['satuan'], 'pita': g['pita'],
+                     'nilai': [b['nilai'] for b in g['baris']]}
+                    for g in grafik],
+            }
+    return render(request, 'akreditasi/proker/kapasitas_dasbor.html', konteks)
+
+
+@login_required
+@require_POST
+def kapasitas_segarkan(request, uid):
+    unit = get_object_or_404(UnitKerja, pk=uid)
+    akses.wajib(akses.bisa_catat(request.user, unit))
+    tahun = _tahun_kapasitas(request.POST.get('tahun'))
+    if tahun is None:
+        return HttpResponseBadRequest('Tahun tidak sah.')
+    layanan_data.segarkan_data_unit(unit, tahun)
+    messages.success(request, f'Data tahun {tahun} berhasil disegarkan.')
+    return redirect(f"{reverse('akreditasi:proker_kapasitas')}?unit={unit.pk}&tahun={tahun}")

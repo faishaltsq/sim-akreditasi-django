@@ -8,11 +8,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP, ProgramKerja,
 )
+from akreditasi.proker_services.data_unit import KELOMPOK_DATA, MANUAL_PER_KELOMPOK
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import RisikoUnit
 from akreditasi.tests_utils import make_unit, make_user
@@ -122,6 +124,13 @@ class AksesTests(DataViewDasar):
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(DataUnitTahunan.objects.get().tahun, self.tahun - 1)
 
+    def test_pembaca_tidak_boleh_menyimpan_data_manual(self):
+        self.client.force_login(self.staf_a)
+        self.assertEqual(self.layar(self.prog_a, 1).status_code, 200)
+        resp = self.client.post(self.url('proker_data_manual', self.prog_a), {'keluhan': 'Ada'})
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(DataUnitTahunan.objects.exists())
+
     def test_post_only_rute_menolak_get(self):
         masalah = self.masalah(self.prog_a)
         self.client.force_login(self.admin)
@@ -192,10 +201,38 @@ class Tahap1Tests(DataViewDasar):
                                            'ruangan_belum_dipetakan': ['Ruangan belum dipetakan: R1']}}})
         self.client.force_login(self.kepala_a)
         html = self.layar(self.prog_a, 1).content.decode()
-        self.assertIn('s.d. 2026-01-10', html)
+        self.assertIn('s.d. 10/01/2026', html)
         self.assertIn('2 kunjungan selesai tanpa tanggal keluar tidak dihitung dalam hari perawatan', html)
         self.assertIn('Ruangan belum dipetakan: R1', html)
         self.assertIn('di luar pita', html)
+
+    def teks_tahap_1(self, otomatis):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, disegarkan_at=timezone.now(), otomatis=otomatis)
+        self.client.force_login(self.kepala_a)
+        return ' '.join(strip_tags(self.layar(self.prog_a, 1).content.decode()).split())
+
+    def test_urutan_tetap_walau_kunci_json_diacak(self):
+        # jsonb di PostgreSQL menyusun ulang kunci; urutan tampil tidak boleh bergantung padanya.
+        teks = self.teks_tahap_1({
+            'risiko_per_level': {
+                'RENDAH': 4, 'LAIN': 9, 'SEDANG': 2, 'TINGGI': 1, 'SANGAT_RENDAH': 0,
+                'SANGAT_TINGGI': 0},
+            'insiden': {'K3': 6, 'KTC': 3, 'BARU': 7, 'KPC': 1, 'KTD': 4, 'SENTINEL': 5, 'KNC': None},
+            'sdm': {'tersedia': True, 'total': 12,
+                    'per_profesi': {'-': 2, 'Perawat': 7, 'Dokter': 1, 'Bidan': 2},
+                    'per_jenjang': {'PK II': 1, 'PK I': 1, 'PK III': 3}},
+        })
+        self.assertIn('Risiko menurut tingkat: Sangat tinggi 0; Tinggi 1; Sedang 2; Rendah 4; '
+                      'Sangat rendah 0; LAIN 9.', teks)
+        self.assertIn('KPC 1; KNC tidak tersedia; KTC 3; KTD 4; Sentinel 5; K3 6; BARU 7', teks)
+        self.assertIn('Per profesi: Perawat 7; Belum diisi 2; Bidan 2; Dokter 1.', teks)
+        self.assertIn('Per jenjang: PK III 3; PK I 1; PK II 1.', teks)
+
+    def test_data_tanpa_rincian_tidak_error(self):
+        teks = self.teks_tahap_1({'sdm': {'tersedia': True, 'total': 0}})
+        self.assertIn('Per profesi: -.', teks)
+        self.assertIn('Periode kapasitas belum berjalan', teks)
 
     def test_simpan_manual_membuat_baris_dan_membuang_kunci_asing(self):
         self.client.force_login(self.kepala_a)
@@ -204,6 +241,41 @@ class Tahap1Tests(DataViewDasar):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(DataUnitTahunan.objects.get().manual.get('keluhan'), 'Lama menunggu')
         self.assertNotIn('asing', DataUnitTahunan.objects.get().manual)
+
+    def test_layar_mengelompokkan_isian(self):
+        self.client.force_login(self.kepala_a)
+        html = self.layar(self.prog_a, 1).content.decode()  # belum pernah disegarkan
+        form = html.split('data-form-manual')[1].split('</form>')[0]
+        kelompok = form.split('<fieldset')[1:]
+        self.assertEqual(len(kelompok), len(KELOMPOK_DATA))
+        for bagian, (kunci, judul) in zip(kelompok, KELOMPOK_DATA):
+            with self.subTest(kelompok=kunci):
+                self.assertIn(f'<legend class="h6 mb-1">{html_lib.escape(judul)}</legend>', bagian)
+                self.assertEqual(tuple(re.findall(r'id="manual-(\w+)"', bagian)),
+                                 MANUAL_PER_KELOMPOK[kunci])
+        self.assertEqual(form.count('type="submit"'), 1)
+
+    def test_pembaca_melihat_isian_berkelompok(self):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, manual={'keluhan': 'Antrean lama'})
+        self.client.force_login(self.staf_a)
+        html = self.layar(self.prog_a, 1).content.decode()
+        self.assertNotIn('data-form-manual', html)
+        kelompok = html.split('data-kelompok-manual=')[1:]
+        self.assertEqual(len(kelompok), len(KELOMPOK_DATA))
+        for bagian, (kunci, judul) in zip(kelompok, KELOMPOK_DATA):
+            self.assertTrue(bagian.startswith(f'"{kunci}"'))
+            self.assertIn(html_lib.escape(judul), bagian)
+        self.assertIn('Antrean lama', kelompok[-1])
+        self.assertIn('Belum diisi.', kelompok[0])
+
+    def test_kirim_sebagian_tidak_menghapus_isian_lain(self):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, manual={'kondisi_alat': 'Baik'})
+        self.client.force_login(self.kepala_a)
+        self.client.post(self.url('proker_data_manual', self.prog_a), {'keluhan': 'Ada'})
+        self.assertEqual(DataUnitTahunan.objects.get().manual,
+                         {'kondisi_alat': 'Baik', 'keluhan': 'Ada'})
 
     def test_unggah_bukti_data_unit_dan_unduh(self):
         self.client.force_login(self.pengumpul)
@@ -250,12 +322,75 @@ class Tahap1Tests(DataViewDasar):
             self.assertIn('data-bukti-unduh', html)
 
 
+class SimpanManualBerubahTests(DataViewDasar):
+    """Formulir mengirim semua isian; hanya yang berbeda dari nilai tampil yang disimpan."""
+
+    def setUp(self):
+        self.client.force_login(self.kepala_a)
+
+    def data(self, **manual):
+        return DataUnitTahunan.objects.create(unit=self.unit_a, tahun=self.tahun - 1, manual=manual)
+
+    def isi_form(self):
+        """Kiriman formulir seperti peramban: isian tersembunyi dan textarea, baris CRLF."""
+        html = self.layar(self.prog_a, 1).content.decode()
+        form = html.split('data-form-manual')[1].split('</form>')[0]
+        pasangan = re.findall(r'<input type="hidden" name="(awal-\w+)" value="([^"]*)"', form)
+        pasangan += re.findall(r'<textarea [^>]*name="(\w+)"[^>]*>(.*?)</textarea>', form, re.S)
+        return {k: html_lib.unescape(v).replace('\r\n', '\n').replace('\n', '\r\n')
+                for k, v in pasangan}
+
+    def kirim(self, isian):
+        resp = self.client.post(self.url('proker_data_manual', self.prog_a), isian)
+        self.assertEqual(resp.status_code, 302)
+
+    def manual(self):
+        return DataUnitTahunan.objects.get().manual
+
+    def test_halaman_lama_tidak_menimpa_isian_orang_lain(self):
+        self.data()
+        halaman_a, halaman_b = self.isi_form(), self.isi_form()
+        self.kirim({**halaman_a, 'keluhan': 'Isian A'})
+        self.kirim({**halaman_b, 'indeks_kepuasan': 'Isian B'})
+        self.assertEqual(self.manual()['keluhan'], 'Isian A')
+        self.assertEqual(self.manual()['indeks_kepuasan'], 'Isian B')
+
+    def test_mengosongkan_isian(self):
+        self.data(keluhan='abc', kondisi_alat='Baik')
+        self.kirim({**self.isi_form(), 'keluhan': ''})
+        self.assertEqual(self.manual()['keluhan'], '')
+        self.assertEqual(self.manual()['kondisi_alat'], 'Baik')
+
+    def test_multibaris_tidak_berubah_tidak_menimpa_nilai_baru(self):
+        data = self.data(keluhan='baris1\nbaris2')
+        data.manual = {'keluhan': 'nilai baru'}
+        data.save()
+        # Nilai tampil dan nilai kirim hanya berbeda akhiran baris dan spasi tepi.
+        self.kirim({'awal-keluhan': 'baris1\nbaris2', 'keluhan': 'baris1\r\nbaris2\r\n'})
+        self.assertEqual(self.manual(), {'keluhan': 'nilai baru'})
+
+    def test_tanpa_nilai_awal_isian_terkirim_disimpan(self):
+        self.data(keluhan='lama', kondisi_alat='Baik')
+        self.kirim({'keluhan': 'baru'})
+        self.assertEqual(self.manual(), {'keluhan': 'baru', 'kondisi_alat': 'Baik'})
+
+    def test_tanpa_perubahan_tidak_menulis(self):
+        self.kirim(self.isi_form())
+        self.assertFalse(DataUnitTahunan.objects.exists())
+
+    def test_formulir_memuat_nilai_awal_ter_escape(self):
+        self.data(keluhan='<b>"x"')
+        html = self.layar(self.prog_a, 1).content.decode()
+        self.assertIn(
+            '<input type="hidden" name="awal-keluhan" value="&lt;b&gt;&quot;x&quot;">', html)
+
+
 class Tahap5Tests(DataViewDasar):
     def test_form_masalah_menolak_usg_6(self):
         self.client.force_login(self.kepala_a)
         resp = self.client.post(self.url('proker_masalah_tambah', self.prog_a),
                                 self.isian_masalah(u=6))
-        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.status_code, 200)
         self.assertFalse(MasalahUnit.objects.exists())
         self.assertTrue(self.pesan(resp))
         resp = self.client.post(self.url('proker_masalah_tambah', self.prog_a), self.isian_masalah())

@@ -1,5 +1,9 @@
 {# Tahap 5: daftar masalah, kandidat, rubrik USG, lalu prioritas. Konteks: program, daftar_masalah, form_masalah, kandidat, rubrik_usg, bisa_tulis. #}
-<div data-tahap-masalah>
+{# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
+<div data-tahap-masalah{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    {% if bisa_tulis %}
+    <datalist id="daftar-kode-ep">{% for kode, deskripsi in daftar_kode_ep %}<option value="{{ kode }}" label="{{ deskripsi }}"></option>{% endfor %}</datalist>
+    {% endif %}
     <h2 class="h6" data-label-tahun-data>Masalah unit (data tahun {{ tahun_data }})</h2>
 
     <details class="mb-3" data-rubrik-usg>
@@ -26,15 +30,18 @@
                 <span class="small">USG {{ item.usg }}{% if item.masalah.metode_analisis %} &middot; {{ item.masalah.metode_analisis }}{% endif %}</span>
             </div>
             {% if item.masalah.uraian %}<p class="small mb-1">{{ item.masalah.uraian }}</p>{% endif %}
+            {% with ep_daftar=item.masalah.ep_terkait.all %}
+            {% if ep_daftar %}
+            <p class="small mb-1" data-ep-masalah>Elemen penilaian: {% for ep in ep_daftar %}<span class="me-2" title="{{ ep.description }}">{{ ep.code }}</span>{% endfor %}</p>
+            {% endif %}
+            {% endwith %}
             {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti %}
             {% if bisa_tulis %}
-            <details class="mt-1">
+            <details class="mt-1" data-ubah="{{ item.masalah.pk }}"{% if item.form.is_bound %} open{% endif %}>
                 <summary class="small">Ubah masalah, analisis, dan bukti</summary>
                 <form method="post" action="{% url 'akreditasi:proker_masalah_ubah' program.pk item.masalah.pk %}" data-form-masalah-ubah="{{ item.masalah.pk }}" class="mt-2">
                     {% csrf_token %}
-                    {% for field in item.form %}
-                        <div class="mb-1"><label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
-                    {% endfor %}
+                    {% include "akreditasi/proker/_isian_masalah.html" with form=item.form %}
                     <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Simpan perubahan</button>
                 </form>
                 <div class="d-flex gap-2 mt-2">
@@ -66,9 +73,7 @@
     <h3 class="h6">Tambah masalah</h3>
     <form method="post" action="{% url 'akreditasi:proker_masalah_tambah' program.pk %}" data-form-masalah class="mb-3">
         {% csrf_token %}
-        {% for field in form_masalah %}
-            <div class="mb-1"><label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
-        {% endfor %}
+        {% include "akreditasi/proker/_isian_masalah.html" with form=form_masalah %}
         <button type="submit" class="btn btn-sm pmkp-btn-primer mt-1">Tambah masalah</button>
     </form>
     {% endif %}

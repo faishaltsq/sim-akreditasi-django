@@ -24,6 +24,7 @@ URL_ANAK = '/proker/struktur/anak/'
 JENIS_NAMA = {'PRG_INST': 'Program Kerja Instalasi', 'RK_UNIT': 'Rencana Kerja Unit'}
 TUJUAN = 'Tujuan uji PMKP: menurunkan angka insiden unit sepuluh persen.'
 PENDAHULUAN = 'Pendahuluan uji PMKP: unit menyusun rencana kerja tahunan.'
+JUDUL_MASALAH = 'Masalah uji PMKP keterlambatan asesmen'
 CATATAN_PENDEK = 'pendek'
 CATATAN_SAH = 'Mohon perbaiki tujuan dan pendahuluan unit.'
 ZONA = ('1', '2a', '2b', '3')
@@ -174,7 +175,7 @@ def isi(keluaran, laporan, base, browser):
     from django.utils import timezone
 
     from akreditasi.models import UnitKerja
-    from akreditasi.proker_models import PersetujuanProker, ProgramKerja
+    from akreditasi.proker_models import MasalahUnit, PersetujuanProker, ProgramKerja
     from akreditasi.proker_services.program import TAHAP_STEPPER
 
     keluaran = Path(keluaran)
@@ -281,9 +282,16 @@ def isi(keluaran, laporan, base, browser):
         buka(peran, url_layar(pk))
         if catatan is not None:
             page.fill('#aksi-catatan', catatan)
+        dialog, harap = [], []
+        if kode_aksi == 'TETAPKAN':  # penetapan meminta konfirmasi yang menyebut nomor program
+            harap = [f'Tetapkan program {ProgramKerja.objects.get(pk=pk).nomor}? '
+                     'Setelah ditetapkan, isi program terkunci.']
+            page.once('dialog', lambda dg: (dialog.append(dg.message), dg.accept()))
         with page.expect_navigation():
             page.click(f'[data-zona="3"] button[name="aksi"][value="{kode_aksi}"]')
         page.wait_for_load_state('networkidle')
+        if dialog != harap:
+            raise RuntimeError(f'konfirmasi {kode_aksi}: {dialog}, harap {harap}')
         return pesan(page)
 
     # ---- s1
@@ -422,13 +430,15 @@ def isi(keluaran, laporan, base, browser):
         pk = perlu('rk')
         page = pg('l4a')
         buka('l4a', url_layar(pk, tahap=5))
-        n5 = page.locator('[data-tahap-segera="5"]').count()
-        teks5 = rapat(page.locator('[data-tahap-segera="5"]').first.inner_text()) if n5 else ''
-        d.screenshot(page, keluaran, 'b5_tahap5_segera')
+        n5 = page.locator('[data-tahap-segera]').count()
+        isi5 = page.locator('[data-tahap-masalah]').count()
+        d.screenshot(page, keluaran, 'b5_tahap5')
         buka('l4a', url_layar(pk, tahap=4))
         n4 = page.locator('[data-tahap-segera]').count()
-        return n5 == 1 and n4 == 0, f'tahap=5: kartu segera={n5} ("{teks5}"); tahap=4: kartu segera={n4}'
-    uji('b5 ?tahap=5 menampilkan kartu data-tahap-segera="5"; ?tahap=4 tidak', pg('l4a'), b5)
+        isi4 = page.locator('[data-tahap-masalah]').count()
+        return (n5, isi5, n4, isi4) == (0, 1, 0, 0), (
+            f'tahap=5: kartu segera={n5}, isi Tahap 5={isi5}; tahap=4: kartu segera={n4}, isi Tahap 5={isi4}')
+    uji('b5 ?tahap=5 menampilkan isi Tahap 5 tanpa kartu segera; ?tahap=4 tidak menampilkan keduanya', pg('l4a'), b5)
 
     # ---- v1
     def v1():
@@ -469,6 +479,15 @@ def isi(keluaran, laporan, base, browser):
         page.wait_for_load_state('networkidle')
         pesan_simpan = pesan(page)
         pendahuluan_db = prog('rk').pendahuluan
+        # Sejak Fase 2 RK-UNIT perlu minimal satu masalah di Tahap 5 sebelum diajukan.
+        buka('l4a', url_layar(pk, tahap=5))
+        page.fill('form[data-form-masalah] [name="judul"]', JUDUL_MASALAH)
+        with page.expect_navigation():
+            page.click('form[data-form-masalah] button[type="submit"]')
+        page.wait_for_load_state('networkidle')
+        pesan_masalah = pesan(page)
+        n_masalah = MasalahUnit.objects.filter(program_id=pk, judul=JUDUL_MASALAH).count()
+        buka('l4a', url_layar(pk, tahap=4))
         with page.expect_navigation():
             page.click('[data-zona="3"] button[name="aksi"][value="AJUKAN"]')
         page.wait_for_load_state('networkidle')
@@ -484,10 +503,12 @@ def isi(keluaran, laporan, base, browser):
         r_aksi = kirim('l4a', f'/proker/program/{pk}/aksi/', {'aksi': 'AJUKAN', 'catatan': ''})
         sesudah_aksi = snap(pk)
         ok = ('Isian berhasil disimpan.' in pesan_simpan and pendahuluan_db == PENDAHULUAN
+              and 'Masalah berhasil ditambahkan.' in pesan_masalah and n_masalah == 1
               and program.status == 'DIAJUKAN' and n_jejak == 1 and setujui_draf == 0 and setujui_ajukan == 0
               and r_isian.status == 403 and sebelum == sesudah_isian
               and r_aksi.status != 500 and sebelum == sesudah_aksi)
-        return ok, (f'pesan simpan="{pesan_simpan}"; pesan ajukan="{pesan_ajukan}"; status={program.status}; '
+        return ok, (f'pesan simpan="{pesan_simpan}"; masalah Tahap 5={n_masalah} ("{pesan_masalah}"); '
+                    f'pesan ajukan="{pesan_ajukan}"; status={program.status}; '
                     f'jejak={n_jejak}; tombol Setujui saat Draf={setujui_draf}, saat Diajukan={setujui_ajukan}; '
                     f'Zona 3: {potong(zona3, 120)}; POST isian setelah diajukan -> {r_isian.status} (DB tetap='
                     f'{sebelum == sesudah_isian}); POST AJUKAN kedua -> {r_aksi.status} (status dan jejak tetap='

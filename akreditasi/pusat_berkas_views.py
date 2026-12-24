@@ -153,7 +153,7 @@ def pusat_berkas_sunting(request, pk):
                     sumber_pembacaan=f.sumber_pembacaan, status_metadata=f.status_metadata)
                 AuditLog.objects.create(
                     user=request.user, aksi='UPDATE', model_name='EvidenceFile',
-                    object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}",
+                    object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}"[:250],
                     detail=('Metadata dokumen dikonfirmasi'
                             if f.status_metadata == 'DIKONFIRMASI'
                             else 'Metadata dokumen disunting (belum dikonfirmasi)'))
@@ -213,7 +213,7 @@ def pusat_berkas_tautan(request, pk):
             usulan.append(u)
         AuditLog.objects.create(
             user=request.user, aksi='UPDATE', model_name='EvidenceFile',
-            object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}",
+            object_repr=f"Pusat Berkas {f.kelompok} - {f.file_name}"[:250],
             detail=f"Meminta usulan EP ({usulan[0]['sumber'] if usulan else 'tanpa hasil'}); tautan belum dibuat")
     elif request.method == 'POST':
         try:

@@ -32,6 +32,33 @@ def wajib(kondisi):
     return True
 
 
+def _unit_tugas_ids(user):
+    """Subkueri id unit dari penugasan PMKP pengguna yang berlaku hari ini (semua peran)."""
+    hari_ini = timezone.localdate()
+    return PenugasanPMKP.objects.filter(
+        user_id=user.pk, aktif=True, mulai__lte=hari_ini,
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values_list('unit_id', flat=True)
+
+
+def ids_jalur_unit(user):
+    """Id unit profil dan unit penugasan beserta seluruh leluhurnya (induk_proker).
+
+    Hanya agar unit itu dapat dicapai lewat pilihan berantai; BUKAN hak baca
+    (lihat ``unit_lingkup_baca``). Jumlah kueri tetap, berapa pun jumlah penugasannya.
+    """
+    profil = _profil(user)
+    awal = list(_unit_tugas_ids(user))
+    if profil is not None and profil.unit_kerja_id is not None:
+        awal.append(profil.unit_kerja_id)
+    induk = dict(UnitKerja.objects.values_list('pk', 'induk_proker_id'))
+    ids = set()
+    for pk in awal:
+        while pk is not None and pk not in ids:
+            ids.add(pk)
+            pk = induk.get(pk)
+    return ids
+
+
 def unit_lingkup_baca(user):
     """Id unit yang boleh dibaca; None berarti semua unit."""
     if user is None or not getattr(user, 'is_authenticated', False):
@@ -47,13 +74,7 @@ def unit_lingkup_baca(user):
     lingkup = set()
     if profil is not None and profil.unit_kerja is not None:
         lingkup |= turunan_ids(profil.unit_kerja)
-    hari_ini = timezone.localdate()
-    unit_tugas = UnitKerja.objects.filter(
-        pk__in=PenugasanPMKP.objects.filter(
-            user_id=user.pk, aktif=True, mulai__lte=hari_ini,
-        ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values('unit_id'),
-    )
-    for unit in unit_tugas:
+    for unit in UnitKerja.objects.filter(pk__in=_unit_tugas_ids(user)):
         lingkup |= turunan_ids(unit)
     return lingkup
 

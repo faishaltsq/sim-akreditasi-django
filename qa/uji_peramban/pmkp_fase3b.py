@@ -281,6 +281,8 @@ def isi(keluaran, laporan, base, browser):
         terpilih = page.input_value('.pmkp-form-buat input[name="unit"]')
         label = rapat(page.inner_text('.pmkp-jenis-terpilih'))
         tahun_bawaan = page.input_value('#proker-tahun')
+        if tahun_bawaan != '':
+            raise RuntimeError(f'layar daftar mempunyai tahun bawaan "{tahun_bawaan}", harap kosong')
         page.select_option('#proker-tahun', str(TAHUN))
         kirim(page, 'button:text-is("Buat program kerja")')
         program = ProgramKerja.objects.filter(unit=unit(kode_unit), tahun=TAHUN, jenis=jenis).first()
@@ -376,7 +378,13 @@ def isi(keluaran, laporan, base, browser):
         peringatan = [rapat(t) for t in page.locator(f'{zona} .alert').all_inner_texts()]
         if foto_sebelum:
             foto(page, foto_sebelum)
+        dialog, harap = [], []
+        if kode == 'TETAPKAN':  # penetapan meminta konfirmasi yang menyebut nomor program
+            harap = [f'Tetapkan program {st[kunci].nomor}? Setelah ditetapkan, isi program terkunci.']
+            page.once('dialog', lambda dg: (dialog.append(dg.message), dg.accept()))
         kirim(page, f'{zona} button[value="{kode}"]')
+        if dialog != harap:
+            raise RuntimeError(f'konfirmasi {kode} {st[kunci].nomor}: {dialog}, harap {harap}')
         hasil = pesan(page)
         pesan_alur.append(f'{username} {kode} {st[kunci].nomor}: tombol={tombol}; peringatan={peringatan}; '
                           f'pesan="{hasil}"; status={status(kunci)}')
@@ -494,7 +502,7 @@ def isi(keluaran, laporan, base, browser):
                           ('layar program', rute('proker_program_layar', st['rk'].pk))):
             buka(page, url)
             warna[nama] = page.eval_on_selector_all(
-                '.modul-pmkp .pmkp-bar h1', 'els => els.map(e => getComputedStyle(e).color)')
+                '.modul-pmkp .pmkp-bar h2', 'els => els.map(e => getComputedStyle(e).color)')
             foto(page, 'v2_' + ('daftar' if nama == '/proker/' else 'layar_program') + '_1366')
         ok = all(w == ['rgb(255, 255, 255)'] for w in warna.values())
         return ok, f'warna judul bilah navy={warna}'

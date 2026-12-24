@@ -1,5 +1,5 @@
 """Penetapan indikator mutu (IMUT) pada program kerja, target bertahap, dan capaian tahunan."""
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -9,9 +9,11 @@ from akreditasi.models import AuditLog
 from akreditasi.proker_akses import bisa_setujui
 from akreditasi.proker_models import CapaianTahunanManual, ProgramIndikator, TargetIndikator
 from akreditasi.proker_services.alur import CATATAN_MINIMAL, AlurDitolak
+from akreditasi.risiko_models import CatatanIndikator
 
 KEPUTUSAN = {'SETUJUI': 'DISETUJUI', 'TOLAK': 'DITOLAK'}
 PERIODE = ('triwulan', 'semester', 'tahunan', 'bulanan')
+JUMLAH_IMUT_UNIT = 5
 
 
 def _audit(user, aksi, pi, detail):
@@ -176,3 +178,53 @@ def capaian_tahun(indikator, tahun):
     if manual is not None:
         return manual.nilai, 'MANUAL'
     return None, None
+
+
+def _nilai_capaian_sah(indikator, nilai):
+    """Nilai sebagai Decimal yang muat di kolom (6 digit, 2 desimal), atau ValidationError."""
+    try:
+        angka = Decimal(str(nilai))
+    except InvalidOperation:
+        angka = None
+    if angka is None or not angka.is_finite():
+        raise ValidationError('Nilai capaian harus berupa angka.')
+    if angka < 0:
+        raise ValidationError('Nilai capaian tidak boleh negatif.')
+    if indikator.tipe_pengukuran == 'persen' and angka > 100:
+        raise ValidationError('Nilai capaian untuk indikator persentase harus antara 0 dan 100.')
+    if angka >= 10000:
+        raise ValidationError('Nilai capaian terlalu besar; paling besar 9999,99.')
+    if angka != angka.quantize(Decimal('0.01')):
+        raise ValidationError('Nilai capaian paling banyak 2 angka desimal.')
+    return angka
+
+
+def simpan_capaian_manual(indikator, tahun, nilai, sumber, user):
+    """Catat capaian tahunan tanpa data bulanan; satu baris per (indikator, tahun).
+
+    Ditolak bila tahun itu sudah punya ``CatatanIndikator``."""
+    nilai = _nilai_capaian_sah(indikator, nilai)
+    sumber = (sumber or '').strip()
+    if not sumber:
+        raise ValidationError('Sumber capaian wajib diisi.')
+    if len(sumber) > CapaianTahunanManual._meta.get_field('sumber').max_length:
+        raise ValidationError('Sumber capaian paling banyak 200 karakter.')
+    if CatatanIndikator.objects.filter(indikator=indikator, tahun=tahun).exists():
+        raise ValidationError(
+            f'Capaian {tahun} tidak dapat diisi manual karena sudah ada data bulanan.')
+    with transaction.atomic():
+        capaian, dibuat = CapaianTahunanManual.objects.select_for_update().get_or_create(
+            indikator=indikator, tahun=tahun,
+            defaults={'nilai': nilai, 'sumber': sumber, 'dicatat_oleh': user})
+        if not dibuat:
+            if (capaian.nilai, capaian.sumber) == (nilai, sumber):
+                return capaian
+            sebelumnya = f' Sebelumnya {capaian.nilai} (sumber: {capaian.sumber}).'
+            capaian.nilai, capaian.sumber, capaian.dicatat_oleh = nilai, sumber, user
+            capaian.save(update_fields=['nilai', 'sumber', 'dicatat_oleh'])
+        AuditLog.objects.create(
+            user=user, aksi='CREATE' if dibuat else 'UPDATE', model_name='IndikatorMutu',
+            object_repr=f'{indikator.kode_indikator} - {indikator.nama_indikator}'[:250],
+            detail=f'Capaian tahunan {tahun} dicatat manual: {nilai} (sumber: {sumber}).'
+                   + ('' if dibuat else sebelumnya))
+    return capaian

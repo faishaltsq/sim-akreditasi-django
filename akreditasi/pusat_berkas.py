@@ -26,6 +26,7 @@ KELOMPOK = [k for k, _ in EvidenceFile.KELOMPOK_CHOICES]
 KELOMPOK_BAWAAN = 'REGULASI'
 ROLE_KELOLA = ('SUPER_ADMIN', 'ADMIN_RS', 'KOORDINATOR_POKJA')
 PANJANG_NAMA = 250
+FOLDER = 'pusat-berkas'
 
 logger = logging.getLogger(__name__)
 
@@ -237,49 +238,78 @@ def _simpan_ringkasan(f, ringkas):
 
 
 def _nama_simpan(nama):
-    """Nama aman untuk penyimpanan, dipendekkan agar jalur berkas tidak terlalu panjang."""
-    aman = sanitize_filename(nama)
-    akar, ekstensi = os.path.splitext(aman)
-    return akar[:80] + ekstensi[:10]
+    """Kunci penyimpanan: ASCII saja (Storage menolak huruf lain) dan pendek; nama tampil tidak diubah."""
+    akar, ekstensi = os.path.splitext(sanitize_filename(nama))
+    akar = re.sub(r'[^A-Za-z0-9\-]+', '_', akar).strip('_') or 'berkas'
+    return akar[:80] + re.sub(r'[^A-Za-z0-9.]+', '', ekstensi)[:10]
 
 
-def _ukuran(file_obj):
-    if file_obj.size >= 1024 * 1024:
-        return f"{file_obj.size / (1024 * 1024):.1f} MB"
-    return f"{file_obj.size / 1024:.0f} KB"
+def _ukuran(byte):
+    if byte >= 1024 * 1024:
+        return f"{byte / (1024 * 1024):.1f} MB"
+    return f"{byte / 1024:.0f} KB"
 
 
-def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
+def unggah_berkas(file_obj, kelompok, user, sumber_regulasi='', periksa_isi=False):
     """Simpan satu berkas sebagai dokumen Pusat Berkas.
 
     Metadata hanya usulan: status selalu PERLU_KONFIRMASI, nomor dan tanggal
     kosong bila tidak terbaca. Kegagalan membaca tidak menggagalkan penyimpanan.
+    ``periksa_isi`` mencocokkan byte awal dengan ekstensi (unggahan dari Program Kerja Unit).
     """
+    # impor malas: unggah_langsung mengimpor modul ini
+    from .unggah_langsung import PESAN_COBA_LAGI, BerkasTersimpan, UnggahDitolak, periksa_isi_berkas
+
     ok, pesan = validate_uploaded_file(file_obj)
     if not ok:
         raise BerkasDitolak(pesan)
 
     nama = nama_dari_berkas(file_obj.name)
+    if periksa_isi:
+        try:
+            periksa_isi_berkas(file_obj, nama)
+        except UnggahDitolak as exc:
+            raise BerkasDitolak(str(exc)) from None
     teks = teks_halaman_pertama_pdf(file_obj) if adalah_pdf(nama) else ''
     meta = baca_metadata(nama, teks)
 
     file_obj.seek(0)
     simpan = upload_to_supabase_storage(
         file_obj, f"{uuid.uuid4().hex[:8]}_{_nama_simpan(nama)}",
-        folder='pusat-berkas')
+        folder=FOLDER)
     if not simpan.get('success'):
-        raise BerkasDitolak(simpan.get('error') or 'Gagal menyimpan berkas.')
+        logger.error('Gagal menyimpan berkas Pusat Berkas: %s', simpan.get('error'))
+        raise BerkasDitolak(PESAN_COBA_LAGI)
 
+    tersimpan = BerkasTersimpan(
+        path=simpan.get('path', ''), url=simpan.get('url', '') if simpan.get('is_cloud') else '',
+        nama=nama, ukuran=file_obj.size, content_type=getattr(file_obj, 'content_type', '') or '')
+    return daftarkan_berkas(tersimpan, kelompok, user, sumber_regulasi, meta=meta)
+
+
+def daftarkan_berkas(tersimpan, kelompok, user, sumber_regulasi='', meta=None):
+    """Catat berkas yang sudah ada di penyimpanan; URL yang sudah terdaftar tidak digandakan.
+
+    ``tersimpan.url`` kosong berarti berkas lokal di ``tersimpan.path``. Tanpa ``meta``
+    (isi berkas tidak ada di server) metadata dibaca dari nama berkas saja. Pemanggil yang
+    mungkin dijalankan serentak wajib mengunci baris miliknya lebih dulu.
+    """
+    if tersimpan.url:
+        ada = dokumen_tampil().filter(file_url=tersimpan.url).first()
+        if ada is not None:
+            return ada
+    nama = tersimpan.nama
+    meta = meta or baca_metadata(nama, '')
     ef = EvidenceFile.objects.create(
         requirement=None,
         kelompok=kelompok,
         sumber_regulasi=sumber_regulasi if kelompok == 'REGULASI' else '',
         # Berkas lokal hanya lewat FileField (diakses lewat tampilan unduh),
         # bukan lewat URL media publik; berkas cloud lewat URL penyimpanan.
-        file=None if simpan.get('is_cloud') else simpan.get('path', ''),
-        file_url=simpan.get('url', '') if simpan.get('is_cloud') else '',
+        file=None if tersimpan.url else tersimpan.path,
+        file_url=tersimpan.url,
         file_name=nama,
-        file_size=_ukuran(file_obj),
+        file_size=_ukuran(tersimpan.ukuran),
         status='DRAFT',
         nomor_dokumen=(meta['nomor'] or '')[:PANJANG_MAKS_NOMOR],
         berlaku_sampai=meta['berlaku_sampai'],
@@ -288,7 +318,7 @@ def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
     )
     AuditLog.objects.create(
         user=user, aksi='UPLOAD', model_name='EvidenceFile',
-        object_repr=f"Pusat Berkas {kelompok} - {nama}",
+        object_repr=f"Pusat Berkas {kelompok} - {nama}"[:250],
         detail='Berkas diunggah ke Pusat Berkas; metadata menunggu konfirmasi')
     return ef
 
@@ -344,7 +374,7 @@ def tautkan_ke_requirement(induk, requirement, user):
     )
     AuditLog.objects.create(
         user=user, aksi='UPLOAD', model_name='EvidenceFile',
-        object_repr=f"{requirement.standard_item.code} - {salinan.file_name}",
+        object_repr=f"{requirement.standard_item.code} - {salinan.file_name}"[:250],
         detail=f"Menautkan berkas Pusat Berkas ({induk.kelompok}) ke EP")
     return salinan, True
 

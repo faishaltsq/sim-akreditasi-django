@@ -10,6 +10,7 @@ from akreditasi.proker_services import alur, prioritas
 from akreditasi.proker_services.alur import AlurDitolak, jalankan_aksi
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import RisikoUnit, tingkat_risiko
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_utils import make_unit, make_user
 
 PESAN = 'Tambahkan minimal satu masalah di Tahap 5 sebelum mengajukan.'
@@ -136,6 +137,8 @@ class RollupTests(PrioritasDasar):
             self.masalah(rk, judul=rk.unit.code)
         program = type(inst).objects.get(pk=inst.pk)
         # 1 query per level turunan (inst -> RK: 2 level) + 1 query masalah; tanpa N+1 per baris
+        SystemConfig._solo_cache = None
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with self.assertNumQueries(3):
             hasil = prioritas.rollup_masalah(program)
             for r in hasil:

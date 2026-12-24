@@ -1,9 +1,20 @@
 {% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block extra_js %}<script src="{% static 'js/proker_unggah.js' %}" defer></script>{% endblock %}
+
+{% block title %}{{ program.nomor }} | ARIMA{% endblock %}
+{% block page_title %}{{ program.nomor }}{% endblock %}
+{% block page_subtitle %}{{ program.get_jenis_display }} - {{ program.unit.name }}, tahun {{ program.tahun }}{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">{{ program.nomor }}</li>
+{% endblock %}
 
 {% block proker_content %}
 <div class="container-fluid py-3 pmkp-layar-program">
     <div class="pmkp-bar mb-3">
-        <h1 class="h5 mb-0">{{ program.get_jenis_display }} - {{ program.unit.name }}</h1>
+        <h2 class="h5 mb-0">{{ program.get_jenis_display }} - {{ program.unit.name }}</h2>
         <span>{{ program.nomor }} &middot; Tahun {{ program.tahun }} &middot; {{ program.get_status_display }}</span>
     </div>
 

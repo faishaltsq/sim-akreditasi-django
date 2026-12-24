@@ -1,8 +1,15 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 
+{% block title %}Program Kerja | ARIMA{% endblock %}
+{% block page_title %}Program Kerja{% endblock %}
+{% block page_subtitle %}Program kerja unit dalam lingkup Anda{% endblock %}
+{% block breadcrumb %}
+<li class="current" aria-current="page">Program Kerja</li>
+{% endblock %}
+
 {% block proker_content %}
 <div class="container-fluid py-3">
-    <div class="pmkp-bar mb-3"><h1 class="h5 mb-0">Program Kerja Unit</h1></div>
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">Program Kerja Unit</h2></div>
     {% include "akreditasi/proker/_zona1.html" %}
 
     <form method="get" class="d-flex align-items-end gap-2 my-3">

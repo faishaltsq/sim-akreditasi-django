@@ -1,7 +1,8 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
 from django.db import transaction
+from django.utils.formats import localize
 
-from akreditasi.models import AuditLog, QualityRecord
+from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
 from akreditasi.proker_services import kapasitas
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
@@ -36,8 +37,8 @@ def _indikator(S, tahun):
             hasil.append(_kandidat(
                 'INDIKATOR_MERAH_KUNING', f'Capaian indikator {ind.nama_indikator} belum mencapai target',
                 f'Indikator {ind.kode_indikator} berstatus {warna} pada tahun {tahun}.', '1',
-                f'Capaian {capaian} {ind.satuan} dari target {ind.target_nilai} '
-                f'({persen:.1f}% pencapaian, arah {ind.arah_target}).'))
+                f'Capaian {localize(capaian)} {ind.satuan} dari target {localize(ind.target_nilai)} '
+                f'({localize(round(persen, 1))}% pencapaian, arah {ind.arah_target}).'))
     return hasil
 
 
@@ -68,14 +69,16 @@ def _risiko(S):
     return hasil
 
 
-def _ep(S):
+def _ep(S, framework):
     rekaman = QualityRecord.objects.filter(unit_id__in=S, score=0).exclude(
         assessment_state='UNASSESSED').select_related('standard_item').order_by(
         'standard_item__code', 'pk')
-    return [_kandidat(
+    if framework is not None:  # kode yang sama di katalog lama berkunci sama dengan yang aktif
+        rekaman = rekaman.filter(standard_item__category__framework=framework)
+    return [{**_kandidat(
         'EP_SKOR_0', f'EP {r.standard_item.code} belum terpenuhi',
-        r.standard_item.description, '5', 'Skor self-assessment 0 (belum terpenuhi).')
-        for r in rekaman]
+        r.standard_item.description, '5', 'Skor self-assessment 0 (belum terpenuhi).'),
+        'ep_id': r.standard_item_id} for r in rekaman]
 
 
 def _survei(S, tahun):
@@ -90,16 +93,20 @@ def _bor(unit, tahun):
     return [_kandidat(
         'BOR_DI_LUAR_PITA', 'BOR di luar pita ideal',
         f'BOR tahun {tahun} berada di luar pita {rendah}-{tinggi}%.', '4',
-        f'BOR {bor}% (pita Depkes {rendah}-{tinggi}%).')]
+        f'BOR {localize(bor)}% (pita Depkes {rendah}-{tinggi}%).')]
 
 
-def kandidat_masalah(program):
-    """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB."""
+def kandidat_masalah(program, katalog=None):
+    """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB.
+
+    ``katalog`` (KatalogEP) milik permintaan, agar ``Framework.active()`` tidak dibaca dua kali.
+    """
+    framework = katalog.framework if katalog else Framework.active()
     tahun = program.tahun - 1
     unit = program.unit
     S = cakupan_ids(unit)
     hasil = []
-    for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S),
+    for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
                    _survei(S, tahun), _bor(unit, tahun)):
         hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
     asal = {}  # satu kueri: kunci asal -> pk masalah terkecil
@@ -129,6 +136,8 @@ def jadikan_masalah(program, kandidat, user):
             uraian=kandidat.get('uraian', ''), data_pendukung=kandidat.get('data_pendukung', ''),
             u=1, s=1, g=1, dampak=1, probabilitas=1,
             sumber_isian={**{kolom: 'AI' for kolom in KOLOM_DARI_DATA}, 'kandidat': kunci})
+        if kandidat.get('ep_id'):  # dari kandidat_masalah, bukan dari permintaan
+            masalah.ep_terkait.add(kandidat['ep_id'])
         AuditLog.objects.create(
             user=user, aksi='CREATE', model_name='MasalahUnit', object_repr=masalah.judul[:250],
             detail=f'Masalah dari kandidat {kandidat.get("jenis", "")} pada program '

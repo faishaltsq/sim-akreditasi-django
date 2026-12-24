@@ -6,7 +6,7 @@ from django.test import TestCase
 
 from akreditasi.models import AuditLog, Category, Framework, QualityRecord, StandardItem
 from akreditasi.proker_models import BuktiProker, DataUnitTahunan, MasalahUnit
-from akreditasi.proker_services import kandidat
+from akreditasi.proker_services import kandidat, kapasitas
 from akreditasi.proker_services.kandidat import (
     jadikan_masalah, kandidat_masalah, rancang_indikator, tautkan_analisis,
 )
@@ -14,6 +14,7 @@ from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import (
     CatatanIndikator, IndikatorMutu, InsidenKeselamatan, RisikoUnit,
 )
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_utils import make_unit, make_user
 
 PROGRAM_TAHUN = 2027
@@ -108,6 +109,8 @@ class KandidatTests(KandidatDasar):
         self.assertIn('KNC', hasil[0]['judul'])
 
     def test_ep_skor_0_hanya_yang_sudah_dinilai(self):
+        # Kandidat hanya dari katalog aktif: fixture ini satu-satunya yang aktif.
+        Framework.objects.update(is_active=False, lifecycle='ARCHIVED')
         fw = Framework.objects.create(
             name='FW K25', version='1', edition='1', lifecycle='ACTIVE', is_active=True,
             source_hash='k25' * 21)
@@ -186,6 +189,16 @@ class KandidatTests(KandidatDasar):
             self.assertLessEqual(len(masalah.judul), batas)
 
 
+class AngkaKomaTests(KandidatDasar):
+    def test_data_pendukung_memakai_koma_desimal(self):
+        self.indikator('KOMA', target=90, num=45.5)
+        with mock.patch.object(kapasitas, 'kapasitas_unit', return_value={'bor': {'nilai': 0.0}}):
+            data = {k['jenis']: k['data_pendukung'] for k in kandidat_masalah(self.program)}
+        self.assertEqual(data['BOR_DI_LUAR_PITA'], 'BOR 0,0% (pita Depkes 60-85%).')
+        self.assertIn('Capaian 45,5 ', data['INDIKATOR_MERAH_KUNING'])
+        self.assertIn('dari target 90,00 (50,6% pencapaian', data['INDIKATOR_MERAH_KUNING'])
+
+
 class JadikanMasalahTests(KandidatDasar):
     def kand(self):
         return {'jenis': 'RISIKO_TINGGI', 'judul': 'Risiko X', 'uraian': 'Uraian',
@@ -233,10 +246,14 @@ class JadikanMasalahTests(KandidatDasar):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
         self.risiko('B0', 5, 5)
+        SystemConfig._solo_cache = None
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as sedikit:
             kandidat_masalah(self.program)
         for i in range(1, 4):
             self.risiko(f'B{i}', 5, 5)
+        SystemConfig._solo_cache = None
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as banyak:
             hasil = kandidat_masalah(self.program)
         self.assertEqual(len(hasil), 4)

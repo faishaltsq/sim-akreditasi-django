@@ -386,8 +386,9 @@ def isi(keluaran, laporan, base, browser):
         page.wait_for_load_state('networkidle')
 
     def buka_target(page, pi_pk):
-        page.evaluate("pk => { document.querySelector('tr[data-indikator=\"' + pk + '\"] details').open = true; }",
-                      str(pi_pk))
+        # Baris memiliki lebih dari satu rincian: buka yang memuat formulir target.
+        page.evaluate("pk => { document.querySelector('tr[data-indikator=\"' + pk + '\"] form[data-form-target]')"
+                      ".closest('details').open = true; }", str(pi_pk))
 
     def tahap6_a():
         return url_layar(data['rk_a'].pk, tahap=6)
@@ -492,7 +493,7 @@ def isi(keluaran, laporan, base, browser):
         status_form = nav.value.status
         sesudah_get = hitung()
         penanda = page.locator('[data-form-indikator="baru"]').count()
-        judul_h1 = rapat(page.locator('[data-form-indikator] h1').first.inner_text())
+        judul_h1 = rapat(page.locator('[data-form-indikator] h2').first.inner_text())
         nama_awal = page.input_value('form[data-form-isian] [name="nama_indikator"]')
         arah_awal = page.input_value('form[data-form-isian] [name="arah_target"]')
         masalah_tampil = rapat(page.locator('[data-form-indikator] strong').first.inner_text())
@@ -814,7 +815,7 @@ def isi(keluaran, laporan, base, browser):
                 and status_a == 'DISETUJUI' and page.locator(f'form[data-form-putus="{piid}"]').count() == 0)
         sub.append(f'd) SETUJUI: pesan="{pesan_setuju}", status={pi.status_penetapan}, teks Tahap 6 L3="{baris_l3}", '
                    f'terlihat Kepala A={status_a}, disetujui oleh L3={pi.disetujui_oleh_id == data["u_l3"].pk} ok={ok_d}')
-        ok = ok_a and ok_b and ok_c and ok_d and tombol == {'Setujui', 'Tolak'}
+        ok = ok_a and ok_b and ok_c and ok_d and tombol == {'Setujui indikator', 'Tolak indikator'}
         return ok, f'tombol keputusan={sorted(tombol)}; ' + ' | '.join(sub)
     uji('i6 Kepala L3 memutuskan: TOLAK catatan pendek ditolak, TOLAK sah DITOLAK, Kepala A usul ulang USULAN, '
         'SETUJUI DISETUJUI dan tampil di Tahap 6', pg('l3'), i6)
@@ -883,7 +884,7 @@ def isi(keluaran, laporan, base, browser):
         sesudah = hitung()
         kepala = [rapat(t).casefold() for t in page.locator('[data-tabel-indikator] thead th').all_inner_texts()]
         harap_kepala = f'capaian {seed["tahun_capaian"]}'
-        judul = [rapat(page.locator(f'tr[data-indikator="{pi.pk}"] td').first.inner_text())
+        judul = [rapat(page.locator(f'tr[data-indikator="{pi.pk}"] td').nth(2).inner_text())
                  for pi in ProgramIndikator.objects.filter(program=prog_seed).order_by('pk')]
         judul_seed = [i.nama_indikator for i in seed['indikator']]
         muncul = [any(j.startswith(nama) for j in judul) for nama in judul_seed]

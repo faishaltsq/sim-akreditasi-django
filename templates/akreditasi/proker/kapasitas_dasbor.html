@@ -1,0 +1,128 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block title %}Kapasitas Unit | ARIMA{% endblock %}
+{% block page_title %}Kapasitas Unit{% endblock %}
+{% block page_subtitle %}Tempat tidur, BOR, AvLOS, TOI, BTO, dan kunjungan{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">Kapasitas Unit</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">TT, BOR, AvLOS, TOI, BTO, Kunjungan</h2></div>
+
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <div class="mw-100">
+            <label class="form-label small mb-1" for="kapasitas-unit">Unit kerja</label>
+            <select class="form-select form-select-sm" id="kapasitas-unit" name="unit">
+                <option value="">Pilih unit</option>
+                {% for u in daftar_unit %}<option value="{{ u.pk }}"{% if u.pk == unit.pk %} selected{% endif %}>{{ u.name }} ({{ u.code }})</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="kapasitas-tahun">Tahun</label>
+            <select class="form-select form-select-sm" id="kapasitas-tahun" name="tahun">
+                {% for t in daftar_tahun %}<option value="{{ t }}"{% if t == tahun %} selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Tampilkan</button>
+    </form>
+
+    {% if not unit %}
+        <p class="text-muted" data-pilih-unit>Pilih unit kerja dan tahun untuk melihat kapasitas.{% if not daftar_unit %} Belum ada unit yang dapat Anda lihat.{% endif %}</p>
+    {% else %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h2 class="h6 mb-0">{{ unit.name }}, tahun {{ tahun }}</h2>
+            {% if data_unit.disegarkan_at %}<span class="small text-muted">Terakhir disegarkan {{ data_unit.disegarkan_at|date:"d/m/Y H:i" }}.</span>{% endif %}
+        </div>
+        {% if bisa_catat_data %}
+        <form method="post" action="{% url 'akreditasi:proker_kapasitas_segarkan' unit.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="tahun" value="{{ tahun }}">
+            <button type="submit" class="btn btn-sm pmkp-btn-primer">Segarkan data</button>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if ringkasan %}
+    <div class="card mb-3">
+        <div class="card-header fw-semibold">Ringkasan tahun {{ tahun }}{% if ringkasan_sampai %} <span class="fw-normal small text-muted">s.d. {{ ringkasan_sampai|date:"d/m/Y" }}</span>{% endif %}</div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-sm small align-middle mb-0" data-tabel-ringkasan>
+                    <thead><tr><th>Metrik</th><th>Nilai</th><th>Pita Depkes (acuan)</th></tr></thead>
+                    <tbody>
+                    {% for m in ringkasan %}
+                        <tr>
+                            <td>{{ m.label }}</td>
+                            <td>
+                                {% if m.nilai is None %}Tidak tersedia{% if m.alasan %} <span class="text-muted">({{ m.alasan }})</span>{% endif %}
+                                {% else %}{{ m.nilai }}{% if m.satuan %} {{ m.satuan }}{% endif %}
+                                    {% if m.luar_pita %}<span class="badge text-bg-warning">di luar pita</span>{% endif %}
+                                {% endif %}
+                            </td>
+                            <td>{% if m.pita %}{{ m.pita }}{% if m.satuan %} {{ m.satuan }}{% endif %}{% else %}-{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if not grafik %}
+        <p class="text-muted" data-belum-tersedia>Data kapasitas bulanan tahun {{ tahun }} belum tersedia. {% if bisa_catat_data %}Tekan "Segarkan data" untuk menghitungnya.{% else %}Minta PJ PMKP, pengumpul data, atau kepala unit untuk menyegarkan datanya.{% endif %}</p>
+    {% else %}
+    <div class="row g-3">
+        {% for g in grafik %}
+        <div class="col-12 col-lg-6">
+            <section class="card h-100">
+                <h3 class="card-header h6 fw-semibold mb-0">{{ g.label }} per bulan{% if g.satuan %} ({{ g.satuan }}){% endif %}</h3>
+                <div class="card-body">
+                    {% if g.pita and g.ada_nilai %}<p class="small text-muted mb-2">Pita Depkes {{ g.pita.0 }}-{{ g.pita.1 }}{% if g.satuan == '%' %}%{% else %} {{ g.satuan }}{% endif %} (acuan).</p>{% endif %}
+                    {% if g.kunci == 'tt' %}<p class="small text-muted mb-2">Riwayat jumlah tempat tidur tidak disimpan, sehingga setiap bulan memakai jumlah tempat tidur aktif saat data disegarkan.</p>{% endif %}
+                    {% if g.ada_nilai %}
+                    <div class="pmkp-grafik mb-2" hidden>
+                        <canvas data-grafik="{{ g.kunci }}" role="img" aria-label="Grafik {{ g.label }} per bulan tahun {{ tahun }}, {{ unit.name }}. Angka lengkap ada pada tabel di bawahnya."></canvas>
+                    </div>
+                    {% else %}
+                    <p class="small text-muted mb-2" data-tanpa-nilai>Tidak ada nilai untuk digambar pada tahun ini; alasannya ada pada tabel.</p>
+                    {% endif %}
+                    <div class="table-responsive">
+                        <table class="table table-sm small align-middle mb-0" data-tabel="{{ g.kunci }}">
+                            <caption class="visually-hidden">{{ g.label }} per bulan tahun {{ tahun }}</caption>
+                            <thead><tr><th scope="col">Bulan</th><th scope="col">Nilai{% if g.satuan %} ({{ g.satuan }}){% endif %}</th></tr></thead>
+                            <tbody>
+                            {% for b in g.baris %}
+                                <tr data-bulan="{{ b.bulan }}">
+                                    <th scope="row" class="fw-normal">{{ b.nama }}{% if b.sampai %} <span class="text-muted">{{ b.sampai }}</span>{% endif %}</th>
+                                    <td>
+                                        {% if b.belum %}<span class="text-muted">Belum berjalan</span>
+                                        {% elif b.nilai is None %}Tidak tersedia{% if b.alasan %} <span class="text-muted">({{ b.alasan }})</span>{% endif %}
+                                        {% else %}{{ b.nilai }}{% if b.luar_pita %} <span class="badge text-bg-warning">di luar pita</span>{% endif %}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+        {% endfor %}
+    </div>
+    {{ data_grafik|json_script:"data-grafik-kapasitas" }}
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}{% if grafik %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="{% static 'js/proker_grafik.js' %}"></script>
+{% endif %}{% endblock %}

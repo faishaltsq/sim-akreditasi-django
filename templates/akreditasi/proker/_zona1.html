@@ -10,8 +10,9 @@
             </div>
             <div class="col-6 col-md-3 col-xl-2">
                 <label class="form-label small mb-1" for="proker-tahun">Tahun</label>
-                <select class="form-select form-select-sm" id="proker-tahun" name="tahun">
-                    {% for t in tahun_pilihan %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                <select class="form-select form-select-sm" id="proker-tahun" name="tahun" required>
+                    <option value="">Pilih tahun</option>
+                    {% for t in tahun_pilihan %}<option value="{{ t }}"{% if t == tahun_buat %} selected{% endif %}>{{ t }}</option>{% endfor %}
                 </select>
             </div>
             <div class="col-6 col-md-9 col-xl-2">
