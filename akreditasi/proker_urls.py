@@ -75,4 +75,6 @@ urlpatterns = [
     path('validasi/<int:vid>/bav.pdf', proker_views.validasi_bav, name='proker_validasi_bav'),
     path('insiden/<int:iid>/grading/', proker_views.insiden_grading, name='proker_insiden_grading'),
     path('bukti/<int:bid>/unduh/', proker_views.bukti_unduh, name='proker_bukti_unduh'),
+    path('bukti/<int:bid>/ep/', proker_views.bukti_ep, name='proker_bukti_ep'),
+    path('bukti/<int:bid>/hapus/', proker_views.bukti_hapus, name='proker_bukti_hapus'),
 ]

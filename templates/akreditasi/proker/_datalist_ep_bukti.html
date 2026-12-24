@@ -1,0 +1,2 @@
+{# Kode EP yang boleh dipilih pada isian bukti; sekali per halaman. #}
+{% if pilihan_ep_bukti %}<datalist id="ep-bukti">{% for kode, uraian in pilihan_ep_bukti %}<option value="{{ kode }}">{{ uraian }}</option>{% endfor %}</datalist>{% endif %}

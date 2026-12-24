@@ -11,7 +11,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from akreditasi import unggah_langsung as ul
-from akreditasi.models import AuditLog, UnitKerja
+from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
 from akreditasi.proker_models import BuktiProker, ProgramKerja
 from akreditasi.tests_utils import make_unit, make_user
 
@@ -220,6 +220,14 @@ class HapusBerkasUjiTests(TestCase):
         for args in ((LAIN,), ('--path', LAIN), ('--username', 'hu_lain')):
             with self.subTest(args=args), self.assertRaises(CommandError):
                 self.jalankan(*args)
+
+    def test_berkas_yang_tampil_di_halaman_ep_menghentikan_semuanya(self):  # F6-R34
+        obj = self.bukti(PDF)
+        EvidenceFile.objects.create(file_name=obj.nama, file_url=obj.file_url)
+        with self.assertRaisesMessage(CommandError, 'halaman EP'):
+            self.jalankan('--jalankan')
+        self.hapus.assert_not_called()
+        self.assertEqual(self.sisa(), {PDF})
 
 
 class WorkflowHapusBerkasUjiTests(SimpleTestCase):

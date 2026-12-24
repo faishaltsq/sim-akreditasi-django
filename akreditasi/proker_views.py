@@ -427,6 +427,18 @@ def _berkas_panel(program, kode_filter, cari=''):
     return terpilih, list(qs[:BATAS_BERKAS_PANEL]), qs.count()
 
 
+#: Tahap yang menampilkan daftar bukti di layar program.
+TAHAP_BERBUKTI = (1, 2, 5, 8)
+
+
+def _konteks_bukti_ep(user, program, katalog):
+    """Isian EP pada daftar dan formulir bukti, hanya bagi yang berhak mencatat."""
+    if not akses.bisa_catat(user, program.unit):
+        return {}
+    return {'bisa_cermin': True,
+            'pilihan_ep_bukti': layanan_bukti.pilihan_ep(user, katalog.framework)}
+
+
 @login_required
 @require_GET
 def program_layar(request, pk):
@@ -486,6 +498,8 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'maks_berkas': MAKS_BERKAS_UNGGAH,
     }
     konteks.update(_konteks_zona1(request.user, program))
+    if tahap in TAHAP_BERBUKTI:
+        konteks.update(_konteks_bukti_ep(request.user, program, katalog))
     if tahap == 1:
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 2:
@@ -659,7 +673,8 @@ def _konteks_tahap_1(program, user):
         konteks['tahunan'] = tahunan
         konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
         konteks.update(_ringkasan_tahap_1(otomatis, tahunan))
-        konteks['bukti_data'] = list(data.bukti.select_related('diunggah_oleh'))
+        konteks['bukti_data'] = list(layanan_bukti.dengan_ep(data.bukti.all()))
+        konteks['hapus_data'] = layanan_bukti.boleh_hapus_data(user, data)
     manual = (data.manual if data else None) or {}
     konteks['kelompok_manual'] = [
         {'kunci': kunci, 'judul': judul, 'isian': [
@@ -679,7 +694,8 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
     """``form_tambah``/``form_ubah`` = form yang ditolak; form masalah lain tetap dari DB."""
     katalog = katalog or KatalogEP()
     masalah = list(program.masalah.prefetch_related(
-        'bukti', Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
+        Prefetch('bukti', queryset=layanan_bukti.dengan_ep(BuktiProker.objects.all())),
+        Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
     ).order_by('pk'))
     ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
     tidak_dinilai = []
@@ -841,6 +857,7 @@ def masalah_hapus(request, pk, mid):
     masalah = _masalah_program(program, mid)
     with transaction.atomic():
         judul = masalah.judul
+        layanan_bukti.tandai_sumber_dihapus(masalah.bukti.all())
         masalah.delete()  # bukti milik masalah ikut terhapus (CASCADE)
         AuditLog.objects.create(
             user=request.user, aksi='DELETE', model_name='MasalahUnit', object_repr=judul[:250],
@@ -924,10 +941,27 @@ def _tujuan_tiket(program, jenis, sasaran):
     return f'{jenis}:{sasaran.pk if sasaran else program.pk}'
 
 
-def _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran):
-    if jenis_pemilik != 'dokumen':
-        layanan_bukti.periksa_isian(jenis, sumber_data)
-        layanan_bukti.periksa_pelaksanaan(sasaran)
+def _periksa_unggahan(request, jenis_pemilik, sasaran):
+    """Periksa isian sebelum berkas disimpan; kembalikan EP pilihan (atau None)."""
+    if jenis_pemilik == 'dokumen':
+        return None
+    layanan_bukti.periksa_isian(
+        request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+    layanan_bukti.periksa_pelaksanaan(sasaran)
+    return layanan_bukti.ep_untuk_unggahan(request.user, request.POST.get('ep', ''))
+
+
+def _cerminkan_unggahan(request, bukti, ep):
+    """Buktinya sudah tersimpan: kegagalan mencerminkan diberitahukan, bukan membatalkan."""
+    try:
+        layanan_bukti.cerminkan_bukti(bukti, ep, request.user)
+    except layanan_bukti.PilihRequirement:
+        messages.warning(
+            request, f'Bukti "{bukti.nama}" tersimpan. EP {ep.code} memiliki lebih dari satu '
+                     'kebutuhan bukti: pilih kebutuhan bukti lewat daftar bukti.')
+    except layanan_bukti.BuktiDitolak as exc:
+        messages.warning(
+            request, f'Bukti "{bukti.nama}" tersimpan, tetapi belum tampil pada EP {ep.code}. {exc}')
 
 
 def _dari_skrip(request):
@@ -1003,15 +1037,22 @@ def bukti_unggah(request, pk):
 def _simpan_bukti(request, program, jenis_pemilik, sasaran, url_kembali):
     """Rute formulir biasa untuk bukti; dokumen punya rute sendiri."""
     jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
+    pilihan = {'ep': None}
+
+    def periksa():
+        pilihan['ep'] = _periksa_unggahan(request, jenis_pemilik, sasaran)
 
     def simpan(berkas):
-        layanan_bukti.unggah_bukti(
+        ep = pilihan['ep']
+        bukti = layanan_bukti.unggah_bukti(
             berkas, jenis, _pemilik_bukti(program, jenis_pemilik, sasaran), request.user,
-            sumber_data=sumber_data)
+            ep=ep, sumber_data=sumber_data)
+        if ep:
+            _cerminkan_unggahan(request, bukti, ep)
 
     return _unggah_banyak(
         request, program, url_kembali, simpan, layanan_bukti.BuktiDitolak, 'bukti',
-        periksa=lambda: _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran))
+        periksa=periksa)
 
 
 @login_required
@@ -1048,9 +1089,7 @@ def unggah_tiket(request, pk):
         return tolak
     try:
         program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
-        _periksa_unggahan(
-            jenis_pemilik, request.POST.get('jenis', ''), request.POST.get('sumber_data', ''),
-            sasaran)
+        _periksa_unggahan(request, jenis_pemilik, sasaran)
         dokumen = jenis_pemilik == 'dokumen'
         hasil = unggah_langsung.buat_tiket(
             request.user, request.POST.get('nama', ''),
@@ -1073,7 +1112,7 @@ def unggah_selesai(request, pk):
     jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
     try:
         program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
-        _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran)
+        ep = _periksa_unggahan(request, jenis_pemilik, sasaran)
         tersimpan = unggah_langsung.selesaikan(
             request.POST.get('tiket', ''), request.user,
             _tujuan_tiket(program, jenis_pemilik, sasaran))
@@ -1088,7 +1127,9 @@ def unggah_selesai(request, pk):
         else:
             obj = layanan_bukti.catat_bukti(
                 tersimpan, jenis, _pemilik_bukti(program, jenis_pemilik, sasaran), request.user,
-                sumber_data=sumber_data)
+                ep=ep, sumber_data=sumber_data)
+            if ep:
+                _cerminkan_unggahan(request, obj, ep)
             nama = obj.nama
     except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
         jawab = {'error': str(exc)}
@@ -1107,6 +1148,73 @@ def bukti_unduh(request, bid):
     if not bukti.file_url:
         raise Http404('Berkas tidak tersedia.')
     return HttpResponseRedirect(bukti.file_url)
+
+
+def _bukti_atau_403(request, bid):
+    bukti = get_object_or_404(BuktiProker, pk=bid)
+    akses.wajib(layanan_bukti.bisa_akses_bukti(request.user, bukti))
+    return bukti
+
+
+def _url_asal(bukti, program):
+    """Layar tempat daftar bukti itu berada."""
+    if program is None:
+        return reverse('akreditasi:proker_program_daftar')
+    if bukti.pelaksanaan_id:
+        return _url_sel(program, bukti.pelaksanaan.kegiatan_id, bukti.pelaksanaan.bulan)
+    if bukti.rapat_id:
+        return f'{_url_layar(program, tahap=8)}#rapat'
+    if bukti.tor_id:
+        return reverse('akreditasi:proker_tor', args=[program.pk, bukti.tor.kegiatan_id])
+    return _url_layar(program, tahap=5 if bukti.masalah_id else 1)
+
+
+@login_required
+@require_POST
+def bukti_ep(request, bid):
+    """Tampilkan bukti pada halaman EP, atau minta pilihan kebutuhan buktinya."""
+    bukti = _bukti_atau_403(request, bid)
+    program = layanan_bukti.program_pemilik(bukti)
+    url = _url_asal(bukti, program)
+    try:
+        ep = layanan_bukti.ep_dari_isian(request.POST.get('ep', ''))
+        requirement = None
+        pilihan = request.POST.get('requirement', '')
+        if pilihan:
+            requirement = ep.evidence_reqs.filter(pk=_int_atau_none(pilihan)).first()
+            if requirement is None:
+                raise layanan_bukti.BuktiDitolak(
+                    'Kebutuhan bukti itu bukan milik EP yang dipilih.')
+        layanan_bukti.cerminkan_bukti(bukti, ep, request.user, requirement)
+    except layanan_bukti.PilihRequirement as exc:
+        return render(request, 'akreditasi/proker/bukti_pilih_requirement.html', {
+            'bukti': bukti, 'ep': ep, 'pilihan': exc.pilihan, 'url_asal': url,
+            'program': program,
+        })
+    except layanan_bukti.BuktiDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'Bukti ditampilkan pada halaman EP {ep.code}.')
+    return redirect(url)
+
+
+@login_required
+@require_POST
+def bukti_hapus(request, bid):
+    bukti = _bukti_atau_403(request, bid)
+    program = layanan_bukti.program_pemilik(bukti)
+    url = _url_asal(bukti, program)
+    if bukti.pelaksanaan_id or bukti.rapat_id:
+        tolak = _tolak_bila_berhenti(request, program, url)
+        if tolak:
+            return tolak
+    try:
+        layanan_bukti.hapus_bukti(bukti, request.user)
+    except layanan_bukti.BuktiDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, 'Bukti dihapus.')
+    return redirect(url)
 
 
 # ------------------------------------------------- Tahap 2: validasi data dan grading insiden
@@ -1260,7 +1368,7 @@ def _konteks_tahap_2(program, request, tahun, isian=None):
         'grading_pilihan': [
             (kode, label, *layanan_insiden.TENGGAT_INVESTIGASI[kode])
             for kode, label in InsidenKeselamatan.GRADING_CHOICES],
-        'bukti_daftar': list(data_unit.bukti.all()) if data_unit else [],
+        'bukti_daftar': list(layanan_bukti.dengan_ep(data_unit.bukti.all())) if data_unit else [],
         'indikator_divalidasi': pilihan,
         'pk_divalidasi': {i.pk for i in pilihan},
     }
@@ -2089,7 +2197,8 @@ def tor(request, pk, kid):
         'form': form,
         'isian': [(form.fields[n].label, getattr(rekaman, n, '')) for n in form.Meta.fields],
         'bisa_tulis': akses.bisa_sunting(request.user, program.unit, program.status),
-        'bukti_daftar': list(rekaman.bukti.all()) if rekaman else [],
+        'bukti_daftar': list(layanan_bukti.dengan_ep(rekaman.bukti.all())) if rekaman else [],
+        **_konteks_bukti_ep(request.user, program, KatalogEP()),
         'url_tor': url,
         'url_layar': url if request.method == 'POST' else None,
         'url_tahap': _url_layar(program, tahap=7),
@@ -2200,7 +2309,8 @@ def _rincian_sel(program, kegiatan, bulan, p, boleh, hari_ini, form_catat):
 
 def _konteks_rapat(program, boleh, hari_ini, form_rapat, rapat_untuk):
     """Dua jenis rapat beserta yang sudah dicatat dan formulirnya."""
-    semua = list(program.rapat_monev.filter(tahun=program.tahun).prefetch_related('bukti'))
+    semua = list(program.rapat_monev.filter(tahun=program.tahun).prefetch_related(
+        Prefetch('bukti', queryset=layanan_bukti.dengan_ep(BuktiProker.objects.all()))))
     bagian = []
     for jenis, judul, ajakan, nama_periode, periode in (
             ('BULANAN', 'Rapat bulanan', 'Catat rapat bulanan', lambda n: BULAN_NAMA[n - 1],
@@ -2262,7 +2372,8 @@ def _konteks_tahap_8(program, user, dipilih=(None, None), form_catat=None, catat
     dipilih = catat_untuk or dipilih
     baris, bisa_dibuka, terlewat = [], {}, []
     for k in program.kegiatan.prefetch_related(Prefetch(
-            'pelaksanaan', queryset=PelaksanaanKegiatan.objects.prefetch_related('bukti'))):
+            'pelaksanaan', queryset=PelaksanaanKegiatan.objects.prefetch_related(Prefetch(
+                'bukti', queryset=layanan_bukti.dengan_ep(BuktiProker.objects.all()))))):
         per_bulan = {p.bulan: p for p in k.pelaksanaan.all()}
         jadwal = k.jadwal_bulan if isinstance(k.jadwal_bulan, list) else []
         sel = []
@@ -2299,6 +2410,7 @@ def _konteks_tahap_8(program, user, dipilih=(None, None), form_catat=None, catat
         'perlu_rapat': layanan_pelaksanaan.perlu_rapat_bulanan(program, hari_ini),
         'bagian_rapat': _konteks_rapat(program, boleh, hari_ini, form_rapat, rapat_untuk),
         'jenis_bukti_pelaksanaan': JENIS_BUKTI_PELAKSANAAN,
+        'hapus_catatan': layanan_bukti.boleh_hapus_catatan(user, program),
     }
 
 

@@ -1,4 +1,4 @@
-{# Daftar bukti; tautan hanya lewat rute unduh. Konteks: bukti_daftar, tombol_unduh (opsional). #}
+{# Daftar bukti; tautan hanya lewat rute unduh. Konteks: bukti_daftar, tombol_unduh (opsional), hapus (opsional, pengguna boleh menghapus baris daftar ini), bisa_cermin (opsional, isian EP). #}
 {% if bukti_daftar %}
 <ul class="list-unstyled small mb-0" data-daftar-bukti>
     {% for b in bukti_daftar %}
@@ -7,6 +7,34 @@
             <span class="text-muted">({{ b.get_jenis_display }}{% if b.sumber_data %}, Sumber Data {{ b.sumber_data }}{% endif %}{% if b.ukuran %}, {{ b.ukuran|filesizeformat }}{% endif %})</span>
             {% if tombol_unduh %}<a class="btn btn-sm btn-outline-secondary py-0" href="{% url 'akreditasi:proker_bukti_unduh' b.pk %}" aria-label="Unduh {{ b.nama }}">Unduh</a>{% endif %}
             {% if b.nama|slice:"-4:"|lower == ".pdf" %}<a data-bukti-lihat="{{ b.pk }}" href="{% url 'akreditasi:proker_bukti_unduh' b.pk %}" target="_blank" rel="noopener" aria-label="Lihat {{ b.nama }}">Lihat</a>{% endif %}
+            {% if hapus %}
+            <form method="post" action="{% url 'akreditasi:proker_bukti_hapus' b.pk %}" class="d-inline" data-sekali>
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger py-0" data-konfirmasi="Hapus bukti &quot;{{ b.nama }}&quot;? Tindakan ini tidak dapat dibatalkan." aria-label="Hapus {{ b.nama }}">Hapus</button>
+            </form>
+            {% endif %}
+            {% if b.salinan_ep %}
+            {% with ep=b.salinan_ep.requirement.standard_item %}
+            <div data-bukti-ep="{{ b.pk }}">Tampil di <a href="{% url 'akreditasi:ep_detail' ep.pk %}">halaman EP {{ ep.code }}</a></div>
+            {% endwith %}
+            {% elif bisa_cermin %}
+            {% if b.ep_terkait %}
+            <form method="post" action="{% url 'akreditasi:proker_bukti_ep' b.pk %}" data-sekali data-bukti-ep-tertunda="{{ b.pk }}">
+                {% csrf_token %}
+                <input type="hidden" name="ep" value="{{ b.ep_terkait.pk }}">
+                Belum tampil di halaman EP {{ b.ep_terkait.code }}.
+                <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Tampilkan di EP {{ b.ep_terkait.code }}</button>
+            </form>
+            {% endif %}
+            <details data-bukti-cermin="{{ b.pk }}">
+                <summary>Tampilkan di halaman EP</summary>
+                <form method="post" action="{% url 'akreditasi:proker_bukti_ep' b.pk %}" class="d-flex flex-wrap gap-2 my-1" data-sekali>
+                    {% csrf_token %}
+                    <input type="text" name="ep" list="ep-bukti" class="form-control form-control-sm w-auto" autocomplete="off" required placeholder="Kode EP" aria-label="Kode EP untuk {{ b.nama }}">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Tampilkan</button>
+                </form>
+            </details>
+            {% endif %}
         </li>
     {% endfor %}
 </ul>

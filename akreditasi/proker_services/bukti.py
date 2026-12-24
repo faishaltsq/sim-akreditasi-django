@@ -1,22 +1,27 @@
-"""Unggah dan akses bukti Program Kerja Unit (undangan, absensi, notulen, data sumber, dll.)."""
+"""Unggah, akses, pencerminan ke EP, dan penghapusan bukti Program Kerja Unit."""
 import logging
 import uuid
 from pathlib import Path
 
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Q
 
 from akreditasi import proker_akses
 from akreditasi.file_security import validate_uploaded_file
-from akreditasi.models import AuditLog
+from akreditasi.models import AuditLog, EvidenceFile, EvidenceReq, Framework, StandardItem
 from akreditasi.proker_models import (
     SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, KegiatanProker, MasalahUnit,
     PelaksanaanKegiatan, ProgramKerja, RapatMonev, TorKegiatan,
 )
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
-from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
+from akreditasi.pusat_berkas import _nama_simpan, _ukuran, nama_dari_berkas
 from akreditasi.supabase_storage import upload_to_supabase_storage
 from akreditasi.unggah_langsung import (
-    EKSTENSI_VIDEO, PESAN_COBA_LAGI, BerkasTersimpan, UnggahDitolak, periksa_isi_berkas,
+    EKSTENSI_VIDEO, PESAN_COBA_LAGI, BerkasTersimpan, HapusGagal, UnggahDitolak, hapus_objek,
+    periksa_isi_berkas,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,12 +31,24 @@ PESAN_TOR_HILANG = 'Kegiatan untuk TOR ini sudah dihapus; muat ulang halaman.'
 PESAN_TIDAK_DILAKUKAN = (
     'Kegiatan pada bulan ini dicatat tidak dilakukan, jadi bukti pelaksanaan tidak dapat '
     'diunggah.')
+PESAN_EP_TANPA_KEBUTUHAN = 'EP belum memiliki kebutuhan bukti'
+PESAN_HAPUS_GAGAL = (
+    'Berkas belum dapat dihapus dari penyimpanan, sehingga bukti tidak dihapus. '
+    'Silakan coba lagi.')
 JENIS_VALID = {kode for kode, _ in BuktiProker.JENIS_CHOICES}
 SUMBER_DATA_VALID = {kode for kode, _ in SUMBER_DATA_CHOICES}
 
 
 class BuktiDitolak(Exception):
     """Bukti tidak dapat disimpan; pesan siap tampil."""
+
+
+class PilihRequirement(Exception):
+    """EP punya lebih dari satu kebutuhan bukti dan pengguna belum memilih."""
+
+    def __init__(self, pilihan):
+        super().__init__('Pilih kebutuhan bukti pada EP ini.')
+        self.pilihan = pilihan
 
 
 def _kolom_pemilik(pemilik):
@@ -183,3 +200,208 @@ def unit_pemilik(bukti):
 
 def bisa_akses_bukti(user, bukti):
     return proker_akses.bisa_baca(user, unit_pemilik(bukti))
+
+
+# ------------------------------------------------------------------ pencerminan ke halaman EP
+
+def program_pemilik(bukti):
+    """Program pemilik bukti; untuk data unit, program unit itu yang memakai datanya (atau None)."""
+    if bukti.data_unit_id:
+        return ProgramKerja.objects.filter(
+            unit_id=bukti.data_unit.unit_id, tahun=bukti.data_unit.tahun + 1).order_by('pk').first()
+    if bukti.program_id:
+        return bukti.program
+    if bukti.masalah_id:
+        return bukti.masalah.program
+    if bukti.tor_id:
+        return bukti.tor.kegiatan.program
+    if bukti.pelaksanaan_id:
+        return bukti.pelaksanaan.kegiatan.program
+    return bukti.rapat.program
+
+
+def dengan_ep(queryset):
+    """Bukti beserta EP-nya, agar daftar bukti tidak menambah kueri per baris."""
+    return queryset.select_related('ep_terkait', 'salinan_ep__requirement__standard_item')
+
+
+def _boleh_ubah_ep(user, ep):
+    from akreditasi.views import _can_modify_ep  # views memuat banyak modul; hindari impor melingkar
+
+    return _can_modify_ep(user, ep)
+
+
+def _ep_aktif(framework):
+    return StandardItem.objects.filter(category__framework=framework).select_related('category')
+
+
+def pilihan_ep(user, framework):
+    """(kode, deskripsi) EP aktif yang punya kebutuhan bukti dan boleh diubah pengguna (F6-R35)."""
+    items = _ep_aktif(framework).filter(
+        evidence_reqs__isnull=False).distinct().order_by('code', 'pk')
+    return [(ep.code, ep.description[:80]) for ep in items if _boleh_ubah_ep(user, ep)]
+
+
+def ep_dari_isian(isian):
+    """EP katalog aktif dari kode yang diketik (atau id dari tombol aplikasi)."""
+    teks = ' '.join((isian or '').replace('\x00', '').split())
+    if not teks:
+        raise BuktiDitolak('Isi kode EP.')
+    if teks.isascii() and teks.isdigit() and len(teks) < 10:
+        hasil = list(_ep_aktif(Framework.active()).filter(pk=int(teks))[:1])
+    else:
+        hasil = list(_ep_aktif(Framework.active()).filter(code__iexact=teks)[:2])
+    if not hasil:
+        raise BuktiDitolak(f'Kode EP "{teks[:50]}" tidak ada pada katalog EP yang berlaku.')
+    if len(hasil) > 1:
+        raise BuktiDitolak(f'Kode EP "{teks[:50]}" dipakai lebih dari satu elemen penilaian.')
+    return hasil[0]
+
+
+def ep_untuk_unggahan(user, isian):
+    """EP isian opsional formulir unggah, diperiksa sebelum berkas disimpan; None bila kosong."""
+    if not (isian or '').strip():
+        return None
+    ep = ep_dari_isian(isian)
+    if not _boleh_ubah_ep(user, ep):
+        raise BuktiDitolak(f'EP {ep.code} di luar cakupan unit Anda.')
+    if not ep.evidence_reqs.exists():
+        raise BuktiDitolak(PESAN_EP_TANPA_KEBUTUHAN)
+    return ep
+
+
+def _kunci_bukti(bukti):
+    """Kunci pemiliknya lalu baca ulang buktinya; panggil di dalam transaksi."""
+    if bukti.data_unit_id:
+        DataUnitTahunan.objects.select_for_update().filter(pk=bukti.data_unit_id).first()
+    else:
+        ProgramKerja.objects.select_for_update().filter(pk=program_pemilik(bukti).pk).first()
+    # Tanpa select_related: Postgres menolak FOR UPDATE pada sisi outer join yang boleh NULL.
+    terkini = BuktiProker.objects.select_for_update().filter(pk=bukti.pk).first()
+    if terkini is None:
+        raise BuktiDitolak('Bukti ini sudah dihapus; muat ulang halaman.')
+    return terkini
+
+
+def cerminkan_bukti(bukti, ep, user, requirement=None):
+    """Tampilkan bukti pada EP sebagai EvidenceFile yang memakai objek penyimpanan yang sama."""
+    if not (bisa_akses_bukti(user, bukti) and _boleh_ubah_ep(user, ep)):
+        raise PermissionDenied
+    if requirement is not None and requirement.standard_item_id != ep.pk:
+        raise BuktiDitolak('Kebutuhan bukti itu bukan milik EP yang dipilih.')
+    with transaction.atomic():
+        terkini = _kunci_bukti(bukti)
+        salinan = terkini.salinan_ep
+        if salinan is not None:
+            lama = salinan.requirement
+            if lama.standard_item_id != ep.pk or requirement not in (None, lama):
+                raise BuktiDitolak(
+                    f'Bukti ini sudah tampil pada EP {lama.standard_item.code}. Lepas tautannya '
+                    'lewat halaman EP itu lebih dulu.')
+        else:
+            if requirement is None:
+                pilihan = list(EvidenceReq.objects.filter(standard_item=ep).order_by('pk'))
+                if not pilihan:
+                    raise BuktiDitolak(PESAN_EP_TANPA_KEBUTUHAN)
+                if len(pilihan) > 1:
+                    raise PilihRequirement(pilihan)
+                requirement = pilihan[0]
+            salinan = EvidenceFile.objects.create(
+                requirement=requirement,
+                # Bukti tanpa URL berada di penyimpanan lokal pada path yang sama.
+                file=None if terkini.file_url else terkini.path,
+                file_url=terkini.file_url,
+                file_name=terkini.nama[:250],
+                file_size=_ukuran(terkini.ukuran),
+                status='VALID',
+            )
+            terkini.ep_terkait, terkini.salinan_ep = ep, salinan
+            terkini.save(update_fields=['ep_terkait', 'salinan_ep'])
+            AuditLog.objects.create(
+                user=user, aksi='UPLOAD', model_name='EvidenceFile',
+                object_repr=f'{ep.code} - {salinan.file_name}'[:250],
+                detail=f'Bukti Program Kerja Unit #{terkini.pk} ditampilkan pada EP')
+    bukti.ep_terkait, bukti.salinan_ep = ep, salinan
+    return salinan
+
+
+# -------------------------------------------------------------------------------- penghapusan
+
+def boleh_hapus_catatan(user, program):
+    """Bukti pelaksanaan dan rapat: saat boleh dicatat; program DITETAPKAN hanya kepala unit."""
+    return layanan_pelaksanaan.boleh_catat(user, program) and (
+        program.status != 'DITETAPKAN' or proker_akses.kepala_di(user, program.unit))
+
+
+def boleh_hapus_data(user, data_unit):
+    """Bukti data unit: pencatat, selama semua program yang memakai datanya dapat disunting."""
+    return proker_akses.bisa_catat(user, data_unit.unit) and not ProgramKerja.objects.filter(
+        unit_id=data_unit.unit_id, tahun=data_unit.tahun + 1,
+    ).exclude(status__in=proker_akses.STATUS_BISA_DISUNTING).exists()
+
+
+def bisa_hapus(user, bukti):
+    if bukti.data_unit_id:
+        return boleh_hapus_data(user, bukti.data_unit)
+    program = program_pemilik(bukti)
+    if bukti.pelaksanaan_id or bukti.rapat_id:
+        return boleh_hapus_catatan(user, program)
+    return proker_akses.bisa_sunting(user, program.unit, program.status)
+
+
+def _salinan_berkas(bukti):
+    """EvidenceFile yang memakai objek penyimpanan bukti ini (salinan dan klonnya di halaman EP)."""
+    cocok = Q(pk=bukti.salinan_ep_id)  # pk=None tidak cocok dengan baris mana pun
+    if bukti.file_url:
+        cocok |= Q(file_url=bukti.file_url)
+    if bukti.path:
+        cocok |= Q(file=bukti.path)
+    return EvidenceFile.objects.filter(cocok)
+
+
+def _path_dipakai_bukti_lain(bukti):
+    return bool(bukti.path) and BuktiProker.objects.filter(
+        path=bukti.path).exclude(pk=bukti.pk).exists()
+
+
+def tandai_sumber_dihapus(daftar_bukti):
+    """Sebelum baris bukti dihapus: salinannya di halaman EP tetap ada dan diberi tanda."""
+    for bukti in daftar_bukti:
+        salinan = (EvidenceFile.objects.filter(pk=bukti.salinan_ep_id)
+                   if _path_dipakai_bukti_lain(bukti) else _salinan_berkas(bukti))
+        salinan.update(sumber_dihapus=True)
+
+
+def _hapus_berkas(bukti):
+    if not bukti.path:
+        return
+    try:
+        if not bukti.file_url or bukti.file_url.startswith(settings.MEDIA_URL):
+            default_storage.delete(bukti.path)
+        else:
+            hapus_objek(bukti.path)
+    except (HapusGagal, OSError) as exc:
+        logger.error('Gagal menghapus berkas bukti #%s: %s', bukti.pk, exc)
+        raise BuktiDitolak(PESAN_HAPUS_GAGAL) from None
+
+
+def hapus_bukti(bukti, user):
+    """Hapus satu bukti. Objek penyimpanan lebih dulu, lalu barisnya (F6-R9); objek yang
+    masih dipakai salinan EP atau bukti lain tidak dihapus."""
+    if not bisa_akses_bukti(user, bukti):
+        raise PermissionDenied
+    with transaction.atomic():
+        terkini = _kunci_bukti(bukti)
+        if not bisa_hapus(user, terkini):
+            raise PermissionDenied
+        kolom = next(k for k in ('program', 'masalah', 'data_unit', 'tor', 'pelaksanaan', 'rapat')
+                     if getattr(terkini, f'{k}_id'))
+        if not (_salinan_berkas(terkini).exists() or _path_dipakai_bukti_lain(terkini)):
+            _hapus_berkas(terkini)
+        tandai_sumber_dihapus([terkini])
+        AuditLog.objects.create(
+            user=user, aksi='DELETE', model_name='BuktiProker',
+            object_repr=f'Bukti {terkini.jenis} - {terkini.nama}'[:250],
+            detail=(f'Bukti Program Kerja Unit dihapus ({kolom} #{getattr(terkini, kolom + "_id")}, '
+                    f'bukti #{terkini.pk})'))
+        terkini.delete()

@@ -9,7 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from akreditasi import unggah_langsung as ul
-from akreditasi.models import AuditLog
+from akreditasi.models import AuditLog, EvidenceFile
 from akreditasi.proker_models import BuktiProker
 from akreditasi.supabase_auth import VAR_KUNCI_SERVICE
 
@@ -40,6 +40,10 @@ class Command(BaseCommand):
                 raise CommandError(
                     f'Bukti pk={obj.pk} memakai path berkas uji tetapi pengunggah bukan '
                     f'{PENGUNGGAH}. Tidak ada yang dihapus.')
+            # Salinan di halaman EP memakai objek yang sama.
+            if EvidenceFile.objects.filter(file_url=obj.file_url).exists():
+                raise CommandError(
+                    f'Bukti pk={obj.pk} masih tampil di halaman EP. Tidak ada yang dihapus.')
         if jalankan:
             self._periksa_penyimpanan(semua)
         else:

@@ -47,14 +47,14 @@
             {% endif %}
             {% if b.p.catatan %}<p class="small mb-1">Catatan: {{ b.p.catatan|linebreaksbr }}</p>{% endif %}
             {% if b.p.status == 'DILAKUKAN' %}
-                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 %}
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 hapus=hapus_catatan %}
                 {% if boleh_catat %}
                     {% url 'akreditasi:proker_pelaksanaan_bukti' program.pk b.p.pk as url_bukti %}
                     {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="pelaksanaan" pemilik_id=b.p.pk url_unggah=url_bukti jenis_bukti_pilihan=jenis_bukti_pelaksanaan jenis_bawaan=b.jenis_bawaan tanpa_sumber=1 %}
                 {% endif %}
             {% elif b.bukti %}
                 <p class="small fst-italic mb-1">Tidak dihitung karena kegiatan tidak dilakukan:</p>
-                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 %}
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 hapus=hapus_catatan %}
             {% endif %}
             {% endif %}
 
@@ -97,7 +97,7 @@
                 <ul class="list-inline small mb-1" data-uang>
                     {% for sebutan, ada in item.uang %}<li class="list-inline-item">{{ sebutan }}: <strong>{% if ada %}Ada{% else %}Belum{% endif %}</strong></li>{% endfor %}
                 </ul>
-                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti tombol_unduh=1 %}
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti tombol_unduh=1 hapus=hapus_catatan %}
                 {% if boleh_catat %}
                 {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="rapat" pemilik_id=item.rapat.pk jenis_bukti_pilihan=jenis_bukti_pelaksanaan jenis_bawaan=item.jenis_bawaan tanpa_sumber=1 batas_video=0 %}
                 <details class="mt-1" data-ubah-rapat="{{ item.rapat.pk }}"{% if item.terbuka %} open{% endif %}>

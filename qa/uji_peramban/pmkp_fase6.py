@@ -5,7 +5,8 @@ data demo. Langkah pengguna lewat peramban sebagai kepala ruang dan kepala insta
 Sandi acak hanya hidup di memori. Butir: s1, 1 (catat pelaksanaan), 2 (empat bukti UANG, panel kiri
 lengkap), 3 (rapat bulanan, isian ditolak bertahan), 4 (lampu pada 1366 dan 768 px), 5 (ajukan ditolak
 dengan tautan), 6 (buat dan isi RTL), 7 (ajukan berhasil), 8 (roll-up), 9 (sasaran sentuh), 10 (pembaca),
-11 (galat). Unggahan lokal tanpa Supabase tersimpan di media/bukti.
+11 (galat). Bukti pada EP (dijalankan sebelum butir 10): 12 (tercermin ke EP berkebutuhan tunggal), 13 (pilih
+kebutuhan bukti), 14 (hapus berkonfirmasi, tanda "sumber dihapus"), 15 (hapus berkas yang tidak dicerminkan). Unggahan lokal tanpa Supabase tersimpan di media/bukti.
 """
 import datetime as dt
 import io
@@ -29,7 +30,7 @@ def siapkan_data(sandi):
     from django.utils import timezone
 
     from accounts.models import UserProfile
-    from akreditasi.models import UnitKerja
+    from akreditasi.models import Category, EvidenceReq, Framework, StandardItem, UnitKerja
     from akreditasi.proker_models import (
         KegiatanProker, MasalahUnit, ProgramIndikator, ProgramKerja, ValidasiDataIndikator,
     )
@@ -48,6 +49,19 @@ def siapkan_data(sandi):
     irin = unit('I', f'Instalasi Uji Enam {cap}', 3, induk)
     ruang_a = unit('A', f'Ruang Uji Enam A {cap}', 4, irin)
     ruang_b = unit('B', f'Ruang Uji Enam B {cap}', 4, irin)
+
+    # EP milik uji ini sendiri pada katalog yang berlaku: satu dan dua kebutuhan bukti.
+    kerangka = Framework.active() or Framework.objects.create(name=f'Uji Enam {cap}', version=cap)
+    pokja = Category.objects.create(framework=kerangka, code=f'U6{cap}', name='Uji Enam')
+    ep = {}
+    for kunci, judul in (('satu', ['SPO identifikasi']), ('dua', ['SPO pelaporan', 'Notulen rapat'])):
+        ep[kunci] = StandardItem.objects.create(
+            category=pokja, sub_standard='S', sub_title='Uji', code=f'U6{cap} EP {len(judul)}',
+            description=f'Elemen uji dengan {len(judul)} kebutuhan bukti')
+        for teks in judul:
+            EvidenceReq.objects.create(standard_item=ep[kunci], category_type='D', title=teks)
+    ruang_a.standar_terkait = {pokja.code: []}
+    ruang_a.save(update_fields=['standar_terkait'])
 
     def akun(nama, role, unit_kerja, nama_lengkap):
         user = User.objects.create_user(f'{PREFIKS}{nama}{cap}', password=sandi)
@@ -97,13 +111,15 @@ def siapkan_data(sandi):
         KegiatanProker.objects.create(
             program=prog_a, rincian=rincian, jadwal_bulan=[n, n + 3, n + 6], urutan=n)
     return {'u': u, 'prog_a': prog_a, 'prog_b': prog_b, 'prog_irin': prog_irin, 'ind_a': ind_a,
-            'ind_b': ind_b, 'kegiatan': kegiatan, 'tahun': tahun, 'hari_ini': timezone.localdate()}
+            'ind_b': ind_b, 'kegiatan': kegiatan, 'tahun': tahun, 'ep': ep, 'hari_ini': timezone.localdate()}
 
 
 # --------------------------------------------------------------------------- skenario
 def isi(keluaran, laporan, base, browser):
+    from django.core.files.storage import default_storage
     from django.urls import reverse
 
+    from akreditasi.models import EvidenceFile
     from akreditasi.proker_models import (
         BuktiProker, PelaksanaanKegiatan, RapatMonev, RencanaTindakLanjut,
     )
@@ -342,6 +358,102 @@ def isi(keluaran, laporan, base, browser):
         page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
         return ok, '; '.join(obs)
     butir('9 sasaran sentuh minimal 44 px dan tanpa geser halaman (768 px)', b9)
+
+    def url_ep(ep):
+        return reverse('akreditasi:ep_detail', args=[ep.pk])
+
+    def baris_bukti(page, bukti):
+        return page.locator(f'{rincian_1} li', has=page.locator(f'[data-bukti-unduh="{bukti.pk}"]')).first
+
+    def bukti_bernama(nama):
+        return BuktiProker.objects.get(pelaksanaan__kegiatan=keg, nama=nama)
+
+    def c1():
+        page, ep = pg('a'), data['ep']['satu']
+        buka(page, sel_1)
+        form = f'{rincian_1} form[data-form-unggah="pelaksanaan"]'
+        page.fill(f'{form} [name="ep"]', ep.code)
+        page.set_input_files(f'{form} input[type="file"]', files=[
+            {'name': 'bukti-ep.pdf', 'mimeType': 'application/pdf', 'buffer': PDF}])
+        kirim(page, page.locator(f'{form} button[type="submit"]'))
+        bukti = bukti_bernama('bukti-ep.pdf')
+        baris = rapat(baris_bukti(page, bukti).inner_text())
+        d.screenshot(page, keluaran, 'c1_tercermin_tahap8')
+        buka(page, url_ep(ep))
+        isi_ep = rapat(page.locator('main').inner_text())
+        d.screenshot(page, keluaran, 'c1_halaman_ep')
+        jumlah = EvidenceFile.objects.filter(requirement__standard_item=ep).count()
+        ok = (jumlah == 1 and f'Tampil di halaman EP {ep.code}' in baris
+              and 'bukti-ep.pdf' in isi_ep and 'sumber dihapus' not in isi_ep)
+        return ok, f'salinan={jumlah}; baris="{baris}"'
+    butir('12 bukti yang diunggah dengan kode EP tampil di halaman EP', c1)
+
+    def c2():
+        page, ep = pg('a'), data['ep']['dua']
+        bukti = bukti_bernama('undangan.pdf')
+        buka(page, sel_1)
+        cermin = page.locator(f'[data-bukti-cermin="{bukti.pk}"]')
+        buka_rincian(cermin)
+        cermin.locator('[name="ep"]').fill(ep.code)
+        kirim(page, cermin.locator('button[type="submit"]'))
+        pilihan = page.locator('[data-pilih-requirement] [name="requirement"]').count()
+        belum = EvidenceFile.objects.filter(requirement__standard_item=ep).count()
+        page.set_viewport_size({'width': LEBAR_SEMPIT, 'height': TINGGI})
+        kecil = page.evaluate("""() => Array.from(document.querySelectorAll(
+            '[data-pilih-requirement] .btn, [data-pilih-requirement] label'))
+            .map(e => Math.round(e.getBoundingClientRect().height)).filter(h => h < 44)""")
+        g = geser(page)
+        d.screenshot(page, keluaran, 'c2_pilih_kebutuhan_768')
+        page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        kedua = ep.evidence_reqs.order_by('pk')[1]
+        page.check(f'[name="requirement"][value="{kedua.pk}"]')
+        kirim(page, page.locator('[data-pilih-requirement] button[type="submit"]'))
+        salinan = list(EvidenceFile.objects.filter(requirement__standard_item=ep))
+        baris = rapat(baris_bukti(page, bukti).inner_text())
+        ok = (pilihan == 2 and belum == 0 and not kecil and g <= 0 and len(salinan) == 1
+              and salinan[0].requirement_id == kedua.pk and f'halaman EP {ep.code}' in baris
+              and 'bulan=1' in page.url)
+        return ok, f'pilihan={pilihan}; di bawah 44px={kecil}; salinan={len(salinan)}; baris="{baris}"'
+    butir('13 EP dengan dua kebutuhan bukti meminta pilihan lalu menaruhnya di sana', c2)
+
+    def c3():
+        page, ep = pg('a'), data['ep']['satu']
+        bukti = bukti_bernama('bukti-ep.pdf')
+        path = bukti.path
+        buka(page, sel_1)
+        tombol = baris_bukti(page, bukti).get_by_role('button', name='Hapus bukti-ep.pdf')
+        tanya = []
+        page.once('dialog', lambda dlg: (tanya.append(dlg.message), dlg.dismiss()))
+        tombol.click()
+        page.wait_for_timeout(500)
+        batal = BuktiProker.objects.filter(pk=bukti.pk).exists()
+        page.once('dialog', lambda dlg: (tanya.append(dlg.message), dlg.accept()))
+        kirim(page, tombol)
+        hilang = not BuktiProker.objects.filter(pk=bukti.pk).exists()
+        teks = pesan(page) or rapat(' '.join(page.locator('main .alert').all_inner_texts()))
+        d.screenshot(page, keluaran, 'c3_terhapus')
+        buka(page, url_ep(ep))
+        isi_ep = rapat(page.locator('main').inner_text())
+        d.screenshot(page, keluaran, 'c3_sumber_dihapus')
+        ok = (batal and hilang and len(tanya) == 2 and 'bukti-ep.pdf' in tanya[0]
+              and 'bukti-ep.pdf' in isi_ep and 'sumber dihapus' in isi_ep.lower()
+              and default_storage.exists(path))
+        return ok, f'batal={batal}; hilang={hilang}; konfirmasi={tanya[:1]}; "{teks}"'
+    butir('14 hapus meminta konfirmasi; salinan EP tetap dan bertanda sumber dihapus', c3)
+
+    def c4():
+        page = pg('a')
+        bukti = bukti_bernama('materi.pdf')
+        ada = default_storage.exists(bukti.path)
+        buka(page, sel_1)
+        page.once('dialog', lambda dlg: dlg.accept())
+        kirim(page, baris_bukti(page, bukti).get_by_role('button', name='Hapus materi.pdf'))
+        blok = rapat(page.locator(rincian_1).inner_text())
+        ok = (ada and not default_storage.exists(bukti.path) and 'Materi: Belum' in blok
+              and not BuktiProker.objects.filter(pk=bukti.pk).exists())
+        d.screenshot(page, keluaran, 'c4_hapus_berkas')
+        return ok, f'berkas semula ada={ada}; "{blok[:200]}"'
+    butir('15 bukti tanpa salinan terhapus beserta berkasnya', c4)
 
     def b10():
         page = pg('baca')

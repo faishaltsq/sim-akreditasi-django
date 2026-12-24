@@ -260,3 +260,16 @@
   .modul-pmkp [data-tahap-monev] .alert a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .modul-pmkp .pmkp-matriks-pelaksanaan a { display: flex; flex-direction: column; justify-content: center; min-height: 44px; min-width: 44px; }
 }
+
+/* Daftar bukti, isian EP, dan pilihan kebutuhan bukti: sasaran sentuh pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-daftar-bukti] .btn,
+  .modul-pmkp [data-daftar-bukti] .form-control,
+  .modul-pmkp [data-form-unggah] .btn,
+  .modul-pmkp [data-form-unggah] .form-control,
+  .modul-pmkp [data-form-unggah] .form-select,
+  .modul-pmkp [data-pilih-requirement] .btn { min-height: 44px; }
+  .modul-pmkp [data-daftar-bukti] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-daftar-bukti] a,
+  .modul-pmkp [data-pilih-requirement] label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}

@@ -1,4 +1,4 @@
-{# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", "program", atau "tor"), pemilik_id (opsional), url_unggah (opsional, rute formulir biasa), jenis_bawaan (opsional), jenis_bukti_pilihan, sumber_data_pilihan. Tanpa batas_video, video tidak ditawarkan. Dengan tanpa_sumber, isian Sumber Data tidak tampil. #}
+{# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", "program", atau "tor"), pemilik_id (opsional), url_unggah (opsional, rute formulir biasa), jenis_bawaan (opsional), jenis_bukti_pilihan, sumber_data_pilihan. Tanpa batas_video, video tidak ditawarkan. Dengan tanpa_sumber, isian Sumber Data tidak tampil. Dengan bisa_cermin, ada isian kode EP opsional. #}
 {% load l10n %}
 <form method="post" action="{% if url_unggah %}{{ url_unggah }}{% else %}{% url 'akreditasi:proker_bukti_unggah' program.pk %}{% endif %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}"
       data-unggah-langsung data-url-tiket="{% url 'akreditasi:proker_unggah_tiket' program.pk %}" data-url-selesai="{% url 'akreditasi:proker_unggah_selesai' program.pk %}"
@@ -27,6 +27,13 @@
                 <option value="{{ kode }}">{{ kode }}. {{ nama }}</option>
             {% endfor %}
         </select>
+    </div>
+    {% endif %}
+    {% if bisa_cermin %}
+    <div class="col-12 col-xl-4">
+        <label class="form-label small mb-0 d-block">Tampilkan juga di EP (opsional)
+            <input type="text" name="ep" list="ep-bukti" class="form-control form-control-sm" autocomplete="off" placeholder="Kode EP">
+        </label>
     </div>
     {% endif %}
     <div class="col-12 col-xl-2">
