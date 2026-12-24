@@ -135,3 +135,6 @@
 .modul-pmkp .pmkp-lampu-hijau { background: var(--pmkp-lampu-hijau); }
 .modul-pmkp .pmkp-lampu-kuning { background: var(--pmkp-lampu-kuning); }
 .modul-pmkp .pmkp-lampu-merah { background: var(--pmkp-lampu-merah); }
+
+/* Bingkai grafik Chart.js (tinggi tetap; disembunyikan bila Chart.js tidak termuat) */
+.modul-pmkp .pmkp-grafik { position: relative; height: 13rem; }

@@ -1,4 +1,8 @@
 """Tampilan modul Program Kerja Unit: struktur perencanaan dan endpoint cascading."""
+import calendar
+import datetime as dt
+import re
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -6,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.core.exceptions import PermissionDenied
 from django.http import (
+    HttpResponseBadRequest,
     Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1212,3 +1217,142 @@ def indikator_dari_masalah(request, pk, mid):
     return render(request, 'akreditasi/proker/form_indikator.html', {
         'program': program, 'masalah': masalah, 'form': form, 'mode': 'baru', 'bisa_tulis': True,
         'url_kembali': _url_layar(program, tahap=5)})
+
+
+# ---------------------------------------------------------------- dasbor kapasitas
+
+TAHUN_KAPASITAS_AWAL = 2020
+NAMA_BULAN = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des')
+METRIK_BERNILAI_ALASAN = ('bor', 'avlos', 'toi', 'bto')
+
+
+def _tahun_kapasitas(teks):
+    """Tahun yang sah (2020 sampai tahun berjalan) atau None."""
+    if re.fullmatch(r'[0-9]{4}', teks or ''):
+        tahun = int(teks)
+        if TAHUN_KAPASITAS_AWAL <= tahun <= timezone.localdate().year:
+            return tahun
+    return None
+
+
+def _unit_kapasitas(request):
+    """Unit dari ``?unit=``, atau unit profil bila tidak disebut; None bila tidak ada keduanya."""
+    teks = request.GET.get('unit', '')
+    if not teks:
+        profil = getattr(request.user, 'profile', None)
+        return profil.unit_kerja if profil else None
+    if not re.fullmatch(r'[0-9]{1,9}', teks):
+        raise Http404
+    return get_object_or_404(UnitKerja, pk=int(teks))
+
+
+def _bulanan_sah(bulanan):
+    """Data bulanan tersimpan lengkap 12 baris; bentuk lama dianggap tidak tersedia."""
+    def angka(nilai):
+        return nilai is None or isinstance(nilai, (int, float))
+
+    def sah(baris):
+        if not isinstance(baris, dict) or 'sampai' not in baris:
+            return False
+        for kunci, _, _ in METRIK_KAPASITAS:
+            if kunci not in baris:
+                return False
+            nilai = baris[kunci]
+            if kunci in METRIK_BERNILAI_ALASAN:
+                if not isinstance(nilai, dict) or 'nilai' not in nilai:
+                    return False
+                nilai = nilai['nilai']
+            if not angka(nilai):
+                return False
+        if baris['sampai'] is None:
+            return True
+        try:
+            dt.date.fromisoformat(baris['sampai'])
+        except (TypeError, ValueError):
+            return False
+        return True
+
+    return isinstance(bulanan, list) and len(bulanan) == 12 and all(map(sah, bulanan))
+
+
+def _grafik_kapasitas(bulanan, tahun):
+    """Enam metrik, masing-masing 12 baris tabel; nilai None = celah pada grafik."""
+    grafik = []
+    for kunci, label, satuan in METRIK_KAPASITAS:
+        baris = []
+        for bulan, data in enumerate(bulanan, start=1):
+            sampai = data['sampai'] and dt.date.fromisoformat(data['sampai'])
+            nilai, alasan = data[kunci], ''
+            if isinstance(nilai, dict):
+                nilai, alasan = nilai['nilai'], nilai.get('alasan', '')
+            if sampai is None:
+                nilai = None
+            berjalan = sampai is not None and sampai.day < calendar.monthrange(tahun, bulan)[1]
+            baris.append({
+                'bulan': bulan, 'nama': NAMA_BULAN[bulan - 1], 'belum': sampai is None,
+                'sampai': f's.d. {sampai:%d/%m/%Y}' if berjalan else '',
+                'nilai': nilai, 'alasan': alasan,
+                'luar_pita': kunci in PITA_DEPKES and di_luar_pita(kunci, nilai, bulanan=True),
+            })
+        pita = PITA_DEPKES.get(kunci) if kunci != 'bto' else None
+        grafik.append({
+            'kunci': kunci, 'label': label, 'satuan': satuan, 'baris': baris,
+            'pita': list(pita) if pita else None,
+            'ada_nilai': any(b['nilai'] is not None for b in baris),
+        })
+    return grafik
+
+
+@login_required
+@require_GET
+def kapasitas_dasbor(request):
+    """Membaca data tersimpan saja: GET tidak menghitung dan tidak membuat baris."""
+    tahun_ini = timezone.localdate().year
+    tahun = _tahun_kapasitas(request.GET.get('tahun')) or tahun_ini
+    unit = _unit_kapasitas(request)
+    if unit is not None:
+        akses.wajib(akses.bisa_baca(request.user, unit))
+    daftar_unit = list(_unit_terlihat(request.user))
+    if unit is not None and unit not in daftar_unit:
+        daftar_unit.append(unit)  # unit nonaktif yang dibuka langsung tetap terpilih
+    konteks = {
+        'unit': unit, 'tahun': tahun, 'daftar_unit': daftar_unit,
+        'daftar_tahun': range(tahun_ini, TAHUN_KAPASITAS_AWAL - 1, -1),
+    }
+    if unit is not None:
+        data = layanan_data.ambil_data_unit(unit, tahun)
+        otomatis = data.otomatis if data and data.disegarkan_at else None
+        kapasitas = otomatis.get('kapasitas') if isinstance(otomatis, dict) else None
+        if not isinstance(kapasitas, dict):
+            kapasitas = {}
+        tahunan, bulanan = kapasitas.get('tahunan'), kapasitas.get('bulanan')
+        konteks.update({
+            'data_unit': data,
+            'bisa_catat_data': akses.bisa_catat(request.user, unit),
+            'ringkasan': _baris_kapasitas(tahunan) if isinstance(tahunan, dict) and tahunan else [],
+        })
+        if _bulanan_sah(bulanan):
+            grafik = _grafik_kapasitas(bulanan, tahun)
+            konteks['grafik'] = grafik
+            konteks['data_grafik'] = {
+                'label': list(NAMA_BULAN),
+                'catatan': [b['sampai'] for b in grafik[0]['baris']],
+                'grafik': [
+                    {'kunci': g['kunci'], 'satuan': g['satuan'], 'pita': g['pita'],
+                     'nilai': [b['nilai'] for b in g['baris']]}
+                    for g in grafik],
+            }
+    return render(request, 'akreditasi/proker/kapasitas_dasbor.html', konteks)
+
+
+@login_required
+@require_POST
+def kapasitas_segarkan(request, uid):
+    unit = get_object_or_404(UnitKerja, pk=uid)
+    akses.wajib(akses.bisa_catat(request.user, unit))
+    tahun = _tahun_kapasitas(request.POST.get('tahun'))
+    if tahun is None:
+        return HttpResponseBadRequest('Tahun tidak sah.')
+    layanan_data.segarkan_data_unit(unit, tahun)
+    messages.success(request, f'Data tahun {tahun} berhasil disegarkan.')
+    return redirect(f"{reverse('akreditasi:proker_kapasitas')}?unit={unit.pk}&tahun={tahun}")
