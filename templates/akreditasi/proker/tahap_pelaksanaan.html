@@ -1,0 +1,118 @@
+{# Tahap 8: realisasi kegiatan, UANG, dan rapat monev. Konteks: program, daftar_pelaksanaan, bagian_rapat, boleh_catat, bisa_dicatat_status, perlu_rapat. #}
+{% load akreditasi_tags %}
+<div data-tahap-pelaksanaan{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    <h2 class="h6">Pelaksanaan kegiatan tahun {{ program.tahun }}</h2>
+    {% if not bisa_dicatat_status %}
+    <div class="alert alert-info small py-2" data-keterangan-pencatatan>
+        Pelaksanaan dan rapat baru dapat dicatat setelah program disetujui atau ditetapkan.
+        Selama program dibuka untuk revisi, pencatatan berhenti sampai program disetujui lagi; catatan yang sudah ada tetap tampil.
+    </div>
+    {% endif %}
+    {% if perlu_rapat %}<div class="alert alert-warning small py-2" data-pengingat-rapat>Rapat bulanan belum dicatat.</div>{% endif %}
+    {% if boleh_catat %}<p class="small mb-2">Catat tiap bulan paling lambat tanggal 5 bulan berikutnya. Bukti UANG: Undangan, Absensi, Materi, dan Notulensi. Video MP4 sampai 50 MB diizinkan untuk bukti pelaksanaan.</p>{% endif %}
+
+    {% for item in daftar_pelaksanaan %}
+    {% with k=item.kegiatan %}
+    <section class="border rounded p-2 mb-3 pmkp-kegiatan" id="kegiatan-{{ k.pk }}" data-pelaksanaan-kegiatan="{{ k.pk }}">
+        <h3 class="h6 mb-2">{{ k.urutan }}. {{ k.rincian|linebreaksbr }}</h3>
+        {% for b in item.bulan %}
+        <div class="border-top pt-2 mt-2" data-bulan="{{ k.pk }}-{{ b.bulan }}">
+            <p class="small mb-1"><strong>{{ b.nama }} {{ program.tahun }}</strong>:
+                {% if b.p %}{{ b.p.get_status_display }}{% if b.terlambat %} &middot; Dicatat terlambat{% else %} &middot; Dicatat tepat waktu{% endif %}
+                {% elif not b.dimulai %}Belum dimulai
+                {% else %}Belum dicatat{% if b.lewat_tenggat %} &middot; Lewat tenggat{% endif %}{% endif %}
+            </p>
+            {% if b.p %}
+            {% if b.p.status == 'DILAKUKAN' %}
+            <p class="small mb-1">Tanggal {{ b.p.tanggal|date:"j F Y"|default:"-" }}{% if b.p.realisasi_biaya is not None %}; realisasi biaya {{ b.p.realisasi_biaya|rupiah }}{% endif %}</p>
+            <ul class="list-inline small mb-1" data-uang>
+                {% for sebutan, ada in b.uang %}<li class="list-inline-item">{{ sebutan }}: <strong>{% if ada %}Ada{% else %}Belum{% endif %}</strong></li>{% endfor %}
+            </ul>
+            {% else %}
+            <p class="small mb-1">Alasan: {{ b.p.alasan|linebreaksbr }}</p>
+            {% endif %}
+            {% if b.p.catatan %}<p class="small mb-1">Catatan: {{ b.p.catatan|linebreaksbr }}</p>{% endif %}
+            {% if b.p.status == 'DILAKUKAN' %}
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 %}
+                {% if boleh_catat %}
+                    {% url 'akreditasi:proker_pelaksanaan_bukti' program.pk b.p.pk as url_bukti %}
+                    {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="pelaksanaan" pemilik_id=b.p.pk url_unggah=url_bukti jenis_bukti_pilihan=jenis_bukti_pelaksanaan jenis_bawaan=b.jenis_bawaan tanpa_sumber=1 %}
+                {% endif %}
+            {% elif b.bukti %}
+                <p class="small fst-italic mb-1">Tidak dihitung karena kegiatan tidak dilakukan:</p>
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 %}
+            {% endif %}
+            {% endif %}
+
+            {% if b.form %}
+            <details class="mt-1" data-catat="{{ k.pk }}-{{ b.bulan }}"{% if b.terbuka %} open{% endif %}>
+                <summary class="small">{% if b.p %}Perbaiki catatan {{ b.nama }}{% else %}Catat pelaksanaan {{ b.nama }}{% endif %}</summary>
+                <form method="post" action="{% url 'akreditasi:proker_pelaksanaan_catat' program.pk %}" class="row g-2 mt-1" data-form-pelaksanaan data-sekali>
+                    {% csrf_token %}
+                    <input type="hidden" name="kegiatan" value="{{ k.pk }}">
+                    <input type="hidden" name="bulan" value="{{ b.bulan }}">
+                    {% for field in b.form %}
+                    <div class="{% if field.name == 'alasan' or field.name == 'catatan' %}col-12{% else %}col-12 col-xl-4{% endif %}">
+                        <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                        {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+                    </div>
+                    {% endfor %}
+                    <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan pelaksanaan</button></div>
+                </form>
+            </details>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="small text-muted mb-0">Kegiatan ini belum dijadwalkan.</p>
+        {% endfor %}
+    </section>
+    {% endwith %}
+    {% empty %}
+    <p class="small text-muted">Belum ada kegiatan. Susun kegiatan pada Tahap 7.</p>
+    {% endfor %}
+
+    <div id="rapat" data-rapat-daftar>
+        {% for bagian in bagian_rapat %}
+        <section class="mb-3" data-rapat="{{ bagian.jenis }}">
+            <h2 class="h6">{{ bagian.judul }} tahun {{ program.tahun }}</h2>
+            {% for item in bagian.daftar %}
+            <div class="border rounded p-2 mb-2 pmkp-kegiatan" data-rapat-baris="{{ item.rapat.pk }}">
+                <p class="small mb-1"><strong>{{ item.nama }}</strong>: rapat {{ item.rapat.tanggal|date:"j F Y" }}</p>
+                {% if item.rapat.ringkasan %}<p class="small mb-1">Ringkasan: {{ item.rapat.ringkasan|linebreaksbr }}</p>{% endif %}
+                {% if item.rapat.keputusan %}<p class="small mb-1">Keputusan: {{ item.rapat.keputusan|linebreaksbr }}</p>{% endif %}
+                <ul class="list-inline small mb-1" data-uang>
+                    {% for sebutan, ada in item.uang %}<li class="list-inline-item">{{ sebutan }}: <strong>{% if ada %}Ada{% else %}Belum{% endif %}</strong></li>{% endfor %}
+                </ul>
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti tombol_unduh=1 %}
+                {% if boleh_catat %}
+                {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="rapat" pemilik_id=item.rapat.pk jenis_bukti_pilihan=jenis_bukti_pelaksanaan jenis_bawaan=item.jenis_bawaan tanpa_sumber=1 batas_video=0 %}
+                <details class="mt-1" data-ubah-rapat="{{ item.rapat.pk }}"{% if item.terbuka %} open{% endif %}>
+                    <summary class="small">Perbaiki catatan rapat {{ item.nama }}</summary>
+                    <form method="post" action="{% url 'akreditasi:proker_rapat_catat' program.pk %}" class="row g-2 mt-1" data-form-rapat data-sekali>
+                        {% csrf_token %}
+                        <input type="hidden" name="jenis" value="{{ bagian.jenis }}">
+                        <input type="hidden" name="asal" value="{{ item.rapat.pk }}">
+                        {% include "akreditasi/proker/_isian_rapat.html" with form=item.form %}
+                        <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan perubahan rapat</button></div>
+                    </form>
+                </details>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="small text-muted">Belum ada rapat yang dicatat.</p>
+            {% endfor %}
+            {% if bagian.form %}
+            <details class="mt-1" data-rapat-baru="{{ bagian.jenis }}"{% if bagian.terbuka %} open{% endif %}>
+                <summary class="small">{{ bagian.ajakan }}</summary>
+                <form method="post" action="{% url 'akreditasi:proker_rapat_catat' program.pk %}" class="row g-2 mt-1" data-form-rapat data-sekali>
+                    {% csrf_token %}
+                    <input type="hidden" name="jenis" value="{{ bagian.jenis }}">
+                    {% include "akreditasi/proker/_isian_rapat.html" with form=bagian.form %}
+                    <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan rapat</button></div>
+                </form>
+            </details>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+</div>

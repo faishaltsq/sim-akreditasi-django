@@ -12,7 +12,8 @@ from django.utils.text import Truncator
 from akreditasi.models import Framework, StandardItem, UnitKerja
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_models import (
-    KegiatanProker, MasalahUnit, PenugasanPMKP, SasaranBSC, TorKegiatan,
+    KegiatanProker, MasalahUnit, PelaksanaanKegiatan, PenugasanPMKP, RencanaTindakLanjut,
+    SasaranBSC, TorKegiatan,
 )
 from akreditasi.proker_services.kegiatan import PESAN_MASIH_ADA_ITEM
 from akreditasi.proker_services.kesiapan import nama_tampil
@@ -398,3 +399,121 @@ class PenugasanForm(forms.Form):
         elif mulai and selesai and selesai < mulai:
             self.add_error('selesai', 'Tanggal selesai tidak boleh sebelum tanggal mulai.')
         return data
+
+
+# ------------------------------------------------------- Tahap 8 dan 9: pelaksanaan, rapat, RTL
+
+def _tanggal_field(label, **kwargs):
+    return forms.DateField(
+        label=label, widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}), **kwargs)
+
+
+def _teks_field(label, **kwargs):
+    return forms.CharField(
+        label=label, required=False, max_length=4000,
+        widget=forms.Textarea(attrs={'rows': 2}), **kwargs)
+
+
+def _baris_lf(data):
+    """Samakan akhir baris ke LF agar kirim ulang tanpa ubahan bukan perubahan."""
+    return {k: v.replace('\r\n', '\n').replace('\r', '\n') if isinstance(v, str) else v
+            for k, v in data.items()}
+
+
+class PelaksanaanForm(forms.Form):
+    """Realisasi satu bulan; kewajiban per status diperiksa layanan."""
+
+    status = forms.ChoiceField(label='Status', choices=PelaksanaanKegiatan.STATUS_CHOICES)
+    tanggal = _tanggal_field('Tanggal pelaksanaan (bila dilakukan)', required=False)
+    realisasi_biaya = forms.CharField(
+        label='Realisasi biaya (Rp, opsional)', required=False,
+        widget=forms.TextInput(attrs={'inputmode': 'decimal'}))
+    alasan = _teks_field('Alasan (wajib bila tidak dilakukan)')
+    catatan = _teks_field('Catatan (opsional)')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+
+    def clean_realisasi_biaya(self):
+        teks = self.cleaned_data['realisasi_biaya']
+        return _angka_id(teks, 12, PESAN_RUPIAH) if teks else None
+
+    def clean(self):
+        return _baris_lf(super().clean())
+
+
+class RapatForm(forms.Form):
+    """Satu rapat monev; ``periode`` (bulan atau triwulan) dipilih menurut jenisnya."""
+
+    periode = forms.IntegerField(label='Periode', widget=forms.Select)
+    tanggal = _tanggal_field('Tanggal rapat')
+    ringkasan = _teks_field('Ringkasan')
+    keputusan = _teks_field('Keputusan')
+
+    def __init__(self, *args, pilihan=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['periode'].widget.choices = list(pilihan)
+        _gaya(self)
+
+    def clean(self):
+        return _baris_lf(super().clean())
+
+
+JUMLAH_AKAR = 5
+
+
+class RtlForm(forms.Form):
+    """Isian RTL: akar masalah 5-Why (paling banyak lima, yang kosong dibuang) dan CAPA."""
+
+    rtl_capa = _teks_field('Rencana tindak lanjut (CAPA)')
+    waktu_selesai = _tanggal_field('Waktu selesai', required=False)
+    pj = forms.CharField(label='Penanggung jawab', required=False, max_length=200)
+    status = forms.ChoiceField(label='Status', choices=RencanaTindakLanjut.STATUS_CHOICES)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for n in range(1, JUMLAH_AKAR + 1):
+            self.fields[f'akar{n}'] = forms.CharField(
+                label=f'Mengapa ke-{n}', required=False, max_length=500)
+        _gaya(self)
+
+    def akar(self):
+        return [self[f'akar{n}'] for n in range(1, JUMLAH_AKAR + 1)]
+
+    def clean(self):
+        data = _baris_lf(super().clean())
+        data['akar_masalah'] = [
+            data[f'akar{n}'] for n in range(1, JUMLAH_AKAR + 1) if data.get(f'akar{n}')]
+        return data
+
+
+class RtlManualForm(RtlForm):
+    """RTL manual dibuat dan diisi sekaligus; ``indikator`` dan ``bulan`` boleh kosong."""
+
+    indikator = forms.ChoiceField(label='Indikator (opsional)', required=False)
+    bulan = forms.ChoiceField(
+        label='Bulan (opsional)', required=False,
+        choices=[('', 'Tanpa bulan'), *((str(n), nama) for n, nama in enumerate(BULAN_NAMA, 1))])
+
+    def __init__(self, *args, indikator=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.peta_indikator = {str(i.pk): i for i in indikator}
+        self.fields['indikator'].choices = [
+            ('', 'Tanpa indikator'),
+            *((pk, f'{i.kode_indikator} - {i.nama_indikator}')
+              for pk, i in self.peta_indikator.items())]
+        self.order_fields(['indikator', 'bulan'])
+
+    def clean_indikator(self):
+        return self.peta_indikator.get(self.cleaned_data['indikator'])
+
+    def clean_bulan(self):
+        nilai = self.cleaned_data['bulan']
+        return int(nilai) if nilai else None
+
+    def clean_rtl_capa(self):
+        nilai = self.cleaned_data['rtl_capa']
+        if not nilai:
+            raise forms.ValidationError('Rencana tindak lanjut wajib diisi.')
+        return nilai

@@ -1,6 +1,7 @@
 """Tampilan modul Program Kerja Unit: struktur perencanaan dan endpoint cascading."""
 import calendar
 import datetime as dt
+import math
 import re
 from itertools import zip_longest
 
@@ -17,6 +18,8 @@ from django.http import (
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import number_format
+from django.utils.html import format_html
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
@@ -24,20 +27,24 @@ from akreditasi import pusat_berkas, unggah_langsung
 from akreditasi.models import AuditLog, EvidenceFile, StandardItem, UnitKerja
 from akreditasi.proker_forms import (
     CapaianForm, IndikatorBaruForm, ItemRABForm, KatalogEP, KegiatanForm, MasalahForm,
-    PenugasanForm, PilihanKegiatan, ProfilIndikatorForm, TargetForm, TorForm,
+    PelaksanaanForm, PenugasanForm, PilihanKegiatan, ProfilIndikatorForm, RapatForm, RtlForm,
+    RtlManualForm, TargetForm, TorForm,
 )
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, CapaianTahunanManual, DataUnitTahunan,
     ItemRAB, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, PenugasanPMKP, ProgramIndikator,
-    ProgramKerja, RapatMonev, TargetIndikator, TorKegiatan, ValidasiDataIndikator,
+    ProgramKerja, RapatMonev, RencanaTindakLanjut, TargetIndikator, TorKegiatan,
+    ValidasiDataIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
+from akreditasi.proker_services import evaluasi as layanan_evaluasi
 from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import kegiatan as layanan_kegiatan
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.proker_services import prioritas as layanan_prioritas
+from akreditasi.proker_services import rtl as layanan_rtl
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
@@ -431,7 +438,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
                   **isian_tahap_5):
     """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya,
     ``isian_validasi`` data POST formulir validasi yang ditolak, ``tahun_tahap_2`` tahunnya.
-    Formulir Tahap 7 yang ditolak dibawa lewat argumen yang sama."""
+    Formulir Tahap 7, 8, dan 9 yang ditolak dibawa lewat argumen yang sama."""
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
@@ -487,6 +494,11 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
     elif tahap == 7:
         konteks.update(_konteks_tahap_7(
             program, request.user, bisa_tulis, katalog, **isian_tahap_5))
+    elif tahap == 8:
+        konteks.update(_konteks_tahap_8(program, request.user, **isian_tahap_5))
+    elif tahap == 9:
+        konteks.update(_konteks_tahap_9(
+            program, request.user, _int_atau_none(request.GET.get('rtl')), **isian_tahap_5))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
 
 
@@ -544,7 +556,13 @@ def program_aksi(request, pk):
     try:
         jalankan_aksi(program, aksi, request.user, request.POST.get('catatan', ''))
     except AlurDitolak as exc:
-        messages.error(request, str(exc))
+        if aksi == 'AJUKAN' and layanan_evaluasi.pemeriksa_merah_tanpa_rtl(program):
+            # Jalan pendek dari penolakan ke isiannya (F6-R25).
+            messages.error(request, format_html(
+                '{} <a href="{}#wajib-rtl">Isi RTL di Tahap 9</a>',
+                str(exc), _url_layar(program, tahap=9)))
+        else:
+            messages.error(request, str(exc))
     else:
         messages.success(request, f'Aksi {LABEL_AKSI.get(aksi, aksi)} berhasil dijalankan.')
     return redirect(_url_layar(program))
@@ -743,7 +761,7 @@ def _pesan_form(request, form):
     for kolom, galat in form.errors.items():
         label = form.fields[kolom].label if kolom in form.fields else kolom
         for pesan in galat:
-            messages.error(request, f'{label}: {pesan}')
+            messages.error(request, pesan if kolom == '__all__' else f'{label}: {pesan}')
 
 
 def _tolak_masalah(request, program, form, **isian_tahap_5):
@@ -843,7 +861,7 @@ def masalah_analisis(request, pk, mid):
 #: Pemilik bukti yang mengikuti aturan pencatatan: (model, jalur ke program, tahap).
 PEMILIK_TAHAP_8_9 = {
     'pelaksanaan': (PelaksanaanKegiatan, 'kegiatan__program', 8),
-    'rapat': (RapatMonev, 'program', 9),
+    'rapat': (RapatMonev, 'program', 8),
 }
 
 
@@ -2065,3 +2083,411 @@ def tor_unggah(request, pk, kid):
     return _simpan_bukti(
         request, program, 'tor', kegiatan,
         reverse('akreditasi:proker_tor', args=[program.pk, kegiatan.pk]))
+
+
+# ----------------------------------------------- Tahap 8: pelaksanaan kegiatan dan rapat monev
+
+#: Jenis bukti yang ditawarkan pada pelaksanaan dan rapat.
+JENIS_BUKTI_PELAKSANAAN = [
+    (k, n) for k, n in BuktiProker.JENIS_CHOICES
+    if k in (*layanan_pelaksanaan.UANG, 'LAPORAN', 'LAINNYA')]
+
+
+def _rupiah_isian(nilai):
+    """Angka tersimpan dalam format yang diterima kembali oleh isian (titik ribuan)."""
+    if nilai is None:
+        return ''
+    teks = f'{nilai:,.2f}'.replace(',', ' ').replace('.', ',').replace(' ', '.')
+    return teks.removesuffix(',00')
+
+
+def _isian_uang(bukti):
+    ada = {b.jenis for b in bukti}
+    return [(sebutan, jenis in ada) for jenis, sebutan in layanan_pelaksanaan.UANG.items()]
+
+
+def _jenis_bawaan(bukti):
+    """Jenis UANG pertama yang belum ada, agar unggahan berurutan tanpa memilih ulang."""
+    ada = {b.jenis for b in bukti}
+    return next((j for j in layanan_pelaksanaan.UANG if j not in ada), 'LAINNYA')
+
+
+def _baris_bulan(program, kegiatan, bulan, p, boleh, hari_ini, form_catat, catat_untuk):
+    dimulai = (program.tahun, bulan) <= (hari_ini.year, hari_ini.month)
+    baris = {'bulan': bulan, 'nama': BULAN_NAMA[bulan - 1], 'p': p, 'dimulai': dimulai,
+             'lewat_tenggat': p is None and layanan_pelaksanaan.terlambat(
+                 program.tahun, bulan, hari_ini)}
+    if p is not None:
+        bukti = list(p.bukti.all())
+        baris.update({
+            'bukti': bukti, 'uang': _isian_uang(bukti), 'jenis_bawaan': _jenis_bawaan(bukti),
+            'terlambat': layanan_pelaksanaan.pelaksanaan_terlambat(p)})
+    if boleh and dimulai:
+        if form_catat is not None and catat_untuk == (kegiatan.pk, bulan):
+            baris['form'], baris['terbuka'] = form_catat, True
+        else:
+            awal = {'status': 'DILAKUKAN'} if p is None else {
+                'status': p.status, 'tanggal': p.tanggal, 'alasan': p.alasan,
+                'realisasi_biaya': _rupiah_isian(p.realisasi_biaya), 'catatan': p.catatan}
+            baris['form'] = PelaksanaanForm(initial=awal, auto_id=f'p{kegiatan.pk}_{bulan}_%s')
+    return baris
+
+
+def _konteks_rapat(program, boleh, hari_ini, form_rapat, rapat_untuk):
+    """Dua jenis rapat beserta yang sudah dicatat dan formulirnya."""
+    semua = list(program.rapat_monev.filter(tahun=program.tahun).prefetch_related('bukti'))
+    bagian = []
+    for jenis, judul, ajakan, nama_periode, periode in (
+            ('BULANAN', 'Rapat bulanan', 'Catat rapat bulanan', lambda n: BULAN_NAMA[n - 1],
+             range(1, 13)),
+            ('RTM_TRIWULAN', 'RTM triwulanan', 'Catat RTM triwulanan', lambda n: f'Triwulan {n}',
+             range(1, 5))):
+        lebar = 1 if jenis == 'BULANAN' else 3
+        dimulai = [n for n in periode
+                   if (program.tahun, (n - 1) * lebar + 1) <= (hari_ini.year, hari_ini.month)]
+        catatan = []
+        for r in semua:
+            if r.jenis != jenis:
+                continue
+            nomor = r.bulan if jenis == 'BULANAN' else r.triwulan
+            bukti = list(r.bukti.all())
+            item = {'rapat': r, 'periode': nomor, 'nama': nama_periode(nomor), 'bukti': bukti,
+                    'uang': _isian_uang(bukti), 'jenis_bawaan': _jenis_bawaan(bukti)}
+            if boleh:
+                pilihan = [(nomor, item['nama'])]
+                if form_rapat is not None and rapat_untuk == (jenis, str(r.pk)):
+                    form_rapat.fields['periode'].widget.choices = pilihan
+                    item['form'], item['terbuka'] = form_rapat, True
+                else:
+                    item['form'] = RapatForm(
+                        pilihan=pilihan, auto_id=f'rp{r.pk}_%s', initial={
+                            'periode': nomor, 'tanggal': r.tanggal, 'ringkasan': r.ringkasan,
+                            'keputusan': r.keputusan})
+            catatan.append(item)
+        isi = {'jenis': jenis, 'judul': judul, 'ajakan': ajakan, 'daftar': catatan}
+        if boleh:
+            sudah = {c['periode'] for c in catatan}
+            # Periode yang sudah dicatat dikoreksi lewat barisnya, agar tidak tertimpa kosong.
+            pilihan = [(n, nama_periode(n)) for n in dimulai if n not in sudah]
+            if form_rapat is not None and rapat_untuk == (jenis, ''):
+                # Periode kiriman tetap ada di daftar walau belum boleh, agar isiannya bertahan.
+                kiriman = _int_atau_none(form_rapat['periode'].value())
+                if kiriman in periode and kiriman not in dict(pilihan):
+                    pilihan.append((kiriman, nama_periode(kiriman)))
+                form_rapat.fields['periode'].widget.choices = pilihan
+                isi['form'], isi['terbuka'] = form_rapat, True
+            elif pilihan:
+                isi['form'] = RapatForm(
+                    pilihan=pilihan, auto_id=f'{jenis.lower()}_%s',
+                    initial={'periode': pilihan[-1][0]})
+        bagian.append(isi)
+    return bagian
+
+
+def _konteks_tahap_8(program, user, form_catat=None, catat_untuk=None, form_rapat=None,
+                     rapat_untuk=None):
+    """Realisasi per bulan terjadwal dan rapat; jumlah kueri tetap. Tidak menulis apa pun."""
+    boleh = layanan_pelaksanaan.boleh_catat(user, program)
+    hari_ini = timezone.localdate()
+    daftar = []
+    for k in program.kegiatan.prefetch_related(Prefetch(
+            'pelaksanaan', queryset=PelaksanaanKegiatan.objects.prefetch_related('bukti'))):
+        per_bulan = {p.bulan: p for p in k.pelaksanaan.all()}
+        jadwal = k.jadwal_bulan if isinstance(k.jadwal_bulan, list) else []
+        bulan = sorted({b for b in jadwal if b in range(1, 13)} | set(per_bulan))
+        daftar.append({'kegiatan': k, 'bulan': [
+            _baris_bulan(program, k, b, per_bulan.get(b), boleh, hari_ini, form_catat,
+                         catat_untuk)
+            for b in bulan]})
+    return {
+        'daftar_pelaksanaan': daftar,
+        'boleh_catat': boleh,
+        'bisa_dicatat_status': program.status in layanan_pelaksanaan.STATUS_BISA_DICATAT,
+        'perlu_rapat': layanan_pelaksanaan.perlu_rapat_bulanan(program, hari_ini),
+        'bagian_rapat': _konteks_rapat(program, boleh, hari_ini, form_rapat, rapat_untuk),
+        'jenis_bukti_pelaksanaan': JENIS_BUKTI_PELAKSANAAN,
+    }
+
+
+def _tolak_pelaksanaan(request, program, tahap, **isian):
+    """Tampilkan lagi layar tahap (200) agar isian yang ditolak tidak hilang."""
+    return _render_layar(
+        request, program, tahap, url_layar=_url_layar(program, tahap=tahap), **isian)
+
+
+def _galat_ke_form(form, exc):
+    galat = getattr(exc, 'error_dict', None) or {None: exc.error_list}
+    for kolom, daftar in galat.items():
+        form.add_error(kolom if kolom in form.fields else None,
+                       [pesan for e in daftar for pesan in e.messages])
+
+
+@login_required
+@require_POST
+def pelaksanaan_catat(request, pk):
+    program = _program_atau_403(request, pk)
+    akses.wajib(layanan_pelaksanaan.boleh_catat(request.user, program))
+    isian = _tanpa_nul(request.POST)
+    kid = _int_atau_none(isian.get('kegiatan'))
+    if kid is None:
+        raise Http404
+    kegiatan = _kegiatan_program(program, kid)
+    bulan = _int_atau_none(isian.get('bulan'))
+    form = PelaksanaanForm(isian, auto_id=f'p{kegiatan.pk}_{bulan}_%s')
+    if form.is_valid():
+        try:
+            layanan_pelaksanaan.catat_pelaksanaan(
+                kegiatan, bulan, user=request.user, **form.cleaned_data)
+        except ValidationError as exc:
+            _galat_ke_form(form, exc)
+        except layanan_pelaksanaan.PencatatanDitolak as exc:
+            messages.error(request, str(exc))
+            return _ke_tahap(program, 8)
+        else:
+            messages.success(request, 'Pelaksanaan kegiatan disimpan.')
+            return redirect(f'{_url_layar(program, tahap=8)}#kegiatan-{kegiatan.pk}')
+    _pesan_form(request, form)
+    return _tolak_pelaksanaan(
+        request, program, 8, form_catat=form, catat_untuk=(kegiatan.pk, bulan))
+
+
+@login_required
+@require_POST
+def pelaksanaan_bukti(request, pk, plid):
+    """Rute formulir biasa bukti pelaksanaan; unggah langsung memakai tiket."""
+    program = _program_atau_403(request, pk)
+    akses.wajib(layanan_pelaksanaan.boleh_catat(request.user, program))
+    obj = get_object_or_404(PelaksanaanKegiatan, pk=plid, kegiatan__program=program)
+    return _simpan_bukti(request, program, 'pelaksanaan', obj, _url_layar(program, tahap=8))
+
+
+@login_required
+@require_POST
+def rapat_catat(request, pk):
+    program = _program_atau_403(request, pk)
+    akses.wajib(layanan_pelaksanaan.boleh_catat(request.user, program))
+    isian = _tanpa_nul(request.POST)
+    jenis = isian.get('jenis', '')
+    if jenis not in dict(RapatMonev.JENIS_CHOICES):
+        messages.error(request, 'Jenis rapat tidak dikenal.')
+        return _ke_tahap(program, 8)
+    asal = isian.get('asal', '')  # pk rapat yang dikoreksi; kosong untuk formulir rapat baru
+    pilihan = [(n, BULAN_NAMA[n - 1] if jenis == 'BULANAN' else f'Triwulan {n}')
+               for n in range(1, 13 if jenis == 'BULANAN' else 5)]
+    form = RapatForm(isian, pilihan=pilihan, auto_id=f'rp{_int_atau_none(asal) or jenis}_%s')
+    if form.is_valid():
+        data = form.cleaned_data
+        try:
+            layanan_pelaksanaan.catat_rapat(
+                program, jenis, program.tahun, data['periode'], data['tanggal'],
+                data['ringkasan'], data['keputusan'], request.user)
+        except ValidationError as exc:
+            _galat_ke_form(form, exc)
+        except layanan_pelaksanaan.PencatatanDitolak as exc:
+            messages.error(request, str(exc))
+            return _ke_tahap(program, 8)
+        else:
+            messages.success(request, 'Rapat disimpan.')
+            return redirect(f'{_url_layar(program, tahap=8)}#rapat')
+    _pesan_form(request, form)
+    return _tolak_pelaksanaan(request, program, 8, form_rapat=form, rapat_untuk=(jenis, asal))
+
+
+# ------------------------------------------- Tahap 9: lampu capaian, RTL, dan roll-up
+
+NAMA_LAMPU = {'HIJAU': 'Hijau', 'KUNING': 'Kuning', 'MERAH': 'Merah'}
+STATUS_WAJIB_RTL = {
+    'BELUM_DIBUAT': 'Belum dibuat', 'BELUM_LENGKAP': 'Belum lengkap', 'LENGKAP': 'Lengkap'}
+#: (kunci, judul kolom, periode, nomor, bulan pertama, bulan terakhir)
+KOLOM_LAMPU = (
+    *((f'B{n}', BULAN_PENDEK[n - 1], 'bulanan', n, n, n) for n in range(1, 13)),
+    *((f'TW{n}', f'TW{n}', 'triwulan', n, 3 * n - 2, 3 * n) for n in range(1, 5)),
+    *((f'S{n}', f'Semester {n}', 'semester', n, 6 * n - 5, 6 * n) for n in (1, 2)),
+    ('TAHUN', 'Tahun', 'tahunan', None, 1, 12),
+)
+
+
+def _sel_lampu(hasil, tahun, awal, akhir, hari_ini):
+    """Isi satu sel: selalu berteks; bulan terkunci, tanpa data, dan belum selesai ditandai."""
+    bulan_ini = (hari_ini.year, hari_ini.month)
+    berjalan = (tahun, awal) <= bulan_ini <= (tahun, akhir)
+    sel = {'lampu': '', 'capaian': None, 'catatan': []}
+    # Periode gabungan menyebut bulan yang dikeluarkan dari jumlahnya (F6-R5).
+    tanpa = []
+    if awal != akhir and hasil['bulan_dikunci']:
+        dikunci = ', '.join(BULAN_PENDEK[b - 1] for b in hasil['bulan_dikunci'])
+        tanpa = [f'Tanpa {dikunci} (dikunci)']
+    if hasil['dikunci']:
+        sel.update(teks='Dikunci untuk koreksi', catatan=tanpa)
+        return sel
+    if hasil['lampu']:
+        # Dibulatkan ke bawah agar tidak tampil "Merah 85,0%" atau "Kuning 100,0%" (F6-R24).
+        persen = math.floor(round(hasil['persen'] * 10, 4)) / 10
+        angka = number_format(persen, 0 if persen == int(persen) else 1)
+        sel.update(lampu=hasil['lampu'].lower(), capaian=hasil['capaian'],
+                   teks=f'{NAMA_LAMPU[hasil["lampu"]]} {angka}%')
+    elif (tahun, awal) > bulan_ini:
+        sel['teks'] = 'Belum berjalan'
+    elif hasil['capaian'] is not None:
+        sel.update(teks='Tanpa target', capaian=hasil['capaian'])
+    else:
+        sel['teks'] = 'Tanpa data'
+    if berjalan:
+        sel['catatan'].append('Bulan berjalan' if awal == akhir else 'Periode berjalan')
+    sel['catatan'] += tanpa
+    return sel
+
+
+def _tabel_lampu(program, indikator, hari_ini):
+    if not indikator:
+        return []
+    data = layanan_evaluasi.DataEvaluasi(indikator, (program.tahun,))
+    baris = []
+    for i in indikator:
+        sel = []
+        for kunci, _, periode, nomor, awal, akhir in KOLOM_LAMPU:
+            hasil = layanan_evaluasi.evaluasi_periode(
+                i, program.tahun, periode, nomor, data=data)
+            sel.append({'kunci': f'{i.pk}-{kunci}',
+                        **_sel_lampu(hasil, program.tahun, awal, akhir, hari_ini)})
+        baris.append({'indikator': i, 'target': hasil['target'], 'sel': sel})
+    return baris
+
+
+def _kunci_rtl(pemicu, indikator_id, insiden_id, tahun, bulan):
+    if pemicu == 'INSIDEN_KUNING_MERAH':
+        return (pemicu, insiden_id)
+    return (pemicu, indikator_id, tahun, bulan)
+
+
+def _indikator_program(program):
+    """Indikator program selain yang ditolak, urut kode."""
+    return [pi.indikator for pi in program.indikator.exclude(status_penetapan='DITOLAK')
+            .select_related('indikator').order_by('indikator__kode_indikator', 'pk')]
+
+
+def _konteks_tahap_9(program, user, rtl_dibuka=None, form_rtl=None, rtl_untuk=None,
+                     form_manual=None):
+    """Lampu, kewajiban dan isian RTL, serta roll-up; jumlah kueri tetap. Tidak menulis apa pun."""
+    bisa = akses.bisa_catat(user, program.unit)
+    hari_ini = timezone.localdate()
+    indikator = _indikator_program(program)
+
+    daftar_rtl, per_kunci = [], {}
+    for r in program.rtl.select_related('indikator', 'insiden').order_by('tahun', 'bulan', 'pk'):
+        per_kunci[_kunci_rtl(r.pemicu, r.indikator_id, r.insiden_id, r.tahun, r.bulan)] = r.pk
+        akar = r.akar_masalah if isinstance(r.akar_masalah, list) else []
+        item = {'rtl': r, 'akar': akar,
+                'bulan': BULAN_NAMA[r.bulan - 1] if r.bulan else ''}
+        if bisa:
+            if form_rtl is not None and rtl_untuk == r.pk:
+                item['form'], item['terbuka'] = form_rtl, True
+            else:
+                awal = {'rtl_capa': r.rtl_capa, 'waktu_selesai': r.waktu_selesai, 'pj': r.pj,
+                        'status': r.status,
+                        **{f'akar{n}': a for n, a in enumerate(akar[:5], 1)}}
+                item['form'] = RtlForm(initial=awal, auto_id=f'r{r.pk}_%s')
+                item['terbuka'] = r.pk == rtl_dibuka
+        daftar_rtl.append(item)
+
+    wajib = layanan_evaluasi.daftar_wajib_rtl(program)
+    for w in wajib:
+        w['status_teks'] = STATUS_WAJIB_RTL[w['status']]
+        w['nama_bulan'] = BULAN_NAMA[w['bulan'] - 1]
+        w['rtl_id'] = None if w['program_asal'] else per_kunci.get(_kunci_rtl(
+            w['pemicu'], w['indikator'] and w['indikator'].pk,
+            w['insiden'] and w['insiden'].pk, w['tahun'], w['bulan']))
+
+    rollup = layanan_evaluasi.rollup_lampu(program)
+    konteks = {
+        'bisa_rtl': bisa,
+        'kolom_lampu': [judul for _, judul, *_ in KOLOM_LAMPU],
+        'tabel_lampu': _tabel_lampu(program, indikator, hari_ini),
+        'wajib_rtl': wajib,
+        'daftar_rtl': daftar_rtl,
+        # Hanya program yang punya program turunan.
+        'rollup': rollup if any(rollup.values()) else None,
+        'perlu_rapat': layanan_pelaksanaan.perlu_rapat_bulanan(program, hari_ini),
+    }
+    if bisa:
+        konteks['form_manual'] = form_manual or RtlManualForm(
+            indikator=indikator, auto_id='manual_%s')
+    return konteks
+
+
+def _ke_rtl(program, rtl):
+    return redirect(f'{_url_layar(program, tahap=9, rtl=rtl.pk)}#rtl-{rtl.pk}')
+
+
+@login_required
+@require_GET
+def monev(request, pk):
+    """Alamat layar monev: Tahap 9 layar program."""
+    return _ke_tahap(_program_atau_403(request, pk), 9)
+
+
+@login_required
+@require_POST
+def rtl_buat(request, pk):
+    program = _program_atau_403(request, pk)
+    akses.wajib(akses.bisa_catat(request.user, program.unit))
+    isian = _tanpa_nul(request.POST)
+    pemicu = isian.get('pemicu', '')
+
+    def milik_program(nama, cari):
+        """Objek pemicu dari id kiriman; None bila kosong, 404 bila bukan milik program."""
+        if not isian.get(nama):
+            return None
+        pk_objek = _int_atau_none(isian[nama])
+        objek = None if pk_objek is None else cari(pk_objek)
+        if objek is None:
+            raise Http404
+        return objek
+
+    indikator = milik_program('indikator', lambda i: IndikatorMutu.objects.filter(
+        pk=i, program_indikator__program=program).first())
+    try:
+        if pemicu == 'MANUAL':
+            form = RtlManualForm(isian, indikator=_indikator_program(program), auto_id='manual_%s')
+            if not form.is_valid():
+                _pesan_form(request, form)
+                return _tolak_pelaksanaan(request, program, 9, form_manual=form)
+            rtl, dibuat = layanan_rtl.buat_rtl_manual(
+                program, form.cleaned_data, request.user,
+                indikator=form.cleaned_data['indikator'], bulan=form.cleaned_data['bulan'])
+        else:
+            insiden = milik_program('insiden', lambda i: InsidenKeselamatan.objects.filter(
+                pk=i, unit_id__in=cakupan_ids(program.unit)).first())
+            rtl, dibuat = layanan_evaluasi.buat_rtl(
+                program, pemicu, indikator=indikator, insiden=insiden,
+                tahun=_int_atau_none(isian.get('tahun')),
+                bulan=_int_atau_none(isian.get('bulan')), user=request.user)
+    except layanan_evaluasi.RtlDitolak as exc:
+        messages.error(request, str(exc))
+        return _ke_tahap(program, 9)
+    if pemicu == 'MANUAL' and dibuat:
+        messages.success(request, 'RTL disimpan.')
+    elif dibuat:
+        messages.success(request, 'RTL dibuat; isi akar masalah dan rencana tindak lanjutnya.')
+    else:
+        messages.info(request, 'RTL ini sudah ada.')
+    return _ke_rtl(program, rtl)
+
+
+@login_required
+@require_POST
+def rtl_ubah(request, pk, rid):
+    program = _program_atau_403(request, pk)
+    akses.wajib(akses.bisa_catat(request.user, program.unit))
+    rtl = get_object_or_404(RencanaTindakLanjut, pk=rid, program=program)
+    form = RtlForm(_tanpa_nul(request.POST), auto_id=f'r{rtl.pk}_%s')
+    if form.is_valid():
+        try:
+            layanan_rtl.ubah_rtl(program, rtl.pk, form.cleaned_data, request.user)
+        except layanan_evaluasi.RtlDitolak as exc:
+            messages.error(request, str(exc))
+            return _ke_tahap(program, 9)
+        messages.success(request, 'RTL disimpan.')
+        return _ke_rtl(program, rtl)
+    _pesan_form(request, form)
+    return _tolak_pelaksanaan(request, program, 9, form_rtl=form, rtl_untuk=rtl.pk)

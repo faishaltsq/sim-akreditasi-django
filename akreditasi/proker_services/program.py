@@ -41,6 +41,8 @@ TAHAP_TEMPLATE = {
     5: 'akreditasi/proker/tahap_masalah.html',
     6: 'akreditasi/proker/tahap_indikator.html',
     7: 'akreditasi/proker/tahap_kegiatan.html',
+    8: 'akreditasi/proker/tahap_pelaksanaan.html',
+    9: 'akreditasi/proker/tahap_monev.html',
 }
 
 #: Isian bab (nama field ProgramKerja) yang boleh disimpan lewat rute isian.

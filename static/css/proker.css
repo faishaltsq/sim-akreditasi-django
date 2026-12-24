@@ -209,3 +209,33 @@
   .modul-pmkp .pmkp-bulan .form-check { display: flex; align-items: center; gap: 0.25rem; }
   .modul-pmkp [data-tahap-kegiatan] .form-check-label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
+
+/* Tahap 9: tabel lampu menggulir di dalam wadahnya; kolom indikator tetap */
+.modul-pmkp .pmkp-tabel-lampu { font-size: 0.75rem; }
+.modul-pmkp .pmkp-tabel-lampu td { min-width: 6.5rem; }
+.modul-pmkp .pmkp-tabel-lampu tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-tabel-lampu .pmkp-lampu-indikator {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  white-space: normal;
+  min-width: 9rem;
+  max-width: 12rem;
+}
+.modul-pmkp .pmkp-lencana { font-weight: 600; white-space: nowrap; }
+.modul-pmkp [data-rollup] th { text-transform: none; letter-spacing: normal; }
+
+/* Sasaran sentuh Tahap 8 dan 9 pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-pelaksanaan] .btn,
+  .modul-pmkp [data-tahap-monev] .btn,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-control,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-select,
+  .modul-pmkp [data-tahap-monev] .form-control,
+  .modul-pmkp [data-tahap-monev] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-pelaksanaan] summary,
+  .modul-pmkp [data-tahap-monev] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-tahap-pelaksanaan] [data-daftar-bukti] a,
+  .modul-pmkp [data-tahap-monev] .alert a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}

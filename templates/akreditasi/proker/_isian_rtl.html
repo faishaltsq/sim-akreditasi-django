@@ -1,0 +1,19 @@
+{# Isian RTL. Konteks: form (RtlForm atau RtlManualForm). #}
+{% if form.indikator %}
+<div class="col-12 col-xl-8"><label class="form-label small mb-0" for="{{ form.indikator.id_for_label }}">{{ form.indikator.label }}</label>{{ form.indikator }}{% for galat in form.indikator.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>
+<div class="col-12 col-xl-4"><label class="form-label small mb-0" for="{{ form.bulan.id_for_label }}">{{ form.bulan.label }}</label>{{ form.bulan }}{% for galat in form.bulan.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>
+{% endif %}
+<fieldset class="col-12">
+    <legend class="small fw-semibold mb-1">Akar masalah (5-Why, isi seperlunya)</legend>
+    {% for field in form.akar %}
+    <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+    {% for galat in field.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}
+    {% endfor %}
+</fieldset>
+<div class="col-12">
+    <label class="form-label small mb-0" for="{{ form.rtl_capa.id_for_label }}">{{ form.rtl_capa.label }}</label>{{ form.rtl_capa }}
+    {% for galat in form.rtl_capa.errors %}<div class="small text-danger" data-galat="rtl_capa">{{ galat }}</div>{% endfor %}
+</div>
+<div class="col-12 col-xl-4"><label class="form-label small mb-0" for="{{ form.pj.id_for_label }}">{{ form.pj.label }}</label>{{ form.pj }}{% for galat in form.pj.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>
+<div class="col-12 col-xl-4"><label class="form-label small mb-0" for="{{ form.waktu_selesai.id_for_label }}">{{ form.waktu_selesai.label }}</label>{{ form.waktu_selesai }}{% for galat in form.waktu_selesai.errors %}<div class="small text-danger" data-galat="waktu_selesai">{{ galat }}</div>{% endfor %}</div>
+<div class="col-12 col-xl-4"><label class="form-label small mb-0" for="{{ form.status.id_for_label }}">{{ form.status.label }}</label>{{ form.status }}{% for galat in form.status.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>
