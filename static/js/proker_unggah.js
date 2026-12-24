@@ -12,6 +12,60 @@
 
     var berjalan = 0; // jumlah formulir yang sedang mengunggah
     var PESAN_PUTUS = 'Koneksi terputus. Coba lagi.';
+    var KUNCI_RINGKASAN = 'proker-unggah:' + window.location.pathname;
+    var terunggah = 0;    // berkas berhasil sejak halaman ini dibuka
+    var formulirAsal = null; // isian pemilik formulir yang terakhir dipakai
+
+    function isianPemilik(form, nama) {
+        var el = form.querySelector('input[name="' + nama + '"]');
+        return el ? el.value : '';
+    }
+
+    // Ringkasan dititipkan ke sessionStorage; bila diblokir, muat ulang tetap berjalan tanpanya.
+    function muatUlang() {
+        if (terunggah) {
+            try {
+                window.sessionStorage.setItem(KUNCI_RINGKASAN,
+                    JSON.stringify({ n: terunggah, asal: formulirAsal }));
+            } catch (e) { /* tanpa ringkasan */ }
+        }
+        window.location.reload();
+    }
+
+    function tampilkanRingkasan() {
+        var isi = null;
+        try {
+            var mentah = window.sessionStorage.getItem(KUNCI_RINGKASAN);
+            window.sessionStorage.removeItem(KUNCI_RINGKASAN);
+            isi = JSON.parse(mentah);
+        } catch (e) { return; }
+        if (!isi || !isi.n) { return; }
+        var form = Array.prototype.filter.call(
+            document.querySelectorAll('form[data-unggah-langsung]'),
+            function (f) {
+                return isi.asal === isianPemilik(f, 'pemilik') + ':' + isianPemilik(f, 'pemilik_id');
+            })[0];
+        var kotak = document.createElement('div');
+        kotak.className = 'alert alert-success small py-1 mt-2 mb-1';
+        kotak.setAttribute('role', 'status');
+        kotak.setAttribute('data-ringkasan-unggah', '');
+        if (form) {
+            // Formulir bisa berada di dalam rincian yang tertutup sesudah muat ulang: taruh di luarnya.
+            var acuan = form;
+            for (var el = form.parentElement; el; el = el.parentElement) {
+                if (el.tagName === 'DETAILS' && !el.open) { acuan = el; }
+            }
+            acuan.parentNode.insertBefore(kotak, acuan);
+        } else {
+            var modul = document.querySelector('.modul-pmkp');
+            if (!modul) { return; }
+            modul.insertBefore(kotak, modul.firstChild);
+        }
+        // Teks diisi sesudah elemen terpasang agar pembaca layar mengumumkannya.
+        window.setTimeout(function () {
+            kotak.textContent = Number(isi.n) + ' berkas berhasil diunggah.';
+        }, 100);
+    }
 
     function jagaHalaman(e) {
         e.preventDefault();
@@ -171,7 +225,7 @@
                 // Jangan memotong formulir lain yang sedang berjalan, membuang daftar gagalnya,
                 // atau membuang centang regulasi yang belum disimpan.
                 if (!berjalan && !document.querySelector('[data-ada-gagal]') && !belumDisimpan) {
-                    window.location.reload();
+                    muatUlang();
                     return;
                 }
             } else {
@@ -183,13 +237,14 @@
             if (belumDisimpan) {
                 wadah.textContent = 'Ada centang regulasi yang belum disimpan; muat ulang akan membuangnya.';
             }
-            tambahTombol(wadah, 'Muat ulang halaman', function () { window.location.reload(); });
+            tambahTombol(wadah, 'Muat ulang halaman', muatUlang);
             area.appendChild(wadah);
         }
 
         function jalankan(antrean) {
             if (tombol.disabled) { return; }
             tombol.disabled = true;
+            formulirAsal = isianPemilik(form, 'pemilik') + ':' + isianPemilik(form, 'pemilik_id');
             berjalan += 1;
             window.addEventListener('beforeunload', jagaHalaman);
             area.querySelectorAll('button').forEach(function (t) { t.remove(); });
@@ -199,6 +254,7 @@
                 return rantai.then(function () {
                     return unggah(item).then(function () {
                         item.beres = true;
+                        terunggah += 1;
                         tulis(item, 'Selesai');
                     }, function (galat) {
                         tulis(item, 'Gagal: ' + galat.message);
@@ -242,4 +298,5 @@
     }
 
     document.querySelectorAll('form[data-unggah-langsung]').forEach(inisialisasi);
+    tampilkanRingkasan();
 }());
