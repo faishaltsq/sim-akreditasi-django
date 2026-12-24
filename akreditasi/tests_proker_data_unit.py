@@ -9,8 +9,10 @@ from django.utils import timezone
 from akreditasi.proker_models import DataUnitTahunan
 from akreditasi.proker_services import data_unit
 from akreditasi.proker_services.data_unit import (
-    KELOMPOK_DATA, SKEMA_MANUAL, ambil_data_unit, segarkan_data_unit, simpan_manual,
+    KELOMPOK_DATA, MANUAL_PER_KELOMPOK, SKEMA_MANUAL, ambil_data_unit, segarkan_data_unit,
+    simpan_manual,
 )
+from akreditasi.proker_teks import LABEL_MANUAL
 from akreditasi.proker_services.insiden import rekap_insiden
 from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan, RisikoUnit
 from akreditasi.tests_utils import make_kunjungan, make_pasien, make_unit
@@ -165,10 +167,60 @@ class DataUnitTests(TestCase):
         simpan_manual(obj, {'keluhan': '  lambat  ', 'asing': 'x', 'pasien_per_shift': 5})
         obj.refresh_from_db()
         self.assertEqual(obj.manual, {'keluhan': 'lambat', 'pasien_per_shift': '5'})
-        self.assertEqual(SKEMA_MANUAL, (
-            'ketergantungan_pasien', 'pasien_per_shift', 'rasio_perawat_pasien',
-            'kondisi_alat', 'bmhp_apd_linen', 'fasilitas_mfk', 'budaya_keselamatan',
-            'keluhan', 'catatan_rtm_sebelumnya'))
+
+    def test_setiap_kunci_punya_label_dan_kelompok(self):
+        self.assertEqual(list(MANUAL_PER_KELOMPOK), [k for k, _ in KELOMPOK_DATA])
+        self.assertEqual(MANUAL_PER_KELOMPOK, {
+            'profil_produktivitas': (
+                'ketergantungan_pasien', 'pasien_per_shift', 'rasio_perawat_pasien',
+                'pasien_risiko_tinggi', 'alur_masuk_keluar'),
+            'mutu_keselamatan': ('kepatuhan_asuhan',),
+            'sdm': ('budaya_keselamatan', 'kompetensi_pelatihan', 'absensi_turnover'),
+            'sarpras_logistik': (
+                'kondisi_alat', 'bmhp_apd_linen', 'fasilitas_mfk', 'obat_high_alert_lasa'),
+            'risiko_umpan_balik': (
+                'keluhan', 'catatan_rtm_sebelumnya', 'indeks_kepuasan', 'kegagalan_edukasi'),
+        })
+        gabungan = tuple(k for isi in MANUAL_PER_KELOMPOK.values() for k in isi)
+        self.assertEqual(SKEMA_MANUAL, gabungan)
+        self.assertEqual(len(set(gabungan)), len(gabungan))
+        self.assertEqual(set(LABEL_MANUAL), set(gabungan))
+        baru = {
+            'pasien_risiko_tinggi': 'Pasien risiko tinggi',
+            'alur_masuk_keluar': 'Alur masuk dan keluar pasien',
+            'kepatuhan_asuhan': 'Kepatuhan asesmen, CP/SAK/SPO, dan kelengkapan CPPT',
+            'kompetensi_pelatihan': 'Kompetensi, pelatihan, dan kredensial',
+            'absensi_turnover': 'Absensi, lembur, rotasi, dan turnover',
+            'obat_high_alert_lasa': 'Pengelolaan obat high-alert dan LASA',
+            'indeks_kepuasan': 'Indeks kepuasan pasien/keluarga',
+            'kegagalan_edukasi': 'Tingkat kegagalan edukasi',
+            'bmhp_apd_linen': 'Logistik: BMHP, APD, dan linen',
+        }
+        self.assertEqual({k: LABEL_MANUAL.get(k) for k in baru}, baru)
+
+    def test_kunci_lama_dipertahankan(self):
+        lama = (
+            'ketergantungan_pasien', 'pasien_per_shift', 'rasio_perawat_pasien', 'kondisi_alat',
+            'bmhp_apd_linen', 'fasilitas_mfk', 'budaya_keselamatan', 'keluhan',
+            'catatan_rtm_sebelumnya')
+        self.assertLessEqual(set(lama), set(SKEMA_MANUAL))
+
+    def test_simpan_sebagian_tidak_menghapus_isian_lain(self):
+        obj = DataUnitTahunan.objects.create(
+            unit=self.unit, tahun=TAHUN,
+            manual={'keluhan': 'lama', 'kondisi_alat': 'baik', 'asing': 'x'})
+        basi = DataUnitTahunan.objects.get(pk=obj.pk)
+        simpan_manual(obj, {'indeks_kepuasan': ' 80 ', 'keluhan': None})
+        # Objek yang dibaca sebelum simpanan pertama tidak boleh menimpa isian orang lain.
+        simpan_manual(basi, {'kegagalan_edukasi': '5%'})
+        harapan = {'keluhan': 'lama', 'kondisi_alat': 'baik', 'indeks_kepuasan': '80',
+                   'kegagalan_edukasi': '5%'}
+        self.assertEqual(basi.manual, harapan)
+        obj.refresh_from_db()
+        self.assertEqual(obj.manual, harapan)
+        simpan_manual(obj, {'keluhan': '   '})
+        obj.refresh_from_db()
+        self.assertEqual(obj.manual, {**harapan, 'keluhan': ''})
 
     def test_ambil_tidak_membuat_baris(self):
         self.assertIsNone(ambil_data_unit(self.unit, TAHUN))

@@ -27,11 +27,19 @@ KELOMPOK_DATA = (
     ('risiko_umpan_balik', 'Data Risiko Unit dan Umpan Balik Pasien/Keluarga'),
 )
 
-SKEMA_MANUAL = (
-    'ketergantungan_pasien', 'pasien_per_shift', 'rasio_perawat_pasien', 'kondisi_alat',
-    'bmhp_apd_linen', 'fasilitas_mfk', 'budaya_keselamatan', 'keluhan',
-    'catatan_rtm_sebelumnya',
-)
+MANUAL_PER_KELOMPOK = {
+    'profil_produktivitas': (
+        'ketergantungan_pasien', 'pasien_per_shift', 'rasio_perawat_pasien',
+        'pasien_risiko_tinggi', 'alur_masuk_keluar'),
+    'mutu_keselamatan': ('kepatuhan_asuhan',),
+    'sdm': ('budaya_keselamatan', 'kompetensi_pelatihan', 'absensi_turnover'),
+    'sarpras_logistik': (
+        'kondisi_alat', 'bmhp_apd_linen', 'fasilitas_mfk', 'obat_high_alert_lasa'),
+    'risiko_umpan_balik': (
+        'keluhan', 'catatan_rtm_sebelumnya', 'indeks_kepuasan', 'kegagalan_edukasi'),
+}
+
+SKEMA_MANUAL = tuple(k for kunci, _ in KELOMPOK_DATA for k in MANUAL_PER_KELOMPOK[kunci])
 
 TINGKAT = ('SANGAT_TINGGI', 'TINGGI', 'SEDANG', 'RENDAH', 'SANGAT_RENDAH')
 
@@ -131,11 +139,19 @@ def segarkan_data_unit(unit, tahun):
 
 
 def simpan_manual(data_unit, isian):
-    """Simpan hanya kunci ``SKEMA_MANUAL`` dengan nilai teks ter-strip."""
-    data_unit.manual = {
-        k: str(isian[k]).strip() for k in SKEMA_MANUAL if k in isian and isian[k] is not None
-    }
-    data_unit.save(update_fields=['manual'])
+    """Timpa hanya kunci ``SKEMA_MANUAL`` yang dikirim (bukan None); teks kosong mengosongkan.
+
+    Nilai tersimpan dibaca ulang dengan baris terkunci agar simpanan bersamaan tidak hilang.
+    """
+    with transaction.atomic():
+        terkini = DataUnitTahunan.objects.select_for_update().get(pk=data_unit.pk)
+        manual = {k: v for k, v in (terkini.manual or {}).items() if k in SKEMA_MANUAL}
+        manual.update({
+            k: str(isian[k]).strip() for k in SKEMA_MANUAL if isian.get(k) is not None
+        })
+        terkini.manual = manual
+        terkini.save(update_fields=['manual'])
+    data_unit.manual = manual
 
 
 def ambil_data_unit(unit, tahun):

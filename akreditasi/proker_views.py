@@ -535,7 +535,6 @@ def _konteks_tahap_1(program, user):
             for k, j in layanan_data.KELOMPOK_DATA],
         'sumber_data_pilihan': SUMBER_DATA_CHOICES,
         'jenis_bukti_pilihan': JENIS_BUKTI_DATA,
-        'isian_manual': [],
         'baris_kapasitas': [],
         'bukti_data': [],
     }
@@ -546,9 +545,12 @@ def _konteks_tahap_1(program, user):
         konteks['tahunan'] = tahunan
         konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
         konteks['bukti_data'] = list(data.bukti.select_related('diunggah_oleh'))
-    konteks['isian_manual'] = [
-        {'kunci': k, 'label': LABEL_MANUAL[k], 'nilai': ((data.manual if data else {}) or {}).get(k, '')}
-        for k in layanan_data.SKEMA_MANUAL]
+    manual = (data.manual if data else None) or {}
+    konteks['kelompok_manual'] = [
+        {'kunci': kunci, 'judul': judul, 'isian': [
+            {'kunci': k, 'label': LABEL_MANUAL[k], 'nilai': manual.get(k, '')}
+            for k in layanan_data.MANUAL_PER_KELOMPOK[kunci]]}
+        for kunci, judul in layanan_data.KELOMPOK_DATA]
     return konteks
 
 

@@ -13,6 +13,7 @@ from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP, ProgramKerja,
 )
+from akreditasi.proker_services.data_unit import KELOMPOK_DATA, MANUAL_PER_KELOMPOK
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import RisikoUnit
 from akreditasi.tests_utils import make_unit, make_user
@@ -204,6 +205,41 @@ class Tahap1Tests(DataViewDasar):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(DataUnitTahunan.objects.get().manual.get('keluhan'), 'Lama menunggu')
         self.assertNotIn('asing', DataUnitTahunan.objects.get().manual)
+
+    def test_layar_mengelompokkan_isian(self):
+        self.client.force_login(self.kepala_a)
+        html = self.layar(self.prog_a, 1).content.decode()  # belum pernah disegarkan
+        form = html.split('data-form-manual')[1].split('</form>')[0]
+        kelompok = form.split('<fieldset')[1:]
+        self.assertEqual(len(kelompok), len(KELOMPOK_DATA))
+        for bagian, (kunci, judul) in zip(kelompok, KELOMPOK_DATA):
+            with self.subTest(kelompok=kunci):
+                self.assertIn(f'<legend class="h6 mb-1">{html_lib.escape(judul)}</legend>', bagian)
+                self.assertEqual(tuple(re.findall(r'id="manual-(\w+)"', bagian)),
+                                 MANUAL_PER_KELOMPOK[kunci])
+        self.assertEqual(form.count('type="submit"'), 1)
+
+    def test_pembaca_melihat_isian_berkelompok(self):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, manual={'keluhan': 'Antrean lama'})
+        self.client.force_login(self.staf_a)
+        html = self.layar(self.prog_a, 1).content.decode()
+        self.assertNotIn('data-form-manual', html)
+        kelompok = html.split('data-kelompok-manual=')[1:]
+        self.assertEqual(len(kelompok), len(KELOMPOK_DATA))
+        for bagian, (kunci, judul) in zip(kelompok, KELOMPOK_DATA):
+            self.assertTrue(bagian.startswith(f'"{kunci}"'))
+            self.assertIn(html_lib.escape(judul), bagian)
+        self.assertIn('Antrean lama', kelompok[-1])
+        self.assertIn('Belum diisi.', kelompok[0])
+
+    def test_kirim_sebagian_tidak_menghapus_isian_lain(self):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, manual={'kondisi_alat': 'Baik'})
+        self.client.force_login(self.kepala_a)
+        self.client.post(self.url('proker_data_manual', self.prog_a), {'keluhan': 'Ada'})
+        self.assertEqual(DataUnitTahunan.objects.get().manual,
+                         {'kondisi_alat': 'Baik', 'keluhan': 'Ada'})
 
     def test_unggah_bukti_data_unit_dan_unduh(self):
         self.client.force_login(self.pengumpul)
