@@ -809,7 +809,7 @@ def isi(keluaran, laporan, base, browser):
         kunci = layanan_data.SKEMA_MANUAL[0]
         r_manual = kirim('l4a', rute('proker_data_manual', pka), {kunci: TEKS_MANUAL_LAGI})
         manual = (DataUnitTahunan.objects.get(unit=data['a'], tahun=n_data).manual or {}).get(kunci)
-        ok = ('Aksi Ajukan berhasil dijalankan.' in pesan_ok and status == 'DIAJUKAN' and form_tambah == 0
+        ok = ('Aksi Ajukan program berhasil dijalankan.' in pesan_ok and status == 'DIAJUKAN' and form_tambah == 0
               and r_tambah.status == 403 and n_setelah == n_masalah
               and r_manual.status < 400 and manual == TEKS_MANUAL_LAGI)
         return ok, (f'pesan="{pesan_ok}"; status={status}; formulir tambah masalah tampil={form_tambah}; POST tambah '

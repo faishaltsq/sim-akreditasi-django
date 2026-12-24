@@ -281,9 +281,16 @@ def isi(keluaran, laporan, base, browser):
         buka(peran, url_layar(pk))
         if catatan is not None:
             page.fill('#aksi-catatan', catatan)
+        dialog, harap = [], []
+        if kode_aksi == 'TETAPKAN':  # penetapan meminta konfirmasi yang menyebut nomor program
+            harap = [f'Tetapkan program {ProgramKerja.objects.get(pk=pk).nomor}? '
+                     'Setelah ditetapkan, isi program terkunci.']
+            page.once('dialog', lambda dg: (dialog.append(dg.message), dg.accept()))
         with page.expect_navigation():
             page.click(f'[data-zona="3"] button[name="aksi"][value="{kode_aksi}"]')
         page.wait_for_load_state('networkidle')
+        if dialog != harap:
+            raise RuntimeError(f'konfirmasi {kode_aksi}: {dialog}, harap {harap}')
         return pesan(page)
 
     # ---- s1
