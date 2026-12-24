@@ -1,0 +1,176 @@
+{# Tahap 3: statistik, Pareto, benchmarking, efisiensi. Konteks: program, tahun_data, daftar_indikator, indikator, satuan, bulan_dikunci, run, p_chart, hist, pareto, benchmark, efisiensi, shift_pasien, data_grafik. #}
+{% load akreditasi_tags %}
+<div data-tahap-analisis{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    <h2 class="h6">Analisis data tahun {{ tahun_data }}</h2>
+    <p class="small">Data yang dianalisis adalah data tahun {{ tahun_data }}, dasar penyusunan program kerja {{ program.tahun }}.</p>
+
+    {% if indikator %}
+    <form method="get" action="{{ url_program }}" class="row g-2 align-items-end mb-3" data-pilih-indikator>
+        <input type="hidden" name="tahap" value="3">
+        <div class="col-12 col-md">
+            <label class="form-label small mb-0" for="pilih-indikator">Indikator yang dianalisis</label>
+            <select class="form-select form-select-sm" id="pilih-indikator" name="indikator">
+                {% for i in daftar_indikator %}<option value="{{ i.pk }}"{% if i.pk == indikator.pk %} selected{% endif %}>{{ i.kode_indikator }} {{ i.nama_indikator }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-auto"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tampilkan</button></div>
+    </form>
+    <p class="small mb-2" data-indikator-terpilih="{{ indikator.pk }}"><strong>{{ indikator.kode_indikator }} {{ indikator.nama_indikator }}</strong></p>
+    {% if bulan_dikunci %}<div class="alert alert-warning small py-2" data-bulan-dikunci>Dikunci untuk koreksi data dan tidak dihitung: {{ bulan_dikunci|join:", " }}.</div>{% endif %}
+
+    <section class="mb-4" data-run-chart aria-labelledby="judul-run">
+        <h3 class="h6" id="judul-run">Run chart capaian bulanan {{ tahun_data }}</h3>
+        {% if run.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="run" role="img" aria-label="Run chart capaian bulanan; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
+        {% for k in run.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-run">
+            <table class="table table-sm small align-middle">
+                <thead><tr><th scope="col">Bulan</th><th scope="col">Capaian{% if satuan %} ({{ satuan }}){% endif %}</th><th scope="col">Median</th><th scope="col">Tanda</th></tr></thead>
+                <tbody>
+                {% for b in run.baris %}
+                    <tr><th scope="row">{{ b.nama }}</th><td>{% if b.capaian is None %}{{ b.kosong }}{% else %}{{ b.capaian|floatformat:"-2" }}{% endif %}</td><td>{% if run.median is None %}-{% else %}{{ run.median|floatformat:"-2" }}{% endif %}</td><td>{{ b.tanda|default:"-" }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="mb-4" data-p-chart aria-labelledby="judul-p">
+        <h3 class="h6" id="judul-p">p-chart (batas kendali) {{ tahun_data }}</h3>
+        {% if p_chart.pesan %}
+        <p class="small text-muted" data-pesan-p>{{ p_chart.pesan }}.</p>
+        {% else %}
+        {% if p_chart.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="p" role="img" aria-label="p-chart; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
+        {% for k in p_chart.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-p">
+            <table class="table table-sm small align-middle">
+                <thead><tr><th scope="col">Bulan</th><th scope="col">N / D</th><th scope="col">Proporsi (%)</th><th scope="col">Batas bawah (%)</th><th scope="col">Batas atas (%)</th><th scope="col">Keterangan</th></tr></thead>
+                <tbody>
+                {% for b in p_chart.baris %}
+                    <tr><th scope="row">{{ b.nama }}</th>
+                        {% if b.p is None %}<td colspan="5">{{ b.kosong }}</td>
+                        {% else %}<td class="text-nowrap">{{ b.n|floatformat:"-2" }} / {{ b.d|floatformat:"-2" }}</td><td>{{ b.p|floatformat:"-2" }}</td><td>{{ b.lcl|floatformat:"-2" }}</td><td>{{ b.ucl|floatformat:"-2" }}</td><td>{{ b.status }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if p_chart.pbar is not None %}<p class="small text-muted mb-0">Rata-rata proporsi: {{ p_chart.pbar|floatformat:"-2" }}%.</p>{% endif %}
+        {% endif %}
+    </section>
+
+    <section class="mb-4" data-histogram aria-labelledby="judul-hist">
+        <h3 class="h6" id="judul-hist">Sebaran antar unit (histogram) {{ tahun_data }}</h3>
+        {% if hist.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="hist" role="img" aria-label="Histogram capaian bulanan antar unit; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
+        {% for k in hist.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
+        <p class="small text-muted mb-1">Gabungan unit yang boleh Anda baca dengan indikator bernama sama.{% if hist.jumlah_dikeluarkan %} <span data-dikeluarkan>{{ hist.jumlah_dikeluarkan }} indikator tidak digabung karena tipe atau faktor pengalinya berbeda.</span>{% endif %}{% if hist.jumlah_dikunci %} {{ hist.jumlah_dikunci }} bulan yang dikunci tidak dihitung.{% endif %}</p>
+        {% if hist.baris %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-hist">
+            <table class="table table-sm small align-middle w-auto">
+                <thead><tr><th scope="col">Rentang capaian{% if hist.satuan %} ({{ hist.satuan }}){% endif %}</th><th scope="col">Jumlah bulan-unit</th></tr></thead>
+                <tbody>{% for b in hist.baris %}<tr><th scope="row">{{ b.label }}</th><td>{{ b.jumlah }}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+        {% endif %}
+        <p class="small mb-0" data-shift>Perbedaan antar shift: {% if shift_pasien.tersedia %}isian pasien per shift pada Tahap 1: {{ shift_pasien.pasien_per_shift }}{% else %}{{ shift_pasien.pesan }}{% endif %}.</p>
+    </section>
+    {% else %}
+    <p class="small text-muted" data-tanpa-indikator>Belum ada indikator pada program ini. <a href="{{ url_program }}?tahap=6">Tetapkan indikator di Tahap 6</a>.</p>
+    {% endif %}
+
+    <section class="mb-4" data-pareto aria-labelledby="judul-pareto">
+        <h3 class="h6" id="judul-pareto">Pareto: yang paling banyak menyumbang</h3>
+        {% include "akreditasi/proker/_pareto.html" with blok=pareto.insiden kunci="pareto-insiden" id_judul="judul-pareto-insiden" judul="Insiden per jenis" tahun=tahun_data kolom="Jenis insiden" %}
+        {% include "akreditasi/proker/_pareto.html" with blok=pareto.masalah kunci="pareto-masalah" id_judul="judul-pareto-masalah" judul="Masalah program per sumber data" tahun=None kolom="Sumber data" %}
+    </section>
+
+    {% if indikator %}
+    <section class="mb-4" id="benchmarking" data-benchmark aria-labelledby="judul-bench">
+        <h3 class="h6" id="judul-bench">Benchmarking {{ tahun_data }}</h3>
+        <p class="small mb-1" data-kalimat>{{ benchmark.kalimat }}</p>
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-bench">
+            <table class="table table-sm small align-middle">
+                <thead><tr><th scope="col">Metode</th><th scope="col">Nilai{% if benchmark.satuan %} ({{ benchmark.satuan }}){% endif %}</th><th scope="col">Sumber dan catatan</th><th scope="col">Posisi unit</th></tr></thead>
+                <tbody>
+                {% for b in benchmark.baris %}
+                    <tr data-metode="{{ b.kunci }}">
+                        <th scope="row">{{ b.metode }}{% if b.nama %}<span class="d-block fw-normal text-muted">{{ b.nama }}</span>{% endif %}</th>
+                        <td>{% if b.nilai is None %}Belum ada{% else %}{{ b.nilai|floatformat:"-2" }}{% endif %}</td>
+                        <td class="pmkp-kegiatan">{% if b.baris.sumber %}{{ b.baris.sumber|linebreaksbr }}{% endif %}{% if b.baris.catatan %}<span class="d-block">{{ b.baris.catatan|linebreaksbr }}</span>{% endif %}{% if not b.baris.sumber and not b.baris.catatan %}-{% endif %}</td>
+                        <td>{{ b.banding }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if bisa_tulis %}
+        <p class="small text-muted mb-2">Pembanding dipakai bersama oleh semua program kerja yang menilai indikator ini.</p>
+        {% for u in benchmark.ubah %}
+        <details class="mb-2" data-ubah-benchmark="{{ u.obj.pk }}"{% if u.terbuka %} open{% endif %}>
+            <summary class="small">Ubah atau hapus: {{ u.nama }}</summary>
+            <form method="post" action="{% url 'akreditasi:proker_benchmark_simpan' program.pk %}" class="row g-2 mt-1" data-form-benchmark data-sekali>
+                {% csrf_token %}
+                <input type="hidden" name="baris" value="{{ u.obj.pk }}">
+                <input type="hidden" name="metode" value="{{ u.obj.metode }}">
+                <input type="hidden" name="label_anonim" value="{{ u.obj.label_anonim }}">
+                {% include "akreditasi/proker/_isian_benchmark.html" with isi=u.isi awalan=u.obj.pk tanpa_nilai=u.obj.metode %}
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan perubahan</button></div>
+            </form>
+            <form method="post" action="{% url 'akreditasi:proker_benchmark_hapus' program.pk u.obj.pk %}" class="mt-2" data-sekali>
+                {% csrf_token %}
+                <input type="hidden" name="sidik" value="{{ u.sidik }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger" data-konfirmasi="Hapus pembanding {{ u.nama }}? Program lain yang memakai indikator ini juga tidak melihatnya lagi.">Hapus pembanding</button>
+            </form>
+        </details>
+        {% endfor %}
+        <details data-tambah-benchmark{% if benchmark.tambah_ditolak or not benchmark.ubah %} open{% endif %}>
+            <summary class="small">Tambah pembanding</summary>
+            <form method="post" action="{% url 'akreditasi:proker_benchmark_simpan' program.pk %}" class="row g-2 mt-1" data-form-benchmark="baru" data-sekali>
+                {% csrf_token %}
+                <div class="col-12 col-md-6">
+                    <label class="form-label small mb-0" for="bm-metode">Metode</label>
+                    <select class="form-select form-select-sm" id="bm-metode" name="metode" required>
+                        {% for kode, nama in benchmark.metode_pilihan %}<option value="{{ kode }}"{% if benchmark.tambah.metode == kode or not benchmark.tambah.metode and kode == 'NASIONAL' %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label small mb-0" for="bm-label">Label (hanya untuk rumah sakit setara)</label>
+                    <select class="form-select form-select-sm" id="bm-label" name="label_anonim">
+                        <option value="">Pilih label</option>
+                        {% for h in benchmark.huruf %}<option value="{{ h }}"{% if benchmark.tambah.label_anonim == h %} selected{% endif %}>{{ h }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% include "akreditasi/proker/_isian_benchmark.html" with isi=benchmark.tambah awalan="baru" tanpa_nilai="" %}
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah pembanding</button></div>
+            </form>
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section data-efisiensi aria-labelledby="judul-efisiensi">
+        <h3 class="h6" id="judul-efisiensi">Efisiensi kegiatan tahun {{ program.tahun }}</h3>
+        {% if efisiensi %}
+        <p class="small mb-1">Serapan adalah realisasi dibagi RAB. Capaian sebelum dan sesudah diambil dari indikator tertaut pada bulan sebelum jadwal pertama dan sesudah jadwal terakhir.</p>
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-efisiensi">
+            <table class="table table-sm small align-middle pmkp-tabel-efisiensi">
+                <thead><tr><th scope="col">Kegiatan</th><th scope="col">RAB</th><th scope="col">Realisasi</th><th scope="col">Serapan</th><th scope="col">Bulan dilakukan</th><th scope="col">Capaian sebelum</th><th scope="col">Capaian sesudah</th></tr></thead>
+                <tbody>
+                {% for e in efisiensi %}
+                    <tr data-efisiensi-kegiatan="{{ e.kegiatan.pk }}">
+                        <th scope="row" class="pmkp-kegiatan">{{ e.kegiatan.rincian }}{% if e.indikator %}<span class="d-block fw-normal text-muted">Indikator: {{ e.indikator.kode_indikator }}</span>{% endif %}</th>
+                        <td class="text-nowrap">{{ e.rab|rupiah }}</td><td class="text-nowrap">{{ e.realisasi|rupiah }}</td>
+                        <td>{% if e.persen_serapan is None %}Tanpa RAB{% else %}{{ e.persen_serapan|floatformat:"-1" }}%{% endif %}</td>
+                        <td>{{ e.bulan_dilakukan }}</td>
+                        <td>{% if e.capaian_sebelum is None %}Tidak tersedia{% else %}{{ e.capaian_sebelum|floatformat:"-2" }} {{ e.satuan }}{% endif %}</td>
+                        <td>{% if e.capaian_sesudah is None %}Tidak tersedia{% else %}{{ e.capaian_sesudah|floatformat:"-2" }} {{ e.satuan }}{% endif %}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="small text-muted">Belum ada kegiatan pada program ini.</p>
+        {% endif %}
+    </section>
+    {{ data_grafik|json_script:"data-grafik-analisis" }}
+</div>

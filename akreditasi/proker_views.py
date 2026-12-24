@@ -505,6 +505,16 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 2:
         konteks.update(_konteks_tahap_2(program, request, tahun_tahap_2, isian_validasi))
+    elif tahap in (3, 10):
+        # Diimpor di sini: modul itu memakai pembantu layar dari modul ini.
+        from akreditasi import proker_views_analisis as analisis
+        if tahap == 10:
+            konteks.update(analisis.konteks_tahap_10(program))
+        else:
+            dipilih = isian_tahap_5.get('indikator_dipilih', request.GET.get('indikator'))
+            konteks.update(analisis.konteks_tahap_3(
+                program, request.user, bisa_tulis, dipilih,
+                isian_tahap_5.get('isian_benchmark')))
     elif tahap == 5:
         konteks.update(_konteks_tahap_5(program, bisa_tulis, katalog, **isian_tahap_5))
     elif tahap == 6:
@@ -2728,4 +2738,6 @@ def rtl_ubah(request, pk, rid):
             messages.success(request, 'RTL disimpan.')
             return _ke_rtl(program, rtl)
     _pesan_form(request, form)
-    return _tolak_pelaksanaan(request, program, 9, form_rtl=form, rtl_untuk=rtl.pk)
+    return _render_layar(
+        request, program, 9, url_layar=_url_layar(program, tahap=9, rtl=rtl.pk),
+        form_rtl=form, rtl_untuk=rtl.pk)

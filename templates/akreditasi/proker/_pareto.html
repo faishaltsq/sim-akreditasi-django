@@ -1,0 +1,14 @@
+{# Satu Pareto Tahap 3. Konteks: blok, kunci, id_judul, judul, tahun (boleh None), kolom. #}
+<div class="mb-3" data-blok-pareto="{{ kunci }}">
+    <h4 class="small fw-semibold" id="{{ id_judul }}">{{ judul }}{% if tahun %} tahun {{ tahun }}{% endif %}</h4>
+    {% if blok.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="{{ kunci }}" role="img" aria-label="Pareto {{ judul }}; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
+    {% for k in blok.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
+    {% if blok.baris %}
+    <div class="table-responsive" tabindex="0" role="region" aria-labelledby="{{ id_judul }}">
+        <table class="table table-sm small align-middle">
+            <thead><tr><th scope="col">{{ kolom }}</th><th scope="col">Jumlah</th><th scope="col">Persen</th><th scope="col">Kumulatif</th></tr></thead>
+            <tbody>{% for b in blok.baris %}<tr><th scope="row">{{ b.label }}</th><td>{{ b.jumlah }}</td><td>{{ b.persen|floatformat:"-1" }}%</td><td>{{ b.kumulatif_persen|floatformat:"-1" }}%</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>

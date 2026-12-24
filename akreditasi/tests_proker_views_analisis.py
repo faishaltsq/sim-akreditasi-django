@@ -1,0 +1,457 @@
+"""Tes layar Tahap 3 (analisis, benchmarking) dan Tahap 10 (penilaian kinerja)."""
+import datetime as dt
+import re
+from decimal import Decimal
+from unittest import mock
+
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from akreditasi.models import AuditLog
+from akreditasi.proker_models import (
+    BenchmarkIndikator, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, ProgramIndikator,
+    ProgramKerja, RencanaTindakLanjut, ValidasiDataIndikator,
+)
+from akreditasi.proker_services.program import buat_program
+from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
+from akreditasi.tests_utils import make_unit, make_user
+
+SEKARANG = timezone.make_aware(dt.datetime(2027, 5, 10, 9))
+TULIS = ('INSERT', 'UPDATE', 'DELETE')
+
+
+class Dasar(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.irin = make_unit('A74-IRIN', 'Instalasi Uji', level=3, jenjang_proker=3)
+        cls.unit_a = make_unit(
+            'A74-A', 'Bangsal A', level=4, jenjang_proker=4, induk_proker=cls.irin)
+        cls.unit_b = make_unit(
+            'A74-B', 'Bangsal B', level=4, jenjang_proker=4, induk_proker=cls.irin)
+        cls.admin = make_user('a74_admin', 'ADMIN_RS')
+        cls.kepala_a = make_user('a74_a', 'KEPALA_UNIT', unit=cls.unit_a)
+        cls.kepala_b = make_user('a74_b', 'KEPALA_UNIT', unit=cls.unit_b)
+        cls.kepala_irin = make_user('a74_irin', 'KEPALA_UNIT', unit=cls.irin)
+        cls.staf_a = make_user('a74_staf', 'STAF', unit=cls.unit_a)
+        cls.prog_a = buat_program(cls.unit_a, 2027, cls.admin)
+        cls.prog_b = buat_program(cls.unit_b, 2027, cls.admin)
+        cls.prog_irin = buat_program(cls.irin, 2027, cls.admin)
+        cls.ind = cls.indikator('A74-1', cls.prog_a)
+        cls.ind_b = cls.indikator('A74-B1', cls.prog_b, unit=cls.unit_b)
+
+    @classmethod
+    def indikator(cls, kode, program=None, *, unit=None, nama=None, **kw):
+        ind = IndikatorMutu.objects.create(
+            kode_indikator=kode, nama_indikator=nama or f'Indikator {kode}', jenis='IMU',
+            target_nilai=80, unit=unit or cls.unit_a, **kw)
+        if program is not None:
+            ProgramIndikator.objects.create(
+                program=program, indikator=ind, status_penetapan='DISETUJUI')
+        return ind
+
+    def setUp(self):
+        tiruan = mock.patch('django.utils.timezone.now', return_value=SEKARANG)
+        tiruan.start()
+        self.addCleanup(tiruan.stop)
+        self.client.force_login(self.kepala_a)
+
+    def catat(self, bulan, n, d=100, tahun=2026, ind=None):
+        CatatanIndikator.objects.create(
+            indikator=ind or self.ind, tahun=tahun, bulan=bulan,
+            nilai_numerator=n, nilai_denominator=d)
+
+    def setujui(self, *program):
+        ProgramKerja.objects.filter(pk__in=[p.pk for p in program]).update(status='DISETUJUI')
+
+    def url(self, nama, program=None, *args):
+        return reverse(f'akreditasi:{nama}', args=[(program or self.prog_a).pk, *args])
+
+    def html(self, tahap=3, program=None, **params):
+        resp = self.client.get(
+            self.url('proker_program_layar', program), {'tahap': tahap, **params})
+        self.assertEqual(resp.status_code, 200)
+        return resp.content.decode()
+
+    def potong(self, html):
+        """Isi tahap saja: tanpa panel kiri, Zona 1, dan bilah aksi."""
+        awal = html.index('pmkp-isi-tahap')
+        return html[awal:html.index('data-zona="3"')]
+
+    def isi(self, tahap=3, program=None, **params):
+        return self.potong(self.html(tahap, program, **params))
+
+    def api(self, jenis, indikator=None, program=None):
+        return self.client.get(self.url('proker_api_grafik', program), {
+            'jenis': jenis, 'indikator': (indikator or self.ind).pk})
+
+    def kirim(self, program=None, **isi):
+        data = {'indikator': self.ind.pk, 'tahun': 2026, 'metode': 'NASIONAL', 'nilai': '',
+                'sumber': '', 'catatan': '', 'label_anonim': '', 'sidik': '', 'baris': '', **isi}
+        return self.client.post(self.url('proker_benchmark_simpan', program), data)
+
+    def pembanding(self, metode='NASIONAL', **isi):
+        return BenchmarkIndikator.objects.create(
+            indikator=self.ind, tahun=2026, metode=metode, **isi)
+
+    def sidik_hapus(self, baris):
+        pola = (re.escape(self.url('proker_benchmark_hapus', None, baris.pk))
+                + r'".*?name="sidik" value="([0-9a-f]+)"')
+        return re.search(pola, self.isi(), re.S).group(1)
+
+
+class AksesTests(Dasar):
+    def test_analisis_kinerja_kapasitas_unit_lain_403(self):
+        baris = self.pembanding(nilai=90)
+        self.client.force_login(self.kepala_b)
+        layar = self.url('proker_program_layar')
+        self.assertEqual(self.client.get(layar, {'tahap': 3}).status_code, 403)
+        self.assertEqual(self.client.get(layar, {'tahap': 10}).status_code, 403)
+        self.assertEqual(self.api('run').status_code, 403)
+        self.assertEqual(self.kirim(nilai='50').status_code, 403)
+        self.assertEqual(self.client.post(
+            self.url('proker_benchmark_hapus', None, baris.pk)).status_code, 403)
+        self.assertEqual(self.client.get(
+            reverse('akreditasi:proker_kapasitas'), {'unit': self.unit_a.pk}).status_code, 403)
+        self.assertEqual(BenchmarkIndikator.objects.get().nilai, 90)
+
+    def test_id_indikator_dan_benchmark_program_lain_404(self):
+        self.assertEqual(self.api('run', self.ind_b).status_code, 404)
+        self.assertEqual(self.kirim(indikator=self.ind_b.pk, nilai='50').status_code, 404)
+        lain = BenchmarkIndikator.objects.create(
+            indikator=self.ind_b, tahun=2026, metode='NASIONAL', nilai=90)
+        self.assertEqual(self.client.post(
+            self.url('proker_benchmark_hapus', None, lain.pk)).status_code, 404)
+        self.assertEqual(BenchmarkIndikator.objects.count(), 1)
+
+    def test_pilihan_indikator_tidak_sah_kembali_ke_bawaan(self):
+        for dipilih in ('abc', '999999', self.ind_b.pk, ''):
+            html = self.isi(indikator=dipilih)
+            self.assertIn(f'data-indikator-terpilih="{self.ind.pk}"', html)
+            self.assertNotIn('A74-B1', html)
+
+    def test_pembaca_melihat_semua_tanpa_formulir_tulis(self):
+        self.pembanding(nilai=90, sumber='Permenkes uji')
+        self.client.force_login(self.staf_a)
+        html = self.isi()
+        self.assertIn('Permenkes uji', html)
+        self.assertNotIn('method="post"', html)
+        self.assertNotIn('method="post"', self.isi(10))
+        self.assertEqual(self.kirim(nilai='50').status_code, 403)
+
+    def test_program_disetujui_tanpa_formulir(self):
+        self.setujui(self.prog_a)
+        self.assertNotIn('data-form-benchmark', self.isi())
+        self.assertEqual(self.kirim(nilai='50').status_code, 403)
+
+    def test_get_analisis_tidak_menulis(self):
+        self.catat(1, 90)
+        self.pembanding(nilai=90)
+        self.html(3)  # cache basis data dihangatkan dulu
+        self.html(10)
+        with CaptureQueriesContext(connection) as kueri:
+            self.html(3)
+            self.html(10)
+            for jenis in ('run', 'p', 'hist', 'pareto'):
+                self.assertEqual(self.api(jenis).status_code, 200)
+        tulis = [q['sql'] for q in kueri.captured_queries
+                 if q['sql'].lstrip().upper().startswith(TULIS) and 'session' not in q['sql']]
+        self.assertEqual(tulis, [])
+
+
+class StatistikLayarTests(Dasar):
+    def test_tahun_data_dan_kalimat_pergeseran(self):
+        for bulan, n in enumerate((50, 50, 50, 50, 50, 50, 90, 90, 90, 90, 90, 90), 1):
+            self.catat(bulan, n)
+        html = self.isi()
+        self.assertIn('Analisis data tahun 2026', html)
+        self.assertIn('berturut-turut di atas median, ada pergeseran', html)
+        self.assertIn('berturut-turut di bawah median, ada pergeseran', html)
+        self.assertIn('data-grafik-analisis', html)
+        self.assertIn('canvas data-grafik="run"', html)
+
+    def test_bulan_dikunci_disebut_dan_tanpa_angka(self):
+        self.catat(1, 90)
+        self.catat(3, 40)
+        ValidasiDataIndikator.objects.create(
+            indikator=self.ind, tahun=2026, bulan=3, pemicu='RUTIN', metode='REABSTRAKSI',
+            nilai_numerator=40, nilai_denominator=100, populasi=10, sampel=10, sesuai=1,
+            status='PERLU_KOREKSI')
+        html = self.isi()
+        self.assertRegex(html, r'data-bulan-dikunci>[^<]*Maret')
+        data = self.api('run').json()
+        self.assertEqual([b['capaian'] for b in data['baris'][:3]], [90.0, None, None])
+        self.assertEqual(data['baris'][2]['kosong'], 'Dikunci untuk koreksi')
+        self.assertEqual(data['baris'][1]['kosong'], 'Tidak tersedia')
+
+    def test_api_grafik_p_chart_d_nol_tidak_500(self):
+        self.catat(1, 0, d=0)
+        resp = self.api('p')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIsNone(data['pbar'])
+        self.assertIsNone(data['baris'][0]['p'])
+        self.assertIsNone(data['grafik'])
+        self.catat(2, 80)
+        data = self.api('p').json()
+        self.assertEqual(data['pbar'], 80.0)
+        self.assertIsNone(data['baris'][0]['p'])
+        self.assertEqual(data['baris'][1]['p'], 80.0)
+        self.assertIn('Semua bulan berada di dalam batas', self.isi())
+
+    def test_p_chart_hanya_untuk_proporsi(self):
+        rate = self.indikator(
+            'A74-2', self.prog_a, tipe_pengukuran='rate_absolut', faktor_pengali=1000,
+            satuan='permil')
+        self.catat(1, 3, d=100, ind=rate)
+        html = self.isi(indikator=rate.pk)
+        self.assertIn('p-chart hanya untuk indikator proporsi', html)
+        self.assertNotIn('canvas data-grafik="p"', html)
+        self.assertEqual(self.api('p', rate).json()['baris'], [])
+
+    def test_histogram_satu_skala_dan_menyebut_yang_dikeluarkan(self):
+        senama = self.indikator('A74-S', nama=self.ind.nama_indikator)
+        rate = self.indikator(
+            'A74-R', nama=self.ind.nama_indikator,
+            tipe_pengukuran='rate_absolut', faktor_pengali=1000)
+        unit_lain = self.indikator('A74-L', unit=self.unit_b, nama=self.ind.nama_indikator)
+        self.catat(1, 90)
+        self.catat(1, 70, ind=senama)
+        self.catat(1, 5, ind=rate)
+        self.catat(1, 10, ind=unit_lain)  # di luar lingkup baca kepala A
+        data = self.api('hist').json()
+        self.assertEqual(sum(b['jumlah'] for b in data['baris']), 2)
+        self.assertEqual(data['jumlah_dikeluarkan'], 1)
+        self.assertIn('data-dikeluarkan>1 indikator', self.isi())
+
+    def test_pareto_insiden_hanya_jumlah_dan_masalah_per_sumber(self):
+        for jenis, unit in (('KTD', self.unit_a), ('KTD', self.unit_a), ('KNC', self.unit_a),
+                            ('KTC', self.unit_b)):
+            InsidenKeselamatan.objects.create(
+                unit=unit, tanggal_kejadian=dt.date(2026, 2, 1), jenis_insiden=jenis,
+                tingkat_keparahan='MINOR', lokasi_kejadian='Kamar Rahasia',
+                deskripsi_kejadian='Uraian rahasia')
+        MasalahUnit.objects.create(program=self.prog_a, judul='M1', sumber_data='5')
+        MasalahUnit.objects.create(program=self.prog_a, judul='M2')
+        data = self.api('pareto').json()
+        self.assertEqual(
+            [(b['label'], b['jumlah']) for b in data['insiden']['baris']],
+            [('KTD (tidak diharapkan)', 2), ('KNC (nyaris cedera)', 1)])
+        self.assertEqual(data['insiden']['baris'][-1]['kumulatif_persen'], 100.0)
+        self.assertEqual(
+            sorted(b['label'] for b in data['masalah']['baris']),
+            ['Hasil temuan audit', 'Sumber belum diisi'])
+        html = self.isi()
+        self.assertNotIn('Kamar Rahasia', html[html.index('data-pareto'):])
+        self.assertNotIn('Uraian rahasia', html)
+        self.assertIn('2 dari 3 insiden', html)
+
+    def test_api_jenis_tidak_dikenal(self):
+        self.assertEqual(self.api('lain').status_code, 400)
+
+    def test_efisiensi_menyebut_bulan_dilakukan(self):
+        kegiatan = KegiatanProker.objects.create(
+            program=self.prog_a, rincian='Pelatihan uji', jadwal_bulan=[3])
+        PelaksanaanKegiatan.objects.create(kegiatan=kegiatan, bulan=3, status='DILAKUKAN')
+        html = self.isi()
+        self.assertIn('Efisiensi kegiatan tahun 2027', html)
+        self.assertIn(f'data-efisiensi-kegiatan="{kegiatan.pk}"', html)
+        self.assertIn('Bulan dilakukan', html)
+
+    def test_tanpa_indikator(self):
+        ProgramIndikator.objects.filter(program=self.prog_a).delete()
+        html = self.isi()
+        self.assertIn('data-tanpa-indikator', html)
+        self.assertNotIn('data-benchmark', html)
+
+
+class BenchmarkLayarTests(Dasar):
+    def test_tambah_menerima_koma_dan_tercatat(self):
+        resp = self.kirim(nilai='90,5', sumber='Permenkes uji')
+        self.assertRedirects(
+            resp, self.url('proker_program_layar') + f'?tahap=3&indikator={self.ind.pk}'
+            '#benchmarking', fetch_redirect_response=False)
+        self.assertEqual(BenchmarkIndikator.objects.get().nilai, Decimal('90.50'))
+        self.assertIn('90,5', self.isi())
+        log = AuditLog.objects.filter(model_name='BenchmarkIndikator')
+        self.assertEqual(log.count(), 1)
+        self.kirim(nilai='90,5', sumber='Permenkes uji')  # klik ganda
+        self.assertEqual(log.count(), 1)
+
+    def test_peringatan_nama_rumah_sakit_dan_label_rs_setara(self):
+        self.assertIn('Jangan menulis nama rumah sakit lain', self.isi())
+        self.kirim(metode='RS_SETARA', nilai='70', label_anonim='RS Pembanding B')
+        self.assertEqual(BenchmarkIndikator.objects.get().label_anonim, 'RS Pembanding B')
+        # Label yang tertinggal pada metode lain diabaikan.
+        self.kirim(nilai='80', label_anonim='RS Pembanding C')
+        self.assertEqual(BenchmarkIndikator.objects.get(metode='NASIONAL').label_anonim, '')
+
+    def test_ditolak_isian_bertahan(self):
+        resp = self.kirim(
+            metode='PRAKTIK_TERBAIK', nilai='150,5', sumber='Jurnal ketikan', catatan='Catatanku')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn('antara 0 dan 100', html)
+        blok = self.potong(html)
+        for teks in ('Jurnal ketikan', 'Catatanku', 'value="150,5"', 'data-url-layar='):
+            self.assertIn(teks, blok)
+        self.assertRegex(blok, r'value="PRAKTIK_TERBAIK" selected')
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+
+    def test_tahun_lain_ditolak(self):
+        resp = self.kirim(tahun=2027, nilai='50')
+        self.assertContains(resp, 'hanya untuk tahun data 2026')
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+
+    def test_ubah_dengan_sidik_usang_ditolak(self):
+        baris = self.pembanding(nilai=80)
+        sidik = self.sidik_hapus(baris)
+        BenchmarkIndikator.objects.filter(pk=baris.pk).update(nilai=85)
+        resp = self.kirim(nilai='90', sidik=sidik, baris=baris.pk, catatan='Ketikan saya')
+        self.assertContains(resp, 'baru saja diubah')
+        self.assertContains(resp, 'Ketikan saya')
+        self.assertEqual(BenchmarkIndikator.objects.get().nilai, 85)
+
+    def test_ubah_baris_yang_sudah_dihapus_memindah_isian_ke_formulir_tambah(self):
+        resp = self.kirim(nilai='90', sidik='abc123', baris=999999, catatan='Ketikan saya')
+        self.assertContains(resp, 'sudah dihapus')
+        self.assertContains(resp, 'Ketikan saya')
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+
+    def test_ubah_dengan_sidik_dari_layar_berhasil(self):
+        baris = self.pembanding(nilai=80)
+        self.kirim(nilai='90', sidik=self.sidik_hapus(baris), baris=baris.pk)
+        self.assertEqual(BenchmarkIndikator.objects.get().nilai, 90)
+
+    def test_hapus_berkonfirmasi_dan_memakai_sidik(self):
+        baris = self.pembanding(nilai=80)
+        self.assertIn('data-konfirmasi="Hapus pembanding', self.isi())
+        sidik = self.sidik_hapus(baris)
+        url = self.url('proker_benchmark_hapus', None, baris.pk)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertContains(self.client.post(url, {'sidik': 'usang'}), 'baru saja diubah')
+        self.assertContains(self.client.post(url), 'baru saja diubah')  # tanpa sidik
+        self.assertTrue(BenchmarkIndikator.objects.exists())
+        self.assertEqual(self.client.post(url, {'sidik': sidik}).status_code, 302)
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+
+
+class KinerjaLayarTests(Dasar):
+    def test_kinerja_menampilkan_kategori_dan_bobot_terpakai(self):
+        self.setujui(self.prog_a)
+        self.catat(1, 40, tahun=2027)  # 40 dari target 80 = 50
+        html = self.isi(10)
+        self.assertIn('tahun 2027', html)
+        self.assertRegex(html, r'data-angka-skor>50<')
+        self.assertIn('data-kategori>Buruk<', html)
+        baris = re.search(r'data-komponen="indikator">(.*?)</tr>', html, re.S).group(1)
+        self.assertIn('<td>40%</td>', baris)
+        self.assertIn('<td>100%</td>', baris)
+        self.assertIn('1 dari 1 indikator berdata', baris)
+        kegiatan = re.search(r'data-komponen="kegiatan">(.*?)</tr>', html, re.S).group(1)
+        self.assertIn('Tidak dipakai', kegiatan)
+        self.assertIn('Belum ada data', kegiatan)
+        self.assertIn('0 dari 0 jadwal kegiatan', kegiatan)
+
+    def test_tanpa_skor_menampilkan_alasan_bukan_nol(self):
+        html = self.isi(10)
+        self.assertIn('data-alasan-skor', html)
+        self.assertNotIn('data-angka-skor', html)
+        self.assertIn('0 dari 1 indikator berdata', html)
+
+    def test_alasan_dari_layanan_tampil_di_tempat_skor(self):
+        hasil = {
+            'skor': None, 'kategori': None, 'bobot_terpakai': {'indikator': 100.0},
+            'alasan': 'Program belum disetujui, jadi kinerja belum dinilai.',
+            'komponen': {
+                'indikator': {'nilai': 50.0, 'alasan': '', 'dinilai': 3, 'total': 10},
+                'kegiatan': {'nilai': None, 'alasan': 'a', 'dilakukan': 0, 'terjadwal': 0},
+                'insiden': {'nilai': None, 'alasan': 'b', 'total': 0, 'lapor_tepat': 0,
+                            'lapor_dinilai': 0, 'investigasi_tepat': 0,
+                            'investigasi_dinilai': 0},
+                'uang': {'nilai': None, 'alasan': 'c', 'lengkap': 0, 'total': 0},
+            },
+        }
+        with mock.patch('akreditasi.proker_services.kinerja.skor_kinerja', return_value=hasil):
+            html = self.isi(10)
+        self.assertIn('data-alasan-skor>Program belum disetujui, jadi kinerja', html)
+        self.assertIn('3 dari 10 indikator berdata', html)
+        self.assertNotIn('<td>100%</td>', html)
+
+    def test_rollup_hanya_pada_unit_induk(self):
+        self.setujui(self.prog_a)
+        self.catat(1, 80, tahun=2027)
+        unit_c = make_unit(
+            'A74-C', 'Bangsal C', level=4, jenjang_proker=4, induk_proker=self.irin)
+        self.client.force_login(self.kepala_irin)
+        html = self.isi(10, self.prog_irin)
+        self.assertIn('data-rollup-kinerja', html)
+        self.assertIn('3 unit: 1 punya skor, 1 belum punya program kerja', html)
+        self.assertRegex(html, rf'(?s)data-unit="{unit_c.pk}">.*?Belum ada skor')
+        self.client.force_login(self.kepala_a)
+        self.assertNotIn('data-rollup-kinerja', self.isi(10))
+
+
+class RtlDitolakTests(Dasar):
+    def test_penolakan_rtl_memuat_id_rtl_di_alamat(self):
+        rtl = RencanaTindakLanjut.objects.create(program=self.prog_a, pemicu='MANUAL', tahun=2027)
+        self.setujui(self.prog_a)
+        resp = self.client.post(
+            self.url('proker_rtl_ubah', None, rtl.pk),
+            {'rtl_capa': 'x', 'status': 'BUKAN_STATUS'})
+        self.assertEqual(resp.status_code, 200)
+        alamat = re.search(r'data-url-layar="([^"]+)"', resp.content.decode()).group(1)
+        self.assertIn(f'rtl={rtl.pk}', alamat)
+
+
+class UkuranTests(Dasar):
+    def isi_besar(self, dari, sampai, unit_sampai):
+        for n in range(dari, sampai):
+            ind = self.indikator(f'A74-U{n}', self.prog_a, nama=f'Kepatuhan uji nomor {n} ' * 4)
+            for bulan in range(1, 13):
+                self.catat(bulan, 70 + bulan, ind=ind)
+                self.catat(bulan, 70 + bulan, ind=ind, tahun=2027)
+            for metode in ('NASIONAL', 'PRAKTIK_TERBAIK'):
+                BenchmarkIndikator.objects.create(
+                    indikator=ind, tahun=2026, metode=metode, nilai=90, sumber='Sumber uji')
+            kegiatan = KegiatanProker.objects.create(
+                program=self.prog_a, rincian=f'Kegiatan uji {n}', jadwal_bulan=[3],
+                program_indikator=ProgramIndikator.objects.get(indikator=ind))
+            PelaksanaanKegiatan.objects.create(kegiatan=kegiatan, bulan=3, status='DILAKUKAN')
+        for n in range(len(self.turunan), unit_sampai):
+            unit = make_unit(
+                f'A74-T{n}', f'Ruang turunan uji {n}', level=4, jenjang_proker=4,
+                induk_proker=self.irin)
+            program = buat_program(unit, 2027, self.admin)
+            self.setujui(program)
+            self.indikator(f'A74-TI{n}', program, unit=unit)
+            self.turunan.append(unit)
+
+    def ukur(self, tahap, program):
+        self.html(tahap, program)  # cache basis data dihangatkan dulu
+        with CaptureQueriesContext(connection) as kueri:
+            html = self.html(tahap, program)
+        return len(kueri), len(html.encode())
+
+    def test_kueri_tetap_dan_respons_di_bawah_1_mb(self):
+        self.turunan = []
+        layar = [(3, self.prog_a, self.kepala_a), (10, self.prog_a, self.kepala_a),
+                 (10, self.prog_irin, self.kepala_irin), (3, self.prog_irin, self.kepala_irin)]
+
+        def semua():
+            hasil = []
+            for tahap, program, user in layar:
+                self.client.force_login(user)
+                hasil.append(self.ukur(tahap, program))
+            return hasil
+
+        self.isi_besar(0, 2, 3)
+        kecil = semua()
+        self.isi_besar(2, 30, 95)
+        besar = semua()
+        print('UKURAN', kecil, besar)
+        self.assertEqual([k for k, _ in kecil], [k for k, _ in besar])
+        for _, ukuran in besar:
+            self.assertLess(ukuran, 1_000_000)
