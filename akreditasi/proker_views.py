@@ -325,6 +325,14 @@ def _program_atau_403(request, pk, tulis=False):
     return program
 
 
+def _url_kembali(program, post, tahap_bawaan):
+    """Layar asal formulir panel kiri: tahap kiriman, dan di Tahap 2 juga tahunnya."""
+    tahap = _int_atau_none(post.get('tahap')) or tahap_bawaan
+    if tahap == 2:
+        return _url_tahap_2(program, _tahun_tahap_2(program, post.get('tahun')))
+    return _url_layar(program, tahap=tahap)
+
+
 def _url_layar(program, **params):
     url = reverse('akreditasi:proker_program_layar', args=[program.pk])
     if params:
@@ -442,6 +450,8 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
             for n, nama in TAHAP_STEPPER
         ],
         'templat_tahap': TAHAP_TEMPLATE.get(tahap),
+        # Tahun selain bawaan (hanya Tahap 2) ikut di tautan dan formulir panel kiri.
+        'tahun_bawa': tahun_tahap_2 if tahap == 2 and tahun_tahap_2 != _tahun_data(program) else None,
         'bab': [(f, program._meta.get_field(f).verbose_name, getattr(program, f))
                 for f in BAB_TAHAP_4],
         'bisa_tulis': bisa_tulis,
@@ -517,7 +527,7 @@ def program_regulasi(request, pk):
         program.regulasi_acuan.remove(*lepas)
         program.regulasi_acuan.add(*ditemukan)
     messages.success(request, 'Regulasi acuan berhasil disimpan.')
-    return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 1))
+    return redirect(_url_kembali(program, request.POST, 1))
 
 
 @login_required
@@ -871,7 +881,7 @@ def _dari_skrip(request):
     return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
 
 
-def _unggah_banyak(request, program, tahap, simpan, ditolak, satuan, periksa=None):
+def _unggah_banyak(request, program, url_kembali, simpan, ditolak, satuan, periksa=None):
     """Simpan tiap berkas sendiri-sendiri; yang gagal disebut nama dan alasannya.
 
     Jawaban untuk skrip berupa JSON; formulir biasa dialihkan dengan satu pesan per hasil.
@@ -914,7 +924,7 @@ def _unggah_banyak(request, program, tahap, simpan, ditolak, satuan, periksa=Non
     if gagal:
         rincian = '; '.join(f"{g['nama']}: {g['alasan'].rstrip('.')}" for g in gagal)
         messages.error(request, f'Berkas tidak diunggah. {rincian}.')
-    return redirect(_url_layar(program, tahap=tahap))
+    return redirect(url_kembali)
 
 
 @login_required
@@ -934,7 +944,8 @@ def bukti_unggah(request, pk):
             sumber_data=sumber_data)
 
     return _unggah_banyak(
-        request, program, tahap, simpan, layanan_bukti.BuktiDitolak, 'bukti',
+        request, program, _url_layar(program, tahap=tahap), simpan, layanan_bukti.BuktiDitolak,
+        'bukti',
         periksa=lambda: layanan_bukti.periksa_isian(jenis, sumber_data))
 
 
@@ -946,14 +957,14 @@ def dokumen_unggah(request, pk):
     kelompok = request.POST.get('kelompok', '')
     if kelompok not in DOKUMEN_UNIT:
         return HttpResponseBadRequest('Kelompok dokumen tidak dikenal.')
-    tahap = _int_atau_none(request.POST.get('tahap')) or 1
 
     def simpan(berkas):
         program.regulasi_acuan.add(pusat_berkas.unggah_berkas(
             berkas, kelompok, request.user, DOKUMEN_UNIT[kelompok][1], periksa_isi=True))
 
     return _unggah_banyak(
-        request, program, tahap, simpan, pusat_berkas.BerkasDitolak, 'dokumen')
+        request, program, _url_kembali(program, request.POST, 1), simpan,
+        pusat_berkas.BerkasDitolak, 'dokumen')
 
 
 @login_required
@@ -1146,6 +1157,7 @@ def _konteks_tahap_2(program, request, tahun, isian=None):
             'pengesah': v.disahkan_oleh and nama_tampil(v.disahkan_oleh),
             'bisa_sahkan': menunggu and not terlibat,
             'terhalang_sahkan': menunggu and terlibat,
+            'terhalang_pengumpul': menunggu and user.pk == v.pengumpul_id,
             # Sama dengan pemeriksaan ``validasi_bav``.
             'bisa_unduh': unit is not None and (lingkup is None or unit.pk in lingkup),
         })

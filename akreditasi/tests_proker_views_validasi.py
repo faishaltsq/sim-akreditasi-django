@@ -591,7 +591,8 @@ class PilihanTahunTests(ValidasiViewDasar):  # 4.F W1
         self.assertEqual({t['bulan'] for t in k['tindak_lanjut']}, {4})  # lonjakan April 2028
         self.assertIn(reverse('akreditasi:proker_bukti_unduh', args=[bukti.pk]), html)
         self.assertIn(f'indikator={self.ind.pk}&amp;bulan=4&amp;tahun=2028#catat-validasi', html)
-        self.assertEqual(html.count('<input type="hidden" name="tahun" value="2028">'), 2)
+        isi_tahap = html[html.index('data-zona="2b"'):]
+        self.assertEqual(isi_tahap.count('<input type="hidden" name="tahun" value="2028">'), 2)
         # Juni 2028 belum selesai: sel berisi data tidak menawarkan pencatatan.
         self.assertNotIn(f'indikator={self.ind.pk}&amp;bulan=6&amp;', html)
 
@@ -653,6 +654,26 @@ class PilihanTahunTests(ValidasiViewDasar):  # 4.F W1
         validasi.baca_data_program(self.prog, 2028)
         self.assertEqual(validasi.pemeriksa_data_tervalidasi(self.prog), [])
 
+    def test_panel_kiri_membawa_tahun_terpilih(self):
+        self.client.force_login(self.kepala)
+        html = self.layar(tahun=2028).content.decode()
+        panel = html[html.index('data-zona="2a"'):html.index('data-zona="2b"')]
+        for filter_ in ('semua', 'regulasi', 'panduan', 'spo'):
+            self.assertIn(f'?tahap=2&amp;berkas={filter_}&amp;tahun=2028"', panel)
+        # Formulir simpan regulasi, unggah dokumen, dan cari.
+        self.assertEqual(panel.count('<input type="hidden" name="tahun" value="2028">'), 3)
+        bawaan = self.layar().content.decode()
+        self.assertNotIn('tahun=', bawaan[bawaan.index('data-zona="2a"'):bawaan.index('data-zona="2b"')])
+
+    def test_regulasi_dan_dokumen_kembali_ke_tahun_yang_sama(self):
+        self.client.force_login(self.kepala)
+        for nama, data in (('proker_program_regulasi', {}),
+                           ('proker_dokumen_unggah', {'kelompok': 'SOP'})):
+            url = reverse(f'akreditasi:{nama}', args=[self.prog.pk])
+            for tahun, tujuan in (('2028', 2028), ('2027', None), ('x', None)):
+                resp = self.client.post(url, {'tahap': '2', 'tahun': tahun, **data})
+                self.assertRedirects(resp, self.ke(tujuan), fetch_redirect_response=False)
+
     def test_kueri_tahun_program_tidak_lebih_banyak(self):
         self.client.force_login(self.validator)
         jumlah = []
@@ -682,7 +703,12 @@ class PenutupTests(ValidasiViewDasar):  # 4.F W3, W4, W6
         PenugasanPMKP.objects.create(user=self.kepala_irin, unit=self.l4, peran='PENGUMPUL_DATA')
         self.catat_lonjakan(pengumpul=self.kepala_irin)
         self.client.force_login(self.kepala_irin)
-        self.assertIn(self.PESAN, self.layar().content.decode())
+        html = self.layar().content.decode()
+        self.assertIn(
+            'Anda tercatat sebagai pengumpul data ini, sehingga pengesahannya harus dilakukan '
+            'setelah validasi dicatat ulang dengan pengumpul lain.', html)
+        self.assertNotIn(self.PESAN, html)
+        self.assertNotIn('data-form-sahkan', html)
 
     def test_tautan_matriks_diperiksa_dengan_himpunan_pk(self):
         self.client.force_login(self.validator)

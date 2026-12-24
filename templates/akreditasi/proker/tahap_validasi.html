@@ -191,7 +191,7 @@
                                 <button type="submit" class="btn btn-sm pmkp-btn-primer" aria-label="Sahkan {{ r.v.nomor_berita_acara }}">Sahkan</button>
                             </form>
                             {% endif %}
-                            {% if r.terhalang_sahkan %}<p class="text-muted mb-0">Anda mencatat validasi ini, sehingga pengesahannya harus dilakukan setelah validator lain mencatat ulang.</p>{% endif %}
+                            {% if r.terhalang_pengumpul %}<p class="text-muted mb-0">Anda tercatat sebagai pengumpul data ini, sehingga pengesahannya harus dilakukan setelah validasi dicatat ulang dengan pengumpul lain.</p>{% elif r.terhalang_sahkan %}<p class="text-muted mb-0">Anda mencatat validasi ini, sehingga pengesahannya harus dilakukan setelah validator lain mencatat ulang.</p>{% endif %}
                         </td>
                     </tr>
                 {% endfor %}
