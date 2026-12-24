@@ -19,9 +19,8 @@ from akreditasi import proker_akses as akses
 from akreditasi import proker_views as inti
 from akreditasi.file_security import sanitize_filename
 from akreditasi.proker_models import KegiatanProker
-from akreditasi.proker_services.dokumen import (
-    susun_dokumen, susun_laporan_triwulan, susun_lembar_rk_unit,
-)
+from akreditasi.proker_services.dokumen import susun_dokumen
+from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
 from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
 from akreditasi.proker_services.render_docx import render_docx, render_tor_docx
 from akreditasi.proker_services.render_pdf import render_pdf

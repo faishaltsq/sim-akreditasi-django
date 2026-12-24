@@ -14,9 +14,8 @@ from akreditasi.proker_models import (
     RencanaTindakLanjut, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.alur import jalankan_aksi
-from akreditasi.proker_services.dokumen import (
-    Paragraf, Tabel, TandaTangan, susun_laporan_triwulan, susun_lembar_rk_unit,
-)
+from akreditasi.proker_services.dokumen import Paragraf, Tabel, TandaTangan
+from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
 from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
 from akreditasi.proker_services.kegiatan import matriks_gantt
 from akreditasi.proker_services.program import buat_program

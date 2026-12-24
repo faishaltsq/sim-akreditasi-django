@@ -126,11 +126,12 @@ def warisan(program, katalog=None):
     """Tampilan baca-saja warisan dari rantai program induk (L3 -> L2 -> L1).
 
     ``katalog`` (punya atribut ``framework``) menghindari membaca katalog aktif dua kali."""
-    tujuan, regulasi, terlihat = [], [], set()
+    tujuan, regulasi, rantai, terlihat = [], [], [], set()
     ids_regulasi = set()
     induk = _ambil(program.induk_id)
     while induk is not None and induk.pk not in terlihat:
         terlihat.add(induk.pk)
+        rantai.append(induk)
         if induk.tujuan_umum.strip():
             tujuan.append({'unit': induk.unit, 'teks': induk.tujuan_umum})
         for berkas in induk.regulasi_acuan.all():
@@ -140,6 +141,7 @@ def warisan(program, katalog=None):
         induk = _ambil(induk.induk_id)
     framework = katalog.framework if katalog is not None else Framework.active()
     return {
+        'induk': rantai,
         'tujuan_umum': tujuan,
         'regulasi': regulasi,
         'ep_terkait': _ep_terkait(terlihat | {program.pk}, framework),
