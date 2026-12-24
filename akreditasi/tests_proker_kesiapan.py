@@ -8,6 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import UserProfile
 from akreditasi import proker_akses as akses
 from akreditasi.models import UnitKerja
 from akreditasi.proker_models import PenugasanPMKP
@@ -58,9 +59,21 @@ class KesiapanAlurTests(KesiapanDasar):
         self.assertEqual(baris['validator'], ['t3b2_validator'])
         self.assertEqual(kekurangan_unit(self.bangsal), [])
 
-    def test_nama_lengkap_didahulukan(self):
-        User.objects.filter(pk=self.kepala_irin.pk).update(first_name='Rina', last_name='Wati')
-        self.assertEqual(baris_untuk(self.bangsal)['penyetuju'], ['Rina Wati'])
+    def test_nama_lengkap_profil_didahulukan(self):
+        User.objects.filter(pk=self.kepala_irin.pk).update(first_name='Label', last_name='Akun')
+        UserProfile.objects.filter(user__in=[self.kepala_irin, self.pj]).update(full_name='Rina Wati')
+        baris = baris_untuk(self.bangsal)
+        self.assertEqual(baris['penyetuju'], ['Rina Wati'])  # dari profil kepala unit
+        self.assertEqual(baris['penyusun'], ['Rina Wati', 't3b2_karu'])  # dari penugasan PJ
+
+    def test_nama_cadangan_tanpa_nama_profil_atau_tanpa_profil(self):
+        User.objects.filter(pk__in=[self.kepala_irin.pk, self.pj.pk]).update(
+            first_name='Sari', last_name='Dewi')
+        UserProfile.objects.filter(user__in=[self.pj, self.validator]).delete()
+        baris = baris_untuk(self.bangsal)
+        self.assertEqual(baris['penyetuju'], ['Sari Dewi'])
+        self.assertEqual(baris['penyusun'], ['Sari Dewi', 't3b2_karu'])
+        self.assertEqual(baris['validator'], ['t3b2_validator'])
 
     def test_atasan_kosong_disebut(self):  # RL-1
         self.kepala_irin.delete()
@@ -116,12 +129,15 @@ class KesiapanAlurTests(KesiapanDasar):
 
     def test_sama_dengan_bisa_setujui(self):
         User.objects.create_superuser('t3b2_super', 'super@rs.test', 'pass123-rahasia')
+        UserProfile.objects.filter(user=self.kepala_irin).update(full_name='Kepala Instalasi Uji')
+        UserProfile.objects.filter(user=self.validator).update(full_name='Validator Uji')
         baris = kesiapan_alur()
         self.assertEqual(len(baris), 5)
         for b in baris:
             unit = b['unit']
             for user in User.objects.all():
-                nama = user.get_full_name() or user.username
+                profil = UserProfile.objects.filter(user=user).first()
+                nama = (profil and profil.full_name) or user.get_full_name() or user.username
                 konteks = f'{user.username} @ {unit.code}'
                 self.assertEqual(nama in b['penyetuju'], akses.bisa_setujui(user, unit), konteks)
                 self.assertEqual(nama in b['penyusun'], akses._penyunting(user, unit), konteks)
@@ -134,11 +150,19 @@ class KesiapanAlurTests(KesiapanDasar):
                 baris = kesiapan_alur()
             return len(tangkap), len(baris)
 
+        def tugas_tambahan(nama, unit):
+            # Peran dari PenugasanPMKP, bukan dari profil kepala: nama profilnya ikut dimuat.
+            for peran in ('PJ_PMKP_UNIT', 'VALIDATOR_DATA'):
+                tugaskan(make_user(f'{nama}_{peran[:2].lower()}', 'STAF_NAKES'), unit, peran)
+
+        tugas_tambahan('t3b2_a', self.irin)
+        tugas_tambahan('t3b2_b', self.bangsal)
         kueri_5, jumlah_5 = hitung()
         for i in range(45):
             unit = make_unit(f'T3B2-X{i}', f'Unit Tambahan {i}', jenjang_proker=4,
                              induk_proker=self.irin)
             tugaskan(make_user(f't3b2_x{i}', 'KEPALA_UNIT', unit=unit), unit, 'PJ_PMKP_UNIT')
+            tugas_tambahan(f't3b2_y{i}', unit)
         kueri_50, jumlah_50 = hitung()
         self.assertEqual((jumlah_5, jumlah_50), (5, 50))
         self.assertEqual(kueri_5, kueri_50)

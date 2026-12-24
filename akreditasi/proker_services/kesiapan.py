@@ -26,13 +26,19 @@ def _muat():
     for t in PenugasanPMKP.objects.filter(
             peran__in=('PJ_PMKP_UNIT', 'VALIDATOR_DATA'), aktif=True, mulai__lte=hari_ini,
             user__is_active=True,
-    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).select_related('user'):
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).select_related('user__profile'):
         tugas.setdefault((t.peran, t.unit_id), []).append(t.user)
     return {'units': units, 'l1': unit_l1(), 'kepala': kepala, 'admin': admin, 'tugas': tugas}
 
 
+def _nama_tampil(user):
+    """Nama Lengkap di profil, lalu nama akun, lalu username; akun boleh tanpa profil."""
+    profil = getattr(user, 'profile', None)
+    return (profil and profil.full_name) or user.get_full_name() or user.username
+
+
 def _nama(users):
-    unik = {u.pk: u.get_full_name() or u.username for u in users}
+    unik = {u.pk: _nama_tampil(u) for u in users}
     return sorted(unik.values())
 
 
