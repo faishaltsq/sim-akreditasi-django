@@ -16,6 +16,8 @@ name: Operasi Produksi
 #   butuh secret CADANGAN_PASSPHRASE).
 # - stempel-unit-poli-rajal(-dry-run): pindahkan kunjungan RAJAL aktif yang masih ber-unit
 #   loket pendaftaran ke unit poli tujuannya (data sebelum perbaikan 2026-12-20). Aman diulang.
+# - dpjp-uji-bedah(-dry-run): tetapkan akun uji.dpjp.bedah sebagai DPJP kunjungan RAJAL aktif
+#   POLI-BEDAH yang belum punya DPJP (penetap superuser monsiskami). Aman diulang.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -37,6 +39,8 @@ on:
           - lengkapi-katalog-2024
           - stempel-unit-poli-rajal-dry-run
           - stempel-unit-poli-rajal
+          - dpjp-uji-bedah-dry-run
+          - dpjp-uji-bedah
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -247,3 +251,11 @@ jobs:
       - name: Stempel unit poli kunjungan RAJAL
         if: inputs.operasi == 'stempel-unit-poli-rajal'
         run: python manage.py stempel_unit_poli_rajal --terapkan
+
+      - name: Tetapkan DPJP uji Bedah (dry-run)
+        if: inputs.operasi == 'dpjp-uji-bedah-dry-run'
+        run: python manage.py tetapkan_dpjp_unit --unit POLI-BEDAH --dokter uji.dpjp.bedah --oleh monsiskami
+
+      - name: Tetapkan DPJP uji Bedah
+        if: inputs.operasi == 'dpjp-uji-bedah'
+        run: python manage.py tetapkan_dpjp_unit --unit POLI-BEDAH --dokter uji.dpjp.bedah --oleh monsiskami --terapkan
