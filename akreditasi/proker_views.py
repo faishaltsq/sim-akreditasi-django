@@ -277,7 +277,14 @@ LABEL_AKSI = {
     'TETAPKAN': 'Tetapkan', 'KEMBALIKAN': 'Kembalikan', 'BUKA_REVISI': 'Buka revisi',
 }
 BATAS_BERKAS_PANEL = 50
-FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'spo': 'SOP'}
+FILTER_BERKAS = {'semua': None, 'regulasi': 'REGULASI', 'panduan': 'PEDOMAN', 'spo': 'SOP'}
+FILTER_PILIHAN = (
+    ('semua', 'Semua'), ('regulasi', 'Regulasi (SK)'), ('panduan', 'Panduan'), ('spo', 'SPO'))
+#: Dokumen yang boleh diunggah unit dari panel: kelompok -> (label, sumber_regulasi).
+DOKUMEN_UNIT = {
+    'REGULASI': ('Regulasi (SK)', 'INTERNAL'), 'PEDOMAN': ('Panduan', ''), 'SOP': ('SPO', ''),
+}
+MAKS_BERKAS_UNGGAH = 10
 
 
 def _program_atau_403(request, pk, tulis=False):
@@ -399,7 +406,11 @@ def program_layar(request, pk):
         'cari': cari,
         'total_kandidat': total_kandidat,
         'batas_berkas': BATAS_BERKAS_PANEL,
-        'filter_pilihan': [('semua', 'Semua'), ('regulasi', 'Regulasi'), ('spo', 'SPO')],
+        'filter_pilihan': FILTER_PILIHAN,
+        'kelompok_unggah': [(kode, label) for kode, (label, _) in DOKUMEN_UNIT.items()],
+        'batas_dokumen': unggah_langsung.BATAS_DOKUMEN,
+        'batas_video': unggah_langsung.BATAS_VIDEO,
+        'maks_berkas': MAKS_BERKAS_UNGGAH,
     }
     konteks.update(_konteks_zona1(request.user))
     if tahap == 1:
@@ -683,8 +694,9 @@ def masalah_analisis(request, pk, mid):
 
 
 def _sasaran_bukti(request, pk):
-    """Program, jenis pemilik, tahap, dan masalah tujuan bukti, setelah hak akses diperiksa.
+    """Program, jenis pemilik, tahap, dan sasaran unggahan, setelah hak akses diperiksa.
 
+    Sasaran: masalah untuk pemilik "masalah", kelompok dokumen untuk "dokumen", selain itu None.
     Tidak membuat baris apa pun; DataUnitTahunan baru dibuat oleh ``_pemilik_bukti``.
     """
     jenis = request.POST.get('pemilik', '')
@@ -692,9 +704,14 @@ def _sasaran_bukti(request, pk):
         program = _program_atau_403(request, pk)
         akses.wajib(akses.bisa_catat(request.user, program.unit))
         return program, jenis, 1, None
-    if jenis not in ('program', 'masalah'):
+    if jenis not in ('program', 'masalah', 'dokumen'):
         raise layanan_bukti.BuktiDitolak('Pemilik bukti tidak dikenal.')
     program = _program_atau_403(request, pk, tulis=True)
+    if jenis == 'dokumen':
+        kelompok = request.POST.get('kelompok', '')
+        if kelompok not in DOKUMEN_UNIT:
+            raise layanan_bukti.BuktiDitolak('Kelompok dokumen tidak dikenal.')
+        return program, jenis, 1, kelompok
     masalah = None
     if jenis == 'masalah':
         mid = _int_atau_none(request.POST.get('pemilik_id'))
@@ -710,8 +727,65 @@ def _pemilik_bukti(program, jenis, masalah):
     return masalah or program
 
 
-def _tujuan_tiket(program, jenis, masalah):
-    return f'{jenis}:{masalah.pk if masalah else program.pk}'
+def _tujuan_tiket(program, jenis, sasaran):
+    if jenis == 'dokumen':
+        return f'dokumen:{program.pk}:{sasaran}'
+    return f'{jenis}:{sasaran.pk if sasaran else program.pk}'
+
+
+def _periksa_unggahan(jenis_pemilik, jenis, sumber_data):
+    if jenis_pemilik != 'dokumen':
+        layanan_bukti.periksa_isian(jenis, sumber_data)
+
+
+def _dari_skrip(request):
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+
+def _unggah_banyak(request, program, tahap, simpan, ditolak, satuan, periksa=None):
+    """Simpan tiap berkas sendiri-sendiri; yang gagal disebut nama dan alasannya.
+
+    Jawaban untuk skrip berupa JSON; formulir biasa dialihkan dengan satu pesan per hasil.
+    """
+    berkas = request.FILES.getlist('berkas')
+    galat, berhasil, gagal = '', [], []
+    if not berkas:
+        galat = 'Pilih berkas yang akan diunggah.'
+    elif len(berkas) > MAKS_BERKAS_UNGGAH:
+        galat = (f'Paling banyak {MAKS_BERKAS_UNGGAH} berkas sekali unggah. '
+                 'Tidak ada berkas yang disimpan.')
+    else:
+        try:
+            if periksa:
+                periksa()  # isian formulir: satu pesan, bukan per berkas
+        except ditolak as exc:
+            galat = str(exc)
+        else:
+            for f in berkas:
+                try:
+                    simpan(f)
+                except ditolak as exc:
+                    gagal.append({'nama': f.name, 'alasan': str(exc)})
+                else:
+                    berhasil.append(f.name)
+
+    if _dari_skrip(request):
+        if galat or not berhasil:
+            galat = galat or ' '.join(g['alasan'] for g in gagal)
+            return JsonResponse({'error': galat}, status=400)
+        return JsonResponse({'berhasil': berhasil, 'gagal': gagal})
+
+    if galat:
+        messages.error(request, galat)
+    if len(berhasil) == 1:
+        messages.success(request, f'{satuan.capitalize()} berhasil diunggah.')
+    elif berhasil:
+        messages.success(
+            request, f'{len(berhasil)} {satuan} berhasil diunggah: {", ".join(berhasil)}.')
+    if gagal:
+        rincian = '; '.join(f"{g['nama']}: {g['alasan'].rstrip('.')}" for g in gagal)
+        messages.error(request, f'Berkas tidak diunggah. {rincian}.')
+    return redirect(_url_layar(program, tahap=tahap))
 
 
 @login_required
@@ -721,20 +795,36 @@ def bukti_unggah(request, pk):
         program, jenis_pemilik, tahap, masalah = _sasaran_bukti(request, pk)
     except layanan_bukti.BuktiDitolak as exc:
         return HttpResponseBadRequest(str(exc))
-    pemilik = _pemilik_bukti(program, jenis_pemilik, masalah)
-    berkas = request.FILES.get('berkas')
-    if berkas is None:
-        messages.error(request, 'Pilih berkas yang akan diunggah.')
-        return _ke_tahap(program, tahap)
-    try:
+    if jenis_pemilik == 'dokumen':
+        return HttpResponseBadRequest('Pemilik bukti tidak dikenal.')
+    jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
+
+    def simpan(berkas):
         layanan_bukti.unggah_bukti(
-            berkas, request.POST.get('jenis', ''), pemilik, request.user,
-            sumber_data=request.POST.get('sumber_data', ''))
-    except layanan_bukti.BuktiDitolak as exc:
-        messages.error(request, str(exc))
-    else:
-        messages.success(request, 'Bukti berhasil diunggah.')
-    return _ke_tahap(program, tahap)
+            berkas, jenis, _pemilik_bukti(program, jenis_pemilik, masalah), request.user,
+            sumber_data=sumber_data)
+
+    return _unggah_banyak(
+        request, program, tahap, simpan, layanan_bukti.BuktiDitolak, 'bukti',
+        periksa=lambda: layanan_bukti.periksa_isian(jenis, sumber_data))
+
+
+@login_required
+@require_POST
+def dokumen_unggah(request, pk):
+    """SK, panduan, dan SPO diunggah unit sendiri: masuk draf Pusat Berkas dan acuan program."""
+    program = _program_atau_403(request, pk, tulis=True)
+    kelompok = request.POST.get('kelompok', '')
+    if kelompok not in DOKUMEN_UNIT:
+        return HttpResponseBadRequest('Kelompok dokumen tidak dikenal.')
+    tahap = _int_atau_none(request.POST.get('tahap')) or 1
+
+    def simpan(berkas):
+        program.regulasi_acuan.add(pusat_berkas.unggah_berkas(
+            berkas, kelompok, request.user, DOKUMEN_UNIT[kelompok][1]))
+
+    return _unggah_banyak(
+        request, program, tahap, simpan, pusat_berkas.BerkasDitolak, 'dokumen')
 
 
 @login_required
@@ -742,13 +832,15 @@ def bukti_unggah(request, pk):
 def unggah_tiket(request, pk):
     """Tiket unggah langsung; tidak membuat baris apa pun."""
     try:
-        program, jenis_pemilik, _, masalah = _sasaran_bukti(request, pk)
-        layanan_bukti.periksa_isian(
-            request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+        program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
+        _periksa_unggahan(
+            jenis_pemilik, request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+        dokumen = jenis_pemilik == 'dokumen'
         hasil = unggah_langsung.buat_tiket(
             request.user, request.POST.get('nama', ''),
             _int_atau_none(request.POST.get('ukuran')),
-            _tujuan_tiket(program, jenis_pemilik, masalah), layanan_bukti.FOLDER)
+            _tujuan_tiket(program, jenis_pemilik, sasaran),
+            pusat_berkas.FOLDER if dokumen else layanan_bukti.FOLDER, video=not dokumen)
     except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     return JsonResponse(hasil)
@@ -757,20 +849,30 @@ def unggah_tiket(request, pk):
 @login_required
 @require_POST
 def unggah_selesai(request, pk):
-    """Periksa berkas yang sudah diunggah langsung lalu catat sebagai bukti."""
+    """Periksa berkas yang sudah diunggah langsung lalu catat sebagai bukti atau dokumen."""
     jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
     try:
-        program, jenis_pemilik, _, masalah = _sasaran_bukti(request, pk)
-        layanan_bukti.periksa_isian(jenis, sumber_data)
+        program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
+        _periksa_unggahan(jenis_pemilik, jenis, sumber_data)
         tersimpan = unggah_langsung.selesaikan(
             request.POST.get('tiket', ''), request.user,
-            _tujuan_tiket(program, jenis_pemilik, masalah))
-        obj = layanan_bukti.catat_bukti(
-            tersimpan, jenis, _pemilik_bukti(program, jenis_pemilik, masalah), request.user,
-            sumber_data=sumber_data)
+            _tujuan_tiket(program, jenis_pemilik, sasaran))
+        if jenis_pemilik == 'dokumen':
+            with transaction.atomic():
+                # Kunci dulu, agar dua penyelesaian serentak menghasilkan satu dokumen.
+                ProgramKerja.objects.select_for_update().get(pk=program.pk)
+                obj = pusat_berkas.daftarkan_berkas(
+                    tersimpan, sasaran, request.user, DOKUMEN_UNIT[sasaran][1])
+                program.regulasi_acuan.add(obj)
+            nama = obj.file_name
+        else:
+            obj = layanan_bukti.catat_bukti(
+                tersimpan, jenis, _pemilik_bukti(program, jenis_pemilik, sasaran), request.user,
+                sumber_data=sumber_data)
+            nama = obj.nama
     except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
-    return JsonResponse({'id': obj.pk, 'nama': obj.nama, 'ukuran': obj.ukuran})
+    return JsonResponse({'id': obj.pk, 'nama': nama, 'ukuran': tersimpan.ukuran})
 
 
 @login_required

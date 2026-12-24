@@ -1,4 +1,5 @@
 {# Zona 2A: panel warisan 28% (kuning muda). Konteks: warisan, berkas_terpilih, berkas_lain, filter_berkas, bisa_tulis. #}
+{% load l10n %}
 <aside class="pmkp-panel-warisan pmkp-zona2a" data-zona="2a">
     <h2 class="h6">Warisan dari program induk</h2>
     <h3 class="h6 small mt-3 mb-1">Tujuan induk</h3>
@@ -12,19 +13,36 @@
     <form method="post" action="{% url 'akreditasi:proker_program_regulasi' program.pk %}">
         {% csrf_token %}
         <input type="hidden" name="tahap" value="{{ tahap }}">
-        <ul class="list-unstyled small mb-2">
-            {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span></li>{% endfor %}
+        <ul class="list-unstyled small mb-2 text-break">
+            {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>{% endfor %}
             {% for f in berkas_terpilih %}
-                <li>{% if bisa_tulis %}<input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %}</li>
+                <li>{% if bisa_tulis %}<input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %} {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
             {% endfor %}
             {% if bisa_tulis %}
                 {% for f in berkas_lain %}
-                    <li><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}"> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label></li>
+                    <li><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}"> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
                 {% endfor %}
             {% endif %}
         </ul>
-        {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan regulasi</button>{% endif %}
+        {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer" data-tombol-regulasi>Simpan regulasi</button>{% endif %}
     </form>
+    {% if bisa_tulis %}
+    <form method="post" action="{% url 'akreditasi:proker_dokumen_unggah' program.pk %}" enctype="multipart/form-data" class="mt-3"
+          data-unggah-langsung data-url-tiket="{% url 'akreditasi:proker_unggah_tiket' program.pk %}" data-url-selesai="{% url 'akreditasi:proker_unggah_selesai' program.pk %}"
+          data-batas-dokumen="{{ batas_dokumen|unlocalize }}" data-maks-berkas="{{ maks_berkas }}">
+        {% csrf_token %}
+        <input type="hidden" name="pemilik" value="dokumen">
+        <input type="hidden" name="tahap" value="{{ tahap }}">
+        <label class="form-label small mb-0" for="unggah-kelompok">Jenis dokumen</label>
+        <select name="kelompok" id="unggah-kelompok" class="form-select form-select-sm mb-1">
+            {% for kode, nama in kelompok_unggah %}<option value="{{ kode }}">{{ nama }}</option>{% endfor %}
+        </select>
+        <label class="form-label small mb-0" for="unggah-dokumen">Unggah dokumen unit (disimpan sebagai draf)</label>
+        <input type="file" name="berkas" id="unggah-dokumen" class="form-control form-control-sm mb-1" multiple required>
+        <button type="submit" class="btn btn-sm pmkp-btn-primer">Unggah dokumen</button>
+        <div class="small mt-1 text-break" aria-live="polite" data-status-unggah></div>
+    </form>
+    {% endif %}
     {% if total_kandidat > batas_berkas %}
         <p class="small mt-2 mb-1">Menampilkan {{ batas_berkas }} dari {{ total_kandidat }} dokumen; persempit dengan pencarian.</p>
     {% endif %}

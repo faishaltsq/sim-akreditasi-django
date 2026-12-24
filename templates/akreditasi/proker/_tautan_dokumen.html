@@ -1,0 +1,6 @@
+{# Penanda draf serta tautan Lihat (hanya PDF) dan Unduh untuk satu dokumen. Konteks: f. URL penyimpanan tidak pernah dirender. #}
+{% if f.status == 'DRAFT' %}<span class="badge text-bg-secondary">Draf</span>{% endif %}
+{% if f.kelompok and not f.requirement_id %}
+    {% if f.file_name|slice:"-4:"|lower == ".pdf" %}<a href="{% url 'akreditasi:pusat_berkas_unduh' f.pk %}?inline=1" target="_blank" rel="noopener" aria-label="Lihat {{ f.file_name }}">Lihat</a>{% endif %}
+    <a href="{% url 'akreditasi:pusat_berkas_unduh' f.pk %}" aria-label="Unduh {{ f.file_name }}">Unduh</a>
+{% endif %}

@@ -1,11 +1,14 @@
 {# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", atau "program"), pemilik_id (opsional), jenis_bukti_pilihan, sumber_data_pilihan. #}
-<form method="post" action="{% url 'akreditasi:proker_bukti_unggah' program.pk %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}">
+{% load l10n %}
+<form method="post" action="{% url 'akreditasi:proker_bukti_unggah' program.pk %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}"
+      data-unggah-langsung data-url-tiket="{% url 'akreditasi:proker_unggah_tiket' program.pk %}" data-url-selesai="{% url 'akreditasi:proker_unggah_selesai' program.pk %}"
+      data-batas-dokumen="{{ batas_dokumen|unlocalize }}" data-batas-video="{{ batas_video|unlocalize }}" data-maks-berkas="{{ maks_berkas }}">
     {% csrf_token %}
     <input type="hidden" name="pemilik" value="{{ pemilik }}">
     {% if pemilik_id %}<input type="hidden" name="pemilik_id" value="{{ pemilik_id }}">{% endif %}
     <div class="col-12 col-md-4">
         <label class="form-label small mb-0">Berkas</label>
-        <input type="file" name="berkas" class="form-control form-control-sm" required>
+        <input type="file" name="berkas" class="form-control form-control-sm" multiple required>
     </div>
     <div class="col-6 col-md-2">
         <label class="form-label small mb-0">Jenis</label>
@@ -27,4 +30,5 @@
     <div class="col-12 col-md-2">
         <button type="submit" class="btn btn-sm pmkp-btn-primer">Unggah</button>
     </div>
+    <div class="col-12 small" aria-live="polite" data-status-unggah></div>
 </form>

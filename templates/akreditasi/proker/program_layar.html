@@ -1,4 +1,7 @@
 {% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block extra_js %}<script src="{% static 'js/proker_unggah.js' %}" defer></script>{% endblock %}
 
 {% block proker_content %}
 <div class="container-fluid py-3 pmkp-layar-program">

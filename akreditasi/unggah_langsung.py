@@ -16,6 +16,7 @@ from django.conf import settings
 from django.core import signing
 
 from akreditasi.file_security import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES
+from akreditasi.models import EvidenceFile
 from akreditasi.proker_models import BuktiProker
 from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
 from akreditasi.supabase_auth import kunci_tulis_storage
@@ -107,12 +108,14 @@ def _path_baru(folder, nama):
     return f'{folder}/{uuid.uuid4().hex[:12]}_{akar}{ekstensi}'
 
 
-def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str) -> dict:
-    """Tiket dan URL unggah bertanda tangan untuk satu berkas."""
+def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str, video=True) -> dict:
+    """Tiket dan URL unggah bertanda tangan untuk satu berkas; ``video=False`` menolak MP4."""
     # Cc dan Cf: karakter kontrol dan pembalik arah tidak boleh ada di nama tampil.
     nama = nama_dari_berkas(
         ''.join(c for c in nama or '' if unicodedata.category(c) not in ('Cc', 'Cf')))
     ekstensi = _periksa_nama_ukuran(nama, ukuran)
+    if not video and ekstensi in EKSTENSI_VIDEO:
+        raise UnggahDitolak('Video tidak dapat diunggah sebagai dokumen.')
     konfigurasi = _konfigurasi()
     if konfigurasi is None:
         return {'langsung': False}
@@ -211,8 +214,13 @@ def _tipe_cocok(ekstensi, tipe):
     return tipe.split(';')[0].strip() == TIPE_KONTEN[ekstensi]
 
 
-def _ganti_bila_belum_tercatat(path, url, header):
-    if BuktiProker.objects.filter(path=path).exists():
+def _url_publik(dasar, path):
+    return f'{dasar}/object/public/{_bucket()}/{path}'
+
+
+def _ganti_bila_belum_tercatat(path, url, url_publik, header):
+    if (BuktiProker.objects.filter(path=path).exists()
+            or EvidenceFile.objects.filter(file_url=url_publik).exists()):
         return
     # Ditimpa, bukan DELETE: path yang kosong bisa diisi lagi dengan token unggah yang sama.
     # Dengan path selalu terisi, isi yang lolos tidak berubah, jadi pemeriksaan yang gagal
@@ -249,8 +257,8 @@ def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
         if not _tipe_cocok(ekstensi, tipe):
             raise UnggahDitolak(f"Tipe konten berkas tidak sesuai dengan tipe '{ekstensi}'.")
     except UnggahDitolak:
-        _ganti_bila_belum_tercatat(path, url, header)
+        _ganti_bila_belum_tercatat(path, url, _url_publik(dasar, path), header)
         raise
     return BerkasTersimpan(
-        path=path, url=f'{dasar}/object/public/{_bucket()}/{path}', nama=isi['nama'],
+        path=path, url=_url_publik(dasar, path), nama=isi['nama'],
         ukuran=ukuran, content_type=TIPE_KONTEN[ekstensi])
