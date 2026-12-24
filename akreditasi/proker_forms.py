@@ -196,6 +196,16 @@ class KegiatanForm(_IsianKodeEP, forms.ModelForm):
                'Tanpa masalah', 'Masalah tidak tersedia pada program ini.')
         self._siapkan_ep(katalog)
 
+    def clean(self):
+        data = super().clean()
+        sasaran = data.get('sasaran_bsc')
+        # Sasaran diganti sedangkan perspektifnya dibiarkan: perspektif mengikuti sasaran baru.
+        # ``instance`` di sini masih berisi nilai tersimpan.
+        if (self.instance.pk and sasaran and 'sasaran_bsc' in self.changed_data
+                and data.get('perspektif') == self.instance.perspektif):
+            data['perspektif'] = sasaran.perspektif
+        return data
+
     def clean_jadwal_bulan(self):
         return sorted(set(self.cleaned_data['jadwal_bulan']))
 
@@ -210,13 +220,16 @@ class KegiatanForm(_IsianKodeEP, forms.ModelForm):
 _ANGKA_ID = re.compile(r'(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]{1,2})?')
 
 
-def _angka_id(teks, digit_bulat):
+PESAN_ANGKA = ('Angka tidak terbaca. Pakai titik untuk ribuan dan koma untuk desimal (paling '
+               'banyak 2 angka), misalnya 1.500.000 atau 2,5.')
+PESAN_RUPIAH = 'Angka tidak terbaca. Tulis rupiah dengan titik untuk ribuan, misalnya 1.500.000.'
+
+
+def _angka_id(teks, digit_bulat, pesan=PESAN_ANGKA):
     if teks.startswith('-'):
         raise forms.ValidationError('Angka tidak boleh negatif.')
     if not _ANGKA_ID.fullmatch(teks):
-        raise forms.ValidationError(
-            'Angka tidak terbaca. Pakai titik untuk ribuan dan koma untuk desimal (paling banyak '
-            '2 angka), misalnya 1.500.000 atau 2,5.')
+        raise forms.ValidationError(pesan)
     nilai = Decimal(teks.replace('.', '').replace(',', '.'))
     if nilai >= 10 ** digit_bulat:
         raise forms.ValidationError(
@@ -243,7 +256,10 @@ class ItemRABForm(forms.Form):
         return _angka_id(self.cleaned_data['volume'], 8)
 
     def clean_harga_satuan(self):
-        return _angka_id(self.cleaned_data['harga_satuan'], 12)
+        nilai = _angka_id(self.cleaned_data['harga_satuan'], 12, PESAN_RUPIAH)
+        if nilai != nilai.to_integral_value():
+            raise forms.ValidationError('Harga satuan ditulis dalam rupiah utuh, tanpa sen.')
+        return nilai
 
 
 class TorForm(forms.ModelForm):

@@ -1,5 +1,6 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 {% load static %}
+{% load akreditasi_tags %}
 
 {% block extra_js %}<script src="{% static 'js/proker_stepper.js' %}" defer></script><script src="{% static 'js/proker_unggah.js' %}" defer></script>{% endblock %}
 
@@ -42,6 +43,28 @@
         </dl>
         {% endif %}
     </div>
+
+    <section class="mt-3" data-biaya-tor aria-labelledby="judul-biaya">
+        <h3 class="h6" id="judul-biaya">Biaya (dari RAB)</h3>
+        {% if biaya.tanpa_biaya %}
+        <p class="small mb-0">Tanpa biaya</p>
+        {% elif biaya.item %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-biaya">
+            <table class="table table-sm align-middle small mb-0 pmkp-tabel-rab">
+                <thead><tr><th scope="col">Uraian</th><th scope="col">Volume</th><th scope="col">Satuan</th><th scope="col">Harga satuan</th><th scope="col">Jumlah</th><th scope="col">Kode COA</th></tr></thead>
+                <tbody>
+                {% for r in biaya.item %}
+                    <tr><td>{{ r.uraian }}</td><td>{{ r.volume|floatformat:"-2" }}</td><td>{{ r.satuan }}</td><td class="text-nowrap">{{ r.harga_satuan|rupiah }}</td><td class="text-nowrap">{{ r.total|rupiah }}</td><td>{{ r.kode_coa|default:"-" }}</td></tr>
+                {% endfor %}
+                </tbody>
+                <tfoot><tr><th scope="row" colspan="4">Total biaya</th><td class="text-nowrap" colspan="2">{{ biaya.total|rupiah }}</td></tr></tfoot>
+            </table>
+        </div>
+        {% else %}
+        <p class="small text-muted mb-0">Belum ada item RAB</p>
+        {% endif %}
+        <p class="form-text small mb-0">Biaya mengikuti item RAB kegiatan di Tahap 7.</p>
+    </section>
 
     <h3 class="h6 mt-3">Bukti TOR</h3>
     {% include "akreditasi/proker/_daftar_bukti.html" %}

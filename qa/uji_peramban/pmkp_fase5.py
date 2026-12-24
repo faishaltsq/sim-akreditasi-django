@@ -243,6 +243,7 @@ def isi(keluaran, laporan, base, browser):
         # Penolakan 400 memang dicatat peramban sebagai galat konsol; hanya galat lain yang dihitung.
         baru = [g for g in pengumpul['a'].galat[len(galat_sebelum):] if 'status of 400' not in g]
         pengumpul['a'].galat = galat_sebelum + baru
+        biaya = rapat(page.locator('[data-biaya-tor]').inner_text())
         d.screenshot(page, keluaran, 'b6_tor_1366')
         page.set_viewport_size({'width': LEBAR_SEMPIT, 'height': TINGGI})
         buka(page, reverse('akreditasi:proker_tor', args=[program.pk, keg.pk]))
@@ -251,8 +252,9 @@ def isi(keluaran, laporan, base, browser):
         page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
         jumlah = BuktiProker.objects.filter(tor__kegiatan=keg).count()
         ok = ('TOR disimpan' in simpan and nilai == 'Kepatuhan identifikasi 100%' and 'virus.exe' in status
-              and 'tidak diizinkan' in status and jumlah == 0 and g <= 0)
-        return ok, f'"{simpan}"; status="{status}"; bukti={jumlah}; geser 768={g}'
+              and 'tidak diizinkan' in status and 'MP4' not in status and jumlah == 0 and g <= 0
+              and all(t in biaya for t in ('Biaya (dari RAB)', 'Honor narasumber', 'Rp 3.750.000')))
+        return ok, f'"{simpan}"; status="{status}"; bukti={jumlah}; geser 768={g}; biaya="{biaya}"'
     butir('6 TOR tersimpan; unggahan .exe ditolak dengan alasan', b6)
 
     def b7():

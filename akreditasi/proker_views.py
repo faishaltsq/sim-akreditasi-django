@@ -872,9 +872,7 @@ def _sasaran_bukti(request, pk):
 def _pemilik_bukti(program, jenis, sasaran):
     if jenis == 'data_unit':
         return _data_unit_program(program)
-    if jenis == 'tor':
-        return layanan_bukti.pemilik_tor(sasaran)
-    return sasaran or program
+    return sasaran or program  # untuk TOR, sasarannya kegiatan
 
 
 def _tujuan_tiket(program, jenis, sasaran):
@@ -1870,15 +1868,24 @@ def _konteks_tahap_7(program, bisa_tulis, katalog=None, form_tambah=None, form_u
     return konteks
 
 
-def _tulis_kegiatan(request, program, fungsi, pesan_sukses):
-    """Jalankan satu perubahan Tahap 7; penolakan menjadi pesan, lalu kembali ke layar."""
+def _tulis_kegiatan(request, program, fungsi, pesan_sukses, form=None, **isian):
+    """Jalankan satu perubahan Tahap 7; penolakan menjadi pesan, lalu kembali ke layar.
+
+    Bila ``form`` diberikan, penolakan validasi menampilkan ulang layar dengan isiannya."""
     try:
         fungsi()
     except layanan_kegiatan.KegiatanDitolak as exc:
         messages.error(request, str(exc))
     except ValidationError as exc:
-        for pesan in exc.messages:
-            messages.error(request, pesan)
+        if form is None:
+            for pesan in exc.messages:
+                messages.error(request, pesan)
+        else:
+            galat = getattr(exc, 'error_dict', None) or {None: exc.error_list}
+            for kolom, daftar in galat.items():
+                form.add_error(kolom if kolom in form.fields else None,
+                               [pesan for e in daftar for pesan in e.messages])
+            return _tolak_kegiatan(request, program, form, **isian)
     else:
         messages.success(request, pesan_sukses)
     return _ke_tahap(program, 7)
@@ -1903,7 +1910,7 @@ def kegiatan_tambah(request, pk):
     return _tulis_kegiatan(
         request, program,
         lambda: layanan_kegiatan.buat_kegiatan(program, form.data_layanan(), request.user),
-        'Kegiatan berhasil ditambahkan.')
+        'Kegiatan berhasil ditambahkan.', form, katalog=katalog, form_tambah=form)
 
 
 @login_required
@@ -1932,7 +1939,7 @@ def kegiatan_ubah(request, pk, kid):
         request, program,
         lambda: layanan_kegiatan.ubah_kegiatan(
             program, kegiatan.pk, form.data_layanan(), request.user),
-        'Kegiatan berhasil diubah.')
+        'Kegiatan berhasil diubah.', form, katalog=katalog, form_ubah=form)
 
 
 @login_required
@@ -1958,7 +1965,7 @@ def rab_item(request, pk, kid):
         request, program,
         lambda: layanan_kegiatan.tambah_item_rab(
             program, kegiatan.pk, form.cleaned_data, request.user),
-        'Item RAB ditambahkan.')
+        'Item RAB ditambahkan.', form, form_rab=form, rab_untuk=kegiatan.pk)
 
 
 @login_required
@@ -2009,6 +2016,7 @@ def tor(request, pk, kid):
         'program': program,
         'kegiatan': kegiatan,
         'jadwal': _nama_bulan_jadwal(kegiatan.jadwal_bulan),
+        'biaya': layanan_kegiatan.biaya_tor(kegiatan),
         'form': form,
         'isian': [(form.fields[n].label, getattr(rekaman, n, '')) for n in form.Meta.fields],
         'bisa_tulis': akses.bisa_sunting(request.user, program.unit, program.status),

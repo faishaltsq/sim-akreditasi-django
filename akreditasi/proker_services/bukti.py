@@ -36,7 +36,8 @@ def _kolom_pemilik(pemilik):
         return 'masalah'
     if isinstance(pemilik, DataUnitTahunan):
         return 'data_unit'
-    if isinstance(pemilik, TorKegiatan):
+    # Kegiatan berarti TOR-nya; baris TOR baru dibuat saat buktinya dicatat.
+    if isinstance(pemilik, (KegiatanProker, TorKegiatan)):
         return 'tor'
     raise BuktiDitolak('Pemilik bukti tidak dikenal.')
 
@@ -75,7 +76,10 @@ def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
 
 
 def pemilik_tor(kegiatan):
-    """TOR kegiatan sebagai pemilik bukti, dibuat bila belum ada (hanya dipanggil dari POST)."""
+    """TOR kegiatan sebagai pemilik bukti, dibuat bila belum ada.
+
+    Dipanggil ``catat_bukti`` sesudah berkasnya lolos, agar unggahan yang ditolak tidak
+    meninggalkan TOR kosong."""
     with transaction.atomic():
         ProgramKerja.objects.select_for_update().get(pk=kegiatan.program_id)
         if not KegiatanProker.objects.filter(pk=kegiatan.pk).exists():
@@ -107,6 +111,8 @@ def catat_bukti(tersimpan, jenis, pemilik, user, ep=None, sumber_data=''):
     kolom = _kolom_pemilik(pemilik)
     with transaction.atomic():
         # Kunci dulu baru periksa, agar dua penyelesaian serentak menghasilkan satu baris.
+        if isinstance(pemilik, KegiatanProker):
+            pemilik = pemilik_tor(pemilik)
         _kunci_pemilik(pemilik)
         if tersimpan.path:
             ada = BuktiProker.objects.filter(path=tersimpan.path).first()

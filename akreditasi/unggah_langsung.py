@@ -94,12 +94,12 @@ def _batas(ekstensi):
     return BATAS_VIDEO if ekstensi in EKSTENSI_VIDEO else BATAS_DOKUMEN
 
 
-def _periksa_nama_ukuran(nama, ukuran):
+def _periksa_nama_ukuran(nama, ukuran, video=True):
     ekstensi = Path(nama).suffix.lower()
     if ekstensi not in ALLOWED_EXTENSIONS and ekstensi not in EKSTENSI_VIDEO:
         raise UnggahDitolak(
             'Tipe berkas tidak diizinkan. Format yang diterima: PDF, DOC, DOCX, XLS, XLSX, '
-            'PPT, PPTX, TXT, CSV, JPG, PNG, WEBP, ZIP, MP4.')
+            'PPT, PPTX, TXT, CSV, JPG, PNG, WEBP, ZIP' + (', MP4.' if video else '.'))
     if not isinstance(ukuran, int):
         raise UnggahDitolak('Ukuran berkas tidak valid.')
     if ukuran <= 0:
@@ -122,7 +122,7 @@ def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str, video=Tru
     # Cc dan Cf: karakter kontrol dan pembalik arah tidak boleh ada di nama tampil.
     nama = nama_dari_berkas(
         ''.join(c for c in nama or '' if unicodedata.category(c) not in ('Cc', 'Cf')))
-    ekstensi = _periksa_nama_ukuran(nama, ukuran)
+    ekstensi = _periksa_nama_ukuran(nama, ukuran, video)
     if not video and ekstensi in EKSTENSI_VIDEO:
         raise UnggahDitolak('Video tidak dapat diunggah sebagai dokumen.')
     if ekstensi not in EKSTENSI_VIDEO and ukuran <= BATAS_RUTE_BIASA:

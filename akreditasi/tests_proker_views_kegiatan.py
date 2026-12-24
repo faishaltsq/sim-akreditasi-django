@@ -6,12 +6,14 @@ from unittest import mock
 
 from django.contrib import admin
 from django.contrib.messages import get_messages
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from akreditasi import unggah_langsung as ul
 from akreditasi.models import Category, Framework, IndikatorMutu, StandardItem, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
@@ -20,6 +22,9 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import kegiatan as layanan
 from akreditasi.proker_services.program import buat_program
+from akreditasi.tests_unggah_langsung import (
+    BASIS, BUCKET, KUNCI, PDF as PDF_GUDANG, balasan_tanda_tangan, objek,
+)
 from akreditasi.tests_utils import make_unit, make_user
 
 PDF = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'
@@ -264,6 +269,43 @@ class KegiatanTests(Dasar):
         keg.refresh_from_db()
         self.assertEqual((keg.rincian, keg.program_indikator, keg.jadwal_bulan), ('Diubah', pi, [1]))
 
+    def test_penolakan_layanan_mempertahankan_isian_kegiatan(self):
+        keg = self.keg()
+        for nama, fungsi, args in (('proker_kegiatan_tambah', 'buat_kegiatan', []),
+                                   ('proker_kegiatan_ubah', 'ubah_kegiatan', [keg.pk])):
+            with self.subTest(nama), mock.patch.object(layanan, fungsi, side_effect=ValidationError(
+                    {'rincian': 'Ditolak layanan.', 'urutan': 'Galat tanpa isian.'})):
+                resp = self.client.post(
+                    self.url(nama, None, *args), self.isian(rincian='Jangan hilang'))
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn('Ditolak layanan.', self.pesan(resp))
+                self.assertIn('Galat tanpa isian.', self.pesan(resp))
+                self.assertIn('Jangan hilang', resp.content.decode())
+                self.assertEqual(resp.context['url_layar'], self.ke_tahap_7())
+
+    def test_ganti_sasaran_perspektif_mengikuti(self):
+        lama = SasaranBSC.objects.create(perspektif='KEUANGAN', kode='T53-F1', sasaran='Lama')
+        baru = SasaranBSC.objects.create(perspektif='PELANGGAN', kode='T53-F2', sasaran='Baru')
+        keg = self.keg(sasaran_bsc=lama, perspektif='KEUANGAN')
+        url = self.url('proker_kegiatan_ubah', None, keg.pk)
+        resp = self.client.post(url, self.isian(sasaran_bsc=baru.pk, perspektif='KEUANGAN'))
+        self.assertRedirects(resp, self.ke_tahap_7(), fetch_redirect_response=False)
+        keg.refresh_from_db()
+        self.assertEqual((keg.sasaran_bsc, keg.perspektif), (baru, 'PELANGGAN'))
+
+    def test_perspektif_sengaja_diubah_dan_bertentangan_ditolak(self):
+        lama = SasaranBSC.objects.create(perspektif='KEUANGAN', kode='T53-F3', sasaran='Lama')
+        baru = SasaranBSC.objects.create(perspektif='PELANGGAN', kode='T53-F4', sasaran='Baru')
+        keg = self.keg(sasaran_bsc=lama, perspektif='KEUANGAN')
+        url = self.url('proker_kegiatan_ubah', None, keg.pk)
+        for sasaran in (lama, baru):
+            resp = self.client.post(
+                url, self.isian(sasaran_bsc=sasaran.pk, perspektif='PROSES_BISNIS_INTERNAL'))
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn('Perspektif harus mengikuti sasaran BSC', self.pesan(resp))
+        keg.refresh_from_db()
+        self.assertEqual((keg.sasaran_bsc, keg.perspektif), (lama, 'KEUANGAN'))
+
     def test_hapus_kegiatan_tanpa_bukti_dan_tombolnya_berkonfirmasi(self):
         keg = self.keg()
         self.item(keg)
@@ -368,7 +410,7 @@ class RabTests(Dasar):
         url = self.url('proker_rab_item', None, keg.pk)
         for volume, harga, v, h in (
                 ('2,5', '1.500.000', '2.5', '1500000'), ('10', '750', '10', '750'),
-                ('1.000', '2.500,50', '1000', '2500.50'), (' 3 ', '0', '3', '0')):
+                ('1.000', '2.500', '1000', '2500'), ('2,25', '750,00', '2.25', '750')):
             resp = self.client.post(url, self.isian_rab(volume=volume, harga_satuan=harga))
             self.assertRedirects(resp, self.ke_tahap_7(), fetch_redirect_response=False)
             item = keg.rab.order_by('-pk').first()
@@ -392,6 +434,26 @@ class RabTests(Dasar):
         self.assertIn('negatif', self.pesan(resp))
         resp = self.client.post(url, self.isian_rab(volume='2.5'))
         self.assertIn('koma untuk desimal', self.pesan(resp))
+
+    def test_harga_satuan_hanya_rupiah_utuh(self):
+        keg = self.keg()
+        url = self.url('proker_rab_item', None, keg.pk)
+        for harga in ('750,50', '1.500,5'):
+            resp = self.client.post(url, self.isian_rab(harga_satuan=harga))
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn('Harga satuan ditulis dalam rupiah utuh, tanpa sen.', self.pesan(resp))
+        self.assertFalse(ItemRAB.objects.exists())
+
+    def test_penolakan_layanan_mempertahankan_isian_item(self):
+        keg = self.keg()
+        with mock.patch.object(layanan, 'tambah_item_rab', side_effect=ValidationError(
+                {'kegiatan': 'Ditolak layanan.'})):
+            resp = self.client.post(
+                self.url('proker_rab_item', None, keg.pk), self.isian_rab(uraian='Tetap ada'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('Ditolak layanan.', self.pesan(resp))
+        self.assertIn('value="Tetap ada"', resp.content.decode())
+        self.assertEqual(resp.context['url_layar'], self.ke_tahap_7())
 
     def test_total_tampil_dan_hapus_item(self):
         keg = self.keg()
@@ -539,6 +601,124 @@ class TorTests(Dasar):
                                return_value=HASIL_UNGGAH):
             with self.assertRaises(layanan_bukti.BuktiDitolak):
                 layanan_bukti.unggah_bukti(berkas, 'TOR', tor, self.kepala_a)
+
+
+class BiayaTorTests(Dasar):
+    def setUp(self):
+        super().setUp()
+        self.kegiatan = self.keg()
+        self.url_tor = self.url('proker_tor', None, self.kegiatan.pk)
+
+    def blok(self):
+        html = self.client.get(self.url_tor).content.decode()
+        mulai = html.index('data-biaya-tor')
+        return html[mulai:html.index('</section>', mulai)]
+
+    def test_biaya_dari_rab_tampil_untuk_penulis_dan_pembaca(self):
+        self.item(self.kegiatan, '2', '500000')
+        self.item(self.kegiatan, '1', '234567')
+        for user in (self.kepala_a, self.kepala_irin):
+            self.client.force_login(user)
+            blok = self.blok()
+            for teks in ('Biaya (dari RAB)', 'Barang', 'Rp 1.000.000', 'Rp 1.234.567'):
+                self.assertIn(teks, blok)
+            self.assertNotIn('<input', blok)
+        biaya = layanan.biaya_tor(self.kegiatan)
+        self.assertEqual(
+            (biaya['tanpa_biaya'], len(biaya['item']), biaya['total']),
+            (False, 2, Decimal('1234567.00')))
+
+    def test_tanpa_item_dan_tanpa_biaya(self):
+        self.assertIn('Belum ada item RAB', self.blok())
+        KegiatanProker.objects.filter(pk=self.kegiatan.pk).update(tanpa_biaya=True)
+        blok = self.blok()
+        self.assertIn('Tanpa biaya', blok)
+        self.assertNotIn('Belum ada item RAB', blok)
+        self.assertFalse(TorKegiatan.objects.exists())
+
+
+class TorUnggahTests(Dasar):
+    def setUp(self):
+        super().setUp()
+        self.kegiatan = self.keg()
+
+    def kirim(self, nama, isi=PDF):
+        return self.client.post(
+            self.url('proker_tor_unggah', None, self.kegiatan.pk),
+            {'jenis': 'TOR', 'berkas': SimpleUploadedFile(nama, isi)})
+
+    def test_unggahan_ditolak_tidak_meninggalkan_tor_kosong(self):
+        with mock.patch.object(layanan_bukti, 'upload_to_supabase_storage',
+                               return_value={'success': False, 'error': 'mati'}):
+            for nama, isi in (('a.exe', b'MZ'), ('a.pdf', b'MZ' * 8), ('a.txt.mp4', b'x' * 16),
+                              ('baik.pdf', PDF)):
+                self.assertIn(nama, self.pesan(self.kirim(nama, isi)), nama)
+        self.assertFalse(TorKegiatan.objects.exists())
+        self.assertFalse(BuktiProker.objects.exists())
+
+    def test_pesan_penolakan_rute_biasa_tanpa_mp4_dalam_daftar(self):
+        pesan = self.pesan(self.kirim('a.mp4', b'x' * 16))
+        self.assertIn('tidak diizinkan', pesan)
+        self.assertNotIn('MP4', pesan)
+
+
+@override_settings(SUPABASE_URL=BASIS + '/', SUPABASE_KEY='sb_publishable_x', SUPABASE_BUCKET=BUCKET)
+class TorLangsungTests(Dasar):
+    def setUp(self):
+        super().setUp()
+        self.kegiatan = self.keg()
+        for tiruan in (
+                mock.patch.dict(os.environ, {'SUPABASE_STORAGE_SERVICE_KEY': KUNCI}),
+                mock.patch.object(ul, 'BATAS_RUTE_BIASA', 0),
+                mock.patch.object(ul.requests, 'post', side_effect=balasan_tanda_tangan),
+                mock.patch.object(ul.requests, 'get', return_value=objek())):
+            tiruan.start()
+            self.addCleanup(tiruan.stop)
+
+    def isian(self, kegiatan=None, **kw):
+        return {'pemilik': 'tor', 'pemilik_id': (kegiatan or self.kegiatan).pk, 'jenis': 'TOR', **kw}
+
+    def minta(self, nama='Kerangka.pdf'):
+        return self.client.post(
+            self.url('proker_unggah_tiket'), self.isian(nama=nama, ukuran=str(len(PDF_GUDANG))))
+
+    def selesai(self, tiket, kegiatan=None):
+        return self.client.post(
+            self.url('proker_unggah_selesai'), self.isian(kegiatan, tiket=tiket))
+
+    def test_tiket_lalu_selesai_mencatat_bukti_tor(self):
+        tiket = self.minta().json()['tiket']
+        self.assertFalse(TorKegiatan.objects.exists())
+        pertama, kedua = self.selesai(tiket), self.selesai(tiket)
+        self.assertEqual((pertama.status_code, kedua.status_code), (200, 200), pertama.content)
+        bukti = BuktiProker.objects.get()
+        self.assertEqual((bukti.tor.kegiatan, bukti.nama), (self.kegiatan, 'Kerangka.pdf'))
+        self.assertEqual(TorKegiatan.objects.count(), 1)
+
+    def test_tiket_tidak_bisa_dipakai_untuk_kegiatan_lain(self):
+        lain = self.keg()
+        resp = self.selesai(self.minta().json()['tiket'], lain)
+        self.assertEqual(resp.status_code, 400)
+        self.assertTrue(resp.json()['tiket_mati'])
+        self.assertFalse(BuktiProker.objects.exists())
+        self.assertFalse(TorKegiatan.objects.exists())
+
+    def test_tiket_dan_selesai_pada_program_disetujui_ditolak(self):
+        tiket = self.minta().json()['tiket']
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
+        self.assertEqual(self.minta().status_code, 403)
+        self.assertEqual(self.selesai(tiket).status_code, 403)
+        self.assertFalse(BuktiProker.objects.exists())
+        self.assertFalse(TorKegiatan.objects.exists())
+
+    def test_pesan_tiket_hanya_menyebut_format_yang_diterima(self):
+        for nama in ('a.gif', 'a.mp3'):
+            pesan = self.minta(nama).json()['error']
+            self.assertIn('ZIP', pesan)
+            self.assertNotIn('MP4', pesan)
+        program = self.client.post(self.url('proker_unggah_tiket'), {
+            'pemilik': 'program', 'jenis': 'NOTULEN', 'nama': 'a.gif', 'ukuran': '10'})
+        self.assertIn('MP4', program.json()['error'])
 
 
 class AdminTests(TestCase):

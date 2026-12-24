@@ -76,6 +76,15 @@ def total_rab_per_kegiatan(program):
     return {b['kegiatan_id']: _rupiah_bulat_sen(b['t']) for b in baris}
 
 
+def biaya_tor(kegiatan):
+    """Isian TOR "Biaya dari RAB": ``{tanpa_biaya, item, total}``; dipakai layar dan cetakan TOR."""
+    return {
+        'tanpa_biaya': kegiatan.tanpa_biaya,
+        'item': list(kegiatan.rab.order_by('pk')),
+        'total': total_rab_kegiatan(kegiatan),
+    }
+
+
 def jumlah_konsolidasi(baris):
     """Jumlah RAB baris ``rab_konsolidasi``: semua program dan yang sudah ditetapkan."""
     hasil = ItemRAB.objects.filter(
