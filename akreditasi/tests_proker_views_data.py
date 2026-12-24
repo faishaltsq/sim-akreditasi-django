@@ -286,6 +286,69 @@ class Tahap1Tests(DataViewDasar):
             self.assertIn('data-bukti-unduh', html)
 
 
+class SimpanManualBerubahTests(DataViewDasar):
+    """Formulir mengirim semua isian; hanya yang berbeda dari nilai tampil yang disimpan."""
+
+    def setUp(self):
+        self.client.force_login(self.kepala_a)
+
+    def data(self, **manual):
+        return DataUnitTahunan.objects.create(unit=self.unit_a, tahun=self.tahun - 1, manual=manual)
+
+    def isi_form(self):
+        """Kiriman formulir seperti peramban: isian tersembunyi dan textarea, baris CRLF."""
+        html = self.layar(self.prog_a, 1).content.decode()
+        form = html.split('data-form-manual')[1].split('</form>')[0]
+        pasangan = re.findall(r'<input type="hidden" name="(awal-\w+)" value="([^"]*)"', form)
+        pasangan += re.findall(r'<textarea [^>]*name="(\w+)"[^>]*>(.*?)</textarea>', form, re.S)
+        return {k: html_lib.unescape(v).replace('\r\n', '\n').replace('\n', '\r\n')
+                for k, v in pasangan}
+
+    def kirim(self, isian):
+        resp = self.client.post(self.url('proker_data_manual', self.prog_a), isian)
+        self.assertEqual(resp.status_code, 302)
+
+    def manual(self):
+        return DataUnitTahunan.objects.get().manual
+
+    def test_halaman_lama_tidak_menimpa_isian_orang_lain(self):
+        self.data()
+        halaman_a, halaman_b = self.isi_form(), self.isi_form()
+        self.kirim({**halaman_a, 'keluhan': 'Isian A'})
+        self.kirim({**halaman_b, 'indeks_kepuasan': 'Isian B'})
+        self.assertEqual(self.manual()['keluhan'], 'Isian A')
+        self.assertEqual(self.manual()['indeks_kepuasan'], 'Isian B')
+
+    def test_mengosongkan_isian(self):
+        self.data(keluhan='abc', kondisi_alat='Baik')
+        self.kirim({**self.isi_form(), 'keluhan': ''})
+        self.assertEqual(self.manual()['keluhan'], '')
+        self.assertEqual(self.manual()['kondisi_alat'], 'Baik')
+
+    def test_multibaris_tidak_berubah_tidak_menimpa_nilai_baru(self):
+        data = self.data(keluhan='baris1\nbaris2')
+        data.manual = {'keluhan': 'nilai baru'}
+        data.save()
+        # Nilai tampil dan nilai kirim hanya berbeda akhiran baris dan spasi tepi.
+        self.kirim({'awal-keluhan': 'baris1\nbaris2', 'keluhan': 'baris1\r\nbaris2\r\n'})
+        self.assertEqual(self.manual(), {'keluhan': 'nilai baru'})
+
+    def test_tanpa_nilai_awal_isian_terkirim_disimpan(self):
+        self.data(keluhan='lama', kondisi_alat='Baik')
+        self.kirim({'keluhan': 'baru'})
+        self.assertEqual(self.manual(), {'keluhan': 'baru', 'kondisi_alat': 'Baik'})
+
+    def test_tanpa_perubahan_tidak_menulis(self):
+        self.kirim(self.isi_form())
+        self.assertFalse(DataUnitTahunan.objects.exists())
+
+    def test_formulir_memuat_nilai_awal_ter_escape(self):
+        self.data(keluhan='<b>"x"')
+        html = self.layar(self.prog_a, 1).content.decode()
+        self.assertIn(
+            '<input type="hidden" name="awal-keluhan" value="&lt;b&gt;&quot;x&quot;">', html)
+
+
 class Tahap5Tests(DataViewDasar):
     def test_form_masalah_menolak_usg_6(self):
         self.client.force_login(self.kepala_a)

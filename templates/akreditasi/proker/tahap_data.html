@@ -93,6 +93,7 @@
             {% for f in kel.isian %}
             <div class="mb-2">
                 <label class="form-label small mb-0" for="manual-{{ f.kunci }}">{{ f.label }}</label>
+                <input type="hidden" name="awal-{{ f.kunci }}" value="{{ f.nilai }}">
                 <textarea class="form-control form-control-sm" id="manual-{{ f.kunci }}" name="{{ f.kunci }}" rows="2">{{ f.nilai }}</textarea>
             </div>
             {% endfor %}

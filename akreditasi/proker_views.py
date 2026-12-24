@@ -617,13 +617,30 @@ def data_segarkan(request, pk):
     return _ke_tahap(program, 1)
 
 
+def _isian_manual_berubah(post):
+    """Isian yang berbeda dari nilai tampil (``awal-<kunci>``), agar halaman lama tidak menimpa.
+
+    Tanpa ``awal-<kunci>`` isian dianggap diubah. Akhiran baris dan spasi tepi diabaikan.
+    """
+    def rapi(teks):
+        return teks.replace('\r\n', '\n').strip()
+
+    hasil = {}
+    for k in layanan_data.SKEMA_MANUAL:
+        nilai, awal = post.get(k), post.get(f'awal-{k}')
+        if nilai is not None and (awal is None or rapi(nilai) != rapi(awal)):
+            hasil[k] = nilai
+    return hasil
+
+
 @login_required
 @require_POST
 def data_manual(request, pk):
     program = _program_atau_403(request, pk)
     akses.wajib(akses.bisa_catat(request.user, program.unit))
-    isian = {k: request.POST.get(k) for k in layanan_data.SKEMA_MANUAL}
-    layanan_data.simpan_manual(_data_unit_program(program), isian)
+    isian = _isian_manual_berubah(request.POST)
+    if isian:
+        layanan_data.simpan_manual(_data_unit_program(program), isian)
     messages.success(request, 'Data manual berhasil disimpan.')
     return _ke_tahap(program, 1)
 
