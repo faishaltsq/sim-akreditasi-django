@@ -59,14 +59,8 @@ class DataEvaluasi:
             self.target[tahun][(pk, triwulan)] = nilai
 
 
-def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
-    """{capaian, target, persen, lampu, dikunci, bulan_dikunci} satu periode (ΣN/ΣD).
-
-    ``dikunci`` True bila tidak ada angka yang boleh dinilai karena bulannya dikunci.
-    ``data`` (DataEvaluasi) dipakai layar yang menilai banyak indikator atau periode.
-    """
-    bulan_list = _bulan_periode(periode, nomor)
-    data = data or DataEvaluasi([indikator], (tahun,))
+def capaian_bulan(indikator, tahun, bulan_list, data):
+    """(capaian ΣN/ΣD atas ``bulan_list``, bulan yang dikunci validasi dan tidak dihitung)."""
     num = den = 0
     bulan_dikunci = []
     for bulan in bulan_list:
@@ -77,7 +71,18 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
         if catatan is not None and catatan.nilai_denominator > 0:
             num += catatan.nilai_numerator
             den += catatan.nilai_denominator
-    capaian = indikator.capaian_dari(num, den)
+    return indikator.capaian_dari(num, den), bulan_dikunci
+
+
+def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
+    """{capaian, target, persen, lampu, dikunci, bulan_dikunci} satu periode (ΣN/ΣD).
+
+    ``dikunci`` True bila tidak ada angka yang boleh dinilai karena bulannya dikunci.
+    ``data`` (DataEvaluasi) dipakai layar yang menilai banyak indikator atau periode.
+    """
+    bulan_list = _bulan_periode(periode, nomor)
+    data = data or DataEvaluasi([indikator], (tahun,))
+    capaian, bulan_dikunci = capaian_bulan(indikator, tahun, bulan_list, data)
     target = target_efektif(indikator, tahun, periode, nomor, peta=data.target[tahun])
     persen = persen_pencapaian(
         capaian, None if target is None else float(target), indikator.arah_target)
