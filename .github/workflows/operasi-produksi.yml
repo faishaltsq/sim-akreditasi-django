@@ -14,6 +14,8 @@ name: Operasi Produksi
 #   katalog aktif sampai tepat 800 EP, tanpa menghapus/memindahkan penilaian.
 #   Operasi sebenarnya mencadangkan tabel akreditasi dulu (artefak terenkripsi, 90 hari;
 #   butuh secret CADANGAN_PASSPHRASE).
+# - stempel-unit-poli-rajal(-dry-run): pindahkan kunjungan RAJAL aktif yang masih ber-unit
+#   loket pendaftaran ke unit poli tujuannya (data sebelum perbaikan 2026-12-20). Aman diulang.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -33,6 +35,8 @@ on:
           - akun-uji-bedah
           - lengkapi-katalog-2024-dry-run
           - lengkapi-katalog-2024
+          - stempel-unit-poli-rajal-dry-run
+          - stempel-unit-poli-rajal
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -235,3 +239,11 @@ jobs:
             python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }
           done
           exit $gagal
+
+      - name: Stempel unit poli kunjungan RAJAL (dry-run)
+        if: inputs.operasi == 'stempel-unit-poli-rajal-dry-run'
+        run: python manage.py stempel_unit_poli_rajal
+
+      - name: Stempel unit poli kunjungan RAJAL
+        if: inputs.operasi == 'stempel-unit-poli-rajal'
+        run: python manage.py stempel_unit_poli_rajal --terapkan

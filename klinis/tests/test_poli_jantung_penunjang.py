@@ -80,7 +80,7 @@ class SeedPoliJantungPenunjangTests(TestCase):
         self.assertFalse(self.item_kardio().filter(destination__code='IGD').exists())
 
     def test_tanpa_unit_gagal_tanpa_menulis(self):
-        UnitKerja.objects.filter(code='RAD').delete()
+        UnitKerja.objects.filter(code__in=('RAD', 'RAD-IMAGING')).delete()
         with self.assertRaisesMessage(CommandError, 'RAD'):
             self.seed()
         self.assertEqual(self.item_kardio().count(), 0)

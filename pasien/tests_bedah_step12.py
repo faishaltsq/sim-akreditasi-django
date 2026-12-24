@@ -135,9 +135,13 @@ class BedahRedFlagTest(BedahFixture):
         self.assertIn('__all__', ctx.exception.errors)
 
     def test_dpjp_wajib_sebelum_langkah_klinis(self):
+        """S13: Lapis 1 (Langkah 1-6) boleh diisi perawat tanpa DPJP; Langkah 7 ke atas tetap ditolak."""
         tanpa = self.visit_bedah('QA-BDH-TANPA', dpjp=False)
+        save_step(tanpa.pk, self.nurse_b, 2, {'red_flag_bedah': 'PERITONITIS'}, 0,
+                  service_line=BEDAH)
         with self.assertRaises(PermissionDenied):
-            self.simpan(tanpa, {'red_flag_bedah': 'PERITONITIS'})
+            save_step(tanpa.pk, self.nurse_b, 7, {'status_radiologi_bedah': 'BELUM_DIORDER'},
+                      1, service_line=BEDAH)
         with self.assertRaises(PermissionDenied):
             get_visit(tanpa.pk, self.nurse_b, write=True, service_line=BEDAH)
 

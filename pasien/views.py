@@ -13,7 +13,9 @@ from django.core.paginator import Paginator
 from django.conf import settings
 from pathlib import Path
 import re
-from .decorators import require_patient_module, get_unit_scope, scope_kunjungan_qs, scope_pasien_qs
+from .decorators import (
+    get_unit_scope, has_patient_module, require_patient_module, scope_kunjungan_qs, scope_pasien_qs,
+)
 from .services.poli_dpjp import (
     SOURCE_RAJAL_DASHBOARD, SOURCE_REGISTRATION, assert_display_writable,
 )
@@ -23,7 +25,7 @@ from .unit_scope import (
 )
 from akreditasi.input_parsing import parse_int
 from akreditasi.layanan_unit import (
-    POLI_UNIT_CODE, alias_index, resolve_code, visit_unit_code,
+    POLI_UNIT_CODE, alias_index, resolve_code, unit_poli_tujuan, visit_unit_code,
 )
 from akreditasi.models import StandardItem, AuditLog
 from django.utils import timezone
@@ -505,9 +507,15 @@ def kunjungan_baru(request):
                     )
                     triage_val = request.POST.get('triage', '').strip() or 'HIJAU'
                 else:
+                    poliklinik_val = request.POST.get('poliklinik', '').strip()
+                    # RAJAL dengan Poli Tujuan = routing ke poli itu: tanpa
+                    # stempel unit poli, kunjungan tetap milik unit pendaftar
+                    # dan tidak pernah muncul di antrean poli (stempel menang
+                    # atas peta poliklinik, lihat ``visit_unit_code``).
+                    if not unit_kerja_val and jenis_kunjungan == 'RAJAL':
+                        unit_kerja_val = unit_poli_tujuan(poliklinik_val)
                     if not unit_kerja_val and profile and profile.unit_kerja:
                         unit_kerja_val = profile.unit_kerja
-                    poliklinik_val = request.POST.get('poliklinik', '').strip()
                     dpjp_val = request.POST.get('dpjp', '').strip()
                     triage_val = ''
 
@@ -542,6 +550,10 @@ def kunjungan_baru(request):
             next_url = request.POST.get('next_url')
             if next_url:
                 return redirect(next_url)
+            # Kunjungan yang sudah milik poli tujuan tidak lagi bisa dibuka
+            # petugas pendaftar (403): kembalikan ke dasbor pendaftaran.
+            if not can_read_kunjungan(k, getattr(request.user, 'profile', None)):
+                return redirect('pasien:pendaftaran_dashboard')
             return redirect('pasien:kunjungan_detail', pk=k.pk)
         except Exception as e:
             messages.error(request, f'Gagal mendaftarkan kunjungan: {e}')
@@ -1644,6 +1656,9 @@ def rajal_dashboard(request):
         'assignable_dpjp_visit_ids': assignable_dpjp_visit_ids,
         'active_dpjp_doctor':  active_dpjp_doctor,
         'poli_deep_links':     poli_deep_links,
+        # Tombol pendaftaran hanya untuk akun yang boleh membuka dasbor
+        # pendaftaran; staf poli akan menerima 403 di sana.
+        'boleh_pendaftaran':   has_patient_module(request.user, 'pendaftaran'),
     }
     return render(request, 'pasien/rajal_dashboard.html', ctx)
 

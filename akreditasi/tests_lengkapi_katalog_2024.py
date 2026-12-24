@@ -394,3 +394,58 @@ class ProduksiEkstraTest(ProduksiTiruan):
         finally:
             cmd.Command._tulis = asli
         self.assertEqual(self.hitung(), sebelum)
+
+
+class BuktiRdwosTest(ProduksiTiruan):
+    """Laporan 2026-12-21: "Jenis bukti RDWOS" di Matriks PDCA kosong.
+
+    Produksi: 767 dari 800 EP aktif tanpa EvidenceReq, karena perintah hanya
+    melengkapi bukti untuk EP yang dikodekan ulang atau dibuat baru. EP yang
+    kodenya sudah cocok dilewati, dan katalog yang sudah sama berhenti lebih dulu.
+    """
+
+    def _tipe_fixture(self):
+        return {kode: set(ep['evidence_types']) for _bab, _std, kode, ep in _semua_ep()}
+
+    def _tipe_aktif(self):
+        hasil = {}
+        for kode, tipe in EvidenceReq.objects.filter(
+                standard_item__category__framework=self.aktif).values_list(
+                'standard_item__code', 'category_type'):
+            hasil.setdefault(kode, set()).add(tipe)
+        return hasil
+
+    def test_semua_ep_aktif_mendapat_jenis_bukti_fixture(self):
+        self.jalankan()
+        self.assertEqual(self._tipe_aktif(), self._tipe_fixture())
+
+    def test_katalog_sudah_sama_tetap_melengkapi_bukti(self):
+        self.jalankan()
+        EvidenceReq.objects.filter(standard_item__category__framework=self.aktif).delete()
+        out = self.jalankan()
+        self.assertIn('tidak ada perubahan', out)
+        self.assertEqual(self._tipe_aktif(), self._tipe_fixture())
+
+    def test_dry_run_melaporkan_tanpa_menulis(self):
+        sebelum = EvidenceReq.objects.count()
+        out = self.jalankan(dry_run=True)
+        self.assertIn('LENGKAPI BUKTI RDWOS', out)
+        self.assertEqual(EvidenceReq.objects.count(), sebelum)
+
+    def test_bukti_yang_ada_dan_berkasnya_tidak_disentuh(self):
+        item = StandardItem.objects.get(category__framework=self.aktif, code='AKP 2 EP a')
+        tipe_fixture = sorted(self._tipe_fixture()['AKP 2 EP a'])
+        lama = EvidenceReq.objects.create(standard_item=item, category_type=tipe_fixture[0], title='Judul RS')
+        EvidenceFile.objects.create(requirement=lama, file_name='sk.pdf', status='VALID')
+        self.jalankan()
+        lama.refresh_from_db()
+        self.assertEqual(lama.title, 'Judul RS')
+        self.assertEqual(lama.files.count(), 1)
+        self.assertEqual(EvidenceReq.objects.filter(
+            standard_item=item, category_type=tipe_fixture[0]).count(), 1)
+
+    def test_idempoten(self):
+        self.jalankan()
+        n = EvidenceReq.objects.count()
+        self.jalankan()
+        self.assertEqual(EvidenceReq.objects.count(), n)

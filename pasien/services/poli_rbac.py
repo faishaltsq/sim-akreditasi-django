@@ -112,14 +112,50 @@ def active_dpjp_assignments(visit, user=None, on=None):
     return qs
 
 
-def episode_dpjp(visit):
-    """Penugasan DPJP tunggal yang aktif, atau ``PermissionDenied``."""
+def dpjp_tunggal(visit):
+    """Penugasan DPJP aktif tunggal, ``None`` bila belum ada; ambigu tetap ditolak."""
     rows = list(active_dpjp_assignments(visit)[:2])
-    if not rows:
-        raise PermissionDenied('Episode belum memiliki DPJP aktif; langkah klinis tidak dapat dimulai.')
     if len(rows) > 1:
         raise PermissionDenied('Penugasan DPJP ambigu; selesaikan penugasan sebelum mengisi asesmen.')
-    return rows[0]
+    return rows[0] if rows else None
+
+
+def episode_dpjp(visit):
+    """Penugasan DPJP tunggal yang aktif, atau ``PermissionDenied``."""
+    row = dpjp_tunggal(visit)
+    if row is None:
+        raise PermissionDenied('Episode belum memiliki DPJP aktif; langkah klinis tidak dapat dimulai.')
+    return row
+
+
+#: S13: langkah Lapis 1 (asesmen inti dan skrining cepat) yang boleh diisi perawat
+#: Poli Bedah sebelum DPJP ditetapkan. Langkah 7 sampai 10 tetap menuntut DPJP aktif,
+#: dan poli lain tidak mendapat pengecualian ini.
+LAPIS1_TANPA_DPJP = frozenset({1, 2, 3, 4, 5, 6})
+
+
+def boleh_tanpa_dpjp(visit, step, user=None, role=None):
+    """True bila akun ini boleh menulis Langkah ``step`` tanpa DPJP aktif (S13, khusus Bedah).
+
+    Hanya perawat pada episode rawat jalan unit ``POLI-BEDAH`` dan hanya Lapis 1.
+    Penugasan ganda tetap ditolak di pemanggil (``dpjp_tunggal``).
+    """
+    if step not in LAPIS1_TANPA_DPJP:
+        return False
+    if getattr(visit, 'jenis_kunjungan', '') != 'RAJAL':
+        return False
+    unit = getattr(visit, 'unit_kerja', None)
+    if unit is None:
+        return False
+    from .. import poli_registry
+    spec = poli_registry.by_unit_code(unit.code)
+    if spec is None or spec.service_line != 'RAJAL_BEDAH':
+        return False
+    if role is None:
+        if user is None:
+            return False
+        role = resolve_role(user, visit)
+    return role == PERAWAT
 
 
 def resolve_role(user, visit):
@@ -238,11 +274,13 @@ def alasan_hanya_baca(user, visit, step, workflow):
         return READONLY_VIEWER
     # ADR-11 butir 4: tanpa DPJP aktif seluruh penulisan ditolak, termasuk
     # langkah administratif yang perannya sudah cocok. Diperiksa sebelum peran
-    # supaya dokter pun diarahkan menetapkan DPJP lebih dulu.
+    # supaya dokter pun diarahkan menetapkan DPJP lebih dulu. S13: perawat
+    # Poli Bedah boleh mengisi Lapis 1 (langkah 1-6) sebelum DPJP ditetapkan.
     rows = list(active_dpjp_assignments(visit)[:2])
     if not rows:
-        return READONLY_TANPA_DPJP
-    if len(rows) > 1:
+        if not boleh_tanpa_dpjp(visit, step, role=role):
+            return READONLY_TANPA_DPJP
+    elif len(rows) > 1:
         return READONLY_DPJP_GANDA
     if role == DOKTER_NON_DPJP:
         return READONLY_BUKAN_DPJP

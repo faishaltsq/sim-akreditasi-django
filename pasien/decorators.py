@@ -7,6 +7,20 @@ from django.core.exceptions import PermissionDenied
 from pasien.unit_scope import get_unit_scope, scope_kunjungan_qs, scope_pasien_qs
 
 
+def has_patient_module(user, module_name):
+    """True bila ``require_patient_module(module_name)`` meloloskan akun ini.
+
+    Satu aturan untuk dekorator dan template: tombol/menu menuju view modul
+    hanya ditampilkan bila view itu tidak akan menjawab 403.
+    """
+    if getattr(user, 'is_superuser', False):
+        return True
+    profile = getattr(user, 'profile', None)
+    if profile is None:
+        return True
+    return module_name in profile.get_allowed_patient_modules()
+
+
 def require_patient_module(module_name):
     """
     Decorator untuk view pasien. Cek apakah user memiliki akses ke modul tertentu
@@ -22,15 +36,7 @@ def require_patient_module(module_name):
                 from django.shortcuts import redirect
                 return redirect(f"{settings.LOGIN_URL}?next={request.path}")
 
-            if getattr(request.user, 'is_superuser', False):
-                return view_func(request, *args, **kwargs)
-
-            profile = getattr(request.user, 'profile', None)
-            if profile is None:
-                return view_func(request, *args, **kwargs)
-
-            allowed = profile.get_allowed_patient_modules()
-            if module_name not in allowed:
+            if not has_patient_module(request.user, module_name):
                 raise PermissionDenied(
                     f"Akses ditolak: Unit kerja Anda tidak memiliki wewenang untuk modul '{module_name}'."
                 )

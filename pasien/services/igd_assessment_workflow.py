@@ -15,7 +15,7 @@ from pasien.workflow_schemas import (
     RAJAL_JANTUNG_SCHEMA_KEY, RAJAL_JANTUNG_STEPS, STEP_SCHEMAS, validate_alergi_rajal,
     validate_disposisi_rajal,
 )
-from .poli_rbac import authorize_step, can_write, episode_dpjp
+from .poli_rbac import authorize_step, boleh_tanpa_dpjp, can_write, dpjp_tunggal, episode_dpjp
 from .. import poli_registry
 
 CLINICAL_PROFESSIONS = {'DOKTER_UMUM', 'DOKTER_SPESIALIS', 'PERAWAT', 'BIDAN'}
@@ -95,7 +95,7 @@ def require_rajal_jantung_episode(visit):
     """Episode harus rawat jalan pada unit POLI-JANTUNG."""
     require_rajal_poli_episode(visit, RAJAL_JANTUNG_SERVICE_LINE)
 
-def _authorize_rajal_visit(visit, user, *, write, workflow):
+def _authorize_rajal_visit(visit, user, *, write, workflow, step=None):
     profile = getattr(user, 'profile', None)
     if not user.is_authenticated:
         raise PermissionDenied('Profil pengguna diperlukan.')
@@ -127,12 +127,17 @@ def _authorize_rajal_visit(visit, user, *, write, workflow):
         if visit.status in ('PULANG', 'RUJUK', 'MENINGGAL', 'BATAL'):
             raise PermissionDenied('Episode yang sudah ditutup hanya dapat dibaca.')
         # ADR-11 butir 4: tanpa DPJP aktif, episode tidak boleh masuk langkah klinis.
-        episode_dpjp(visit)
+        # S13: pengecualian Poli Bedah — perawat boleh mengisi Lapis 1 (langkah 1-6)
+        # sebelum DPJP ditetapkan; penugasan ganda tetap ditolak.
+        if step is not None and boleh_tanpa_dpjp(visit, step, user=user):
+            dpjp_tunggal(visit)
+        else:
+            episode_dpjp(visit)
 
-def authorize_visit(visit, user, *, write=False, workflow=None, service_line=None):
+def authorize_visit(visit, user, *, write=False, workflow=None, service_line=None, step=None):
     line = resolve_service_line(visit, workflow, service_line)
     if line in poli_registry.rajal_service_lines():
-        return _authorize_rajal_visit(visit, user, write=write, workflow=workflow)
+        return _authorize_rajal_visit(visit, user, write=write, workflow=workflow, step=step)
     profile = getattr(user, 'profile', None)
     if not user.is_authenticated or profile is None:
         raise PermissionDenied('Profil pengguna diperlukan.')
@@ -154,7 +159,7 @@ def authorize_visit(visit, user, *, write=False, workflow=None, service_line=Non
         raise PermissionDenied('Episode yang sudah ditutup hanya dapat dibaca.')
 
 
-def get_visit(pk, user, *, write=False, lock=False, service_line=None):
+def get_visit(pk, user, *, write=False, lock=False, service_line=None, step=None):
     qs = KunjunganPasien.objects.select_for_update() if lock else KunjunganPasien.objects.all()
     visit = get_object_or_404(qs, pk=pk)
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
@@ -163,13 +168,14 @@ def get_visit(pk, user, *, write=False, lock=False, service_line=None):
         require_rajal_poli_episode(visit, line)
     elif visit.jenis_kunjungan != 'IGD' and workflow is None:
         raise PermissionDenied('Alur ini hanya untuk episode IGD.')
-    authorize_visit(visit, user, write=write, workflow=workflow, service_line=line)
+    authorize_visit(visit, user, write=write, workflow=workflow, service_line=line, step=step)
     return visit, workflow
 
 
 @transaction.atomic
 def save_step(pk, user, step, payload, version, *, service_line=None):
-    visit, workflow = get_visit(pk, user, write=True, lock=True, service_line=service_line)
+    visit, workflow = get_visit(pk, user, write=True, lock=True, service_line=service_line,
+                                step=step)
     if resolve_service_line(visit, workflow, service_line) in poli_registry.rajal_service_lines():
         return _save_rajal_step(visit, workflow, user, step, payload, version)
     if step not in STEPS or set(payload) - set(STEPS[step][1]) - ({'ai_ticket', 'component_modes', 'component_tickets'} if step == 8 else set()) - {'observed_at','corrects_id'}:
