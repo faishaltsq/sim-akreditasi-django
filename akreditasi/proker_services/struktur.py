@@ -130,8 +130,10 @@ def turunan_ids(unit):
 
 
 def peta_cakupan(unit_ids, *, aktif_saja=False):
-    """{unit_id: id unit itu dan seluruh turunannya lewat induk_proker DAN parent}; satu kueri.
+    """{unit_id: id unit itu dan seluruh turunannya}; satu kueri.
 
+    Tiap unit punya SATU induk hitungan: ``induk_proker`` bila terisi, selain itu ``parent``
+    (ruangan yang belum punya induk perencanaan). Data satu unit tidak terhitung di dua cabang.
     Rekursif tanpa batas kedalaman dan tahan siklus. ``aktif_saja`` membuang turunan
     nonaktif (turunan aktif di bawahnya tetap ikut); unit yang ditanyakan selalu ikut.
     """
@@ -140,9 +142,9 @@ def peta_cakupan(unit_ids, *, aktif_saja=False):
             'pk', 'induk_proker_id', 'parent_id', 'is_active'):
         if not aktif:
             nonaktif.add(pk)
-        for atas in (induk, organisasi):
-            if atas is not None:
-                anak.setdefault(atas, []).append(pk)
+        atas = organisasi if induk is None else induk
+        if atas is not None:
+            anak.setdefault(atas, []).append(pk)
     hasil = {}
     for akar in unit_ids:
         ids, antrean = {akar}, [akar]

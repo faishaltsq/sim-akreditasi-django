@@ -6,7 +6,7 @@ from django.test import TestCase
 
 from akreditasi.models import UnitKerja
 from akreditasi.proker_services.struktur import (
-    JENJANG_NAMA, cakupan_ids, jalur_unit, terapkan_pemetaan, turunan_ids, ubah_struktur,
+    JENJANG_NAMA, cakupan_ids, jalur_unit, peta_cakupan, terapkan_pemetaan, turunan_ids, ubah_struktur,
     usulan_pemetaan,
 )
 from akreditasi.tests_utils import make_unit
@@ -237,3 +237,25 @@ class CakupanUnitTests(TestCase):
         b = make_unit('CAK-S2', 'S2', level=4, parent=a)
         UnitKerja.objects.filter(pk=a.pk).update(induk_proker=b)
         self.assertEqual(cakupan_ids(a), {a.pk, b.pk})
+
+    def test_induk_proker_mengalahkan_parent(self):
+        instalasi = make_unit('CAK-IRJ', 'Instalasi', level=3)
+        poli_x = make_unit('CAK-PX', 'Poli X', level=4, parent=instalasi)
+        poli_y = make_unit('CAK-PY', 'Poli Y', level=5, parent=poli_x)
+        UnitKerja.objects.filter(pk__in=[poli_x.pk, poli_y.pk]).update(induk_proker=instalasi)
+        ruang_x = make_unit('CAK-RX', 'Ruang X', level=5, parent=poli_x)
+        ruang_y = make_unit('CAK-RY', 'Ruang Y', level=6, parent=poli_y)
+        peta = peta_cakupan([instalasi.pk, poli_x.pk, poli_y.pk])
+        self.assertEqual(
+            peta[instalasi.pk],
+            {instalasi.pk, poli_x.pk, poli_y.pk, ruang_x.pk, ruang_y.pk})
+        self.assertEqual(peta[poli_x.pk], {poli_x.pk, ruang_x.pk})
+        self.assertEqual(peta[poli_y.pk], {poli_y.pk, ruang_y.pk})
+
+    def test_cakupan_siklus_campuran_berhenti(self):
+        a = make_unit('CAK-M1', 'M1', level=3)
+        b = make_unit('CAK-M2', 'M2', level=4, parent=a)
+        c = make_unit('CAK-M3', 'M3', level=5, parent=b)
+        UnitKerja.objects.filter(pk=a.pk).update(induk_proker=c)
+        self.assertEqual(cakupan_ids(a), {a.pk, b.pk, c.pk})
+        self.assertEqual(cakupan_ids(c), {a.pk, b.pk, c.pk})

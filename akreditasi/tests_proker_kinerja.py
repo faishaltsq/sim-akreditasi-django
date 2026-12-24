@@ -392,7 +392,8 @@ class CakupanTests(Dasar):
         self.assertEqual(peta[self.l3.pk], {self.l3.pk, self.l4.pk, anak.pk})
 
     def test_siklus_berhenti(self):
-        UnitKerja.objects.filter(pk=self.l3.pk).update(parent=self.l4)
+        # Tanpa induk perencanaan, instalasi mengikuti parent-nya: bersama bangsal jadi siklus.
+        UnitKerja.objects.filter(pk=self.l3.pk).update(parent=self.l4, induk_proker=None)
         self.assertEqual(peta_cakupan([self.l3.pk])[self.l3.pk], {self.l3.pk, self.l4.pk})
         self.assertEqual(cakupan_ids(self.l4), {self.l3.pk, self.l4.pk})
 
