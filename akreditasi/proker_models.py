@@ -811,6 +811,10 @@ class RapatMonev(models.Model):
 
     def clean(self):
         super().clean()
+        # Teks kosong lolos validasi field; tanpa ini validasi constraint dan save() gagal.
+        for kolom in ('bulan', 'triwulan'):
+            if getattr(self, kolom) == '':
+                setattr(self, kolom, None)
         aturan = {
             'BULANAN': ('bulan', 12, 'triwulan'),
             'RTM_TRIWULAN': ('triwulan', 4, 'bulan'),
@@ -820,10 +824,10 @@ class RapatMonev(models.Model):
         wajib, batas, kosong = aturan
         salah = {}
         nilai = getattr(self, wajib)
-        if nilai in (None, '') or (isinstance(nilai, int) and not 1 <= nilai <= batas):
+        if nilai is None or (isinstance(nilai, int) and not 1 <= nilai <= batas):
             label = self._meta.get_field(wajib).verbose_name
             salah[wajib] = f'{label} wajib diisi 1 sampai {batas}.'
-        if getattr(self, kosong) not in (None, ''):
+        if getattr(self, kosong) is not None:
             label = self._meta.get_field(kosong).verbose_name
             salah[kosong] = f'{label} harus dikosongkan untuk {self.get_jenis_display()}.'
         if salah:
@@ -892,6 +896,11 @@ class RencanaTindakLanjut(models.Model):
                 name='uniq_rtl_insiden',
                 violation_error_message='RTL untuk insiden ini sudah ada.',
             ),
+            models.CheckConstraint(
+                condition=models.Q(bulan__isnull=True) | models.Q(bulan__gte=1, bulan__lte=12),
+                name='proker_rtl_bulan_1_12',
+                violation_error_message='Bulan harus 1 sampai 12.',
+            ),
             # Bulan NULL akan meloloskan RTL Merah ganda.
             models.CheckConstraint(
                 condition=~models.Q(pemicu='MERAH_2_BULAN') | models.Q(bulan__isnull=False),
@@ -905,9 +914,11 @@ class RencanaTindakLanjut(models.Model):
 
     def clean(self):
         super().clean()
+        if self.bulan == '':
+            self.bulan = None
         salah = {}
         if self.pemicu == 'MERAH_2_BULAN':
-            if self.bulan in (None, ''):
+            if self.bulan is None:
                 salah['bulan'] = 'Bulan wajib diisi untuk RTL Merah 2 bulan.'
             # Hanya saat dibuat: rujukan yang terhapus kemudian tidak mengunci RTL lama.
             if self._state.adding and not self.indikator_id:

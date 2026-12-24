@@ -128,6 +128,17 @@ class RapatMonevTests(Dasar):
                 self.assertIn(kolom, self.galat(self.rapat(**isi)))
                 self.ditolak_db(self.rapat(**isi))
 
+    def test_periode_teks_kosong_menjadi_null(self):
+        obj = self.rapat(jenis='RTM_TRIWULAN', bulan='', triwulan=1)
+        obj.full_clean()
+        obj.save()
+        self.assertIsNone(obj.bulan)
+        obj = self.rapat(triwulan='')
+        obj.full_clean()
+        obj.save()
+        self.assertIsNone(obj.triwulan)
+        self.assertEqual(list(self.galat(self.rapat(bulan=''))), ['bulan'])
+
 
 class RencanaTindakLanjutTests(Dasar):
     def test_rtl_merah_2_bulan_unik_per_indikator_bulan_kedua(self):
@@ -159,6 +170,20 @@ class RencanaTindakLanjutTests(Dasar):
         galat = self.galat(self.rtl(pemicu='MERAH_2_BULAN', indikator=indikator, bulan=None))
         self.assertIn('bulan', galat)
         self.ditolak_db(self.rtl(pemicu='MERAH_2_BULAN', indikator=indikator, bulan=None))
+
+    def test_bulan_teks_kosong_menjadi_null(self):
+        obj = self.rtl(bulan='')
+        obj.full_clean()
+        obj.save()
+        self.assertIsNone(obj.bulan)
+
+    def test_bulan_rtl_di_luar_1_12_ditolak_db(self):
+        for bulan in (0, 13):
+            with self.subTest(bulan=bulan):
+                self.assertIn('bulan', self.galat(self.rtl(bulan=bulan)))
+                self.ditolak_db(self.rtl(bulan=bulan))
+        for bulan in (None, 1, 12):
+            self.rtl(bulan=bulan).save()
 
     def test_akar_masalah_harus_daftar_teks(self):
         for nilai in ('x', {'a': 1}, [1], None):

@@ -164,6 +164,10 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='rencanatindaklanjut',
+            constraint=models.CheckConstraint(condition=models.Q(('bulan__isnull', True), models.Q(('bulan__gte', 1), ('bulan__lte', 12)), _connector='OR'), name='proker_rtl_bulan_1_12', violation_error_message='Bulan harus 1 sampai 12.'),
+        ),
+        migrations.AddConstraint(
+            model_name='rencanatindaklanjut',
             constraint=models.CheckConstraint(condition=models.Q(models.Q(('pemicu', 'MERAH_2_BULAN'), _negated=True), ('bulan__isnull', False), _connector='OR'), name='proker_rtl_merah_berbulan', violation_error_message='RTL Merah 2 bulan wajib mencatat bulannya.'),
         ),
     ]
