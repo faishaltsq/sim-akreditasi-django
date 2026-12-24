@@ -129,14 +129,17 @@ def turunan_ids(unit):
     return ids
 
 
-def peta_cakupan(unit_ids):
+def peta_cakupan(unit_ids, *, aktif_saja=False):
     """{unit_id: id unit itu dan seluruh turunannya lewat induk_proker DAN parent}; satu kueri.
 
-    Rekursif tanpa batas kedalaman dan tahan siklus.
+    Rekursif tanpa batas kedalaman dan tahan siklus. ``aktif_saja`` membuang turunan
+    nonaktif (turunan aktif di bawahnya tetap ikut); unit yang ditanyakan selalu ikut.
     """
-    anak = {}
-    for pk, induk, organisasi in UnitKerja.objects.values_list(
-            'pk', 'induk_proker_id', 'parent_id'):
+    anak, nonaktif = {}, set()
+    for pk, induk, organisasi, aktif in UnitKerja.objects.values_list(
+            'pk', 'induk_proker_id', 'parent_id', 'is_active'):
+        if not aktif:
+            nonaktif.add(pk)
         for atas in (induk, organisasi):
             if atas is not None:
                 anak.setdefault(atas, []).append(pk)
@@ -148,7 +151,7 @@ def peta_cakupan(unit_ids):
                 if pk not in ids:
                     ids.add(pk)
                     antrean.append(pk)
-        hasil[akar] = ids
+        hasil[akar] = ids - (nonaktif - {akar}) if aktif_saja else ids
     return hasil
 
 

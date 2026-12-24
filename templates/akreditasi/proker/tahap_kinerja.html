@@ -19,7 +19,7 @@
             {% for k in komponen %}
                 <tr data-komponen="{{ k.kunci }}">
                     <th scope="row">{{ k.nama }}
-                        {% if k.nilai is None %}<span class="d-block fw-normal">{{ k.alasan }}</span>{% endif %}
+                        {% if k.alasan %}<span class="d-block fw-normal">{{ k.alasan }}</span>{% endif %}
                         <span class="d-block fw-normal text-muted">{{ k.keterangan }}</span></th>
                     <td>{% if k.nilai is None %}Belum ada data{% else %}{{ k.nilai|floatformat:"-1" }}{% endif %}</td>
                     <td>{{ k.bobot }}%</td>

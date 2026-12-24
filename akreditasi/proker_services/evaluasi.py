@@ -20,7 +20,7 @@ from akreditasi.proker_services.insiden import insiden_pemicu_rtl, sebutan_insid
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.perubahan import repr_log
 from akreditasi.proker_services.program import tahun_data
-from akreditasi.proker_services.struktur import cakupan_ids
+from akreditasi.proker_services.struktur import peta_cakupan
 from akreditasi.proker_services.validasi import catatan_periode, matriks_validasi, peta_catatan
 
 WARNA = ('HIJAU', 'KUNING', 'MERAH', 'TANPA_DATA')
@@ -314,13 +314,14 @@ def pemeriksa_merah_tanpa_rtl(program):
 
 
 def rollup_lampu(program):
-    """Lampu tahunan indikator disetujui seluruh program turunan pada tahun program.
+    """Lampu tahunan indikator disetujui seluruh program unit turunan aktif pada tahun program.
 
     Indikator yang dipakai beberapa program dihitung sekali. ``program_tanpa_data`` adalah
     jumlah program turunan yang belum punya satu pun indikator berlampu.
     """
+    unit_ids = peta_cakupan([program.unit_id], aktif_saja=True)[program.unit_id]
     program_ids = list(ProgramKerja.objects.filter(
-        unit_id__in=cakupan_ids(program.unit) - {program.unit_id}, tahun=program.tahun,
+        unit_id__in=unit_ids - {program.unit_id}, tahun=program.tahun,
     ).values_list('pk', flat=True))
     indikator, per_program = {}, {pk: set() for pk in program_ids}
     for pi in ProgramIndikator.objects.filter(

@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from akreditasi.models import UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, CapaianTahunanManual, KegiatanProker, PelaksanaanKegiatan, ProgramIndikator,
     ProgramKerja, ValidasiDataIndikator,
@@ -142,8 +143,92 @@ class SkorTests(Dasar):
         hasil = self.skor()
         self.assertEqual(hasil['komponen']['kegiatan']['nilai'], 0.0)
         self.assertEqual(hasil['komponen']['kegiatan']['alasan'], '')
-        self.assertIsNone(hasil['komponen']['uang']['nilai'])
+        self.assertEqual(hasil['komponen']['uang']['nilai'], 0.0)  # sudah jatuh tempo (C2)
         self.assertEqual((hasil['skor'], hasil['kategori']), (0.0, 'BURUK'))
+
+
+class PersetujuanTests(Dasar):
+    def status(self, status, revisi=0):
+        ProgramKerja.objects.filter(pk=self.program.pk).update(status=status, revisi=revisi)
+        self.program.refresh_from_db()
+
+    def test_draf_tidak_punya_skor_tetapi_komponennya_tampil(self):
+        self.indikator('K-80', 80)
+        self.kegiatan([1, 2])
+        for status in ('DRAF', 'DIAJUKAN', 'DIREVIEW'):
+            self.status(status)
+            hasil = self.skor()
+            self.assertEqual(
+                (hasil['skor'], hasil['kategori'], hasil['bobot_terpakai']), (None, None, {}))
+            self.assertEqual(
+                hasil['alasan'], 'Program belum disetujui, jadi kinerja belum dinilai.')
+            self.assertEqual(
+                [hasil['komponen'][k]['nilai'] for k in ('indikator', 'kegiatan', 'uang')],
+                [80.0, 0.0, 0.0])
+
+    def test_membuka_revisi_tidak_mengubah_skor(self):
+        self.indikator('K-80', 80)
+        self.kegiatan([1, 2])
+        self.status('DITETAPKAN')
+        sebelum = self.skor()
+        self.assertEqual(sebelum['alasan'], '')
+        self.assertIsNotNone(sebelum['skor'])
+        self.status('DRAF', revisi=1)
+        self.assertEqual(self.skor(), sebelum)
+
+    def test_alasan_bila_semua_komponen_kosong(self):
+        self.assertEqual(
+            self.skor()['alasan'], 'Skor belum dapat dihitung dari data yang ada.')
+
+    def test_uang_nol_bila_kegiatan_jatuh_tempo_belum_dilakukan(self):
+        self.indikator('K-100', 100)
+        kegiatan = self.kegiatan([1, 2, 3])
+        self.kegiatan([1, 2, 3])
+        nol = self.skor()
+        uang = nol['komponen']['uang']
+        self.assertEqual((uang['nilai'], uang['total']), (0.0, 0))
+        self.assertIn('0 dari 0 dilakukan', uang['alasan'])
+        PelaksanaanKegiatan.objects.create(kegiatan=kegiatan, bulan=1, status='DILAKUKAN')
+        self.assertLess(nol['skor'], self.skor()['skor'])
+
+    def test_uang_kosong_bila_belum_ada_yang_jatuh_tempo(self):
+        self.kegiatan([5, 6])
+        self.assertIsNone(kinerja.komp_uang(self.program))
+
+
+class PembulatanTests(Dasar):
+    def test_setengah_dibulatkan_ke_atas(self):
+        ind = self.indikator('K-SETENGAH', 1001, 2000)
+        hasil = self.skor()
+        self.assertEqual(
+            (hasil['skor'], hasil['kategori'], hasil['komponen']['indikator']['nilai']),
+            (50.1, 'BAIK', 50.1))
+        CatatanIndikator.objects.filter(indikator=ind).update(nilai_numerator=1701)
+        hasil = self.skor()
+        self.assertEqual((hasil['skor'], hasil['kategori']), (85.1, 'SANGAT_BAIK'))
+
+    def test_rerata_turunan_dibulatkan_sama(self):
+        induk = self.buat(self.l3)
+        self.indikator('K-A', 50)
+        lain = self.buat(self.unit_bangsal('K73-B2'))
+        self.indikator('K-B', 501, 1000, program=lain)  # rerata 50,05
+        hasil = kinerja.skor_rollup(induk)
+        self.assertEqual((hasil['skor'], hasil['kategori']), (50.1, 'BAIK'))
+
+
+class TenggatTests(Dasar):
+    def test_investigasi_memakai_waktu_sekarang_atau_akhir_hari_ini(self):
+        self.insiden(grading='BIRU')  # tenggat 13 Januari pukul 08.00
+
+        def dinilai(hari_ini=None):
+            hasil = kinerja.skor_kinerja(self.program, hari_ini)
+            return hasil['komponen']['insiden']['investigasi_dinilai']
+
+        for jam, harapan in ((7, 0), (9, 1)):
+            with mock.patch('django.utils.timezone.now', return_value=waktu(1, 13, jam)):
+                self.assertEqual(dinilai(), harapan)
+        self.assertEqual(dinilai(dt.date(TAHUN, 1, 12)), 0)
+        self.assertEqual(dinilai(dt.date(TAHUN, 1, 13)), 1)
 
 
 class KomponenTests(Dasar):
@@ -177,13 +262,6 @@ class KomponenTests(Dasar):
         self.assertEqual(kinerja.komp_kegiatan(self.program, dt.date(TAHUN, 5, 1)), 50.0)
         self.assertIsNone(kinerja.komp_kegiatan(self.program, dt.date(TAHUN, 1, 31)))
 
-    def test_program_draf_kegiatan_belum_dapat_dinilai(self):
-        program = self.buat(self.unit_bangsal('K73-DRAF'), status='DRAF')
-        self.kegiatan([1, 2], program=program)
-        komponen = self.skor(program)['komponen']['kegiatan']
-        self.assertIsNone(komponen['nilai'])
-        self.assertIn('belum disetujui', komponen['alasan'])
-
     def test_uang_dari_kegiatan_yang_dilakukan(self):
         self.kegiatan([1, 2, 3], dilakukan=(1, 2), tidak=(3,), lengkap=(2,))
         self.assertEqual(kinerja.komp_uang(self.program), 50.0)
@@ -200,13 +278,14 @@ class KomponenTests(Dasar):
         self.insiden(unit=self.unit_bangsal('K73-LAIN'))  # di luar cakupan
         self.insiden(jenis='KEJADIAN_LAIN', jam_lapor=99)
         self.insiden(tahun=TAHUN - 1, jam_lapor=99)
-        komponen = self.skor()['komponen']['insiden']
+        komponen = kinerja.skor_kinerja(self.program, HARI_INI)['komponen']['insiden']
         self.assertEqual(komponen['total'], 5)
         self.assertEqual((komponen['lapor_tepat'], komponen['lapor_dinilai']), (3, 4))
         self.assertEqual(
             (komponen['investigasi_tepat'], komponen['investigasi_dinilai']), (1, 3))
         self.assertEqual(komponen['nilai'], 54.2)  # (75 + 33,33) / 2
-        self.assertAlmostEqual(kinerja.komp_insiden(self.l4, TAHUN), (75 + 100 / 3) / 2)
+        self.assertAlmostEqual(
+            kinerja.komp_insiden(self.l4, TAHUN, HARI_INI), (75 + 100 / 3) / 2)
 
     def test_insiden_satu_sisi_saja_dan_unit_induk(self):
         self.insiden(jam_lapor=72)
@@ -232,15 +311,23 @@ class RollupTests(Dasar):
         self.anak('K73-KOSONG')
         self.anak('K73-MATI', 0, is_active=False)
         self.unit_bangsal('K73-TANPA')
+        draf = self.buat(self.unit_bangsal('K73-DRAF'), status='DRAF')
+        self.indikator('I-DRAF', 0, program=draf)
         self.indikator('K-INDUK', 10, program=self.induk)  # skor sendiri tidak ikut
         hasil = kinerja.skor_rollup(self.induk)
         self.assertEqual((hasil['skor'], hasil['kategori']), (75.0, 'BAIK'))
         self.assertEqual(
             (hasil['jumlah_unit'], hasil['berskor'], hasil['tanpa_skor'],
-             hasil['tanpa_program']), (4, 2, 1, 1))
+             hasil['tanpa_program']), (5, 2, 2, 1))
         self.assertEqual(
             {(u['unit'].code, u['skor']) for u in hasil['per_unit']},
-            {('K73-B1', 90.0), ('K73-B2', 60.0), ('K73-KOSONG', None), ('K73-TANPA', None)})
+            {('K73-B1', 90.0), ('K73-B2', 60.0), ('K73-KOSONG', None), ('K73-TANPA', None),
+             ('K73-DRAF', None)})
+
+    def test_insiden_unit_nonaktif_tidak_ikut(self):
+        self.insiden(unit=self.unit_bangsal('K73-MATI', is_active=False), jam_lapor=72)
+        self.assertIsNone(kinerja.komp_insiden(self.l3, TAHUN, HARI_INI))
+        self.assertEqual(self.skor(self.induk)['komponen']['insiden']['total'], 0)
 
     def test_rollup_tanpa_turunan_berskor(self):
         hasil = kinerja.skor_rollup(self.induk)
@@ -298,9 +385,24 @@ class RollupTests(Dasar):
 
 
 class CakupanTests(Dasar):
-    def test_peta_cakupan_sama_dengan_cakupan_ids(self):
+    def test_turunan_lewat_induk_perencanaan_dan_organisasi(self):
         anak = make_unit('K73-ORG', 'Ruang', level=5, parent=self.l4)
         peta = peta_cakupan([self.l3.pk, self.l4.pk])
         self.assertEqual(peta[self.l4.pk], {self.l4.pk, anak.pk})
         self.assertEqual(peta[self.l3.pk], {self.l3.pk, self.l4.pk, anak.pk})
-        self.assertEqual(peta[self.l3.pk], cakupan_ids(self.l3))
+
+    def test_siklus_berhenti(self):
+        UnitKerja.objects.filter(pk=self.l3.pk).update(parent=self.l4)
+        self.assertEqual(peta_cakupan([self.l3.pk])[self.l3.pk], {self.l3.pk, self.l4.pk})
+        self.assertEqual(cakupan_ids(self.l4), {self.l3.pk, self.l4.pk})
+
+    def test_unit_nonaktif(self):
+        mati = self.unit_bangsal('K73-MATI', is_active=False)
+        cucu = make_unit('K73-CUCU', 'Ruang', level=5, parent=mati)
+        semua = {self.l3.pk, self.l4.pk, mati.pk, cucu.pk}
+        self.assertEqual(peta_cakupan([self.l3.pk])[self.l3.pk], semua)
+        self.assertEqual(
+            peta_cakupan([self.l3.pk], aktif_saja=True)[self.l3.pk], semua - {mati.pk})
+        # Unit yang ditanyakan sendiri selalu ikut.
+        self.assertEqual(
+            peta_cakupan([mati.pk], aktif_saja=True)[mati.pk], {mati.pk, cucu.pk})

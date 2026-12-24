@@ -3,9 +3,11 @@
 Dihitung saat dibaca, tidak disimpan, dan selalu massal: satu program adalah perhitungan massal
 berisi satu program, sehingga skor di layar unit dan di rerata induknya tidak bisa berbeda.
 Tahun yang dinilai adalah tahun program. Komponen tanpa data bernilai None (bukan 0) dan
-bobotnya dibagikan ke komponen lain.
+bobotnya dibagikan ke komponen lain. Skor hanya diberikan kepada program yang pernah disetujui.
+Unit turunan nonaktif tidak ikut, termasuk insidennya.
 """
 import datetime as dt
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils import timezone
 
@@ -29,6 +31,18 @@ def kategori(skor: float) -> str:
     if skor <= 50:
         return 'BURUK'
     return 'BAIK' if skor <= 85 else 'SANGAT_BAIK'
+
+
+def _bulat(nilai):
+    """Satu desimal, setengah ke atas. Galat titik mengambang dibuang dulu (seperti ``lampu``)."""
+    if nilai is None:
+        return None
+    return float(Decimal(str(round(nilai, 6))).quantize(Decimal('0.1'), ROUND_HALF_UP))
+
+
+def _pernah_disetujui(program):
+    # Revisi hanya dibuka atas program yang sudah ditetapkan.
+    return program.status in STATUS_BISA_DICATAT or program.revisi > 0
 
 
 def _rerata(nilai):
@@ -82,26 +96,27 @@ def _pelaksanaan(programs, hari_ini):
             if (program.tahun, b) < batas}
         dilakukan = [p for p in catatan[program.pk] if p.status == 'DILAKUKAN']
         selesai = sum((p.kegiatan_id, p.bulan) in lewat for p in dilakukan)
-        # Pelaksanaan belum bisa dicatat, jadi 0 di sini bukan ukuran kinerja.
-        belum_bisa = (
-            program.status not in STATUS_BISA_DICATAT and not catatan[program.pk])
         kegiatan[program.pk] = _komponen(
-            None if belum_bisa else _persen(selesai, len(lewat)),
-            'Program belum disetujui; pelaksanaan belum dapat dicatat.' if belum_bisa
-            else 'Belum ada kegiatan terjadwal pada bulan yang sudah lewat.',
+            _persen(selesai, len(lewat)),
+            'Belum ada kegiatan terjadwal pada bulan yang sudah lewat.',
             dilakukan=selesai, terjadwal=len(lewat))
         lengkap = sum(status_uang(p)['lengkap'] for p in dilakukan)
         uang[program.pk] = _komponen(
             _persen(lengkap, len(dilakukan)), 'Belum ada kegiatan yang dicatat dilakukan.',
             lengkap=lengkap, total=len(dilakukan))
+        if lewat and not dilakukan:
+            # Jatuh tempo tanpa satu pun dilakukan bernilai 0, bukan dikeluarkan dari bobot.
+            uang[program.pk].update(nilai=0.0, alasan=(
+                '0 dari 0 dilakukan: belum ada kegiatan jatuh tempo yang dicatat dilakukan.'))
     return kegiatan, uang
 
 
 def _insiden(pasangan, hari_ini):
     """{(unit_id, tahun): komponen} atas insiden unit beserta turunannya."""
-    cakupan = peta_cakupan({unit_id for unit_id, _ in pasangan})
-    # Tenggat investigasi yang jatuh pada ``hari_ini`` baru dihitung terlambat esoknya.
-    sekarang = timezone.make_aware(dt.datetime.combine(hari_ini, dt.time.min))
+    cakupan = peta_cakupan({unit_id for unit_id, _ in pasangan}, aktif_saja=True)
+    # Tanpa ``hari_ini``: waktu sekarang, sama dengan layar insiden.
+    sekarang = None if hari_ini is None else timezone.make_aware(
+        dt.datetime.combine(hari_ini, dt.time.max))
     per_unit = {}
     for i in InsidenKeselamatan.objects.filter(
             unit_id__in=set().union(*cakupan.values()), jenis_insiden__in=JENIS_BAKU,
@@ -127,18 +142,24 @@ def _insiden(pasangan, hari_ini):
     return hasil
 
 
-def _gabung(komponen):
+def _gabung(program, komponen):
     """Skor berbobot; komponen None dikeluarkan dan bobot sisanya dinormalkan ke 100."""
     # Disalin: program seunit memakai hasil insiden yang sama, dan nilainya dibulatkan di sini.
     komponen = {k: dict(v) for k, v in komponen.items()}
     ada = {k: BOBOT[k] for k, v in komponen.items() if v['nilai'] is not None}
     total = sum(ada.values())
-    skor = round(sum(komponen[k]['nilai'] * b for k, b in ada.items()) / total, 1) if ada else None
+    skor, alasan = None, ''
+    if not _pernah_disetujui(program):
+        ada, alasan = {}, 'Program belum disetujui, jadi kinerja belum dinilai.'
+    elif not ada:
+        alasan = 'Skor belum dapat dihitung dari data yang ada.'
+    else:
+        skor = _bulat(sum(komponen[k]['nilai'] * b for k, b in ada.items()) / total)
     for isi in komponen.values():
-        if isi['nilai'] is not None:
-            isi['nilai'] = round(isi['nilai'], 1)
+        isi['nilai'] = _bulat(isi['nilai'])
     return {
         'skor': skor,
+        'alasan': alasan,
         'kategori': None if skor is None else kategori(skor),
         'komponen': komponen,
         'bobot_terpakai': {k: b * 100 / total for k, b in ada.items()},
@@ -150,22 +171,22 @@ def skor_massal(programs, hari_ini=None):
     programs = list(programs)
     if not programs:
         return {}
-    hari_ini = hari_ini or timezone.localdate()
     indikator = _indikator(programs)
-    kegiatan, uang = _pelaksanaan(programs, hari_ini)
+    kegiatan, uang = _pelaksanaan(programs, hari_ini or timezone.localdate())
     insiden = _insiden({(p.unit_id, p.tahun) for p in programs}, hari_ini)
     return {
-        p.pk: _gabung({
+        p.pk: _gabung(p, {
             'indikator': indikator[p.pk], 'kegiatan': kegiatan[p.pk],
             'insiden': insiden[(p.unit_id, p.tahun)], 'uang': uang[p.pk],
         }) for p in programs}
 
 
 def skor_kinerja(program, hari_ini=None) -> dict:
-    """{'skor', 'kategori', 'komponen', 'bobot_terpakai'} satu program.
+    """{'skor', 'alasan', 'kategori', 'komponen', 'bobot_terpakai'} satu program.
 
     Tiap komponen: ``nilai`` (0-100 atau None), ``alasan`` bila None, dan angka pembentuknya.
-    ``skor`` satu desimal; kategori ditentukan dari angka yang sama.
+    ``skor`` satu desimal; kategori ditentukan dari angka yang sama. ``alasan`` terisi bila
+    ``skor`` None.
     """
     return skor_massal([program], hari_ini)[program.pk]
 
@@ -179,7 +200,7 @@ def komp_kegiatan(program, hari_ini=None):
 
 
 def komp_insiden(unit, tahun, hari_ini=None):
-    hasil = _insiden({(unit.pk, tahun)}, hari_ini or timezone.localdate())
+    hasil = _insiden({(unit.pk, tahun)}, hari_ini)
     return hasil[(unit.pk, tahun)]['nilai']
 
 
@@ -193,23 +214,22 @@ def skor_rollup(program, hari_ini=None) -> dict:
     Tiap unit dihitung sekali (rerata programnya bila lebih dari satu); unit tanpa skor tidak
     ikut rerata, tetapi jumlahnya disebut (``tanpa_program``, ``tanpa_skor``).
     """
-    cakupan = peta_cakupan([program.unit_id])[program.unit_id] - {program.unit_id}
+    cakupan = peta_cakupan(
+        [program.unit_id], aktif_saja=True)[program.unit_id] - {program.unit_id}
     programs = list(ProgramKerja.objects.filter(unit_id__in=cakupan, tahun=program.tahun))
     berprogram = {p.unit_id for p in programs}
     # Ruang organisasi tanpa jenjang perencanaan tidak diharapkan punya program.
     units = [
-        u for u in UnitKerja.objects.filter(pk__in=cakupan, is_active=True).order_by('code')
+        u for u in UnitKerja.objects.filter(pk__in=cakupan).order_by('code')
         if u.jenjang_proker is not None or u.pk in berprogram]
     skor = skor_massal(programs, hari_ini)
     per_unit = []
     for unit in units:
-        nilai = _rerata(skor[p.pk]['skor'] for p in programs if p.unit_id == unit.pk)
-        nilai = None if nilai is None else round(nilai, 1)
+        nilai = _bulat(_rerata(skor[p.pk]['skor'] for p in programs if p.unit_id == unit.pk))
         per_unit.append({
             'unit': unit, 'skor': nilai,
             'kategori': None if nilai is None else kategori(nilai)})
-    rerata = _rerata(u['skor'] for u in per_unit)
-    rerata = None if rerata is None else round(rerata, 1)
+    rerata = _bulat(_rerata(u['skor'] for u in per_unit))
     berskor = sum(u['skor'] is not None for u in per_unit)
     tanpa_program = sum(u['unit'].pk not in berprogram for u in per_unit)
     return {
