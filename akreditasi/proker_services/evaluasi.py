@@ -123,14 +123,23 @@ def _tahun_rtl(program):
     return (tahun_data(program), program.tahun)
 
 
-def indikator_dinilai(program):
-    """Indikator program selain yang ditolak, urut kode.
+def indikator_dinilai_massal(program_ids):
+    """{program_id: indikator selain yang ditolak, urut kode}; satu kueri.
 
     Usulan ikut dinilai, agar penghalang RTL tidak bisa dilewati dengan membiarkan atau
     mengembalikan indikator ke status Usulan.
     """
-    return [pi.indikator for pi in program.indikator.exclude(status_penetapan='DITOLAK')
-            .select_related('indikator').order_by('indikator__kode_indikator', 'pk')]
+    hasil = {pk: [] for pk in program_ids}
+    for pi in ProgramIndikator.objects.filter(program_id__in=hasil).exclude(
+            status_penetapan='DITOLAK').select_related('indikator').order_by(
+            'indikator__kode_indikator', 'pk'):
+        hasil[pi.program_id].append(pi.indikator)
+    return hasil
+
+
+def indikator_dinilai(program):
+    """Indikator program yang dinilai; lihat ``indikator_dinilai_massal``."""
+    return indikator_dinilai_massal([program.pk])[program.pk]
 
 
 def _ada_akar(akar):

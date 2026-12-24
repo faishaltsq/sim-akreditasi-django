@@ -1,7 +1,6 @@
 """Struktur perencanaan program kerja: pemetaan unit ke jenjang L1-L4."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
 
 from akreditasi.models import UnitKerja
 
@@ -130,22 +129,32 @@ def turunan_ids(unit):
     return ids
 
 
-def cakupan_ids(unit):
-    """Id unit beserta seluruh turunannya lewat induk_proker DAN parent organisasi.
+def peta_cakupan(unit_ids):
+    """{unit_id: id unit itu dan seluruh turunannya lewat induk_proker DAN parent}; satu kueri.
 
-    Rekursif tanpa batas kedalaman dan tahan siklus. Dipakai untuk semua agregasi per unit.
+    Rekursif tanpa batas kedalaman dan tahan siklus.
     """
-    ids = {unit.pk}
-    frontier = [unit.pk]
-    while frontier:
-        anak = set(
-            UnitKerja.objects.filter(
-                Q(induk_proker_id__in=frontier) | Q(parent_id__in=frontier)
-            ).values_list('pk', flat=True)
-        ) - ids
-        ids |= anak
-        frontier = list(anak)
-    return ids
+    anak = {}
+    for pk, induk, organisasi in UnitKerja.objects.values_list(
+            'pk', 'induk_proker_id', 'parent_id'):
+        for atas in (induk, organisasi):
+            if atas is not None:
+                anak.setdefault(atas, []).append(pk)
+    hasil = {}
+    for akar in unit_ids:
+        ids, antrean = {akar}, [akar]
+        while antrean:
+            for pk in anak.get(antrean.pop(), ()):
+                if pk not in ids:
+                    ids.add(pk)
+                    antrean.append(pk)
+        hasil[akar] = ids
+    return hasil
+
+
+def cakupan_ids(unit):
+    """``peta_cakupan`` satu unit. Dipakai untuk semua agregasi per unit."""
+    return peta_cakupan([unit.pk])[unit.pk]
 
 
 def jalur_unit(unit):
