@@ -150,6 +150,17 @@ class RuteUnduhTests(DasarUnduh):
         self.assertNotIn('Barang rahasia', semua)
         self.assertNotIn(7777, semua)
 
+    def test_hierarki_bawahan_tidak_membaca_induk_tetapi_induk_membaca_bawahan(self):  # RF-1
+        self.client.force_login(self.k4)
+        for nama, (url, _) in rute(self.program, self.keg).items():
+            with self.subTest(arah='bawahan ke induk', nama=nama):
+                self.assertEqual(self.client.get(url).status_code, 403)
+        for user in (self.k3, self.k2):
+            self.client.force_login(user)
+            for nama, (url, _) in rute(self.rk, self.keg_rk).items():
+                with self.subTest(arah=user.username, nama=nama):
+                    self.assertEqual(self.client.get(url).status_code, 200)
+
     def test_rk_unit_memakai_lembar(self):
         self.client.force_login(self.k4)
         pdf = teks_pdf(self.unduh('pdf', self.rk, self.keg_rk).content)

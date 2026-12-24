@@ -37,6 +37,7 @@
           data-batas-dokumen="{{ batas_dokumen|unlocalize }}" data-maks-berkas="{{ maks_berkas }}">
         {% csrf_token %}
         <input type="hidden" name="pemilik" value="dokumen">
+        {% include "akreditasi/proker/_peringatan_cetak.html" %}
         <input type="hidden" name="tahap" value="{{ tahap }}">
         {% if tahun_bawa %}<input type="hidden" name="tahun" value="{{ tahun_bawa }}">{% endif %}
         <label class="form-label small mb-0" for="unggah-kelompok">Jenis dokumen</label>

@@ -65,6 +65,7 @@
                 <input type="hidden" name="kegiatan" value="{{ k.pk }}">
                 <input type="hidden" name="bulan" value="{{ b.bulan }}">
                 {% for field in b.form.hidden_fields %}{{ field }}{% endfor %}
+                <div class="col-12">{% include "akreditasi/proker/_peringatan_cetak.html" %}</div>
                 {% for field in b.form.visible_fields %}
                 <div class="{% if field.name == 'alasan' or field.name == 'catatan' %}col-12{% else %}col-12 col-xl-4{% endif %}">
                     <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}

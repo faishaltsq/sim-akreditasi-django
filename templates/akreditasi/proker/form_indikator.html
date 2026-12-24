@@ -28,6 +28,7 @@
         {% if mode == 'baru' or bisa_tulis %}
         <form method="post" data-form-isian>
             {% csrf_token %}
+            {% include "akreditasi/proker/_peringatan_cetak.html" %}
             {% for field in form %}
                 <div class="mb-2">
                     <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>

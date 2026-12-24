@@ -1,6 +1,7 @@
 """Tes layar Tahap 7: kegiatan, jadwal, RAB, Gantt, usulan, dan TOR beserta buktinya."""
 import os
 import re
+from datetime import date
 from decimal import Decimal
 from unittest import mock
 
@@ -821,6 +822,28 @@ class PeringatanCetakTests(Dasar):
             self.assertEqual(form.count(self.KALIMAT), 1)
             self.assertIn('name="akar1"', form)
             self.assertIn('name="rtl_capa"', form)
+
+    def test_formulir_pelaksanaan_indikator_dan_unggah_dokumen_memuat_peringatan(self):
+        layar = self.url('proker_program_layar')
+        masalah = MasalahUnit.objects.create(program=self.prog_a, judul='Masalah cetak')
+        indikator = self.imut('IMU-CETAK').indikator
+        daftar = [
+            (self.url('proker_indikator_dari_masalah', None, masalah.pk), 'data-form-isian'),
+            (self.url('proker_indikator_profil', None, indikator.pk), 'data-form-isian'),
+            (f'{layar}?tahap=4', 'value="dokumen"'),
+        ]
+        for url, penanda in daftar:
+            with self.subTest(url=url):
+                for form in self.formulir(url, penanda):
+                    self.assertEqual(form.count(self.KALIMAT), 1)
+        # Alasan kegiatan tidak dilakukan tercetak di laporan triwulan.
+        kegiatan = self.keg(jadwal_bulan=[1])
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
+        with mock.patch('django.utils.timezone.localdate', return_value=date(2027, 3, 10)):
+            for form in self.formulir(
+                    f'{layar}?tahap=8&kegiatan={kegiatan.pk}&bulan=1', 'data-form-pelaksanaan'):
+                self.assertEqual(form.count(self.KALIMAT), 1)
+                self.assertIn('name="alasan"', form)
 
     def test_setiap_formulir_isian_tercetak_memuat_peringatan(self):
         kegiatan = self.keg()

@@ -95,6 +95,15 @@ def gambar_halaman(path, penanda, tujuan):
     return False
 
 
+def tanda_jadwal_pdf(path):
+    """Jumlah sel 'X' pada tabel jadwal (berkepala Jan sampai Des)."""
+    import pdfplumber
+    with pdfplumber.open(path) as pdf:
+        return sum(
+            sel == 'X' for h in pdf.pages for t in h.extract_tables()
+            if 'Jan' in t[0] and 'Des' in t[0] for baris in t[1:] for sel in baris)
+
+
 def buka_docx(path):
     """(paragraf, tabel[baris[sel]]) dari berkas Word."""
     from docx import Document
@@ -161,9 +170,11 @@ def isi(keluaran, laporan, base, browser):
         teks = '\n'.join(buka_pdf(path))
         gantt = gambar_halaman(path, 'Bab VII.', keluaran / 'b1_pdf_gantt.png')
         bulan = all(b in teks for b in ('Jan', 'Feb', 'Mei', 'Agu', 'Des'))
+        tanda = tanda_jadwal_pdf(path)
         ok = (nama.endswith('.pdf') and '/' not in nama and 'Bab XI.' in teks
-              and 'Belum diisi' in teks and bulan and gantt and 'DRAF' in teks)
-        return ok, f'{nama}; {path.stat().st_size} byte; bulan={bulan}; halaman jadwal={gantt}'
+              and 'Belum diisi' in teks and bulan and gantt and tanda == 14 and 'DRAF' in teks)
+        return ok, (f'{nama}; {path.stat().st_size} byte; bulan={bulan}; halaman jadwal={gantt}; '
+                    f'tanda jadwal={tanda}')
     uji('1 PDF 11 Bab terunduh dan terbaca', None, b1)
 
     def b2():
@@ -205,7 +216,9 @@ def isi(keluaran, laporan, base, browser):
         ok = (600000 in total and tanda == 14 and list(sheet_kons)[0] == 'Ringkasan'
               and data['ruang'].name[:31] in sheet_kons)
         buka(pg('l4'), layar(rk, 7))
-        tanpa = pg('l4').locator('[data-unduh-konsolidasi]').count() == 0
+        # Tautan RAB ada membuktikan Tahap 7 ruang benar-benar termuat.
+        ada_rab = pg('l4').get_by_role('link', name='RAB program ini (Excel)', exact=True).count()
+        tanpa = ada_rab == 1 and pg('l4').locator('[data-unduh-konsolidasi]').count() == 0
         return ok and tanpa, (f'{nama_rab}; {nama_renop}; {nama_kons}; total={total}; '
                               f'sheet={list(sheet_kons)}; ruang tanpa konsolidasi={tanpa}')
     uji('4 RAB, konsolidasi, dan jadwal Excel', None, b4)
