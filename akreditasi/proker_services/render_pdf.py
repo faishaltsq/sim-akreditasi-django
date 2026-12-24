@@ -19,7 +19,8 @@ from reportlab.platypus import (
 )
 
 from akreditasi.proker_services.dokumen import (
-    BELUM_DIISI, BULAN_GANTT, TANDA_JADWAL, Dokumen, Paragraf, Tabel, TandaTangan,
+    KEPALA_MAKS, TANDA_JADWAL, Dokumen, Paragraf, Tabel, TandaTangan, kolom_bulan, peran_paragraf,
+    periksa_tabel, sebutan_penanda,
 )
 from akreditasi.proker_services.teks_pdf import teks_aman, winansi
 from pasien import pdf_utils as pu
@@ -30,12 +31,6 @@ NAVY = colors.HexColor('#1E3A5F')
 MERAH = colors.HexColor('#b91c1c')
 MARGIN_SISI = 15 * mm
 MARGIN_TEGAK = 18 * mm
-#: Paragraf sependek ini (satu baris) dianggap pengantar bagi blok sesudahnya.
-PANJANG_PENGANTAR = 120
-#: Label sependek ini di atas tabel (mis. kelompok kegiatan) dicetak tebal.
-PANJANG_LABEL = 40
-#: Kepala tabel yang lebih tinggi dari bagian halaman ini diperlakukan sebagai baris biasa.
-KEPALA_MAKS = 1 / 3
 #: Penanda pada kolom pertama potongan baris yang lebih tinggi dari halaman.
 LANJUTAN = '(lanjutan)'
 
@@ -98,29 +93,6 @@ def _gaya():
     }
 
 
-def _periksa(blok):
-    """Bentuk tabel yang salah adalah kesalahan pengembang: gagal jelas, bukan teks hilang."""
-    jumlah = len(blok.kepala)
-    if not jumlah:
-        raise ValueError('Tabel tanpa kepala kolom.')
-    for nama in ('lebar', 'rata'):
-        nilai = getattr(blok, nama)
-        if nilai is not None and len(nilai) != jumlah:
-            raise ValueError(f'Tabel {blok.kepala}: {nama} berisi {len(nilai)}, kolom {jumlah}.')
-    if blok.rata is not None and not set(blok.rata) <= {'kiri', 'kanan'}:
-        raise ValueError(f"Tabel {blok.kepala}: rata hanya 'kiri' atau 'kanan'.")
-    for baris in blok.baris:
-        if len(baris) != jumlah:
-            raise ValueError(f'Tabel {blok.kepala}: baris {baris} berisi {len(baris)} sel, '
-                             f'kolom {jumlah}.')
-
-
-def _bulan(blok):
-    """Indeks 12 kolom bulan; kosong bila tabel ini bukan jadwal."""
-    kolom = {i for i, judul in enumerate(blok.kepala) if judul in BULAN_GANTT}
-    return kolom if len(kolom) == len(BULAN_GANTT) else set()
-
-
 def _baris_teks(teks, gaya):
     """Satu flowable per baris isian, agar potongan sel tidak diawali baris kosong."""
     return [Paragraph(_aman(baris), gaya) if baris.strip() else Spacer(1, gaya.leading)
@@ -179,13 +151,13 @@ def _potong(teks, gaya_sel, lebar_teks, batas):
 
 def _tabel(blok, lebar_isi, tinggi_isi, gaya, tinggi_pengantar):
     """``tinggi_pengantar``: tinggi judul yang harus sehalaman dengan baris pertama."""
-    _periksa(blok)
+    periksa_tabel(blok)
     jumlah = len(blok.kepala)
     lebar = [b * lebar_isi for b in blok.lebar or [1 / jumlah] * jumlah]
     rapat = jumlah >= 10
     sel, kepala = (gaya['sel_rapat'], gaya['kepala_rapat']) if rapat else (
         gaya['sel'], gaya['kepala'])
-    bulan = _bulan(blok)
+    bulan = kolom_bulan(blok)
     rata = blok.rata or ['kiri'] * jumlah
 
     def kanan(dasar):
@@ -262,8 +234,7 @@ def _tabel(blok, lebar_isi, tinggi_isi, gaya, tinggi_pengantar):
 
 def _tanda_tangan(blok, lebar_isi, gaya):
     ttd = gaya['ttd']
-    nama = [f'( {_aman(t.nama)} )' if t.nama else '(..............................)'
-            for t in blok]
+    nama = [_aman(sebutan_penanda(t.nama)) for t in blok]
     # splitInRow hanya berlaku bila satu nama membuat blok ini lebih tinggi dari halaman.
     tabel = Table([
         [Paragraph(_aman(t.peran), ttd) for t in blok],
@@ -276,15 +247,7 @@ def _tanda_tangan(blok, lebar_isi, gaya):
 
 
 def _paragraf(blok, berikut, gaya):
-    teks = blok.teks
-    nama = 'isi'
-    if len(teks) <= PANJANG_PENGANTAR and '\n' not in teks:
-        if teks.endswith(':') or (isinstance(berikut, Tabel) and len(teks) <= PANJANG_LABEL
-                                  and teks != BELUM_DIISI):
-            nama = 'pengantar'
-        elif isinstance(berikut, Tabel):
-            nama = 'lekat'
-    return Paragraph(_aman(teks), gaya[nama])
+    return Paragraph(_aman(blok.teks), gaya[peran_paragraf(blok, berikut)])
 
 
 def _bab(bagian, lebar_isi, tinggi_isi, gaya):
@@ -393,7 +356,7 @@ def render_pdf(dok: Dokumen, orientasi: str = 'portrait') -> bytes:
         return PageTemplate(id=nama, frames=[bingkai], onPage=latar, pagesize=ukuran[nama])
 
     def pilih(bagian):
-        jadwal = any(isinstance(b, Tabel) and _bulan(b) for b in bagian.blok)
+        jadwal = any(isinstance(b, Tabel) and kolom_bulan(b) for b in bagian.blok)
         return 'mendatar' if jadwal and orientasi == 'portrait' else 'dasar'
 
     isi = _kop(dok, gaya)

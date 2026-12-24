@@ -1,6 +1,7 @@
-"""Struktur netral dokumen Program Kerja: satu-satunya sumber isi untuk PDF dan docx (F8-R1).
+"""Struktur netral dokumen Program Kerja dan TOR: satu-satunya sumber isi PDF dan docx (F8-R1).
 
-Perender hanya menggambar isi di sini, tanpa kueri. Teks isian pengguna dibiarkan apa adanya
+Perender hanya menggambar isi di sini, tanpa kueri; keputusan tata letak yang sama untuk kedua
+perender juga ada di sini. Teks isian pengguna dibiarkan apa adanya
 (boleh berisi baris baru, ``<``, dan ``&``); escaping tugas perender. Semua angka berasal dari
 layanan proker yang juga dipakai layar. Tidak ada uraian insiden atau identitas pasien.
 
@@ -14,7 +15,7 @@ from django.utils.formats import date_format
 
 from akreditasi.models import RumahSakitProfile
 from akreditasi.mutu_laporan import BULAN_NAMA
-from akreditasi.proker_models import ItemRAB, KegiatanProker
+from akreditasi.proker_models import ItemRAB, KegiatanProker, TorKegiatan
 from akreditasi.proker_services.evaluasi import (
     DataEvaluasi, capaian_tahunan_massal, indikator_dinilai,
 )
@@ -24,7 +25,7 @@ from akreditasi.proker_services.insiden import (
 )
 from akreditasi.proker_services.kapasitas import JENIS_RANAP, kapasitas_unit
 from akreditasi.proker_services.kegiatan import (
-    jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
+    biaya_tor, jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
 )
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.pelaksanaan import UANG
@@ -56,6 +57,12 @@ TIDAK_BERLAKU = 'Tidak berlaku'
 #: Kepala 12 kolom bulan pada tabel Gantt; sel terjadwal berisi TANDA_JADWAL.
 BULAN_GANTT = tuple(nama[:3] for nama in BULAN_NAMA)
 TANDA_JADWAL = 'X'
+#: Paragraf sependek ini (satu baris) dianggap pengantar bagi blok sesudahnya.
+PANJANG_PENGANTAR = 120
+#: Label sependek ini di atas tabel (mis. kelompok kegiatan) dicetak tebal.
+PANJANG_LABEL = 40
+#: Kepala tabel yang lebih tinggi dari bagian halaman ini diperlakukan sebagai baris biasa.
+KEPALA_MAKS = 1 / 3
 
 
 @dataclass
@@ -94,6 +101,45 @@ class Dokumen:
     #: rumah_sakit, alamat, kontak, unit, tahun, nomor, tanda (tanda draf atau kosong).
     kop: dict
     bagian: list[Bagian]
+
+
+def periksa_tabel(blok):
+    """Bentuk tabel yang salah adalah kesalahan pengembang: gagal jelas, bukan teks hilang."""
+    jumlah = len(blok.kepala)
+    if not jumlah:
+        raise ValueError('Tabel tanpa kepala kolom.')
+    for nama in ('lebar', 'rata'):
+        nilai = getattr(blok, nama)
+        if nilai is not None and len(nilai) != jumlah:
+            raise ValueError(f'Tabel {blok.kepala}: {nama} berisi {len(nilai)}, kolom {jumlah}.')
+    if blok.rata is not None and not set(blok.rata) <= {'kiri', 'kanan'}:
+        raise ValueError(f"Tabel {blok.kepala}: rata hanya 'kiri' atau 'kanan'.")
+    for baris in blok.baris:
+        if len(baris) != jumlah:
+            raise ValueError(f'Tabel {blok.kepala}: baris {baris} berisi {len(baris)} sel, '
+                             f'kolom {jumlah}.')
+
+
+def kolom_bulan(blok):
+    """Indeks 12 kolom bulan; kosong bila tabel ini bukan jadwal."""
+    kolom = {i for i, judul in enumerate(blok.kepala) if judul in BULAN_GANTT}
+    return kolom if len(kolom) == len(BULAN_GANTT) else set()
+
+
+def peran_paragraf(blok, berikut):
+    """'pengantar' (tebal, bersama isinya), 'lekat' (bersama isinya), atau 'isi'."""
+    teks = blok.teks
+    if len(teks) <= PANJANG_PENGANTAR and '\n' not in teks:
+        if teks.endswith(':') or (isinstance(berikut, Tabel) and len(teks) <= PANJANG_LABEL
+                                  and teks != BELUM_DIISI):
+            return 'pengantar'
+        if isinstance(berikut, Tabel):
+            return 'lekat'
+    return 'isi'
+
+
+def sebutan_penanda(nama):
+    return f'( {nama} )' if nama else '(..............................)'
 
 
 def _tabel(kepala, baris, bobot, kanan=()):
@@ -582,14 +628,8 @@ def _penutup(bahan):
     return [_isian(bahan.program.penutup), *_tanda_tangan(bahan.program)]
 
 
-def susun_dokumen(program) -> Dokumen:
-    """Dokumen Program Kerja 11 Bab (Level 1 sampai 3); RK-UNIT memakai lembar tersendiri."""
-    if program.jenis == 'RK_UNIT':
-        raise ValueError('RK-UNIT memakai Lembar Rencana Kerja Unit, bukan dokumen 11 Bab.')
-    bahan = _Bahan(program)
-    rs = bahan.rs
-    nama_unit = 'Rumah Sakit' if program.jenis == 'PRG_RS' else program.unit.name
-    kop = {
+def _kop(program, rs):
+    return {
         'rumah_sakit': rs.name if rs else BELUM_DIISI,
         'alamat': ', '.join(filter(None, (rs.alamat, rs.kota))) if rs else '',
         'kontak': ', '.join(filter(None, (rs.telepon, rs.email, rs.website))) if rs else '',
@@ -598,9 +638,55 @@ def susun_dokumen(program) -> Dokumen:
         'nomor': program.nomor,
         'tanda': '' if program.status == 'DITETAPKAN' else TANDA_DRAF,
     }
+
+
+def susun_dokumen(program) -> Dokumen:
+    """Dokumen Program Kerja 11 Bab (Level 1 sampai 3); RK-UNIT memakai lembar tersendiri."""
+    if program.jenis == 'RK_UNIT':
+        raise ValueError('RK-UNIT memakai Lembar Rencana Kerja Unit, bukan dokumen 11 Bab.')
+    bahan = _Bahan(program)
+    nama_unit = 'Rumah Sakit' if program.jenis == 'PRG_RS' else program.unit.name
     penyusun = (
         _identitas, _pendahuluan, _latar_belakang, _tujuan, _kegiatan_pokok, _cara, _sasaran,
         _jadwal, _anggaran, _evaluasi, _pencatatan, _penutup)
     return Dokumen(
-        judul=f'Program Kerja {nama_unit} Tahun {program.tahun}', nomor=program.nomor, kop=kop,
+        judul=f'Program Kerja {nama_unit} Tahun {program.tahun}', nomor=program.nomor,
+        kop=_kop(program, bahan.rs),
         bagian=[Bagian(judul, isi(bahan)) for judul, isi in zip(BAB_11, penyusun, strict=True)])
+
+
+def _biaya_tor(kegiatan):
+    biaya = biaya_tor(kegiatan)
+    if biaya['tanpa_biaya']:
+        return [Paragraf('Tanpa biaya')]
+    if not biaya['item']:
+        return [Paragraf(BELUM_DIISI)]
+    baris = [
+        [i.uraian, _angka(i.volume), i.satuan, rupiah(i.harga_satuan), rupiah(i.total),
+         i.kode_coa or '-']
+        for i in biaya['item']]
+    baris.append(['Total biaya', '', '', '', rupiah(biaya['total']), ''])
+    return [_tabel(
+        ('Uraian', 'Volume', 'Satuan', 'Harga Satuan', 'Jumlah', 'Kode COA'), baris,
+        (7, 2, 2, 4, 4, 2), kanan=('Harga Satuan', 'Jumlah'))]
+
+
+def susun_tor(kegiatan) -> Dokumen:
+    """Kerangka acuan satu kegiatan: tujuh isian TOR (P19). TOR tidak punya persetujuan sendiri,
+    jadi tanda draf mengikuti status program."""
+    program = kegiatan.program
+    tor = TorKegiatan.objects.filter(kegiatan=kegiatan).first() or TorKegiatan()
+
+    def isian(nama):
+        return Bagian(
+            str(TorKegiatan._meta.get_field(nama).verbose_name), [_isian(getattr(tor, nama))])
+
+    return Dokumen(
+        judul=f'Kerangka Acuan (TOR) Kegiatan {kegiatan.urutan} Tahun {program.tahun}',
+        nomor=program.nomor, kop=_kop(program, RumahSakitProfile.objects.first()),
+        bagian=[
+            Bagian('Kegiatan', [Paragraf(_rincian(kegiatan))]),
+            *[isian(n) for n in ('latar_belakang', 'tujuan', 'sasaran', 'metode', 'jadwal_teks')],
+            Bagian('Biaya (dari RAB)', _biaya_tor(kegiatan)),
+            isian('pj'),
+        ])

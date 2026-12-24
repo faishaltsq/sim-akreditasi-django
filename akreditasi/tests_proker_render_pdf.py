@@ -330,36 +330,41 @@ class StrukturPdfTest(SimpleTestCase):
             self.assertGreaterEqual(min(kecil), 7.5)
 
 
+def program_besar():
+    """60 kegiatan, 30 indikator, 200 item RAB, 95 unit turunan (dipakai tes docx)."""
+    direksi = make_unit('K82-RS', 'Direktorat', level=1, jenjang_proker=1)
+    bidang = make_unit('K82-BID', 'Bidang Yanmed', level=2, jenjang_proker=2,
+                       induk_proker=direksi)
+    instalasi = make_unit('K82-IRIN', 'Instalasi Rawat Inap', level=3, jenjang_proker=3,
+                          induk_proker=bidang)
+    for i in range(95):
+        make_unit(f'K82-R{i}', f'Ruang {i}', level=4, jenjang_proker=4,
+                  induk_proker=instalasi)
+    program = buat_program(instalasi, 2027, make_user('k82_adm', 'ADMIN_RS'))
+    indikator = [
+        ProgramIndikator.objects.create(
+            program=program, status_penetapan='DISETUJUI',
+            indikator=IndikatorMutu.objects.create(
+                nama_indikator=f'Indikator mutu pelayanan ke {i}', kode_indikator=f'K82-{i:02}',
+                unit=instalasi, jenis='IMU', target_nilai=90))
+        for i in range(30)]
+    kegiatan = [
+        KegiatanProker.objects.create(
+            program=program, urutan=i, kelompok='MUTU' if i % 2 else 'DIKLAT',
+            rincian=f'Kegiatan peningkatan mutu ke {i} ' * 5, mitigasi='Mitigasi risiko ' * 5,
+            program_indikator=indikator[i % 30], jadwal_bulan=[1, 4, 7, 10])
+        for i in range(1, 61)]
+    for i in range(200):
+        ItemRAB.objects.create(
+            kegiatan=kegiatan[i % 60], uraian=f'Belanja bahan habis pakai {i}', volume=2,
+            satuan='paket', harga_satuan=150000)
+    MasalahUnit.objects.create(program=program, judul='Masalah uji')
+    return program
+
+
 class RenderPdfProgramBesarTest(TestCase):
     def test_program_besar_di_bawah_batas_ukuran(self):
-        direksi = make_unit('K82-RS', 'Direktorat', level=1, jenjang_proker=1)
-        bidang = make_unit('K82-BID', 'Bidang Yanmed', level=2, jenjang_proker=2,
-                           induk_proker=direksi)
-        instalasi = make_unit('K82-IRIN', 'Instalasi Rawat Inap', level=3, jenjang_proker=3,
-                              induk_proker=bidang)
-        for i in range(95):
-            make_unit(f'K82-R{i}', f'Ruang {i}', level=4, jenjang_proker=4,
-                      induk_proker=instalasi)
-        program = buat_program(instalasi, 2027, make_user('k82_adm', 'ADMIN_RS'))
-        indikator = [
-            ProgramIndikator.objects.create(
-                program=program, status_penetapan='DISETUJUI',
-                indikator=IndikatorMutu.objects.create(
-                    nama_indikator=f'Indikator mutu pelayanan ke {i}', kode_indikator=f'K82-{i:02}',
-                    unit=instalasi, jenis='IMU', target_nilai=90))
-            for i in range(30)]
-        kegiatan = [
-            KegiatanProker.objects.create(
-                program=program, urutan=i, kelompok='MUTU' if i % 2 else 'DIKLAT',
-                rincian=f'Kegiatan peningkatan mutu ke {i} ' * 5, mitigasi='Mitigasi risiko ' * 5,
-                program_indikator=indikator[i % 30], jadwal_bulan=[1, 4, 7, 10])
-            for i in range(1, 61)]
-        for i in range(200):
-            ItemRAB.objects.create(
-                kegiatan=kegiatan[i % 60], uraian=f'Belanja bahan habis pakai {i}', volume=2,
-                satuan='paket', harga_satuan=150000)
-        MasalahUnit.objects.create(program=program, judul='Masalah uji')
-
+        program = program_besar()
         dok = susun_dokumen(program)
         rab = next(b for bagian in dok.bagian for b in bagian.blok
                    if isinstance(b, Tabel) and 'Harga Satuan' in b.kepala)

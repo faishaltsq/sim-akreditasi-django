@@ -12,6 +12,9 @@ whitenoise==6.12.0
 requests==2.34.2
 python-decouple==3.8
 reportlab==5.0.1
+# Ekspor Word dokumen Program Kerja dan TOR; lxml dipin karena dipakai python-docx.
+python-docx==1.2.0
+lxml==6.1.3
 qrcode[pil]==8.2
 
 pillow==12.3.0
