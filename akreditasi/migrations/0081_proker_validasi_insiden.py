@@ -2,6 +2,7 @@
 
 import django.core.validators
 import django.db.models.deletion
+import django.db.models.functions.datetime
 import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
@@ -23,12 +24,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='insidenkeselamatan',
             name='dilaporkan_at',
-            field=models.DateTimeField(default=django.utils.timezone.now, verbose_name='Dilaporkan Pada'),
+            field=models.DateTimeField(db_default=django.db.models.functions.datetime.Now(), default=django.utils.timezone.now, verbose_name='Dilaporkan Pada'),
         ),
         migrations.AddField(
             model_name='insidenkeselamatan',
             name='grading',
-            field=models.CharField(blank=True, choices=[('BIRU', 'Biru'), ('HIJAU', 'Hijau'), ('KUNING', 'Kuning'), ('MERAH', 'Merah')], max_length=6, verbose_name='Grading Risiko'),
+            field=models.CharField(blank=True, db_default='', choices=[('BIRU', 'Biru'), ('HIJAU', 'Hijau'), ('KUNING', 'Kuning'), ('MERAH', 'Merah')], max_length=6, verbose_name='Grading Risiko'),
         ),
         migrations.AddField(
             model_name='insidenkeselamatan',

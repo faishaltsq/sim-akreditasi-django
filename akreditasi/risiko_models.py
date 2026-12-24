@@ -10,6 +10,7 @@ from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Sum
+from django.db.models.functions import Now
 from .models import UnitKerja, StandardItem
 
 
@@ -588,8 +589,8 @@ class InsidenKeselamatan(models.Model):
 
     # Tenggat PMKP: lapor paling lambat 48 jam sejak diketahui, investigasi menurut grading.
     diketahui_at           = models.DateTimeField('Diketahui Pada', null=True, blank=True)
-    dilaporkan_at          = models.DateTimeField('Dilaporkan Pada', default=timezone.now)
-    grading                = models.CharField('Grading Risiko', max_length=6, choices=GRADING_CHOICES, blank=True)
+    dilaporkan_at          = models.DateTimeField('Dilaporkan Pada', default=timezone.now, db_default=Now())
+    grading                = models.CharField('Grading Risiko', max_length=6, choices=GRADING_CHOICES, blank=True, db_default='')
     grading_oleh           = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='insiden_digrading', verbose_name='Grading Oleh')
     grading_at             = models.DateTimeField('Grading Pada', null=True, blank=True)
     investigasi_selesai_at = models.DateTimeField('Investigasi Selesai Pada', null=True, blank=True)

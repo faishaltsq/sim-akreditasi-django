@@ -4,7 +4,7 @@ import importlib
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 
@@ -31,6 +31,21 @@ class FieldInsidenTests(TestCase):
         self.assertIsNone(insiden.grading_oleh)
         self.assertIsNone(insiden.grading_at)
         self.assertIsNone(insiden.investigasi_selesai_at)
+
+    def test_kode_lama_tanpa_kolom_baru_tetap_dapat_menyimpan(self):
+        # Saat deploy, kode lama masih melayani: INSERT-nya tidak menyebut kolom baru.
+        contoh = buat_insiden()
+        tabel = InsidenKeselamatan._meta.db_table
+        kolom = ', '.join(
+            connection.ops.quote_name(f.column) for f in InsidenKeselamatan._meta.concrete_fields
+            if f.name not in ('id', 'dilaporkan_at', 'grading'))
+        with connection.cursor() as kursor:
+            kursor.execute(
+                f'INSERT INTO {tabel} ({kolom}) SELECT {kolom} FROM {tabel} WHERE id = %s',
+                [contoh.pk])
+        baru = InsidenKeselamatan.objects.exclude(pk=contoh.pk).get()
+        self.assertIsNotNone(baru.dilaporkan_at)
+        self.assertEqual(baru.grading, '')
 
     def test_pilihan_grading(self):
         self.assertEqual(
