@@ -226,6 +226,26 @@
 .modul-pmkp .pmkp-lencana { font-weight: 600; white-space: nowrap; }
 .modul-pmkp [data-rollup] th { text-transform: none; letter-spacing: normal; }
 
+/* Tahap 8: matriks kegiatan x bulan menggulir di dalam wadahnya; kolom kegiatan tetap */
+.modul-pmkp .pmkp-matriks-pelaksanaan { font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-matriks-pelaksanaan th,
+.modul-pmkp .pmkp-matriks-pelaksanaan td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan td { min-width: 5rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-matriks-pelaksanaan .pmkp-kolom-kegiatan {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  text-align: left;
+  white-space: normal;
+  min-width: 8rem;
+  max-width: 11rem;
+}
+.modul-pmkp .pmkp-matriks-pelaksanaan a { display: block; }
+.modul-pmkp .pmkp-matriks-pelaksanaan a[aria-current] { background: var(--pmkp-kuning); color: var(--pmkp-navy); font-weight: 700; }
+.modul-pmkp #catat { scroll-margin-top: 6rem; }
+
 /* Sasaran sentuh Tahap 8 dan 9 pada tablet */
 @media (max-width: 991.98px), (pointer: coarse) {
   .modul-pmkp [data-tahap-pelaksanaan] .btn,
@@ -238,4 +258,5 @@
   .modul-pmkp [data-tahap-monev] summary { min-height: 44px; padding-top: 0.625rem; }
   .modul-pmkp [data-tahap-pelaksanaan] [data-daftar-bukti] a,
   .modul-pmkp [data-tahap-monev] .alert a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .modul-pmkp .pmkp-matriks-pelaksanaan a { display: flex; flex-direction: column; justify-content: center; min-height: 44px; min-width: 44px; }
 }
