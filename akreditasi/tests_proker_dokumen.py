@@ -462,28 +462,31 @@ class KejujuranTests(Dasar):
         self.assertIn('tahun 2027', self.bab('Bab VIII.', dok).blok[0].teks)
         self.assertIn('Masalah prioritas program tahun 2027', self.teks(self.bab('Bab II.', dok)))
 
-    def test_ruangan_belum_dipetakan_satu_kalimat_hanya_bila_memengaruhi(self):
-        ruang = [Ruangan.objects.create(kode=f'K81-R{n}', nama=f'R{n}', jenis='RANAP')
-                 for n in (1, 2)]
-        kalimat = 'ruangan rawat inap belum dipetakan ke unit kerja'
+    def test_ruangan_belum_dipetakan_dicetak_bila_ada_angka_rawat_inap(self):
+        Ruangan.objects.create(kode='K81-R1', nama='R1', jenis='RANAP')
+        jumlah = Ruangan.objects.filter(jenis__in=('RANAP', 'ICU'), unit_kerja=None).count()
+        kalimat = (f'Catatan: {jumlah} ruangan rawat inap di rumah sakit belum dipetakan ke unit '
+                   'kerja; tempat tidurnya belum ikut dihitung pada unit mana pun.')
 
         def catatan(program):
             teks = self.semua_teks(susun_dokumen(program))
             self.assertNotIn('K81-R', teks)
-            return [b for b in teks.split('\n') if kalimat in b]
+            return [b for b in teks.split('\n') if 'belum dipetakan' in b]
 
+        # Unit tanpa tempat tidur dan tanpa hari perawatan: tidak ada angka rawat inap.
         self.assertEqual(catatan(self.program), [])
-        rs = buat_program(self.l1, 2027, self.admin)
-        jumlah = Ruangan.objects.filter(jenis__in=('RANAP', 'ICU'), unit_kerja=None).count()
-        self.assertEqual(len(catatan(rs)), 1)
-        self.assertIn(f'{jumlah} {kalimat}', catatan(rs)[0])
+        self.assertEqual(catatan(buat_program(self.l1, 2027, self.admin)), [kalimat])
 
-        bed = Bed.objects.create(ruangan=ruang[0], kode_bed='1')
+        ruang = Ruangan.objects.create(kode='K81-R2', nama='R2', jenis='RANAP', unit_kerja=self.l3)
+        Bed.objects.create(ruangan=ruang, kode_bed='1')
+        self.assertEqual(catatan(self.program), [kalimat])
+
+    def test_ruangan_belum_dipetakan_dicetak_bila_hanya_hari_perawatan(self):
+        Ruangan.objects.create(kode='K81-R1', nama='R1', jenis='RANAP')
         make_kunjungan(
-            make_pasien('K81-1', 'Pasien'), 'K81-V1', unit_kerja=self.l3, bed=bed, status='RANAP',
+            make_pasien('K81-1', 'Pasien'), 'K81-V1', unit_kerja=self.l3, status='RANAP',
             tanggal_masuk=timezone.make_aware(datetime(2026, 3, 1)))
-        self.assertEqual(len(catatan(self.program)), 1)
-        self.assertIn(f'1 {kalimat}', catatan(self.program)[0])
+        self.assertIn('belum dipetakan', self.semua_teks(susun_dokumen(self.program)))
 
     def test_judul_bukti_bab_x_menyebut_data_sampai_pada_tahun_berjalan(self):
         k = KegiatanProker.objects.create(

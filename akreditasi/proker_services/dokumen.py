@@ -9,7 +9,7 @@ Judul bab dan kalimat baku disalin dari Bab 5 berkas kutipan v5 (baris 196-207).
 """
 from dataclasses import dataclass
 
-from django.db.models import Q, prefetch_related_objects
+from django.db.models import prefetch_related_objects
 from django.utils import timezone
 from django.utils.formats import date_format
 
@@ -23,7 +23,7 @@ from akreditasi.proker_services.indikator import indikator_disetujui, target_efe
 from akreditasi.proker_services.insiden import (
     BATAS_LAPOR, JENIS_BAKU, TENGGAT_INVESTIGASI, rekap_insiden, rincian_insiden,
 )
-from akreditasi.proker_services.kapasitas import JENIS_RANAP, kapasitas_unit
+from akreditasi.proker_services.kapasitas import kapasitas_unit
 from akreditasi.proker_services.kegiatan import (
     biaya_tor, jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
 )
@@ -34,7 +34,6 @@ from akreditasi.proker_services.program import tahun_data, warisan
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan, RenstraRoadmap
 from akreditasi.templatetags.akreditasi_tags import rupiah
-from pasien.models import KunjunganPasien
 
 BAB_11 = (
     'Kop Surat & Identitas Regulasi',
@@ -255,23 +254,6 @@ def _renstra(tahun):
     return blok
 
 
-def _ruangan_terdampak(program, tahun, belum_dipetakan):
-    """Jumlah ruangan belum dipetakan yang memengaruhi dokumen ini.
-
-    Tingkat rumah sakit: semuanya. Unit lain: yang tempat tidurnya dipakai kunjungan rawat inap
-    milik unit itu (kunjungan berbed tidak dihitung bagi unit mana pun sebelum ruangannya
-    dipetakan).
-    """
-    if program.jenis == 'PRG_RS' or not belum_dipetakan:
-        return len(belum_dipetakan)
-    return KunjunganPasien.objects.exclude(status='BATAL').filter(
-        Q(tanggal_keluar__isnull=True) | Q(tanggal_keluar__year__gte=tahun),
-        jenis_kunjungan='RANAP', tanggal_masuk__year__lte=tahun,
-        unit_kerja_id__in=cakupan_ids(program.unit), bed__ruangan__unit_kerja__isnull=True,
-        bed__ruangan__jenis__in=JENIS_RANAP,
-    ).values('bed__ruangan_id').distinct().count()
-
-
 def _kapasitas(program, tahun):
     unit = program.unit
     sampai = _sampai(tahun)
@@ -298,10 +280,12 @@ def _kapasitas(program, tahun):
     if data['tanpa_tanggal_keluar']:
         catatan.append(f'{data["tanpa_tanggal_keluar"]} kunjungan selesai tanpa tanggal keluar '
                        'tidak dihitung dalam hari perawatan.')
-    ruangan = _ruangan_terdampak(program, tahun, data['ruangan_belum_dipetakan'])
-    if ruangan:
-        catatan.append(f'{ruangan} ruangan rawat inap belum dipetakan ke unit kerja, sehingga '
-                       'tempat tidurnya belum ikut dihitung.')
+    ruangan = len(data['ruangan_belum_dipetakan'])
+    # Kunjungan di ruangan belum dipetakan tidak dapat diatribusikan lewat tempat tidurnya,
+    # jadi catatannya menyertai setiap angka rawat inap unit, dan dokumen rumah sakit.
+    if ruangan and (program.jenis == 'PRG_RS' or data['tt'] > 0 or data['hp'] > 0):
+        catatan.append(f'{ruangan} ruangan rawat inap di rumah sakit belum dipetakan ke unit '
+                       'kerja; tempat tidurnya belum ikut dihitung pada unit mana pun.')
     return [judul, _tabel(('Ukuran', 'Nilai'), baris, (1, 2)),
             *[Paragraf(f'Catatan: {c}') for c in catatan]]
 
