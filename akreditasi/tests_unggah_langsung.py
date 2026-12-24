@@ -4,8 +4,10 @@ import time
 from unittest import mock
 
 import requests
+from django.db import connection
 from django.db.models import QuerySet
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from akreditasi import unggah_langsung as ul
@@ -19,6 +21,7 @@ KUNCI = 'kunci-service-rahasia'
 BUCKET = 'bukti-uji'
 PDF = b'%PDF-1.7\n0123456789abcdef'
 OLE = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + b'\x00' * 8
+PENGGANTI = b'Berkas ditolak saat pemeriksaan.'
 
 
 class Balasan:
@@ -65,6 +68,35 @@ def balasan_tanda_tangan(url, **kwargs):
     return Balasan(200, json={'url': f'{jalur}?token=tkn', 'token': 'tkn'})
 
 
+class Penyimpanan:
+    """Storage tiruan berkeadaan: PUT bertanda tangan ditolak bila path sudah berisi."""
+
+    def __init__(self):
+        self.isi = {}
+
+    def put(self, url_unggah, isi, tipe):
+        path = url_unggah.split(f'/{BUCKET}/', 1)[1].split('?')[0]
+        if path in self.isi:
+            return False
+        self.isi[path] = (isi, tipe)
+        return True
+
+    def post(self, url, headers=None, data=None, timeout=None):
+        if '/upload/sign/' in url:
+            return balasan_tanda_tangan(url)
+        path = url.split(f'/{BUCKET}/', 1)[1]
+        if path in self.isi and headers.get('x-upsert') != 'true':
+            return Balasan(400)
+        self.isi[path] = (data, headers['Content-Type'])
+        return Balasan(200)
+
+    def get(self, url, **kwargs):
+        path = url.split(f'/{BUCKET}/', 1)[1]
+        if path not in self.isi:
+            return Balasan(400)
+        return objek(*self.isi[path])
+
+
 @override_settings(SUPABASE_URL=BASIS + '/', SUPABASE_KEY='sb_publishable_x', SUPABASE_BUCKET=BUCKET)
 class Dasar(TestCase):
     @classmethod
@@ -88,6 +120,13 @@ class Dasar(TestCase):
         self.post = self._tiru('post', side_effect=balasan_tanda_tangan)
         self.get = self._tiru('get', return_value=objek())
         self.hapus = self._tiru('delete', return_value=Balasan(200))
+
+    def tearDown(self):
+        self.hapus.assert_not_called()  # objek yang ditolak diganti, tidak pernah dihapus
+
+    def pengganti(self):
+        """Panggilan yang menimpa objek dengan isi pengganti."""
+        return [c for c in self.post.call_args_list if '/upload/sign/' not in c.args[0]]
 
     def _tiru(self, nama, **kwargs):
         tiruan = mock.patch.object(ul.requests, nama, **kwargs)
@@ -134,6 +173,11 @@ class TiketTests(Dasar):
         self.assertRegex(url.split(f'/{BUCKET}/', 1)[1],
                          r'^proker-bukti/[0-9a-f]{12}_Laporan\.pdf$')
 
+    def test_nama_tampil_tanpa_karakter_kontrol_dan_pembalik_arah(self):
+        nama = 'La\u202epor\x85an\x00 \u200fRapat\u2066.pdf'
+        tiket = self.tiket(nama, len(PDF))
+        self.assertEqual(ul.selesaikan(tiket, self.kepala_a, 'program:1').nama, 'Laporan Rapat.pdf')
+
     def test_gagal_tanda_tangan(self):
         for efek in (
                 requests.Timeout('x'), requests.ConnectionError('x'),
@@ -176,12 +220,12 @@ class SelesaikanTests(Dasar):
         self.assertIs(kwargs['stream'], True)
         self.assertEqual(kwargs['timeout'], 15)
         self.assertTrue(self.get.return_value.ditutup)
-        self.hapus.assert_not_called()
+        self.assertEqual(self.pengganti(), [])
 
     def tiket_ditolak(self, *args, **kwargs):
         pesan = self.ditolak(*args, **kwargs)
         self.get.assert_not_called()
-        self.hapus.assert_not_called()
+        self.assertEqual(self.pengganti(), [])
         return pesan
 
     def test_tiket_pengguna_lain_ditolak(self):
@@ -209,17 +253,20 @@ class SelesaikanTests(Dasar):
         tiket = self.tiket()
         self.get.return_value = objek(ukuran=len(PDF) + 1)
         self.assertIn('Ukuran', self.ditolak(tiket))
-        (url,), kwargs = self.hapus.call_args
-        self.assertEqual(url, self.get.call_args.args[0])
-        self.assertEqual(kwargs['headers']['Authorization'], f'Bearer {KUNCI}')
-        self.assertEqual(kwargs['timeout'], 15)
+        [panggilan] = self.pengganti()
+        self.assertEqual(panggilan.args, (self.get.call_args.args[0],))
+        self.assertEqual(panggilan.kwargs, {
+            'headers': {
+                'Authorization': f'Bearer {KUNCI}', 'apiKey': KUNCI,
+                'x-upsert': 'true', 'Content-Type': 'text/plain'},
+            'data': PENGGANTI, 'timeout': 15})
 
     def test_pdf_palsu_ditolak(self):
         tiket = self.tiket()
         isi = b'MZ' + PDF[2:]
         self.get.return_value = objek(isi)
         self.assertIn('Isi berkas', self.ditolak(tiket))
-        self.hapus.assert_called_once()
+        self.assertEqual(len(self.pengganti()), 1)
 
     def test_tanda_berkas_per_ekstensi(self):
         sah = {
@@ -250,10 +297,10 @@ class SelesaikanTests(Dasar):
                 'application/pdf, text/html', 'application/pdf; a=1, text/plain',
                 'application/pdf; profile=text/html'):
             with self.subTest(tipe=tipe):
-                self.hapus.reset_mock()
+                self.post.reset_mock()
                 self.get.return_value = objek(tipe=tipe)
                 self.assertIn('Tipe', self.ditolak(tiket))
-                self.hapus.assert_called_once()
+                self.assertEqual(len(self.pengganti()), 1)
         self.get.return_value = objek(tipe='Application/PDF; charset=binary')
         self.selesaikan(tiket)
 
@@ -273,10 +320,10 @@ class SelesaikanTests(Dasar):
                 Balasan(416, {'Content-Range': 'bytes */0'}),
                 Balasan(200, {'Content-Length': '0', 'Content-Type': 'application/pdf'})):
             with self.subTest(status=balasan.status_code):
-                self.hapus.reset_mock()
+                self.post.reset_mock()
                 self.get.return_value = balasan
                 self.assertIn('kosong', self.ditolak(tiket))
-                self.hapus.assert_called_once()
+                self.assertEqual(len(self.pengganti()), 1)
 
     def test_objek_tidak_ada(self):
         tiket = self.tiket()
@@ -284,9 +331,9 @@ class SelesaikanTests(Dasar):
             with self.subTest(status=status):
                 self.get.return_value = Balasan(status)
                 self.assertIn('belum ada', self.ditolak(tiket))
-        self.hapus.assert_not_called()
+        self.assertEqual(self.pengganti(), [])
 
-    def test_galat_jaringan_tidak_menghapus(self):
+    def test_galat_jaringan_tidak_mengganti(self):
         tiket = self.tiket()
 
         class Putus(Balasan):
@@ -303,24 +350,57 @@ class SelesaikanTests(Dasar):
                 pesan = self.ditolak(tiket)
                 self.assertIn('coba lagi', pesan)
                 self.assertNotIn(KUNCI, pesan)
-        self.hapus.assert_not_called()
+        self.assertEqual(self.pengganti(), [])
 
-    def test_gagal_hapus_tidak_menutupi_pesan(self):
+    def test_content_encoding_lain_tidak_dipercaya(self):
+        tiket = self.tiket()
+        for status in (200, 206):
+            with self.subTest(status=status):
+                self.get.return_value = Balasan(status, {
+                    'Content-Encoding': 'gzip', 'Content-Length': '9',
+                    'Content-Range': 'bytes 0-15/9', 'Content-Type': 'application/pdf'}, PDF[:16])
+                self.assertIn('coba lagi', self.ditolak(tiket))
+        self.assertEqual(self.pengganti(), [])
+        self.get.return_value = objek()
+        self.get.return_value.headers['Content-Encoding'] = 'Identity'
+        self.selesaikan(tiket)
+
+    def test_gagal_ganti_tidak_menutupi_pesan(self):
         tiket = self.tiket()
         self.get.return_value = objek(b'MZ' + PDF[2:])
-        for efek in (requests.Timeout('x'), [Balasan(500)]):
-            self.hapus.side_effect = efek
-            with self.subTest(efek=efek):
+        for efek in (requests.Timeout(KUNCI), [Balasan(500, json={'message': KUNCI})]):
+            self.post.side_effect = efek
+            with self.subTest(efek=efek), mock.patch('builtins.print') as cetak:
                 self.assertIn('Isi berkas', self.ditolak(tiket))
+                cetak.assert_called_once()
+                self.assertNotIn(KUNCI, str(cetak.call_args))
 
-    def test_path_tercatat_tidak_dihapus(self):
+    def test_path_berkas_ditolak_tetap_terisi(self):
+        gudang = Penyimpanan()
+        self.post.side_effect = gudang.post
+        self.get.side_effect = gudang.get
+        hasil = ul.buat_tiket(self.kepala_a, 'a.pdf', len(PDF), 'program:1', 'proker-bukti')
+        self.assertTrue(gudang.put(hasil['url_unggah'], b'MZ' + PDF[2:], 'application/pdf'))
+        self.assertIn('Isi berkas', self.ditolak(hasil['tiket']))
+        self.assertFalse(gudang.put(hasil['url_unggah'], PDF, 'application/pdf'))
+        self.ditolak(hasil['tiket'])
+        self.assertEqual(list(gudang.isi.values()), [(PENGGANTI, 'text/plain')])
+        self.assertFalse(BuktiProker.objects.exists())
+
+    def test_isi_pengganti_tidak_pernah_diterima(self):
+        hasil = ul.buat_tiket(
+            self.kepala_a, 'a.txt', len(PENGGANTI), 'program:1', 'proker-bukti')
+        self.get.return_value = objek(PENGGANTI, 'text/plain')
+        self.assertIn('sudah ditolak', self.ditolak(hasil['tiket']))
+
+    def test_path_tercatat_tidak_diganti(self):
         tiket = self.tiket()
         hasil = self.selesaikan(tiket)
         BuktiProker.objects.create(
             jenis='LAINNYA', nama='x', path=hasil.path, program=self.program)
         self.get.return_value = objek(b'MZ' + PDF[2:])
         self.ditolak(tiket)
-        self.hapus.assert_not_called()
+        self.assertEqual(self.pengganti(), [])
 
 
 class CatatBuktiTests(Dasar):
@@ -347,11 +427,17 @@ class CatatBuktiTests(Dasar):
                 return asli(qs, *args, **kwargs)
 
             with self.subTest(pemilik=pemilik), \
-                    mock.patch.object(QuerySet, 'select_for_update', catat):
+                    mock.patch.object(QuerySet, 'select_for_update', catat), \
+                    CaptureQueriesContext(connection) as kueri:
                 bukti.catat_bukti(
                     ul.BerkasTersimpan(f'p/{pemilik!r}', 'u', 'a.pdf', 5, 'application/pdf'),
                     'LAINNYA', pemilik, self.kepala_a)
             self.assertEqual(terkunci, [model])
+            # SQLite tidak menulis FOR UPDATE; yang dibuktikan urutan kueri pemilik dan path.
+            sql = [k['sql'] for k in kueri.captured_queries]
+            kunci = next(i for i, q in enumerate(sql) if f'FROM "{model._meta.db_table}"' in q)
+            cari = next(i for i, q in enumerate(sql) if '"path" = ' in q)
+            self.assertLess(kunci, cari)
 
     def test_isian_salah_ditolak(self):
         for jenis, sumber in (('X', ''), ('DATA_SUMBER', '12')):

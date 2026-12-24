@@ -3,9 +3,10 @@
 Server hanya menandatangani (``buat_tiket``) lalu memeriksa objek yang benar-benar
 tersimpan (``selesaikan``). Bucket bersifat publik, jadi semua isian klien tidak
 dipercaya: path dipilih server, tanda tangan tanpa upsert, dan berkas yang gagal
-diperiksa dihapus.
+diperiksa ditimpa dengan isi pengganti sehingga path-nya tetap terisi.
 """
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,7 @@ EKSTENSI_VIDEO = ('.mp4',)
 UMUR_TIKET = 7200
 BATAS_WAKTU = 15  # detik, untuk setiap panggilan ke penyimpanan
 _GARAM = 'akreditasi.unggah_langsung'
+ISI_PENGGANTI = b'Berkas ditolak saat pemeriksaan.'
 
 _OFFICE = 'application/vnd.openxmlformats-officedocument.'
 TIPE_KONTEN = {
@@ -107,7 +109,9 @@ def _path_baru(folder, nama):
 
 def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str) -> dict:
     """Tiket dan URL unggah bertanda tangan untuk satu berkas."""
-    nama = nama_dari_berkas(re.sub(r'[\x00-\x1f\x7f]', '', nama or ''))
+    # Cc dan Cf: karakter kontrol dan pembalik arah tidak boleh ada di nama tampil.
+    nama = nama_dari_berkas(
+        ''.join(c for c in nama or '' if unicodedata.category(c) not in ('Cc', 'Cf')))
     ekstensi = _periksa_nama_ukuran(nama, ukuran)
     konfigurasi = _konfigurasi()
     if konfigurasi is None:
@@ -155,6 +159,9 @@ def _baca_objek(url, header):
             if status in (400, 404):  # Storage membalas 400 untuk objek yang tidak ada
                 raise UnggahDitolak(
                     'Berkas belum ada di penyimpanan. Unggah ulang lalu coba lagi.')
+            if status in (200, 206) and balasan.headers.get(
+                    'Content-Encoding', 'identity').lower() != 'identity':
+                raise UnggahDitolak(PESAN_COBA_LAGI)  # ukuran terkompresi tidak bisa dipercaya
             if status == 416:  # tidak ada byte 0: objek kosong
                 return 0, b'', ''
             if status == 206:
@@ -204,15 +211,20 @@ def _tipe_cocok(ekstensi, tipe):
     return tipe.split(';')[0].strip() == TIPE_KONTEN[ekstensi]
 
 
-def _hapus_bila_belum_tercatat(path, url, header):
+def _ganti_bila_belum_tercatat(path, url, header):
     if BuktiProker.objects.filter(path=path).exists():
         return
+    # Ditimpa, bukan DELETE: path yang kosong bisa diisi lagi dengan token unggah yang sama.
+    # Dengan path selalu terisi, isi yang lolos tidak berubah, jadi pemeriksaan yang gagal
+    # (termasuk yang terlambat) tidak pernah menyangkut berkas yang tercatat.
     try:
-        status = requests.delete(url, headers=header, timeout=BATAS_WAKTU).status_code
+        status = requests.post(
+            url, headers={**header, 'x-upsert': 'true', 'Content-Type': 'text/plain'},
+            data=ISI_PENGGANTI, timeout=BATAS_WAKTU).status_code
     except requests.RequestException as exc:
         status = type(exc).__name__
-    if status not in (200, 204):
-        print(f'[Unggah Langsung]: gagal menghapus {path} ({status})')
+    if status not in (200, 201):
+        print(f'[Unggah Langsung]: gagal mengganti {path} ({status})')
 
 
 def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
@@ -227,6 +239,8 @@ def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
     ukuran, awal, tipe = _baca_objek(url, header)
     ekstensi = Path(path).suffix
     try:
+        if awal and awal == ISI_PENGGANTI[:16]:
+            raise UnggahDitolak('Berkas ini sudah ditolak saat pemeriksaan. Unggah ulang.')
         _periksa_nama_ukuran(path, ukuran)
         if ukuran != isi['ukuran']:
             raise UnggahDitolak('Ukuran berkas tidak sama dengan yang didaftarkan.')
@@ -235,7 +249,7 @@ def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
         if not _tipe_cocok(ekstensi, tipe):
             raise UnggahDitolak(f"Tipe konten berkas tidak sesuai dengan tipe '{ekstensi}'.")
     except UnggahDitolak:
-        _hapus_bila_belum_tercatat(path, url, header)
+        _ganti_bila_belum_tercatat(path, url, header)
         raise
     return BerkasTersimpan(
         path=path, url=f'{dasar}/object/public/{_bucket()}/{path}', nama=isi['nama'],
