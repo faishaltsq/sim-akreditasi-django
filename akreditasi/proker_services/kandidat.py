@@ -3,8 +3,10 @@ from django.db import transaction
 from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, Framework, QualityRecord
+from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
 from akreditasi.proker_services import kapasitas
+from akreditasi.proker_services.evaluasi import DataEvaluasi, evaluasi_periode
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.struktur import cakupan_ids
@@ -29,16 +31,22 @@ def _kunci(kandidat):
 
 def _indikator(S, tahun):
     hasil = []
-    for ind in IndikatorMutu.objects.filter(unit_id__in=S, aktif=True).order_by('kode_indikator'):
-        capaian = ind.agregat_capaian(tahun)['capaian']
+    daftar = list(IndikatorMutu.objects.filter(unit_id__in=S, aktif=True).order_by('kode_indikator'))
+    data = DataEvaluasi(daftar, (tahun,))
+    for ind in daftar:
+        # Bulan yang dikunci untuk koreksi tidak ikut angka tahunan (P11).
+        tahunan = evaluasi_periode(ind, tahun, 'tahunan', data=data)
+        capaian = tahunan['capaian']
         persen = persen_pencapaian(capaian, float(ind.target_nilai), ind.arah_target)
         warna = lampu(persen)
         if warna in ('KUNING', 'MERAH'):
+            dikunci = ', '.join(BULAN_NAMA[b - 1] for b in tahunan['bulan_dikunci'])
+            catatan = f' Bulan {dikunci} dikeluarkan karena dikunci untuk koreksi.' if dikunci else ''
             hasil.append(_kandidat(
                 'INDIKATOR_MERAH_KUNING', f'Capaian indikator {ind.nama_indikator} belum mencapai target',
                 f'Indikator {ind.kode_indikator} berstatus {warna} pada tahun {tahun}.', '1',
                 f'Capaian {localize(capaian)} {ind.satuan} dari target {localize(ind.target_nilai)} '
-                f'({localize(round(persen, 1))}% pencapaian, arah {ind.arah_target}).'))
+                f'({localize(round(persen, 1))}% pencapaian, arah {ind.arah_target}).{catatan}'))
     return hasil
 
 

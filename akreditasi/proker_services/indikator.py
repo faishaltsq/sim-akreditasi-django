@@ -143,13 +143,17 @@ def atur_target(indikator, tahun, tahunan, tw):
                     indikator=indikator, tahun=tahun, triwulan=nomor, defaults={'nilai': nilai})
 
 
-def _target(indikator, tahun, triwulan):
+def _target(indikator, tahun, triwulan, peta):
+    if peta is not None:
+        return peta.get((indikator.pk, triwulan))
     return TargetIndikator.objects.filter(
         indikator=indikator, tahun=tahun, triwulan=triwulan).values_list('nilai', flat=True).first()
 
 
-def target_efektif(indikator, tahun, periode, nomor=None):
-    """Target berlaku untuk satu periode: triwulan, lalu tahunan, lalu target_nilai indikator."""
+def target_efektif(indikator, tahun, periode, nomor=None, *, peta=None):
+    """Target berlaku untuk satu periode: triwulan, lalu tahunan, lalu target_nilai indikator.
+
+    ``peta`` {(indikator_id, triwulan): nilai} milik tahun itu menggantikan kueri per panggilan."""
     if periode not in PERIODE:
         raise ValidationError('Periode tidak dikenal.')
     if periode == 'bulanan':
@@ -163,7 +167,7 @@ def target_efektif(indikator, tahun, periode, nomor=None):
     else:
         urutan = [0]
     for triwulan in urutan:
-        nilai = _target(indikator, tahun, triwulan)
+        nilai = _target(indikator, tahun, triwulan, peta)
         if nilai is not None:
             return nilai
     return indikator.target_nilai
