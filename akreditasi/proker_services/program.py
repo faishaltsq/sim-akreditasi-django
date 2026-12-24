@@ -7,6 +7,7 @@ from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
 )
+from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
 
 
@@ -136,5 +137,5 @@ def warisan(program, katalog=None):
         'tujuan_umum': tujuan,
         'regulasi': regulasi,
         'ep_terkait': _ep_terkait(terlihat | {program.pk}, framework),
-        'ringkasan_uang': {},
+        'ringkasan_uang': ringkasan_uang(program),
     }

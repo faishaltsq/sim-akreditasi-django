@@ -28,14 +28,15 @@ from akreditasi.proker_forms import (
 )
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, CapaianTahunanManual, DataUnitTahunan,
-    ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
-    TargetIndikator, TorKegiatan, ValidasiDataIndikator,
+    ItemRAB, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, PenugasanPMKP, ProgramIndikator,
+    ProgramKerja, RapatMonev, TargetIndikator, TorKegiatan, ValidasiDataIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
 from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import kegiatan as layanan_kegiatan
+from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
@@ -839,10 +840,18 @@ def masalah_analisis(request, pk, mid):
     return redirect(reverse('akreditasi:risiko_detail', kwargs={'risiko_id': risiko.pk}))
 
 
+#: Pemilik bukti yang mengikuti aturan pencatatan: (model, jalur ke program, tahap).
+PEMILIK_TAHAP_8_9 = {
+    'pelaksanaan': (PelaksanaanKegiatan, 'kegiatan__program', 8),
+    'rapat': (RapatMonev, 'program', 9),
+}
+
+
 def _sasaran_bukti(request, pk):
     """Program, jenis pemilik, tahap, dan sasaran unggahan, setelah hak akses diperiksa.
 
-    Sasaran: masalah untuk pemilik "masalah", kelompok dokumen untuk "dokumen", selain itu None.
+    Sasaran: masalah, kegiatan (untuk "tor"), pelaksanaan, rapat, atau kelompok dokumen; None
+    untuk "program" dan "data_unit".
     Tidak membuat baris apa pun; DataUnitTahunan baru dibuat oleh ``_pemilik_bukti``.
     """
     jenis = request.POST.get('pemilik', '')
@@ -850,6 +859,14 @@ def _sasaran_bukti(request, pk):
         program = _program_atau_403(request, pk)
         akses.wajib(akses.bisa_catat(request.user, program.unit))
         return program, jenis, 1, None
+    if jenis in PEMILIK_TAHAP_8_9:
+        program = _program_atau_403(request, pk)
+        akses.wajib(layanan_pelaksanaan.boleh_catat(request.user, program))
+        sasaran_id = _int_atau_none(request.POST.get('pemilik_id'))
+        if sasaran_id is None:
+            raise layanan_bukti.BuktiDitolak('Pemilik bukti tidak valid.')
+        model, jalur, tahap = PEMILIK_TAHAP_8_9[jenis]
+        return program, jenis, tahap, get_object_or_404(model, pk=sasaran_id, **{jalur: program})
     if jenis not in ('program', 'masalah', 'dokumen', 'tor'):
         raise layanan_bukti.BuktiDitolak('Pemilik bukti tidak dikenal.')
     program = _program_atau_403(request, pk, tulis=True)
@@ -953,7 +970,7 @@ def bukti_unggah(request, pk):
 
 
 def _simpan_bukti(request, program, jenis_pemilik, sasaran, url_kembali):
-    """Rute formulir biasa untuk bukti program, masalah, data unit, dan TOR."""
+    """Rute formulir biasa untuk bukti; dokumen punya rute sendiri."""
     jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
 
     def simpan(berkas):
@@ -998,7 +1015,7 @@ def unggah_tiket(request, pk):
             _int_atau_none(request.POST.get('ukuran')),
             _tujuan_tiket(program, jenis_pemilik, sasaran),
             pusat_berkas.FOLDER if dokumen else layanan_bukti.FOLDER,
-            video=jenis_pemilik not in ('dokumen', 'tor'))
+            video=jenis_pemilik not in ('dokumen', 'tor', 'rapat'))
     except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     return JsonResponse(hasil)
