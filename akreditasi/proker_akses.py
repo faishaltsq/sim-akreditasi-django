@@ -110,6 +110,15 @@ def bisa_catat(user, unit):
     return _penugasan_aktif(user, 'PENGUMPUL_DATA', [unit.pk])
 
 
+def bisa_jadi_pengumpul(user, unit):
+    """Boleh dipilih sebagai pengumpul data saat validasi (F4-R5)."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    return (kepala_di(user, unit)
+            or _penugasan_aktif(user, 'PENGUMPUL_DATA', [unit.pk])
+            or _penugasan_aktif(user, 'PJ_PMKP_UNIT', [unit.pk]))
+
+
 def bisa_validasi(user, unit):
     if user is None or not getattr(user, 'is_authenticated', False):
         return False

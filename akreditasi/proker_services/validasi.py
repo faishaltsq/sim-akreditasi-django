@@ -1,0 +1,359 @@
+"""Validasi data indikator mutu (PMKP 5): pemicu, sampel, pencatatan, pengesahan, dan penguncian.
+
+Pemicu dinilai terhadap periode (tahun, bulan) yang divalidasi. Tiap pemicu dinilai dari
+validasi terbarunya; validasi yang pernah dicatat tetap dihitung walaupun pemicunya sudah
+hilang (misalnya data dikoreksi), sehingga penguncian hanya dibuka oleh validasi baru.
+"""
+import datetime as dt
+import random
+import secrets
+from decimal import ROUND_HALF_UP
+from fractions import Fraction
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from akreditasi.models import AuditLog
+from akreditasi.proker_akses import bisa_jadi_pengumpul, bisa_setujui, bisa_validasi
+from akreditasi.proker_models import ValidasiDataIndikator
+from akreditasi.proker_services import alur
+from akreditasi.proker_services.kapasitas import kunjungan_milik
+from akreditasi.proker_services.penomoran import naikkan
+from akreditasi.proker_services.program import tahun_data
+from akreditasi.proker_services.struktur import cakupan_ids
+from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu
+
+# Urutan dari yang terburuk; status periode adalah yang terburuk di antara semua pemicunya.
+URUTAN_STATUS = ('PERLU_KOREKSI', 'MENUNGGU_PENGESAHAN', 'BELUM_DIVALIDASI', 'TERVALIDASI')
+URUTAN_PEMICU = ('BARU', 'PERUBAHAN_DEFINISI', 'LONJAKAN', 'RUTIN')
+METODE_PEMICU = {
+    'BARU': 'REABSTRAKSI',
+    'RUTIN': 'REABSTRAKSI',
+    'PERUBAHAN_DEFINISI': 'AUDIT_SILANG',
+    'LONJAKAN': 'VERIFIKASI_KASUS',
+}
+AKURASI_MINIMAL = 90
+CATATAN_MINIMAL = 10
+_BILANGAN_MAKS = 2147483647
+
+
+class ValidasiDitolak(Exception):
+    """Validasi ditolak; pesan siap ditampilkan kepada pengguna."""
+
+
+def _urutan(tahun, bulan):
+    """Nomor bulan berurutan lintas tahun."""
+    return tahun * 12 + bulan - 1
+
+
+def _awal_akhir(tahun, bulan):
+    urutan = _urutan(tahun, bulan) + 1
+    berikut = dt.date(urutan // 12, urutan % 12 + 1, 1)
+    return dt.date(tahun, bulan, 1), berikut - dt.timedelta(days=1)
+
+
+def _peta_catatan(indikator_list, tahun):
+    """{indikator_id: {urutan_bulan: CatatanIndikator}} sampai tahun ``tahun`` (satu kueri)."""
+    indikator = {i.pk: i for i in indikator_list}
+    peta = {pk: {} for pk in indikator}
+    for c in CatatanIndikator.objects.filter(indikator_id__in=indikator, tahun__lte=tahun):
+        c.indikator = indikator[c.indikator_id]  # agar nilai_capaian tidak memuat ulang
+        peta[c.indikator_id][_urutan(c.tahun, c.bulan)] = c
+    return peta
+
+
+def _capaian(catatan):
+    """Capaian sebagai pecahan eksak; None bila catatan tidak ada atau denominatornya 0.
+
+    Penyebut pecahan aslinya paling besar 10 digit, jadi limit_denominator memulihkan
+    nilai persis dari Decimal ``nilai_capaian`` yang dibulatkan.
+    """
+    if catatan is None or catatan.nilai_denominator <= 0:
+        return None
+    return Fraction(catatan.nilai_capaian).limit_denominator(10 ** 10)
+
+
+def _lonjakan(catatan, urutan):
+    """Menyimpang lebih dari 15% relatif dari rerata 3 bulan sebelumnya."""
+    nilai = _capaian(catatan.get(urutan))
+    sebelum = [_capaian(catatan.get(urutan - n)) for n in (1, 2, 3)]
+    if nilai is None or None in sebelum:
+        return False
+    rerata = sum(sebelum) / 3
+    if rerata == 0:
+        return nilai > 0
+    return abs(nilai - rerata) * 100 > 15 * rerata
+
+
+def _pemicu(indikator, catatan, tahun, bulan, hari_ini):
+    urutan = _urutan(tahun, bulan)
+    if urutan not in catatan or _awal_akhir(tahun, bulan)[1] >= hari_ini:
+        return []
+    hasil = []
+    if urutan - min(catatan) < 3:
+        hasil.append('BARU')
+    if indikator.definisi_diubah_at is not None:
+        diubah = timezone.localtime(indikator.definisi_diubah_at)
+        if urutan == _urutan(diubah.year, diubah.month) + 1:
+            hasil.append('PERUBAHAN_DEFINISI')
+    if _lonjakan(catatan, urutan):
+        hasil.append('LONJAKAN')
+    return hasil
+
+
+def pemicu_validasi(indikator, tahun, bulan, hari_ini=None):
+    """Pemicu validasi wajib untuk periode itu; periode yang belum selesai tidak dinilai."""
+    catatan = _peta_catatan([indikator], tahun)[indikator.pk]
+    return _pemicu(indikator, catatan, tahun, bulan, hari_ini or timezone.localdate())
+
+
+def ukuran_sampel(populasi):
+    """min(populasi, max(ceil(10% x populasi), 30))."""
+    return min(populasi, max(-(-populasi // 10), 30))
+
+
+def akurasi(sesuai, sampel):
+    return sesuai * 100 / sampel if sampel else None
+
+
+def status_dari_akurasi(a):
+    return 'TERVALIDASI' if a is not None and a >= AKURASI_MINIMAL else 'PERLU_KOREKSI'
+
+
+def matriks_validasi(indikator_list, tahun):
+    """{(indikator_id, bulan): status} untuk 12 bulan; jumlah kueri tetap."""
+    indikator_list = list(indikator_list)
+    peta = _peta_catatan(indikator_list, tahun)
+    terbaru = {}  # (indikator_id, bulan) -> {pemicu: status validasi terbaru}
+    for pk, bulan, pemicu, status in ValidasiDataIndikator.objects.filter(
+            indikator_id__in=peta, tahun=tahun,
+    ).order_by('waktu', 'pk').values_list('indikator_id', 'bulan', 'pemicu', 'status'):
+        terbaru.setdefault((pk, bulan), {})[pemicu] = status
+
+    hari_ini = timezone.localdate()
+    hasil = {}
+    for indikator in indikator_list:
+        catatan = peta[indikator.pk]
+        for bulan in range(1, 13):
+            kunci = (indikator.pk, bulan)
+            if _urutan(tahun, bulan) not in catatan:
+                hasil[kunci] = 'BELUM_ADA_DATA'
+                continue
+            per_pemicu = dict.fromkeys(
+                _pemicu(indikator, catatan, tahun, bulan, hari_ini), 'BELUM_DIVALIDASI')
+            per_pemicu.update(terbaru.get(kunci, {}))
+            hasil[kunci] = min(
+                per_pemicu.values(), key=URUTAN_STATUS.index, default='TIDAK_PERLU')
+    return hasil
+
+
+def status_validasi(indikator, tahun, bulan):
+    return matriks_validasi([indikator], tahun).get((indikator.pk, bulan), 'BELUM_ADA_DATA')
+
+
+def periode_dikunci(indikator, tahun, bulan):
+    return status_validasi(indikator, tahun, bulan) == 'PERLU_KOREKSI'
+
+
+def _bilangan(nilai, label):
+    if not isinstance(nilai, int) or not 0 <= nilai <= _BILANGAN_MAKS:
+        raise ValidasiDitolak(f'{label} wajib diisi dengan bilangan bulat tidak negatif.')
+    return nilai
+
+
+def _baca_kasus(daftar):
+    """Rapikan penjelasan kasus; kembalikan (baris, jumlah kasus unik yang lengkap)."""
+    salah = ValidasiDitolak('Penjelasan kasus harus berisi nomor kasus, bukti, dan penyebab.')
+    if daftar is None:
+        daftar = []
+    if not isinstance(daftar, (list, tuple)):
+        raise salah
+    baris, lengkap = [], set()
+    for isi in daftar:
+        if not isinstance(isi, dict):
+            raise salah
+        rapi = {k: isi.get(k) or '' for k in ('kasus', 'bukti', 'penyebab')}
+        if not all(isinstance(v, str) for v in rapi.values()):
+            raise salah
+        rapi = {k: v.strip() for k, v in rapi.items()}
+        if not any(rapi.values()):
+            continue
+        baris.append(rapi)
+        if all(rapi.values()):
+            lengkap.add(rapi['kasus'].casefold())
+    return baris, len(lengkap)
+
+
+def catat_validasi(indikator, tahun, bulan, *, pemicu, validator, pengumpul, populasi=None,
+                   sesuai=None, catatan='', periode_mulai=None, periode_selesai=None,
+                   penjelasan_kasus=None, seed_acak=''):
+    """Catat satu validasi beserta nomor berita acaranya. Metode dan sampel dihitung di sini.
+
+    Untuk LONJAKAN, ``populasi`` dan ``sesuai`` dari pemanggil diabaikan: keduanya dihitung
+    dari numerator periode itu dan dari ``penjelasan_kasus``.
+    """
+    if pemicu not in METODE_PEMICU:
+        raise ValidasiDitolak('Pemicu validasi tidak dikenal.')
+    if bulan not in range(1, 13):
+        raise ValidasiDitolak('Bulan harus 1 sampai 12.')
+    unit = indikator.unit
+    if unit is None:
+        raise ValidasiDitolak('Indikator belum memiliki unit kerja sehingga tidak dapat divalidasi.')
+    if validator is None or not bisa_validasi(validator, unit):
+        raise ValidasiDitolak('Validator harus memiliki penugasan aktif sebagai Validator Data.')
+    if pengumpul is None or not bisa_jadi_pengumpul(pengumpul, unit):
+        raise ValidasiDitolak(
+            'Pengumpul data wajib dipilih dari pengumpul data, PJ PMKP, atau kepala unit ini.')
+    if validator.pk == pengumpul.pk:
+        raise ValidasiDitolak('Validator tidak boleh sama dengan pengumpul data.')
+
+    data = _peta_catatan([indikator], tahun)[indikator.pk]
+    rekaman = data.get(_urutan(tahun, bulan))
+    if rekaman is None:
+        raise ValidasiDitolak('Belum ada data indikator pada periode ini.')
+    hari_ini = timezone.localdate()
+    if pemicu != 'RUTIN' and pemicu not in _pemicu(indikator, data, tahun, bulan, hari_ini) \
+            and not ValidasiDataIndikator.objects.filter(
+                indikator=indikator, tahun=tahun, bulan=bulan, pemicu=pemicu).exists():
+        raise ValidasiDitolak('Pemicu ini tidak berlaku untuk periode yang dipilih.')
+
+    catatan = (catatan or '').strip()
+    seed_acak = str(seed_acak or '')
+    if len(seed_acak) > ValidasiDataIndikator._meta.get_field('seed_acak').max_length:
+        raise ValidasiDitolak('Seed acak terlalu panjang.')
+    metode = METODE_PEMICU[pemicu]
+    kasus = []
+    if metode == 'VERIFIKASI_KASUS':
+        populasi = sampel = int(rekaman.nilai_numerator.to_integral_value(ROUND_HALF_UP))
+        kasus, sesuai = _baca_kasus(penjelasan_kasus)
+    else:
+        populasi = _bilangan(populasi, 'Populasi')
+        sesuai = _bilangan(sesuai, 'Jumlah sesuai')
+        if populasi == 0:
+            raise ValidasiDitolak('Tidak ada data untuk divalidasi.')
+        sampel = populasi if metode == 'AUDIT_SILANG' else ukuran_sampel(populasi)
+    if sesuai > sampel:
+        raise ValidasiDitolak(f'Jumlah sesuai ({sesuai}) melebihi jumlah sampel ({sampel}).')
+
+    if metode == 'AUDIT_SILANG':
+        awal, akhir = _awal_akhir(tahun, bulan)
+        if not (periode_mulai and periode_selesai
+                and periode_mulai <= awal and periode_selesai >= akhir):
+            raise ValidasiDitolak(
+                'Audit silang harus mencakup satu bulan kalender penuh pada periode yang divalidasi.')
+    else:
+        periode_mulai = periode_selesai = None
+
+    if metode != 'VERIFIKASI_KASUS':
+        status = status_dari_akurasi(akurasi(sesuai, sampel))
+    elif sesuai < populasi:
+        status = 'PERLU_KOREKSI'
+    else:
+        if populasi == 0 and len(catatan) < CATATAN_MINIMAL:
+            raise ValidasiDitolak(
+                f'Numerator 0: catatan penjelasan wajib diisi, minimal {CATATAN_MINIMAL} karakter.')
+        status = 'MENUNGGU_PENGESAHAN'
+
+    with transaction.atomic():
+        kode = unit.code.upper()
+        nomor = f'BAV-{kode}-{tahun}-{naikkan("BAV", kode, tahun):03d}'
+        validasi = ValidasiDataIndikator.objects.create(
+            indikator=indikator, tahun=tahun, bulan=bulan, pemicu=pemicu, metode=metode,
+            periode_mulai=periode_mulai, periode_selesai=periode_selesai, populasi=populasi,
+            sampel=sampel, sesuai=sesuai, penjelasan_kasus=kasus, status=status,
+            validator=validator, pengumpul=pengumpul, catatan=catatan,
+            nomor_berita_acara=nomor, seed_acak=seed_acak)
+        _audit(validator, 'CREATE', validasi,
+               f'Validasi {pemicu} periode {bulan}/{tahun}: {sesuai} dari {sampel} sesuai, '
+               f'status {status}.')
+    return validasi
+
+
+def _audit(user, aksi, validasi, detail):
+    AuditLog.objects.create(
+        user=user, aksi=aksi, model_name='ValidasiDataIndikator',
+        object_repr=f'{validasi.nomor_berita_acara} - {validasi.indikator.kode_indikator}'[:250],
+        detail=detail)
+
+
+def sahkan_validasi(validasi, user):
+    """Sahkan hasil verifikasi kasus oleh kepala unit induk yang bukan validatornya."""
+    with transaction.atomic():
+        terkini = ValidasiDataIndikator.objects.select_for_update().get(pk=validasi.pk)
+        unit = terkini.indikator.unit
+        if unit is None or not bisa_setujui(user, unit):
+            raise ValidasiDitolak('Hanya kepala unit induk yang dapat mengesahkan validasi ini.')
+        if terkini.validator_id == user.pk:
+            raise ValidasiDitolak('Pengesah tidak boleh sama dengan validator.')
+        if terkini.status != 'MENUNGGU_PENGESAHAN':
+            raise ValidasiDitolak('Hanya validasi yang menunggu pengesahan yang dapat disahkan.')
+        sejenis = ValidasiDataIndikator.objects.filter(
+            indikator_id=terkini.indikator_id, tahun=terkini.tahun, bulan=terkini.bulan,
+            pemicu=terkini.pemicu)
+        if sejenis.order_by('-waktu', '-pk').values_list('pk', flat=True).first() != terkini.pk:
+            raise ValidasiDitolak('Sudah ada validasi yang lebih baru untuk periode ini.')
+        terkini.status = 'TERVALIDASI'
+        terkini.disahkan_oleh = user
+        terkini.disahkan_at = timezone.now()
+        terkini.save(update_fields=['status', 'disahkan_oleh', 'disahkan_at'])
+        _audit(user, 'UPDATE', terkini,
+               f'Pengesahan validasi periode {terkini.bulan}/{terkini.tahun}: '
+               'MENUNGGU_PENGESAHAN menjadi TERVALIDASI.')
+    validasi.status = terkini.status
+    validasi.disahkan_oleh = terkini.disahkan_oleh
+    validasi.disahkan_at = terkini.disahkan_at
+
+
+def sampel_acak_rme(indikator, tahun, bulan, seed=None):
+    """Sampel acak id kunjungan unit indikator pada bulan itu; dapat diulang dengan seed sama."""
+    seed = str(secrets.randbits(64) if seed is None else seed)
+    if indikator.unit is None:
+        return {'seed': seed, 'kunjungan_ids': []}
+    awal, akhir = (
+        timezone.make_aware(dt.datetime.combine(t, dt.time.min)) for t in (
+            _awal_akhir(tahun, bulan)[0], _awal_akhir(tahun, bulan)[1] + dt.timedelta(days=1)))
+    ids = list(kunjungan_milik(cakupan_ids(indikator.unit)).filter(
+        tanggal_masuk__gte=awal, tanggal_masuk__lt=akhir,
+    ).order_by('pk').values_list('pk', flat=True))
+    return {'seed': seed, 'kunjungan_ids': random.Random(seed).sample(ids, ukuran_sampel(len(ids)))}
+
+
+def _periode_berstatus(program, dicari):
+    """Pesan per indikator program dan unit program yang punya bulan berstatus ``dicari``."""
+    if program.jenis != 'RK_UNIT':
+        return []
+    tahun = tahun_data(program)
+    indikator = list(IndikatorMutu.objects.filter(
+        Q(pk__in=program.indikator.exclude(status_penetapan='DITOLAK').values('indikator_id'))
+        | Q(unit_id__in=cakupan_ids(program.unit), aktif=True),
+    ).order_by('kode_indikator'))
+    matriks = matriks_validasi(indikator, tahun)
+    hasil = []
+    for i in indikator:
+        bulan = [str(b) for b in range(1, 13) if matriks[(i.pk, b)] == dicari]
+        if bulan:
+            hasil.append((i.kode_indikator, ', '.join(bulan), tahun))
+    return hasil
+
+
+def pemeriksa_data_tervalidasi(program):
+    """Penghalang pengajuan RK-UNIT: capaian yang perlu koreksi atau belum disahkan."""
+    return [
+        f'Data indikator {kode} bulan {bulan} tahun {tahun} {keterangan}.'
+        for status, keterangan in (
+            ('PERLU_KOREKSI', 'perlu koreksi dan divalidasi ulang'),
+            ('MENUNGGU_PENGESAHAN', 'masih menunggu pengesahan validasi'))
+        for kode, bulan, tahun in _periode_berstatus(program, status)
+    ]
+
+
+def peringatan_data_belum_divalidasi(program):
+    return [
+        f'Data indikator {kode} bulan {bulan} tahun {tahun} belum divalidasi.'
+        for kode, bulan, tahun in _periode_berstatus(program, 'BELUM_DIVALIDASI')
+    ]
+
+
+alur.daftarkan_pemeriksa(pemeriksa_data_tervalidasi)
+alur.daftarkan_peringatan(peringatan_data_belum_divalidasi)

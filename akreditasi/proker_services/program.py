@@ -7,6 +7,11 @@ from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
 from akreditasi.proker_services.penomoran import nomor_berikut
 
 
+def tahun_data(program):
+    """Tahun data Tahap 1 sampai 5: setahun sebelum tahun program."""
+    return program.tahun - 1
+
+
 # Nama tahap stepper disalin dari kolom "Nama Tahapan" berkas kutipan (baris 61-73).
 # Versi ternormalisasi: kapital awal kata, tanpa koma setelah "Pelaksanaan",
 # dan "resiko" ditulis "risiko".

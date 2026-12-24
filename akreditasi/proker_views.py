@@ -40,6 +40,7 @@ from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, 
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
+    tahun_data as _tahun_data,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
 from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu
@@ -522,10 +523,6 @@ METRIK_KAPASITAS = (
     ('volume_kunjungan', 'Volume kunjungan', ''),
 )
 JENIS_BUKTI_DATA = [(k, n) for k, n in BuktiProker.JENIS_CHOICES]
-
-
-def _tahun_data(program):
-    return program.tahun - 1
 
 
 def _tanggal_iso(nilai):
