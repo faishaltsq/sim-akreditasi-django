@@ -16,10 +16,12 @@ from django.views.decorators.http import require_GET, require_POST
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas
 from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
-from akreditasi.proker_forms import IndikatorBaruForm, MasalahForm, ProfilIndikatorForm, TargetForm
+from akreditasi.proker_forms import (
+    IndikatorBaruForm, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
+)
 from akreditasi.proker_models import (
-    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, ProgramIndikator, ProgramKerja,
-    TargetIndikator,
+    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP,
+    ProgramIndikator, ProgramKerja, TargetIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
@@ -28,7 +30,7 @@ from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
-from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur
+from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
@@ -179,6 +181,90 @@ def struktur_anak(request):
         filter_['induk_proker_id'] = induk_id
     unit = _unit_terlihat(request.user, **filter_).values('id', 'code', 'name')
     return JsonResponse({'unit': [{'id': u['id'], 'kode': u['code'], 'nama': u['name']} for u in unit]})
+
+
+# ---------------------------------------------------------------- penugasan PMKP
+
+def _status_penugasan(p, hari_ini):
+    """Cermin `proker_akses._penugasan_aktif`."""
+    if not p.aktif or (p.selesai and p.selesai < hari_ini):
+        return 'Berakhir'
+    if p.mulai > hari_ini:
+        return 'Belum mulai'
+    return 'Aktif'
+
+
+def _catat_penugasan(user, aksi, penugasan, detail):
+    AuditLog.objects.create(
+        user=user, aksi=aksi, model_name='PenugasanPMKP',
+        object_repr=(f'{penugasan.unit.code} - {penugasan.get_peran_display()} - '
+                     f'{penugasan.user.username}')[:250],
+        detail=detail,
+    )
+
+
+def _layar_penugasan(request, form):
+    hari_ini = timezone.localdate()
+    daftar = list(PenugasanPMKP.objects.select_related('unit', 'user__profile'))
+    for p in daftar:
+        p.status_tampil = _status_penugasan(p, hari_ini)
+        p.nama_pengguna = nama_tampil(p.user)
+    daftar.sort(key=lambda p: p.status_tampil == 'Berakhir')  # stabil: urutan model tetap
+    return render(request, 'akreditasi/proker/penugasan.html', {
+        'form': form,
+        'daftar': daftar,
+        'ada_unit': form.fields['unit'].queryset.exists(),
+    })
+
+
+@login_required
+@require_GET
+def penugasan(request):
+    akses.wajib(akses.bisa_kelola_struktur(request.user))
+    return _layar_penugasan(request, PenugasanForm())
+
+
+@login_required
+@require_POST
+def penugasan_simpan(request):
+    akses.wajib(akses.bisa_kelola_struktur(request.user))
+    form = PenugasanForm(request.POST)
+    if not form.is_valid():
+        return _layar_penugasan(request, form)
+    data = form.cleaned_data
+    with transaction.atomic():
+        tugas, dibuat = PenugasanPMKP.objects.update_or_create(
+            user=data['user'], unit=data['unit'], peran=data['peran'],
+            defaults={'aktif': True, 'mulai': data['mulai'], 'selesai': data['selesai']},
+        )
+        sampai = f'{data["selesai"]:%d/%m/%Y}' if data['selesai'] else 'tanpa batas'
+        _catat_penugasan(
+            request.user, 'CREATE' if dibuat else 'UPDATE', tugas,
+            f'Penugasan PMKP disimpan aktif, mulai {data["mulai"]:%d/%m/%Y}, selesai {sampai}.',
+        )
+    messages.success(request, 'Penugasan PMKP disimpan.')
+    return redirect('akreditasi:proker_penugasan')
+
+
+@login_required
+@require_POST
+def penugasan_akhiri(request, pid):
+    akses.wajib(akses.bisa_kelola_struktur(request.user))
+    hari_ini = timezone.localdate()
+    with transaction.atomic():
+        tugas = get_object_or_404(PenugasanPMKP.objects.select_for_update(), pk=pid)
+        berakhir = _status_penugasan(tugas, hari_ini) == 'Berakhir'
+        if not berakhir:
+            tugas.aktif = False
+            tugas.selesai = hari_ini
+            tugas.save(update_fields=['aktif', 'selesai'])
+            _catat_penugasan(request.user, 'UPDATE', tugas,
+                             f'Penugasan PMKP diakhiri pada {hari_ini:%d/%m/%Y}.')
+    if berakhir:
+        messages.info(request, 'Penugasan sudah berakhir; tidak ada perubahan.')
+    else:
+        messages.success(request, 'Penugasan PMKP diakhiri.')
+    return redirect('akreditasi:proker_penugasan')
 
 
 # ---------------------------------------------------------------- program kerja

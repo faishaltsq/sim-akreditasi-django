@@ -31,14 +31,14 @@ def _muat():
     return {'units': units, 'l1': unit_l1(), 'kepala': kepala, 'admin': admin, 'tugas': tugas}
 
 
-def _nama_tampil(user):
+def nama_tampil(user):
     """Nama Lengkap di profil, lalu nama akun, lalu username; akun boleh tanpa profil."""
     profil = getattr(user, 'profile', None)
     return (profil and profil.full_name) or user.get_full_name() or user.username
 
 
 def _nama(users):
-    unik = {u.pk: _nama_tampil(u) for u in users}
+    unik = {u.pk: nama_tampil(u) for u in users}
     return sorted(unik.values())
 
 

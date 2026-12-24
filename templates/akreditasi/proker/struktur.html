@@ -74,7 +74,10 @@
 
     {% if bisa_ubah %}
     <div class="card mt-3">
-        <div class="card-header fw-semibold">Kesiapan alur persetujuan</div>
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold">Kesiapan alur persetujuan</span>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_penugasan' %}">Penugasan PMKP</a>
+        </div>
         <div class="card-body">
             <p class="text-muted small">Pemegang peran per unit. Validator diperlukan untuk validasi data.</p>
             <div class="table-responsive">
