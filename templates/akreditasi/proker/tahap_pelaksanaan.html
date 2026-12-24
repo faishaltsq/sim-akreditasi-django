@@ -36,6 +36,7 @@
                 {% else %}Belum dicatat{% if b.lewat_tenggat %} &middot; Lewat tenggat{% endif %}{% endif %}
             </p>
             {% if b.p %}
+            <p class="small mb-1"><a href="{% url 'akreditasi:proker_pelaksanaan_pdf' b.p.pk %}">Unduh laporan kegiatan (PDF)</a></p>
             {% if b.p.status == 'DILAKUKAN' %}
             <p class="small mb-1">Tanggal {{ b.p.tanggal|date:"j F Y"|default:"-" }}{% if b.p.realisasi_biaya is not None %}; realisasi biaya {{ b.p.realisasi_biaya|rupiah }}{% endif %}</p>
             <ul class="list-inline small mb-1" data-uang>

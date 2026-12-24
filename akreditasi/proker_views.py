@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import number_format
 from django.utils.html import format_html
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
@@ -49,6 +50,7 @@ from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
+from akreditasi.proker_services.laporan_kegiatan_pdf import laporan_kegiatan_pdf
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
 from akreditasi.proker_services.insiden import JENIS_BAKU
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
@@ -2361,6 +2363,22 @@ def pelaksanaan_bukti(request, pk, plid):
         return tolak
     akses.wajib(layanan_pelaksanaan.boleh_catat(request.user, program))
     return _simpan_bukti(request, program, 'pelaksanaan', obj, url)
+
+
+@login_required
+@require_GET
+@never_cache
+def pelaksanaan_pdf(request, plid):
+    """Laporan kegiatan satu pelaksanaan; cukup hak baca."""
+    obj = get_object_or_404(
+        PelaksanaanKegiatan.objects.select_related('kegiatan__program__unit'), pk=plid)
+    program = obj.kegiatan.program
+    akses.wajib(akses.bisa_baca(request.user, program.unit))
+    respons = HttpResponse(laporan_kegiatan_pdf(obj), content_type='application/pdf')
+    nomor = re.sub(r'[^A-Za-z0-9._-]+', '-', program.nomor)
+    nama = f'Laporan-Kegiatan-{nomor}-keg{obj.kegiatan.urutan}-bulan{obj.bulan:02d}.pdf'
+    respons['Content-Disposition'] = f'inline; filename="{nama}"'
+    return respons
 
 
 @login_required

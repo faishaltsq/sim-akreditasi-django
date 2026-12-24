@@ -62,6 +62,8 @@ urlpatterns = [
          name='proker_pelaksanaan_catat'),
     path('program/<int:pk>/pelaksanaan/<int:plid>/bukti/', proker_views.pelaksanaan_bukti,
          name='proker_pelaksanaan_bukti'),
+    path('pelaksanaan/<int:plid>/laporan.pdf', proker_views.pelaksanaan_pdf,
+         name='proker_pelaksanaan_pdf'),
     path('program/<int:pk>/rapat/', proker_views.rapat_catat, name='proker_rapat_catat'),
     path('program/<int:pk>/monev/', proker_views.monev, name='proker_monev'),
     path('program/<int:pk>/monev/rtl/', proker_views.rtl_buat, name='proker_rtl_buat'),
