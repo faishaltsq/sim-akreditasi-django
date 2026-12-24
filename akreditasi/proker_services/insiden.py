@@ -118,18 +118,22 @@ def insiden_pemicu_rtl(unit, tahun):
         grading__in=GRADING_PEMICU_RTL)
 
 
-def rekap_insiden(unit, tahun):
+def rekap_insiden(unit, tahun, bulan=None):
     """Jumlah insiden per jenis (urutan baku) plus ``K3`` (baca saja dari sdm).
 
-    ``K3`` bernilai None bila modul sdm tidak dapat diimpor.
+    ``bulan`` (daftar nomor bulan) membatasi rekap pada bulan itu. ``K3`` bernilai None bila modul sdm tidak dapat diimpor.
     """
     S = cakupan_ids(unit)
     dasar = InsidenKeselamatan.objects.filter(unit_id__in=S, tanggal_kejadian__year=tahun)
+    if bulan is not None:
+        dasar = dasar.filter(tanggal_kejadian__month__in=bulan)
     hasil = {j: dasar.filter(jenis_insiden=j).count() for j in JENIS_BAKU}
     try:
         from sdm.models.k3 import InsidenK3Pegawai
-        hasil['K3'] = InsidenK3Pegawai.objects.filter(
-            unit_kerja_id__in=S, tanggal__year=tahun).count()
+        k3 = InsidenK3Pegawai.objects.filter(unit_kerja_id__in=S, tanggal__year=tahun)
+        if bulan is not None:
+            k3 = k3.filter(tanggal__month__in=bulan)
+        hasil['K3'] = k3.count()
     except ImportError:
         hasil['K3'] = None
     return hasil

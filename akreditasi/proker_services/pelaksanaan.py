@@ -164,6 +164,21 @@ def status_uang(pelaksanaan) -> dict:
     return hasil
 
 
+def teks_sel(p, terjadwal, dimulai):
+    """(teks, penanda UANG) satu sel kegiatan x bulan; kosong bila tidak terjadwal.
+
+    Dipakai layar Tahap 8 dan laporan triwulan.
+    """
+    if p is None:
+        if not terjadwal:
+            return '', ''
+        return ('Belum dicatat' if dimulai else 'Belum waktunya'), ''
+    if p.status != 'DILAKUKAN':
+        return 'Tidak dilakukan', ''
+    teks = 'Terlambat' if pelaksanaan_terlambat(p) else 'Dilakukan'
+    return teks, 'UANG lengkap' if status_uang(p)['lengkap'] else 'UANG belum lengkap'
+
+
 def ringkasan_uang(program) -> dict:
     """``{sebutan: "n dari total"}`` atas kegiatan DILAKUKAN; kosong bila belum ada. Satu kueri."""
     jenis_per = {}

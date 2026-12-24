@@ -1,7 +1,6 @@
 """Tampilan modul Program Kerja Unit: struktur perencanaan dan endpoint cascading."""
 import calendar
 import datetime as dt
-import math
 import re
 from itertools import zip_longest
 
@@ -18,7 +17,6 @@ from django.http import (
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.formats import number_format
 from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -2292,19 +2290,6 @@ def _tolak_bila_berhenti(request, program, tujuan):
     return redirect(tujuan)
 
 
-def _sel_pelaksanaan(program, p, terjadwal, dimulai):
-    """(teks, penanda UANG) satu sel; kosong bila tidak terjadwal."""
-    if p is None:
-        if not terjadwal:
-            return '', ''
-        return ('Belum dicatat' if dimulai else 'Belum waktunya'), ''
-    if p.status != 'DILAKUKAN':
-        return 'Tidak dilakukan', ''
-    teks = 'Terlambat' if layanan_pelaksanaan.pelaksanaan_terlambat(p) else 'Dilakukan'
-    lengkap = layanan_pelaksanaan.status_uang(p)['lengkap']
-    return teks, 'UANG lengkap' if lengkap else 'UANG belum lengkap'
-
-
 def _rincian_sel(program, kegiatan, bulan, p, boleh, hari_ini, form_catat):
     """Isi sel terpilih: catatan, bukti, dan formulirnya."""
     dimulai = (program.tahun, bulan) <= (hari_ini.year, hari_ini.month)
@@ -2401,7 +2386,7 @@ def _konteks_tahap_8(program, user, dipilih=(None, None), form_catat=None, catat
         for bulan in range(1, 13):
             p, terjadwal = per_bulan.get(bulan), bulan in jadwal
             dimulai = (program.tahun, bulan) <= (hari_ini.year, hari_ini.month)
-            teks, uang = _sel_pelaksanaan(program, p, terjadwal, dimulai)
+            teks, uang = layanan_pelaksanaan.teks_sel(p, terjadwal, dimulai)
             if p is not None or terjadwal:
                 bisa_dibuka[(k.pk, bulan)] = (k, p)
             if terjadwal and dimulai and p is None:
@@ -2552,9 +2537,6 @@ def rapat_catat(request, pk):
 
 # ------------------------------------------- Tahap 9: lampu capaian, RTL, dan roll-up
 
-NAMA_LAMPU = {'HIJAU': 'Hijau', 'KUNING': 'Kuning', 'MERAH': 'Merah'}
-STATUS_WAJIB_RTL = {
-    'BELUM_DIBUAT': 'Belum dibuat', 'BELUM_LENGKAP': 'Belum lengkap', 'LENGKAP': 'Lengkap'}
 #: (kunci, judul kolom, periode, nomor, bulan pertama, bulan terakhir)
 KOLOM_LAMPU = (
     *((f'B{n}', BULAN_PENDEK[n - 1], 'bulanan', n, n, n) for n in range(1, 13)),
@@ -2562,37 +2544,6 @@ KOLOM_LAMPU = (
     *((f'S{n}', f'Semester {n}', 'semester', n, 6 * n - 5, 6 * n) for n in (1, 2)),
     ('TAHUN', 'Tahun', 'tahunan', None, 1, 12),
 )
-
-
-def _sel_lampu(hasil, tahun, awal, akhir, hari_ini):
-    """Isi satu sel: selalu berteks; bulan terkunci, tanpa data, dan belum selesai ditandai."""
-    bulan_ini = (hari_ini.year, hari_ini.month)
-    berjalan = (tahun, awal) <= bulan_ini <= (tahun, akhir)
-    sel = {'lampu': '', 'capaian': None, 'catatan': []}
-    # Periode gabungan menyebut bulan yang dikeluarkan dari jumlahnya (F6-R5).
-    tanpa = []
-    if awal != akhir and hasil['bulan_dikunci']:
-        dikunci = ', '.join(BULAN_PENDEK[b - 1] for b in hasil['bulan_dikunci'])
-        tanpa = [f'Tanpa {dikunci} (dikunci)']
-    if hasil['dikunci']:
-        sel.update(teks='Dikunci untuk koreksi', catatan=tanpa)
-        return sel
-    if hasil['lampu']:
-        # Dibulatkan ke bawah agar tidak tampil "Merah 85,0%" atau "Kuning 100,0%" (F6-R24).
-        persen = math.floor(round(hasil['persen'] * 10, 4)) / 10
-        angka = number_format(persen, 0 if persen == int(persen) else 1)
-        sel.update(lampu=hasil['lampu'].lower(), capaian=hasil['capaian'],
-                   teks=f'{NAMA_LAMPU[hasil["lampu"]]} {angka}%')
-    elif (tahun, awal) > bulan_ini:
-        sel['teks'] = 'Belum berjalan'
-    elif hasil['capaian'] is not None:
-        sel.update(teks='Tanpa target', capaian=hasil['capaian'])
-    else:
-        sel['teks'] = 'Tanpa data'
-    if berjalan:
-        sel['catatan'].append('Bulan berjalan' if awal == akhir else 'Periode berjalan')
-    sel['catatan'] += tanpa
-    return sel
 
 
 def _tabel_lampu(program, indikator, hari_ini):
@@ -2606,7 +2557,7 @@ def _tabel_lampu(program, indikator, hari_ini):
             hasil = layanan_evaluasi.evaluasi_periode(
                 i, program.tahun, periode, nomor, data=data)
             sel.append({'kunci': f'{i.pk}-{kunci}',
-                        **_sel_lampu(hasil, program.tahun, awal, akhir, hari_ini)})
+                        **layanan_evaluasi.sel_lampu(hasil, program.tahun, awal, akhir, hari_ini)})
         baris.append({'indikator': i, 'target': hasil['target'], 'sel': sel})
     return baris
 
@@ -2640,7 +2591,7 @@ def _konteks_tahap_9(program, user, rtl_dibuka=None, form_rtl=None, rtl_untuk=No
 
     wajib = layanan_evaluasi.daftar_wajib_rtl(program)
     for w in wajib:
-        w['status_teks'] = STATUS_WAJIB_RTL[w['status']]
+        w['status_teks'] = layanan_evaluasi.STATUS_WAJIB_RTL[w['status']]
         w['nama_bulan'] = BULAN_NAMA[w['bulan'] - 1]
 
     rollup = layanan_evaluasi.rollup_lampu(program)
