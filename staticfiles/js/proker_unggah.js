@@ -6,6 +6,10 @@
 (function () {
     'use strict';
 
+    // Halaman hasil POST yang ditolak: kembalikan alamat ke layar agar muat ulang tidak mengirim ulang.
+    var ditolak = document.querySelector('[data-url-layar]');
+    if (ditolak) { window.history.replaceState(null, '', ditolak.getAttribute('data-url-layar')); }
+
     var berjalan = 0; // jumlah formulir yang sedang mengunggah
     var PESAN_PUTUS = 'Koneksi terputus. Coba lagi.';
 
