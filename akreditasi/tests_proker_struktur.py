@@ -176,6 +176,49 @@ class StrukturProkerTests(TestCase):
         self.assertEqual(_u('DIRUT').jenjang_proker, 1)
 
 
+class PoliDiBawahPoliTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # Semaian migrasi: POLI-PD di bawah IRJ, POLI-JANTUNG di bawah POLI-PD.
+        make_unit('POLI-ARITMIA', 'Poli Aritmia', level=5, parent=_u('POLI-JANTUNG'))
+        make_unit('POLI-LAMA', 'Poli Nonaktif', level=4, parent=_u('POLI-PD'), is_active=False)
+        bangsal = make_unit('BANGSAL-INTERNA', 'Bangsal Interna', level=4, parent=_u('IRIN'))
+        make_unit('SUB-BANGSAL', 'Sub Bangsal', level=5, parent=bangsal)
+
+    def _terapkan(self):
+        return terapkan_pemetaan(usulan_pemetaan())
+
+    def test_poli_di_bawah_poli_menjadi_l4_instalasi(self):
+        self._terapkan()
+        self.assertEqual(_u('POLI-JANTUNG').jenjang_proker, 4)
+        self.assertEqual(_u('POLI-JANTUNG').induk_proker.code, 'IRJ')
+
+    def test_poli_bertingkat_dua_menjadi_l4_instalasi(self):
+        self._terapkan()
+        self.assertEqual(_u('POLI-ARITMIA').jenjang_proker, 4)
+        self.assertEqual(_u('POLI-ARITMIA').induk_proker.code, 'IRJ')
+
+    def test_ruang_di_bawah_bangsal_tetap_tidak_dipetakan(self):
+        hasil = self._terapkan()
+        self.assertIn('SUB-BANGSAL', hasil['tidak_dipetakan'])
+
+    def test_poli_mengikuti_induk_manual(self):
+        UnitKerja.objects.filter(code='POLI-PD').update(
+            jenjang_proker=4, induk_proker=_u('IGD'), jenjang_proker_manual=True)
+        self._terapkan()
+        self.assertEqual(_u('POLI-JANTUNG').jenjang_proker, 4)
+        self.assertEqual(_u('POLI-JANTUNG').induk_proker.code, 'IGD')
+        self.assertEqual(_u('POLI-ARITMIA').induk_proker.code, 'IGD')
+        pd = _u('POLI-PD')
+        self.assertEqual((pd.jenjang_proker, pd.induk_proker.code, pd.jenjang_proker_manual),
+                         (4, 'IGD', True))
+
+    def test_poli_nonaktif_tidak_dipetakan(self):
+        hasil = self._terapkan()
+        self.assertIn('POLI-LAMA', hasil['tidak_dipetakan'])
+        self.assertIsNone(_u('POLI-LAMA').jenjang_proker)
+
+
 class CakupanUnitTests(TestCase):
     def test_cakupan_menggabungkan_induk_proker_dan_parent(self):
         a = make_unit('CAK-A', 'A', level=3)
