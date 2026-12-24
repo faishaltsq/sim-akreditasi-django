@@ -20,6 +20,14 @@ class PersenPencapaianTests(SimpleTestCase):
         self.assertEqual(persen_pencapaian(0, 0, 'MIN'), 100.0)
         self.assertEqual(persen_pencapaian(3, 0, 'MIN'), 100.0)
 
+    def test_tepat_85_persen_tidak_jatuh_karena_galat_float(self):
+        self.assertEqual(persen_pencapaian(4.59, 5.4, 'MIN'), 85.0)
+        self.assertEqual(persen_pencapaian(5.4, 4.59, 'MAX'), 85.0)
+        self.assertEqual(lampu(persen_pencapaian(4.59, 5.4, 'MIN')), 'KUNING')
+        self.assertEqual(lampu(persen_pencapaian(5.4, 4.59, 'MAX')), 'KUNING')
+        self.assertEqual(lampu(persen_pencapaian(84.99, 100, 'MIN')), 'MERAH')
+        self.assertEqual(lampu(persen_pencapaian(99.99, 100, 'MIN')), 'KUNING')
+
     def test_none(self):
         self.assertIsNone(persen_pencapaian(None, 100, 'MIN'))
         self.assertIsNone(persen_pencapaian(50, None, 'MAX'))

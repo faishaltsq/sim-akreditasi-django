@@ -22,10 +22,14 @@ from akreditasi.tests_utils import make_unit, make_user
 
 TAHUN_PROGRAM = 2027
 TAHUN_DATA = 2026
+HARI_INI = dt.date(TAHUN_PROGRAM, 10, 15)  # bulan yang belum selesai tidak menimbulkan kewajiban
 
 
 class Dasar(TestCase):
     def setUp(self):
+        patcher = mock.patch('django.utils.timezone.localdate', return_value=HARI_INI)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.l1 = make_unit('E62-DIR', 'Direktur', level=1, jenjang_proker=1)
         self.l2 = make_unit('E62-BID', 'Bidang', level=2, jenjang_proker=2, induk_proker=self.l1)
         self.l3 = make_unit('E62-IRIN', 'Instalasi', level=3, jenjang_proker=3, induk_proker=self.l2)
@@ -65,6 +69,10 @@ class Dasar(TestCase):
             unit=unit or self.l4, tanggal_kejadian=tanggal, jenis_insiden='KTD',
             tingkat_keparahan='MINOR', lokasi_kejadian='x', deskripsi_kejadian='x',
             grading=grading)
+
+    def lengkapi(self, rtl):
+        rtl.akar_masalah, rtl.rtl_capa = ['Belum ada pengingat'], 'Pasang pengingat harian'
+        rtl.save()
 
 
 class AmbangTests(Dasar):
@@ -171,14 +179,12 @@ class MerahDuaBulanTests(Dasar):
         self.assertEqual(evaluasi.merah_dua_bulan(putus, TAHUN_DATA), [])
         self.assertEqual(evaluasi.merah_dua_bulan(tiga, TAHUN_DATA), [4, 5])
 
-    def test_bulan_dikunci_memutus_dan_desember_januari_bukan_pasangan(self):
+    def test_bulan_dikunci_memutus(self):
         ind = self.indikator('E-M4')
-        for b in (3, 4, 12):
+        for b in (3, 4):
             self.catat(ind, b, 10)
         self.kunci(ind, 4)
-        self.catat(ind, 1, 10, tahun=TAHUN_PROGRAM)
         self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_DATA), [])
-        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_PROGRAM), [])
 
 
 class RtlTests(Dasar):
@@ -196,7 +202,7 @@ class RtlTests(Dasar):
     def test_daftar_wajib_rtl_tahun_data_dan_tahun_program(self):
         ind = self.merah()
         self.merah('E-R2', bulan=(6, 7), tahun=TAHUN_PROGRAM)
-        self.merah('E-USUL', status='USULAN')
+        self.merah('E-TOLAK', status='DITOLAK')
         daftar = evaluasi.daftar_wajib_rtl(self.program)
         self.assertEqual(
             [(w['indikator'].kode_indikator, w['tahun'], w['bulan'], w['sudah_ada']) for w in daftar],
@@ -249,6 +255,8 @@ class RtlTests(Dasar):
                 dict(pemicu='INSIDEN_KUNING_MERAH', insiden=self.insiden('BIRU')),
                 dict(pemicu='MANUAL', indikator=asing),
                 dict(pemicu='LAIN'),
+                dict(pemicu='MERAH_2_BULAN', indikator=ind, bulan=4, tahun=99999),
+                *(dict(pemicu='MANUAL', tahun=t) for t in (-1, 0, 1999, 2101, 99999, 'x')),
         ):
             with self.subTest(isi=isi), self.assertRaises(evaluasi.RtlDitolak):
                 evaluasi.buat_rtl(self.program, user=self.kepala, **isi)
@@ -277,7 +285,11 @@ class RtlTests(Dasar):
             jalankan_aksi(self.program, 'AJUKAN', self.kepala)
         self.program.refresh_from_db()
         self.assertEqual(self.program.status, 'DRAF')
-        self.buat_rtl(ind)
+        rtl, _ = self.buat_rtl(ind)
+        with self.assertRaisesMessage(
+                AlurDitolak, 'RTL E-R April 2026 belum diisi akar masalah dan rencana tindak lanjutnya'):
+            jalankan_aksi(self.program, 'AJUKAN', self.kepala)
+        self.lengkapi(rtl)
         jalankan_aksi(self.program, 'AJUKAN', self.kepala)
         self.assertEqual(self.program.status, 'DIAJUKAN')
 
@@ -288,8 +300,8 @@ class RtlTests(Dasar):
                 (pertama, 4, TAHUN_DATA), (pertama, 5, TAHUN_DATA), (kedua, 9, TAHUN_PROGRAM)):
             self.assertTrue(evaluasi.pemeriksa_merah_tanpa_rtl(self.program))
             rtl, _ = self.buat_rtl(ind, bulan=bulan, tahun=tahun)
-            rtl.status, rtl.rtl_capa = 'SELESAI', 'Perbaikan selesai'
-            rtl.save()
+            rtl.status = 'SELESAI'
+            self.lengkapi(rtl)
         jalankan_aksi(self.program, 'AJUKAN', self.kepala)
         self.assertEqual(self.program.status, 'DIAJUKAN')
 
@@ -314,6 +326,177 @@ class RtlTests(Dasar):
         self.assertEqual(len(satu), len(tiga))
 
 
+class KewajibanRtlTests(Dasar):
+    def merah(self, kode='E-W', bulan=(3, 4), tahun=TAHUN_DATA, **kw):
+        ind = self.indikator(kode, **kw)
+        for b in bulan:
+            self.catat(ind, b, 10, tahun=tahun)
+        return ind
+
+    def buat_rtl(self, ind, bulan=4, tahun=TAHUN_DATA, program=None, user=None):
+        return evaluasi.buat_rtl(
+            program or self.program, 'MERAH_2_BULAN', indikator=ind, bulan=bulan, tahun=tahun,
+            user=user or self.kepala)
+
+    def status(self):
+        return [w['status'] for w in evaluasi.daftar_wajib_rtl(self.program)]
+
+    def test_rtl_manual_kosong_dipakai_ulang_yang_terisi_tidak(self):
+        def manual():
+            return evaluasi.buat_rtl(self.program, 'MANUAL', bulan=3, user=self.kepala)
+        pertama, dibuat = manual()
+        ganda, dibuat_ganda = manual()
+        self.assertEqual((dibuat, dibuat_ganda, ganda.pk), (True, False, pertama.pk))
+        self.lengkapi(pertama)
+        kedua, dibuat_kedua = manual()
+        klik_lagi, dibuat_lagi = manual()
+        self.assertEqual((dibuat_kedua, dibuat_lagi, klik_lagi.pk), (True, False, kedua.pk))
+        self.assertNotEqual(kedua.pk, pertama.pk)
+
+    def test_buat_rtl_menolak_pengguna_tanpa_hak_catat(self):
+        ind = self.merah()
+        asing = make_user('k_lain_e62', 'KEPALA_UNIT', unit=self.l4b)
+        staf = make_user('staf_e62', 'STAF', unit=self.l4)
+        pesan = 'Anda tidak berwenang mencatat RTL program kerja ini.'
+        for user in (asing, staf, None):
+            with self.assertRaisesMessage(evaluasi.RtlDitolak, pesan):
+                evaluasi.buat_rtl(
+                    self.program, 'MERAH_2_BULAN', indikator=ind, bulan=4, tahun=TAHUN_DATA,
+                    user=user)
+        self.assertFalse(RencanaTindakLanjut.objects.exists())
+        self.buat_rtl(ind)
+        with self.assertRaisesMessage(evaluasi.RtlDitolak, pesan):
+            self.buat_rtl(ind, user=asing)  # baris yang sudah ada pun tidak diberikan
+
+    def test_indikator_usulan_menghalangi_ditolak_tidak(self):
+        usul = self.merah('E-USUL', status='USULAN')
+        self.merah('E-TOLAK', status='DITOLAK')
+        pesan = ' '.join(evaluasi.pemeriksa_merah_tanpa_rtl(self.program))
+        self.assertIn('E-USUL', pesan)
+        self.assertNotIn('E-TOLAK', pesan)
+        self.assertTrue(self.buat_rtl(usul)[1])
+
+    def test_indikator_disetujui_yang_kembali_usulan_tetap_menghalangi(self):
+        ind = self.merah()
+        ProgramIndikator.objects.filter(indikator=ind).update(status_penetapan='USULAN')
+        with self.assertRaisesMessage(AlurDitolak, 'E-W'):
+            jalankan_aksi(self.program, 'AJUKAN', self.kepala)
+
+    def test_rtl_belum_lengkap_tetap_menghalangi(self):
+        ind = self.merah()
+        self.assertEqual(self.status(), ['BELUM_DIBUAT'])
+        rtl, _ = self.buat_rtl(ind)
+        for akar, capa in (([], ''), (['Sebab'], ''), ([], 'Rencana'), (['  '], 'Rencana'),
+                           (['Sebab'], '   ')):
+            rtl.akar_masalah, rtl.rtl_capa = akar, capa
+            rtl.save()
+            with self.subTest(akar=akar, capa=capa):
+                self.assertEqual(self.status(), ['BELUM_LENGKAP'])
+                self.assertEqual(
+                    evaluasi.pemeriksa_merah_tanpa_rtl(self.program),
+                    ['RTL E-W April 2026 belum diisi akar masalah dan rencana tindak lanjutnya.'])
+        rtl.akar_masalah, rtl.rtl_capa = ['', 'Sebab'], 'Rencana'
+        rtl.save()
+        self.assertEqual(self.status(), ['LENGKAP'])
+        self.assertEqual(evaluasi.pemeriksa_merah_tanpa_rtl(self.program), [])
+
+    def test_desember_dan_januari_adalah_pasangan(self):
+        ind = self.merah(bulan=(12,), tahun=TAHUN_DATA - 1)
+        self.catat(ind, 1, 10)
+        lintas = self.merah('E-X', bulan=(12,))
+        self.catat(lintas, 1, 10, tahun=TAHUN_PROGRAM)
+        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_DATA), [1])
+        self.assertEqual(
+            [(w['indikator'].kode_indikator, w['tahun'], w['bulan'], w['alasan'])
+             for w in evaluasi.daftar_wajib_rtl(self.program)],
+            [('E-W', TAHUN_DATA, 1, 'Merah pada Desember 2025 dan Januari 2026.'),
+             ('E-X', TAHUN_PROGRAM, 1, 'Merah pada Desember 2026 dan Januari 2027.')])
+        self.assertTrue(self.buat_rtl(ind, bulan=1)[1])
+
+    def test_desember_memakai_kunci_dan_target_tahunnya(self):
+        ind = self.merah(bulan=(12,), tahun=TAHUN_DATA - 1)
+        self.catat(ind, 1, 10)
+        TargetIndikator.objects.create(indikator=ind, tahun=TAHUN_DATA - 1, triwulan=0, nilai=10)
+        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_DATA), [])  # Desember mencapai 10
+        TargetIndikator.objects.all().delete()
+        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_DATA), [1])
+        self.kunci(ind, 12, tahun=TAHUN_DATA - 1)
+        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_DATA), [])
+
+    def test_bulan_yang_belum_selesai_tidak_dihitung(self):
+        ind = self.merah(bulan=(9, 10), tahun=TAHUN_PROGRAM)  # hari ini 15 Oktober 2027
+        self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_PROGRAM), [])
+        self.assertEqual(evaluasi.daftar_wajib_rtl(self.program), [])
+        with self.assertRaises(evaluasi.RtlDitolak):
+            self.buat_rtl(ind, bulan=10, tahun=TAHUN_PROGRAM)
+        self.assertEqual(evaluasi.evaluasi_periode(
+            ind, TAHUN_PROGRAM, 'bulanan', 10)['lampu'], 'MERAH')  # layar tetap menampilkan
+        with mock.patch('django.utils.timezone.localdate', return_value=dt.date(2027, 10, 31)):
+            self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_PROGRAM), [])
+        with mock.patch('django.utils.timezone.localdate', return_value=dt.date(2027, 11, 1)):
+            self.assertEqual(evaluasi.merah_dua_bulan(ind, TAHUN_PROGRAM), [10])
+
+    def program_lama(self, ind):
+        lama = self.buat(self.l4, tahun=TAHUN_DATA)
+        ProgramIndikator.objects.create(program=lama, indikator=ind)
+        return lama
+
+    def test_rtl_lengkap_program_lain_unit_sama_memenuhi(self):
+        ind = self.merah()
+        lama = self.program_lama(ind)
+        rtl, _ = self.buat_rtl(ind, program=lama)
+        self.assertEqual(self.status(), ['BELUM_DIBUAT'])  # belum terisi: tidak ikut dihitung
+        self.lengkapi(rtl)
+        [wajib] = evaluasi.daftar_wajib_rtl(self.program)
+        self.assertEqual(
+            (wajib['status'], wajib['sudah_ada'], wajib['program_asal']),
+            ('LENGKAP', True, lama.nomor))
+        self.assertEqual(evaluasi.pemeriksa_merah_tanpa_rtl(self.program), [])
+
+    def test_rtl_insiden_program_lain_unit_sama_memenuhi(self):
+        kejadian = self.insiden('MERAH')
+        lama = self.buat(self.l4, tahun=TAHUN_DATA)
+        rtl, _ = evaluasi.buat_rtl(
+            lama, 'INSIDEN_KUNING_MERAH', insiden=kejadian, user=self.kepala)
+        self.lengkapi(rtl)
+        [wajib] = evaluasi.daftar_wajib_rtl(self.program)
+        self.assertEqual((wajib['status'], wajib['program_asal']), ('LENGKAP', lama.nomor))
+
+    def test_rtl_unit_lain_tidak_memenuhi(self):
+        ind = self.merah()
+        lain = self.buat(self.l4b)
+        RencanaTindakLanjut.objects.create(
+            program=lain, pemicu='MERAH_2_BULAN', indikator=ind, tahun=TAHUN_DATA, bulan=4,
+            akar_masalah=['Sebab'], rtl_capa='Rencana')
+        self.assertEqual(self.status(), ['BELUM_DIBUAT'])
+
+    def test_penghalang_program_dikembalikan(self):
+        jalankan_aksi(self.program, 'AJUKAN', self.kepala)
+        atasan = make_user('k3_e62', 'KEPALA_UNIT', unit=self.l3)
+        jalankan_aksi(self.program, 'KEMBALIKAN', atasan, 'Lengkapi data capaian.')
+        self.merah()
+        with self.assertRaisesMessage(AlurDitolak, 'E-W'):
+            jalankan_aksi(self.program, 'AJUKAN', self.kepala)
+
+    def test_penghalang_revisi_tengah_tahun(self):
+        ProgramKerja.objects.filter(pk=self.program.pk).update(status='DITETAPKAN')
+        direktur = make_user('k1_e62', 'KEPALA_UNIT', unit=self.l1)
+        jalankan_aksi(self.program, 'BUKA_REVISI', direktur, 'Revisi tengah tahun berjalan.')
+        self.merah(bulan=(6, 7), tahun=TAHUN_PROGRAM)
+        with self.assertRaisesMessage(AlurDitolak, 'Juli'):
+            jalankan_aksi(self.program, 'AJUKAN', self.kepala)
+
+    def test_kueri_tetap_saat_bulan_merah_bertambah(self):
+        ind = self.merah()
+        with CaptureQueriesContext(connection) as sedikit:
+            evaluasi.daftar_wajib_rtl(self.program)
+        for b in range(5, 10):
+            self.catat(ind, b, 10)
+        with CaptureQueriesContext(connection) as banyak:
+            self.assertEqual(len(evaluasi.daftar_wajib_rtl(self.program)), 6)
+        self.assertEqual(len(sedikit), len(banyak))
+
+
 class RollupTests(Dasar):
     def test_rollup_lampu_l3(self):
         l3 = self.buat(self.l3)
@@ -330,6 +513,28 @@ class RollupTests(Dasar):
         self.catat(self.indikator('E-SENDIRI', l3), 1, 10, tahun=TAHUN_PROGRAM)
         self.assertEqual(evaluasi.rollup_lampu(l3), {
             'HIJAU': 1, 'KUNING': 1, 'MERAH': 1, 'TANPA_DATA': 1, 'program_tanpa_data': 0})
+
+    def test_rollup_mencakup_anak_organisasi(self):
+        l3 = self.buat(self.l3)
+        anak = make_unit('E62-ORG', 'Ruang Organisasi', level=4, jenjang_proker=4, parent=self.l3)
+        self.catat(self.indikator('E-ORG', self.buat(anak)), 1, 100, tahun=TAHUN_PROGRAM)
+        self.assertEqual(evaluasi.rollup_lampu(l3)['HIJAU'], 1)
+
+    def test_rollup_kueri_tetap_saat_unit_dan_bulan_bertambah(self):
+        l3 = self.buat(self.l3)
+        ind = self.indikator('E-H')
+        self.catat(ind, 1, 100, tahun=TAHUN_PROGRAM)
+        with CaptureQueriesContext(connection) as sedikit:
+            evaluasi.rollup_lampu(l3)
+        for b in range(2, 8):
+            self.catat(ind, b, 100, tahun=TAHUN_PROGRAM)
+        for n in range(3):
+            unit = make_unit(f'E62-U{n}', f'Unit {n}', level=4, jenjang_proker=4,
+                             induk_proker=self.l3)
+            self.catat(self.indikator(f'E-U{n}', self.buat(unit)), 1, 100, tahun=TAHUN_PROGRAM)
+        with CaptureQueriesContext(connection) as banyak:
+            self.assertEqual(evaluasi.rollup_lampu(l3)['HIJAU'], 4)
+        self.assertEqual(len(sedikit), len(banyak))
 
     def test_rollup_berjenjang_dan_program_tanpa_data(self):
         l2 = self.buat(self.l2)

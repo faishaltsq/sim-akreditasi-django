@@ -79,6 +79,9 @@
     {% endif %}
 
     <h3 class="h6">Kandidat masalah dari data</h3>
+    {% if tidak_dinilai %}
+    <p class="small" data-tidak-dinilai>Tidak dinilai karena datanya perlu koreksi: {{ tidak_dinilai|join:", " }}.</p>
+    {% endif %}
     {% if kandidat %}
     <ul class="list-unstyled" data-daftar-kandidat>
         {% for k in kandidat %}

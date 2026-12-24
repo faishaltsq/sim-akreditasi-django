@@ -5,23 +5,26 @@ dan dikeluarkan dari jumlah numerator serta denominator periode yang lebih panja
 """
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 from django.utils.formats import date_format
 
 from akreditasi.models import AuditLog
 from akreditasi.mutu_laporan import BULAN_NAMA
+from akreditasi.proker_akses import bisa_catat
 from akreditasi.proker_models import (
     ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator,
 )
 from akreditasi.proker_services import alur
-from akreditasi.proker_services.indikator import indikator_disetujui, target_efektif
+from akreditasi.proker_services.indikator import target_efektif
 from akreditasi.proker_services.insiden import insiden_pemicu_rtl
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.program import tahun_data
-from akreditasi.proker_services.struktur import turunan_ids
+from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.proker_services.validasi import catatan_periode, matriks_validasi, peta_catatan
 
 WARNA = ('HIJAU', 'KUNING', 'MERAH', 'TANPA_DATA')
 _PANJANG_PERIODE = {'triwulan': 3, 'semester': 6}
+_TAHUN_SAH = range(2000, 2101)
 
 
 class RtlDitolak(Exception):
@@ -84,17 +87,29 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
 
 
 def _pasangan_merah(indikator, tahun, data):
-    """{bulan kedua: hasil bulan itu} tiap pasangan bulan beruntun Merah dalam satu tahun."""
-    hasil = {b: evaluasi_periode(indikator, tahun, 'bulanan', b, data=data) for b in range(1, 13)}
+    """{bulan kedua: hasil bulan itu} tiap pasangan bulan beruntun Merah yang berakhir di ``tahun``.
+
+    Bulan kedua 1 berpasangan dengan Desember tahun sebelumnya (P9), sehingga ``data`` harus
+    memuat tahun itu juga. Bulan yang belum selesai tidak dihitung: angkanya masih bisa berubah.
+    """
+    hari_ini = timezone.localdate()
+    deret = [
+        evaluasi_periode(indikator, t, 'bulanan', b, data=data)
+        if (t, b) < (hari_ini.year, hari_ini.month) else None
+        for t, b in [(tahun - 1, 12)] + [(tahun, b) for b in range(1, 13)]]
     return {
-        b: hasil[b] for b in range(2, 13)
-        if hasil[b - 1]['lampu'] == hasil[b]['lampu'] == 'MERAH'}
+        b: deret[b] for b in range(1, 13)
+        if all(h is not None and h['lampu'] == 'MERAH' for h in (deret[b - 1], deret[b]))}
 
 
-def merah_dua_bulan(indikator, tahun, *, data=None):
-    """Bulan kedua dari tiap pasangan; Desember dan Januari tahun berikutnya bukan pasangan."""
-    data = data or DataEvaluasi([indikator], (tahun,))
-    return list(_pasangan_merah(indikator, tahun, data))
+def _data_merah(indikator_list, tahun_list):
+    """Bahan pasangan Merah: tiap tahun beserta tahun sebelumnya (untuk Desember)."""
+    return DataEvaluasi(indikator_list, sorted({t for n in tahun_list for t in (n - 1, n)}))
+
+
+def merah_dua_bulan(indikator, tahun):
+    """Bulan kedua dari tiap pasangan; 1 berarti Desember tahun sebelumnya dan Januari."""
+    return list(_pasangan_merah(indikator, tahun, _data_merah([indikator], (tahun,))))
 
 
 def _tahun_rtl(program):
@@ -102,57 +117,93 @@ def _tahun_rtl(program):
     return (tahun_data(program), program.tahun)
 
 
-def _rtl_ada(program):
-    return set(program.rtl.values_list('pemicu', 'indikator_id', 'insiden_id', 'tahun', 'bulan'))
+def _indikator_wajib(program):
+    """Semua indikator program selain yang ditolak, agar penghalang tidak bisa dilewati
+    dengan membiarkan atau mengembalikan indikator ke status Usulan."""
+    return program.indikator.exclude(status_penetapan='DITOLAK')
 
 
-def _wajib_merah(program, ada):
-    indikator = [pi.indikator for pi in indikator_disetujui(program).order_by(
-        'indikator__kode_indikator', 'pk')]
+def _ada_akar(akar):
+    return isinstance(akar, list) and any(isinstance(a, str) and a.strip() for a in akar)
+
+
+def _keadaan_rtl(program):
+    """{kunci pemicu: (status, nomor program lain asalnya)} dari RTL seluruh program unit ini.
+
+    RTL program lain hanya dihitung bila sudah lengkap; yang belum lengkap tidak memenuhi apa pun.
+    """
+    peringkat = {}  # kunci -> (nilai, status, asal); nilai terbesar menang
+    for pk, nomor, pemicu, indikator, insiden, tahun, bulan, akar, capa in (
+            RencanaTindakLanjut.objects.filter(program__unit_id=program.unit_id).order_by('pk')
+            .values_list('program_id', 'program__nomor', 'pemicu', 'indikator_id', 'insiden_id',
+                         'tahun', 'bulan', 'akar_masalah', 'rtl_capa')):
+        lengkap = _ada_akar(akar) and bool(capa.strip())
+        sendiri = pk == program.pk
+        if not (sendiri or lengkap):
+            continue
+        # RTL insiden dikenali dari insidennya saja, sesuai constraint uniq_rtl_insiden.
+        kunci = (pemicu, insiden) if pemicu == 'INSIDEN_KUNING_MERAH' else (
+            pemicu, indikator, tahun, bulan)
+        nilai = (lengkap, sendiri)
+        if kunci not in peringkat or nilai > peringkat[kunci][0]:
+            peringkat[kunci] = (
+                nilai, 'LENGKAP' if lengkap else 'BELUM_LENGKAP', None if sendiri else nomor)
+    return {kunci: (status, asal) for kunci, (_, status, asal) in peringkat.items()}
+
+
+def _wajib(keadaan, kunci, **isi):
+    status, asal = keadaan.get(kunci, ('BELUM_DIBUAT', None))
+    return {**isi, 'status': status, 'sudah_ada': status != 'BELUM_DIBUAT', 'program_asal': asal}
+
+
+def _wajib_merah(program, keadaan):
+    indikator = [pi.indikator for pi in _indikator_wajib(program).select_related(
+        'indikator').order_by('indikator__kode_indikator', 'pk')]
     if not indikator:
         return []
-    data = DataEvaluasi(indikator, _tahun_rtl(program))
+    data = _data_merah(indikator, _tahun_rtl(program))
     hasil = []
     for i in indikator:
         for tahun in _tahun_rtl(program):
             for bulan in _pasangan_merah(i, tahun, data):
-                hasil.append({
-                    'pemicu': 'MERAH_2_BULAN', 'indikator': i, 'insiden': None,
-                    'tahun': tahun, 'bulan': bulan,
-                    'sudah_ada': ('MERAH_2_BULAN', i.pk, None, tahun, bulan) in ada,
-                    'nama': f'{i.kode_indikator} - {i.nama_indikator}',
-                    'alasan': f'Merah pada {BULAN_NAMA[bulan - 2]} dan '
-                              f'{BULAN_NAMA[bulan - 1]} {tahun}.',
-                })
+                sebelum = (f'{BULAN_NAMA[11]} {tahun - 1}' if bulan == 1
+                           else BULAN_NAMA[bulan - 2])
+                hasil.append(_wajib(
+                    keadaan, ('MERAH_2_BULAN', i.pk, tahun, bulan),
+                    pemicu='MERAH_2_BULAN', indikator=i, insiden=None, tahun=tahun, bulan=bulan,
+                    nama=f'{i.kode_indikator} - {i.nama_indikator}',
+                    alasan=f'Merah pada {sebelum} dan {BULAN_NAMA[bulan - 1]} {tahun}.'))
     return hasil
 
 
 def daftar_wajib_rtl(program):
-    """Pasangan Merah dan insiden pemicu pada tahun data dan tahun program. Hanya membaca."""
-    ada = _rtl_ada(program)
-    hasil = _wajib_merah(program, ada)
-    # RTL insiden dikenali dari insidennya saja, sesuai constraint uniq_rtl_insiden.
-    insiden_ada = {baris[2] for baris in ada if baris[0] == 'INSIDEN_KUNING_MERAH'}
+    """Pasangan Merah dan insiden pemicu pada tahun data dan tahun program. Hanya membaca.
+
+    ``status``: BELUM_DIBUAT, BELUM_LENGKAP, atau LENGKAP; ``program_asal`` terisi bila
+    kewajiban dipenuhi RTL program lain dari unit yang sama.
+    """
+    keadaan = _keadaan_rtl(program)
+    hasil = _wajib_merah(program, keadaan)
     for tahun in _tahun_rtl(program):
         for insiden in insiden_pemicu_rtl(program.unit, tahun).order_by('tanggal_kejadian', 'pk'):
             tanggal = insiden.tanggal_kejadian
-            hasil.append({
-                'pemicu': 'INSIDEN_KUNING_MERAH', 'indikator': None, 'insiden': insiden,
-                'tahun': tahun, 'bulan': tanggal.month, 'sudah_ada': insiden.pk in insiden_ada,
-                'nama': f'Insiden {insiden.jenis_insiden} di {insiden.lokasi_kejadian}',
-                'alasan': f'Insiden grading {insiden.get_grading_display()} pada '
-                          f'{date_format(tanggal, "j F Y")}.',
-            })
+            hasil.append(_wajib(
+                keadaan, ('INSIDEN_KUNING_MERAH', insiden.pk),
+                pemicu='INSIDEN_KUNING_MERAH', indikator=None, insiden=insiden, tahun=tahun,
+                bulan=tanggal.month,
+                nama=f'Insiden {insiden.jenis_insiden} di {insiden.lokasi_kejadian}',
+                alasan=f'Insiden grading {insiden.get_grading_display()} pada '
+                       f'{date_format(tanggal, "j F Y")}.'))
     return hasil
 
 
 def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
     """Pastikan pemicunya memang milik program; kembalikan isian awal RTL."""
     if pemicu == 'MERAH_2_BULAN':
-        if (tahun in _tahun_rtl(program)
-                and indikator_disetujui(program).filter(indikator=indikator).exists()):
+        if tahun in _tahun_rtl(program) and _indikator_wajib(program).filter(
+                indikator=indikator).exists():
             hasil = _pasangan_merah(
-                indikator, tahun, DataEvaluasi([indikator], (tahun,))).get(bulan)
+                indikator, tahun, _data_merah([indikator], (tahun,))).get(bulan)
             if hasil is not None:
                 return {'capaian': round(hasil['capaian'], 2), 'target': hasil['target']}
         raise RtlDitolak('Indikator ini tidak merah dua bulan berturut-turut pada bulan itu.')
@@ -161,18 +212,23 @@ def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
         if kejadian not in _tahun_rtl(program) or not insiden_pemicu_rtl(
                 program.unit, kejadian).filter(pk=insiden.pk).exists():
             raise RtlDitolak('Insiden ini tidak memicu RTL pada program ini.')
-    if indikator is not None and not program.indikator.exclude(
-            status_penetapan='DITOLAK').filter(indikator=indikator).exists():
+    if indikator is not None and not _indikator_wajib(program).filter(
+            indikator=indikator).exists():
         raise RtlDitolak('Indikator bukan bagian dari program ini.')
     return {}
 
 
 def buat_rtl(program, pemicu, *, indikator=None, insiden=None, bulan=None, tahun=None, user):
-    """(rtl, dibuat); idempoten menurut pemicunya. Wewenang pengguna diperiksa pemanggil.
+    """(rtl, dibuat); idempoten menurut pemicunya. Ditolak bila ``user`` tidak boleh mencatat.
 
-    ``tahun`` wajib untuk Merah 2 bulan (tahun bulan merahnya); untuk insiden tahun dan bulan
-    diambil dari tanggal kejadian; untuk manual bawaannya tahun program.
+    ``tahun`` wajib untuk Merah 2 bulan (tahun bulan keduanya); untuk insiden tahun dan bulan
+    diambil dari tanggal kejadian; untuk manual bawaannya tahun program. RTL manual hanya
+    dipakai ulang selama masih kosong, sehingga satu bulan boleh punya beberapa.
     """
+    if not bisa_catat(user, program.unit):
+        raise RtlDitolak('Anda tidak berwenang mencatat RTL program kerja ini.')
+    if tahun is not None and tahun not in _TAHUN_SAH:
+        raise RtlDitolak('Tahun tidak sah.')
     if pemicu == 'MERAH_2_BULAN':
         if indikator is None or bulan is None or tahun is None:
             raise RtlDitolak('RTL Merah 2 bulan memerlukan indikator, bulan, dan tahun.')
@@ -187,7 +243,7 @@ def buat_rtl(program, pemicu, *, indikator=None, insiden=None, bulan=None, tahun
         if bulan is not None and bulan not in range(1, 13):
             raise RtlDitolak('Bulan harus 1 sampai 12.')
         kunci = {'indikator': indikator, 'insiden': insiden,
-                 'tahun': tahun or program.tahun, 'bulan': bulan}
+                 'tahun': program.tahun if tahun is None else tahun, 'bulan': bulan}
         lain = {}
     else:
         raise RtlDitolak('Pemicu RTL tidak dikenal.')
@@ -195,34 +251,40 @@ def buat_rtl(program, pemicu, *, indikator=None, insiden=None, bulan=None, tahun
     with transaction.atomic():
         # Kunci baris program agar dua klik serentak tidak membuat RTL ganda.
         ProgramKerja.objects.select_for_update().get(pk=program.pk)
-        ada = RencanaTindakLanjut.objects.filter(program=program, pemicu=pemicu, **kunci).first()
-        if ada is not None:
-            return ada, False
+        ada = RencanaTindakLanjut.objects.filter(
+            program=program, pemicu=pemicu, **kunci).order_by('pk')
+        if pemicu == 'MANUAL':
+            ada = [r for r in ada if not (_ada_akar(r.akar_masalah) or r.rtl_capa.strip())]
+        if ada:
+            return ada[0], False
         lain.update(_isian_rtl(program, pemicu, indikator, insiden, kunci.get('tahun'), bulan))
-        rtl, dibuat = RencanaTindakLanjut.objects.get_or_create(
-            program=program, pemicu=pemicu, **kunci, defaults=lain)
+        rtl = RencanaTindakLanjut.objects.create(program=program, pemicu=pemicu, **kunci, **lain)
         AuditLog.objects.create(
             user=user, aksi='CREATE', model_name='RencanaTindakLanjut',
             object_repr=f'{program.nomor} - {rtl.get_pemicu_display()}'[:250],
             detail=f'RTL {rtl.get_pemicu_display()} tahun {rtl.tahun} bulan {rtl.bulan or "-"} '
                    f'dibuat pada program {program.nomor}.')
-    return rtl, dibuat
+    return rtl, True
 
 
 def pemeriksa_merah_tanpa_rtl(program):
-    """Penghalang pengajuan RK-UNIT: pasangan bulan Merah yang belum punya RTL."""
+    """Penghalang pengajuan RK-UNIT: pasangan bulan Merah tanpa RTL yang lengkap."""
     if program.jenis != 'RK_UNIT':
         return []
-    kurang = {}
-    for w in _wajib_merah(program, _rtl_ada(program)):
-        if not w['sudah_ada']:
-            kurang.setdefault((w['indikator'].kode_indikator, w['tahun']), []).append(
-                BULAN_NAMA[w['bulan'] - 1])
+    belum_dibuat, belum_lengkap = {}, []
+    for w in _wajib_merah(program, _keadaan_rtl(program)):
+        kode, bulan = w['indikator'].kode_indikator, BULAN_NAMA[w['bulan'] - 1]
+        if w['status'] == 'BELUM_DIBUAT':
+            belum_dibuat.setdefault((kode, w['tahun']), []).append(bulan)
+        elif w['status'] == 'BELUM_LENGKAP':
+            belum_lengkap.append(
+                f'RTL {kode} {bulan} {w["tahun"]} belum diisi akar masalah dan rencana '
+                'tindak lanjutnya.')
     return [
         f'Indikator {kode} merah dua bulan berturut-turut pada tahun {tahun}; RTL belum dibuat '
         f'untuk bulan {", ".join(bulan)}.'
-        for (kode, tahun), bulan in kurang.items()
-    ]
+        for (kode, tahun), bulan in belum_dibuat.items()
+    ] + belum_lengkap
 
 
 def rollup_lampu(program):
@@ -232,7 +294,7 @@ def rollup_lampu(program):
     jumlah program turunan yang belum punya satu pun indikator berlampu.
     """
     program_ids = list(ProgramKerja.objects.filter(
-        unit_id__in=turunan_ids(program.unit) - {program.unit_id}, tahun=program.tahun,
+        unit_id__in=cakupan_ids(program.unit) - {program.unit_id}, tahun=program.tahun,
     ).values_list('pk', flat=True))
     indikator, per_program = {}, {pk: set() for pk in program_ids}
     for pi in ProgramIndikator.objects.filter(

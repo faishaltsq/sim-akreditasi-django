@@ -8,7 +8,6 @@ from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKe
 from akreditasi.proker_services import kapasitas
 from akreditasi.proker_services.evaluasi import DataEvaluasi, evaluasi_periode
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
-from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import IndikatorMutu, RisikoUnit, tingkat_risiko
 
@@ -29,23 +28,23 @@ def _kunci(kandidat):
     return f"{kandidat['jenis']}|{kandidat['judul']}"
 
 
-def _indikator(S, tahun):
+def _indikator(S, tahun, tidak_dinilai):
     hasil = []
     daftar = list(IndikatorMutu.objects.filter(unit_id__in=S, aktif=True).order_by('kode_indikator'))
     data = DataEvaluasi(daftar, (tahun,))
     for ind in daftar:
         # Bulan yang dikunci untuk koreksi tidak ikut angka tahunan (P11).
         tahunan = evaluasi_periode(ind, tahun, 'tahunan', data=data)
-        capaian = tahunan['capaian']
-        persen = persen_pencapaian(capaian, float(ind.target_nilai), ind.arah_target)
-        warna = lampu(persen)
+        capaian, persen, warna = tahunan['capaian'], tahunan['persen'], tahunan['lampu']
+        if tahunan['dikunci']:
+            tidak_dinilai.append(f'{ind.kode_indikator} - {ind.nama_indikator}')
         if warna in ('KUNING', 'MERAH'):
             dikunci = ', '.join(BULAN_NAMA[b - 1] for b in tahunan['bulan_dikunci'])
             catatan = f' Bulan {dikunci} dikeluarkan karena dikunci untuk koreksi.' if dikunci else ''
             hasil.append(_kandidat(
                 'INDIKATOR_MERAH_KUNING', f'Capaian indikator {ind.nama_indikator} belum mencapai target',
                 f'Indikator {ind.kode_indikator} berstatus {warna} pada tahun {tahun}.', '1',
-                f'Capaian {localize(capaian)} {ind.satuan} dari target {localize(ind.target_nilai)} '
+                f'Capaian {localize(capaian)} {ind.satuan} dari target {localize(tahunan["target"])} '
                 f'({localize(round(persen, 1))}% pencapaian, arah {ind.arah_target}).{catatan}'))
     return hasil
 
@@ -104,17 +103,19 @@ def _bor(unit, tahun):
         f'BOR {localize(bor)}% (pita Depkes {rendah}-{tinggi}%).')]
 
 
-def kandidat_masalah(program, katalog=None):
+def kandidat_masalah(program, katalog=None, tidak_dinilai=None):
     """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB.
 
     ``katalog`` (KatalogEP) milik permintaan, agar ``Framework.active()`` tidak dibaca dua kali.
+    ``tidak_dinilai`` (list) diisi indikator yang semua angkanya dikunci untuk koreksi.
     """
     framework = katalog.framework if katalog else Framework.active()
     tahun = program.tahun - 1
     unit = program.unit
     S = cakupan_ids(unit)
     hasil = []
-    for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
+    tidak_dinilai = [] if tidak_dinilai is None else tidak_dinilai
+    for bagian in (_indikator(S, tahun, tidak_dinilai), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
                    _survei(S, tahun), _bor(unit, tahun)):
         hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
     asal = {}  # satu kueri: kunci asal -> pk masalah terkecil
