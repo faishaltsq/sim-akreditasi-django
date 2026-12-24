@@ -445,12 +445,17 @@ class ValidasiDataIndikator(models.Model):
     metode = models.CharField('Metode', max_length=20, choices=METODE_CHOICES)
     periode_mulai = models.DateField('Periode Mulai', null=True, blank=True)
     periode_selesai = models.DateField('Periode Selesai', null=True, blank=True)
+    # Nilai catatan saat divalidasi; validasi lulus hanya berlaku selama nilainya sama.
+    nilai_numerator = models.DecimalField(
+        'Nilai Numerator', max_digits=10, decimal_places=2, null=True, blank=True)
+    nilai_denominator = models.DecimalField(
+        'Nilai Denominator', max_digits=10, decimal_places=2, null=True, blank=True)
     populasi = models.PositiveIntegerField('Populasi')
     sampel = models.PositiveIntegerField('Sampel')
     sesuai = models.PositiveIntegerField('Sesuai')
     penjelasan_kasus = models.JSONField(
         'Penjelasan Kasus', default=list, blank=True,
-        help_text='Daftar {kasus, bukti, penyebab}.',
+        help_text='Daftar {kasus, bukti, penyebab, jumlah}.',
     )
     status = models.CharField('Status', max_length=20, choices=STATUS_CHOICES)
     validator = models.ForeignKey(

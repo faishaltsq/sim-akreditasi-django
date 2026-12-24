@@ -488,3 +488,129 @@ class PemeriksaTests(ValidasiDasar):
         alur.muat_pemeriksa()
         self.assertIn(validasi.pemeriksa_data_tervalidasi, alur.PEMERIKSA_AJUKAN)
         self.assertIn(validasi.peringatan_data_belum_divalidasi, alur.PERINGATAN_AJUKAN)
+
+
+class IkutDataTests(ValidasiDasar):
+    """F4-R22: validasi berlaku hanya untuk nilai yang divalidasi."""
+
+    def ubah(self, **nilai):
+        CatatanIndikator.objects.filter(indikator=self.ind, tahun=2027, bulan=4).update(**nilai)
+
+    def test_nilai_catatan_disimpan(self):
+        self.catat(2027, 4, 50, 100)
+        v = self.validasi(pemicu='BARU')
+        v.refresh_from_db()
+        self.assertEqual((v.nilai_numerator, v.nilai_denominator), (50, 100))
+
+    def test_tervalidasi_gugur_setelah_data_diubah(self):
+        for nilai in ({'nilai_numerator': 51}, {'nilai_denominator': 101}):
+            CatatanIndikator.objects.all().delete()
+            self.catat(2027, 4, 50, 100)
+            self.validasi(pemicu='BARU')
+            self.assertEqual(self.status(), 'TERVALIDASI')
+            self.ubah(**nilai)
+            self.assertEqual(self.status(), 'BELUM_DIVALIDASI', nilai)
+            self.assertEqual(
+                validasi.matriks_validasi([self.ind], 2027)[(self.ind.pk, 4)], 'BELUM_DIVALIDASI')
+            self.assertFalse(validasi.periode_dikunci(self.ind, 2027, 4))
+
+    def test_menunggu_pengesahan_gugur_dan_tidak_dapat_disahkan(self):
+        self.lonjakan(n=1, d=1)
+        v = self.validasi(pemicu='LONJAKAN', penjelasan_kasus=[kasus('K1')])
+        self.ubah(nilai_denominator=2)
+        self.assertEqual(self.status(), 'BELUM_DIVALIDASI')
+        with self.assertRaisesMessage(
+                ValidasiDitolak, 'Data berubah setelah divalidasi. Lakukan validasi ulang.'):
+            validasi.sahkan_validasi(v, self.kepala)
+        v.refresh_from_db()
+        self.assertEqual(v.status, 'MENUNGGU_PENGESAHAN')
+
+    def test_perlu_koreksi_tetap_mengunci_setelah_data_diubah(self):
+        self.catat(2027, 4)
+        self.validasi(sesuai=1)
+        self.ubah(nilai_numerator=60)
+        self.assertEqual(self.status(), 'PERLU_KOREKSI')
+
+    def test_catatan_dihapus_belum_ada_data(self):
+        self.catat(2027, 4)
+        self.validasi()
+        CatatanIndikator.objects.all().delete()
+        self.assertEqual(self.status(), 'BELUM_ADA_DATA')
+
+
+class KasusBerkelompokTests(ValidasiDasar):
+    """F4-R23: satu baris penjelasan boleh mewakili banyak kasus."""
+
+    def setUp(self):
+        super().setUp()
+        self.lonjakan(n=80)
+
+    def catat_kasus(self, daftar):
+        return self.validasi(pemicu='LONJAKAN', penjelasan_kasus=daftar)
+
+    def test_jumlah_dijumlahkan_dan_bawaan_satu(self):
+        daftar = [dict(kasus(f'Kasus {i}'), jumlah=40) for i in ('1-40', '41-79')]
+        daftar[1]['jumlah'] = 39
+        v = self.catat_kasus(daftar + [kasus('Kasus 80')])
+        self.assertEqual((v.sesuai, v.status), (80, 'MENUNGGU_PENGESAHAN'))
+        self.assertEqual([b['jumlah'] for b in v.penjelasan_kasus], [40, 39, 1])
+
+    def test_kelompok_kembar_dan_tak_lengkap_tidak_menambah(self):
+        v = self.catat_kasus([
+            dict(kasus('Kasus 1-40'), jumlah=40), dict(kasus('kasus 1-40 '), jumlah=40),
+            dict(kasus('Kasus 41-80', bukti=''), jumlah=40)])
+        self.assertEqual((v.sesuai, v.status), (40, 'PERLU_KOREKSI'))
+
+    def test_jumlah_melebihi_populasi_ditolak(self):
+        for jumlah in (81, 10 ** 5000):
+            with self.assertRaisesMessage(ValidasiDitolak, 'melebihi'):
+                self.catat_kasus([dict(kasus('Semua'), jumlah=jumlah)])
+
+    def test_jumlah_bukan_bilangan_bulat_ditolak(self):
+        for jumlah in (0, -1, 1.5, 40.0, '40', 'banyak', True, [1], float('nan')):
+            with self.subTest(jumlah=repr(jumlah)):
+                with self.assertRaisesMessage(ValidasiDitolak, 'bilangan bulat'):
+                    self.catat_kasus([dict(kasus('Semua'), jumlah=jumlah)])
+
+
+class PemisahanPeranTests(ValidasiDasar):
+    def test_pengumpul_tidak_boleh_mengesahkan(self):
+        """F4-R24."""
+        self.lonjakan(n=1, d=1)
+        PenugasanPMKP.objects.create(user=self.kepala, unit=self.l4, peran='PENGUMPUL_DATA')
+        v = self.validasi(pemicu='LONJAKAN', penjelasan_kasus=[kasus('K1')], pengumpul=self.kepala)
+        with self.assertRaisesMessage(ValidasiDitolak, 'pengumpul'):
+            validasi.sahkan_validasi(v, self.kepala)
+
+
+class PeriodeAuditSilangTests(ValidasiDasar):
+    """F4-R25."""
+
+    def setUp(self):
+        super().setUp()
+        self.riwayat()
+        self.catat(2027, 4)
+        self.diubah(dt.date(2027, 3, 10))
+
+    def audit(self, mulai, selesai):
+        return self.validasi(
+            pemicu='PERUBAHAN_DEFINISI', populasi=40, sesuai=40,
+            periode_mulai=mulai, periode_selesai=selesai)
+
+    def test_periode_selesai_tidak_boleh_melewati_hari_ini(self):
+        with self.assertRaisesMessage(ValidasiDitolak, 'hari ini'):
+            self.audit(dt.date(2027, 4, 1), HARI_INI + dt.timedelta(days=1))
+        self.assertEqual(self.audit(dt.date(2027, 4, 1), HARI_INI).periode_selesai, HARI_INI)
+
+    def test_periode_mulai_tidak_boleh_sebelum_bulan_divalidasi(self):
+        with self.assertRaisesMessage(ValidasiDitolak, 'tanggal 1'):
+            self.audit(dt.date(2027, 3, 31), dt.date(2027, 4, 30))
+
+
+class PenghalangSekaliHitungTests(ValidasiDasar):
+    def test_penghalang_menghitung_matriks_sekali(self):
+        rk = buat_program(self.l4, 2028, make_user('adm2_v43', 'ADMIN_RS'))
+        with mock.patch.object(
+                validasi, 'matriks_validasi', wraps=validasi.matriks_validasi) as matriks:
+            validasi.pemeriksa_data_tervalidasi(rk)
+        self.assertEqual(matriks.call_count, 1)
