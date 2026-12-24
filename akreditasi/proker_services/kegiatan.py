@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 
 from akreditasi.models import AuditLog
+from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_akses import bisa_sunting
 from akreditasi.proker_models import (
     BuktiProker, ItemRAB, KegiatanProker, ProgramIndikator, ProgramKerja, TorKegiatan,
@@ -198,11 +199,26 @@ def _catat(program, user, aksi, model, sebutan, detail):
         object_repr=f'{program.nomor} - {sebutan}'[:250], detail=detail)
 
 
+def _periksa_bulan_tercatat(kegiatan, jadwal_baru):
+    """Bulan yang sudah punya pelaksanaan tidak boleh dibuang: barisnya tak bisa dikoreksi lagi."""
+    lama = kegiatan.jadwal_bulan if isinstance(kegiatan.jadwal_bulan, list) else []
+    dibuang = set(lama) - set(jadwal_baru or [])
+    bulan = kegiatan.pelaksanaan.filter(bulan__in=dibuang).order_by('bulan').values_list(
+        'bulan', flat=True)
+    if bulan:
+        nama = ', '.join(BULAN_NAMA[b - 1] for b in bulan)
+        raise ValidationError({'jadwal_bulan': (
+            f'Bulan {nama} sudah punya catatan pelaksanaan, jadi tidak bisa dihapus dari '
+            'jadwal.')})
+
+
 def ubah_kegiatan(program, kegiatan_id, data, user):
     """Simpan suntingan; kegiatan dari usulan tidak lagi ditandai usulan setelah disunting."""
     with transaction.atomic():
         terkini = _kunci_program(program, user)
         kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        if 'jadwal_bulan' in data:
+            _periksa_bulan_tercatat(kegiatan, data['jadwal_bulan'])
         for f in FIELD_ISIAN:
             if f in data:
                 setattr(kegiatan, f, data[f])

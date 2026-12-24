@@ -901,9 +901,10 @@ def _tujuan_tiket(program, jenis, sasaran):
     return f'{jenis}:{sasaran.pk if sasaran else program.pk}'
 
 
-def _periksa_unggahan(jenis_pemilik, jenis, sumber_data):
+def _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran):
     if jenis_pemilik != 'dokumen':
         layanan_bukti.periksa_isian(jenis, sumber_data)
+        layanan_bukti.periksa_pelaksanaan(sasaran)
 
 
 def _dari_skrip(request):
@@ -980,7 +981,7 @@ def _simpan_bukti(request, program, jenis_pemilik, sasaran, url_kembali):
 
     return _unggah_banyak(
         request, program, url_kembali, simpan, layanan_bukti.BuktiDitolak, 'bukti',
-        periksa=lambda: layanan_bukti.periksa_isian(jenis, sumber_data))
+        periksa=lambda: _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran))
 
 
 @login_required
@@ -1008,7 +1009,8 @@ def unggah_tiket(request, pk):
     try:
         program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
         _periksa_unggahan(
-            jenis_pemilik, request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+            jenis_pemilik, request.POST.get('jenis', ''), request.POST.get('sumber_data', ''),
+            sasaran)
         dokumen = jenis_pemilik == 'dokumen'
         hasil = unggah_langsung.buat_tiket(
             request.user, request.POST.get('nama', ''),
@@ -1028,7 +1030,7 @@ def unggah_selesai(request, pk):
     jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
     try:
         program, jenis_pemilik, _, sasaran = _sasaran_bukti(request, pk)
-        _periksa_unggahan(jenis_pemilik, jenis, sumber_data)
+        _periksa_unggahan(jenis_pemilik, jenis, sumber_data, sasaran)
         tersimpan = unggah_langsung.selesaikan(
             request.POST.get('tiket', ''), request.user,
             _tujuan_tiket(program, jenis_pemilik, sasaran))

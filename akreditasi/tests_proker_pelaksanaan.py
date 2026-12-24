@@ -4,6 +4,7 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core.exceptions import ValidationError
+from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase
@@ -16,6 +17,7 @@ from akreditasi.proker_models import (
     BuktiProker, KegiatanProker, PelaksanaanKegiatan, ProgramKerja, RapatMonev,
 )
 from akreditasi.proker_services import bukti, pelaksanaan as layanan
+from akreditasi.proker_services import kegiatan as layanan_kegiatan
 from akreditasi.proker_services.program import warisan
 from akreditasi.tests_unggah_langsung import PDF, Dasar as DasarUnggah
 from akreditasi.tests_utils import make_unit, make_user
@@ -203,6 +205,67 @@ class UangTests(Dasar):
         self.assertContains(resp, '<li>Absensi: 1 dari 1</li>', html=True)
         self.assertContains(resp, '<li>UANG lengkap: 0 dari 1</li>', html=True)
 
+    def test_panel_kiri_pembaca_dan_tanpa_kegiatan_terlaksana(self):
+        url = reverse('akreditasi:proker_program_layar', args=[self.program.pk])
+        self.client.force_login(make_user('pl_asesor', 'ASESOR'))
+        self.catat(status='TIDAK_DILAKUKAN', alasan='Libur')
+        resp = self.client.get(url)
+        self.assertFalse(resp.context['bisa_tulis'])
+        self.assertContains(resp, 'Belum ada ringkasan.')
+        self.assertNotContains(resp, 'UANG lengkap')
+        self.bukti(self.catat(bulan=1), 'ABSENSI')
+        resp = self.client.get(url)
+        self.assertContains(resp, '<li>Absensi: 1 dari 1</li>', html=True)
+        self.assertNotContains(resp, 'Belum ada ringkasan.')
+
+
+class JadwalBercatatanTests(Dasar):
+    """Sesudah revisi dibuka, bulan yang sudah punya catatan tidak bisa dibuang dari jadwal."""
+
+    def setUp(self):
+        super().setUp()
+        self.catat(bulan=1)
+        self.catat(bulan=3, status='TIDAK_DILAKUKAN', alasan='Libur')
+        ProgramKerja.objects.filter(pk=self.program.pk).update(status='DRAF')
+
+    def ubah(self, jadwal):
+        return layanan_kegiatan.ubah_kegiatan(
+            self.program, self.kegiatan.pk, {'jadwal_bulan': jadwal}, self.kepala)
+
+    def jadwal(self):
+        self.kegiatan.refresh_from_db()
+        return self.kegiatan.jadwal_bulan
+
+    def test_layanan_menyebut_setiap_bulan_yang_dibuang(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.ubah([2, 12])
+        self.assertEqual(ctx.exception.message_dict, {'jadwal_bulan': [
+            'Bulan Januari, Maret sudah punya catatan pelaksanaan, jadi tidak bisa dihapus '
+            'dari jadwal.']})
+        self.assertEqual(self.jadwal(), [1, 2, 3, 12])
+
+    def test_bulan_tanpa_catatan_boleh_dibuang_dan_ditambah(self):
+        self.ubah([1, 3, 7])
+        self.assertEqual(self.jadwal(), [1, 3, 7])
+
+    def test_formulir_tahap_7_galat_pada_jadwal_dan_isian_bertahan(self):
+        self.client.force_login(self.kepala)
+        resp = self.client.post(
+            reverse('akreditasi:proker_kegiatan_ubah', args=[self.program.pk, self.kegiatan.pk]),
+            {'perspektif': 'PROSES_BISNIS_INTERNAL', 'sasaran_bsc': '', 'program_indikator': '',
+             'masalah': '', 'rincian': 'Rincian yang diketik', 'mitigasi': '',
+             'kelompok': 'MUTU', 'metode': 'IHT', 'jadwal_bulan': ['2', '3'], 'pj_teks': 'Ns. Uji',
+             'kode_ep': ''})
+        self.assertEqual(resp.status_code, 200)
+        form = resp.context['daftar_kegiatan'][0]['form']
+        self.assertEqual(form.errors['jadwal_bulan'], [
+            'Bulan Januari sudah punya catatan pelaksanaan, jadi tidak bisa dihapus dari jadwal.'])
+        self.assertEqual(form['rincian'].value(), 'Rincian yang diketik')
+        self.assertEqual(form['jadwal_bulan'].value(), ['2', '3'])
+        self.assertContains(resp, 'Rincian yang diketik')
+        self.assertContains(resp, 'data-galat="jadwal_bulan"')
+        self.assertEqual(self.jadwal(), [1, 2, 3, 12])
+
 
 class RapatTests(Dasar):
     def rapat(self, jenis='BULANAN', periode=2, tanggal=date(2027, 3, 4), tahun=2027,
@@ -335,6 +398,45 @@ class BuktiPelaksanaanTests(DasarUnggah):
                     bukti.unggah_bukti(
                         SimpleUploadedFile('a.pdf', PDF), 'MATERI', obj, self.kepala_a)
         simpan.assert_not_called()
+        self.assertFalse(BuktiProker.objects.exists())
+
+    def test_tidak_dilakukan_menolak_bukti_baru(self):
+        kalimat = 'dicatat tidak dilakukan'
+        lama = BuktiProker.objects.create(jenis='LAINNYA', nama='lama', pelaksanaan=self.pel)
+        tiket = self.tiket_untuk('pelaksanaan', self.pel).json()['tiket']
+        PelaksanaanKegiatan.objects.filter(pk=self.pel.pk).update(
+            status='TIDAK_DILAKUKAN', alasan='Libur', tanggal=None)
+
+        for resp in (
+                self.tiket_untuk('pelaksanaan', self.pel),
+                self.kirim('proker_unggah_selesai', pemilik='pelaksanaan',
+                           pemilik_id=self.pel.pk, jenis='MATERI', tiket=tiket)):
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn(kalimat, resp.json()['error'])
+
+        with mock.patch.object(bukti, 'upload_to_supabase_storage') as simpan:
+            resp = self.kirim(
+                'proker_bukti_unggah', pemilik='pelaksanaan', pemilik_id=self.pel.pk,
+                jenis='ABSENSI', berkas=SimpleUploadedFile('a.pdf', PDF))
+            with self.assertRaisesMessage(bukti.BuktiDitolak, kalimat):
+                bukti.unggah_bukti(
+                    SimpleUploadedFile('a.pdf', PDF), 'MATERI', self.pel, self.kepala_a)
+        simpan.assert_not_called()
+        self.assertEqual(resp.status_code, 302)
+        pesan = [str(m) for m in get_messages(resp.wsgi_request)]
+        self.assertEqual(len(pesan), 1)
+        self.assertIn(kalimat, pesan[0])
+        self.assertEqual(list(self.pel.bukti.all()), [lama])
+
+    def test_tiket_lalu_revisi_dibuka_selesai_ditolak(self):
+        for pemilik, obj in (('pelaksanaan', self.pel), ('rapat', self.rapat)):
+            with self.subTest(pemilik=pemilik):
+                ProgramKerja.objects.filter(pk=self.program.pk).update(status='DITETAPKAN')
+                tiket = self.tiket_untuk(pemilik, obj).json()['tiket']
+                ProgramKerja.objects.filter(pk=self.program.pk).update(status='DRAF')
+                resp = self.kirim('proker_unggah_selesai', pemilik=pemilik, pemilik_id=obj.pk,
+                                  jenis='MATERI', tiket=tiket)
+                self.assertEqual(resp.status_code, 403)
         self.assertFalse(BuktiProker.objects.exists())
 
     def test_milik_program_lain_404(self):

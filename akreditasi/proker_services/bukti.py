@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 
 FOLDER = 'proker-bukti'
 PESAN_TOR_HILANG = 'Kegiatan untuk TOR ini sudah dihapus; muat ulang halaman.'
+PESAN_TIDAK_DILAKUKAN = (
+    'Kegiatan pada bulan ini dicatat tidak dilakukan, jadi bukti pelaksanaan tidak dapat '
+    'diunggah.')
 JENIS_VALID = {kode for kode, _ in BuktiProker.JENIS_CHOICES}
 SUMBER_DATA_VALID = {kode for kode, _ in SUMBER_DATA_CHOICES}
 
@@ -62,12 +65,20 @@ def _program_id(pemilik):
     return pemilik.pk if isinstance(pemilik, ProgramKerja) else pemilik.program_id
 
 
+def periksa_pelaksanaan(pemilik):
+    """Pelaksanaan yang tidak dilakukan tidak menerima bukti baru; yang sudah ada tetap."""
+    if isinstance(pemilik, PelaksanaanKegiatan) and PelaksanaanKegiatan.objects.filter(
+            pk=pemilik.pk, status='TIDAK_DILAKUKAN').exists():
+        raise BuktiDitolak(PESAN_TIDAK_DILAKUKAN)
+
+
 def _periksa_pencatatan(pemilik, user):
     """Bukti pelaksanaan dan rapat hanya saat boleh dicatat (F6-R3)."""
     if isinstance(pemilik, (PelaksanaanKegiatan, RapatMonev)):
         program = ProgramKerja.objects.select_related('unit').get(pk=_program_id(pemilik))
         if not layanan_pelaksanaan.boleh_catat(user, program):
             raise BuktiDitolak(layanan_pelaksanaan.PESAN_TIDAK_BERWENANG)
+        periksa_pelaksanaan(pemilik)
 
 
 def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
