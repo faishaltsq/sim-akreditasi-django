@@ -312,7 +312,7 @@ def isi(keluaran, laporan, base, browser):
         page = pg('a')
         buka(page)
         identitas = 'rahasia' in page.content().lower()
-        insiden = InsidenKeselamatan.objects.get(jenis_insiden='KTD')
+        insiden = InsidenKeselamatan.objects.get(jenis_insiden='KTD', deskripsi_kejadian__startswith='Isi rahasia uji')
         with page.expect_navigation():
             page.locator(f'[data-buka-laporan="{insiden.pk}"]').click()
         page.wait_for_load_state('load')
@@ -338,7 +338,7 @@ def isi(keluaran, laporan, base, browser):
         page = pg('a')
         buka(page)
         tahun = data['tahun']
-        insiden = InsidenKeselamatan.objects.get(jenis_insiden='KPC')
+        insiden = InsidenKeselamatan.objects.get(jenis_insiden='KPC', deskripsi_kejadian__startswith='Isi rahasia uji')
         baris_insiden = f'tr[data-insiden="{insiden.pk}"]'
         tersembunyi = page.locator(baris_insiden).count() == 0
         label = page.locator('[data-label-tahun-data]')
