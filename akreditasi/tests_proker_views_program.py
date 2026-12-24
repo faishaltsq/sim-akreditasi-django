@@ -232,15 +232,15 @@ class LayarTests(ProgramViewsDasar):
         self.assertIn('pmkp-panel-warisan', html)
 
     def test_tahap_4_memuat_isian_dan_tahap_lain_segera_tersedia(self):
-        self.assertEqual(set(TAHAP_TEMPLATE), {1, 2, 4, 5, 6})
+        self.assertEqual(set(TAHAP_TEMPLATE), {1, 2, 4, 5, 6, 7})
         self.client.force_login(self.kepala_a)
         html4 = self.layar(self.prog_a, tahap=4).content.decode()
         self.assertIn('name="pendahuluan"', html4)
         self.assertNotIn('data-tahap-segera', html4)
-        html7 = self.layar(self.prog_a, tahap=7).content.decode()
-        self.assertIn('data-tahap-segera="7"', html7)
-        self.assertIn('Segera tersedia', html7)
-        self.assertNotIn('name="pendahuluan"', html7)
+        html8 = self.layar(self.prog_a, tahap=8).content.decode()
+        self.assertIn('data-tahap-segera="8"', html8)
+        self.assertIn('Segera tersedia', html8)
+        self.assertNotIn('name="pendahuluan"', html8)
 
     def test_tahap_tidak_valid_jatuh_ke_tahap_1(self):
         self.client.force_login(self.kepala_a)

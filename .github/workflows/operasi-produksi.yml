@@ -28,6 +28,8 @@ name: Operasi Produksi
 # - akun-uji-proker-nonaktif: menutup keenam akun uji itu dan mengakhiri penugasannya.
 # - hapus-berkas-uji-proker(-dry-run): menghapus dua bukti uji unggah milik uji.pj.bangsal
 #   (objek penyimpanan lalu barisnya). Sasaran tetap di kode; tidak bisa dibatalkan. Aman diulang.
+# - seed-proker-master: mengisi master Program Kerja (empat sasaran Balanced Scorecard).
+#   Aman diulang; baris yang dinonaktifkan tidak dinyalakan lagi.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -55,6 +57,7 @@ on:
           - akun-uji-proker-nonaktif
           - hapus-berkas-uji-proker-dry-run
           - hapus-berkas-uji-proker
+          - seed-proker-master
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -354,3 +357,9 @@ jobs:
             exit 1
           fi
           python manage.py hapus_berkas_uji_proker --jalankan | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Seed master Program Kerja
+        if: inputs.operasi == 'seed-proker-master'
+        run: |
+          set -euo pipefail
+          python manage.py seed_proker_master | tee -a "$GITHUB_STEP_SUMMARY"

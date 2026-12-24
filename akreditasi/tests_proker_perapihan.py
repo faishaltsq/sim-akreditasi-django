@@ -222,8 +222,8 @@ class LabelAksiTests(Dasar):
         self.assertIn('e.submitter', skrip)
 
 
-PESAN_USULAN = ('{} indikator masih berstatus Usulan; indikator yang belum disetujui tidak masuk ke '
-                'perencanaan Tahap 7.')
+PESAN_USULAN = ('{} indikator masih berstatus Usulan; belum disetujui, sehingga tidak ditawarkan '
+                'sebagai usulan kegiatan baru di Tahap 7.')
 
 
 class PeringatanUsulanTests(Dasar):

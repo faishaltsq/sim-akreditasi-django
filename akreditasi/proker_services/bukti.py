@@ -8,7 +8,8 @@ from akreditasi import proker_akses
 from akreditasi.file_security import validate_uploaded_file
 from akreditasi.models import AuditLog
 from akreditasi.proker_models import (
-    SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, ProgramKerja,
+    SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, KegiatanProker, MasalahUnit, ProgramKerja,
+    TorKegiatan,
 )
 from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
 from akreditasi.supabase_storage import upload_to_supabase_storage
@@ -19,6 +20,7 @@ from akreditasi.unggah_langsung import (
 logger = logging.getLogger(__name__)
 
 FOLDER = 'proker-bukti'
+PESAN_TOR_HILANG = 'Kegiatan untuk TOR ini sudah dihapus; muat ulang halaman.'
 JENIS_VALID = {kode for kode, _ in BuktiProker.JENIS_CHOICES}
 SUMBER_DATA_VALID = {kode for kode, _ in SUMBER_DATA_CHOICES}
 
@@ -34,6 +36,9 @@ def _kolom_pemilik(pemilik):
         return 'masalah'
     if isinstance(pemilik, DataUnitTahunan):
         return 'data_unit'
+    # Kegiatan berarti TOR-nya; baris TOR baru dibuat saat buktinya dicatat.
+    if isinstance(pemilik, (KegiatanProker, TorKegiatan)):
+        return 'tor'
     raise BuktiDitolak('Pemilik bukti tidak dikenal.')
 
 
@@ -46,7 +51,7 @@ def periksa_isian(jenis, sumber_data=''):
 
 
 def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
-    """Simpan satu berkas sebagai bukti milik program, masalah, atau data unit."""
+    """Simpan satu berkas sebagai bukti milik program, masalah, data unit, atau TOR."""
     periksa_isian(jenis, sumber_data)
     _kolom_pemilik(pemilik)
     ok, pesan = validate_uploaded_file(file_obj)
@@ -70,8 +75,28 @@ def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
     return catat_bukti(tersimpan, jenis, pemilik, user, ep=ep, sumber_data=sumber_data)
 
 
+def pemilik_tor(kegiatan):
+    """TOR kegiatan sebagai pemilik bukti, dibuat bila belum ada.
+
+    Dipanggil ``catat_bukti`` sesudah berkasnya lolos, agar unggahan yang ditolak tidak
+    meninggalkan TOR kosong."""
+    with transaction.atomic():
+        ProgramKerja.objects.select_for_update().get(pk=kegiatan.program_id)
+        if not KegiatanProker.objects.filter(pk=kegiatan.pk).exists():
+            raise BuktiDitolak(PESAN_TOR_HILANG)
+        return TorKegiatan.objects.get_or_create(kegiatan=kegiatan)[0]
+
+
 def _kunci_pemilik(pemilik):
     """Kunci baris pemilik (program, atau data unit) sampai transaksi selesai."""
+    if isinstance(pemilik, TorKegiatan):
+        # Penghapusan kegiatan mengunci program yang sama: kunci dulu, baru periksa TOR-nya.
+        rekaman = TorKegiatan.objects.filter(pk=pemilik.pk)
+        program_id = rekaman.values_list('kegiatan__program_id', flat=True).first()
+        ProgramKerja.objects.select_for_update().filter(pk=program_id).first()
+        if not rekaman.all().exists():
+            raise BuktiDitolak(PESAN_TOR_HILANG)
+        return
     if isinstance(pemilik, DataUnitTahunan):
         model, pk = DataUnitTahunan, pemilik.pk
     else:
@@ -86,6 +111,8 @@ def catat_bukti(tersimpan, jenis, pemilik, user, ep=None, sumber_data=''):
     kolom = _kolom_pemilik(pemilik)
     with transaction.atomic():
         # Kunci dulu baru periksa, agar dua penyelesaian serentak menghasilkan satu baris.
+        if isinstance(pemilik, KegiatanProker):
+            pemilik = pemilik_tor(pemilik)
         _kunci_pemilik(pemilik)
         if tersimpan.path:
             ada = BuktiProker.objects.filter(path=tersimpan.path).first()
@@ -106,11 +133,13 @@ def catat_bukti(tersimpan, jenis, pemilik, user, ep=None, sumber_data=''):
 
 
 def unit_pemilik(bukti):
-    """Unit kerja pemilik bukti, lewat program, masalah, atau data unit."""
+    """Unit kerja pemilik bukti, lewat program, masalah, data unit, atau TOR."""
     if bukti.program_id:
         return bukti.program.unit
     if bukti.masalah_id:
         return bukti.masalah.program.unit
+    if bukti.tor_id:
+        return bukti.tor.kegiatan.program.unit
     return bukti.data_unit.unit
 
 

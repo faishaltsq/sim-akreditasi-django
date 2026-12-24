@@ -1,8 +1,8 @@
-{# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", atau "program"), pemilik_id (opsional), jenis_bukti_pilihan, sumber_data_pilihan. #}
+{# Form unggah bukti. Konteks: program, pemilik ("data_unit", "masalah", "program", atau "tor"), pemilik_id (opsional), url_unggah (opsional, rute formulir biasa), jenis_bawaan (opsional), jenis_bukti_pilihan, sumber_data_pilihan. Tanpa batas_video, video tidak ditawarkan. #}
 {% load l10n %}
-<form method="post" action="{% url 'akreditasi:proker_bukti_unggah' program.pk %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}"
+<form method="post" action="{% if url_unggah %}{{ url_unggah }}{% else %}{% url 'akreditasi:proker_bukti_unggah' program.pk %}{% endif %}" enctype="multipart/form-data" class="row g-2 align-items-end mt-1" data-form-unggah="{{ pemilik }}"
       data-unggah-langsung data-url-tiket="{% url 'akreditasi:proker_unggah_tiket' program.pk %}" data-url-selesai="{% url 'akreditasi:proker_unggah_selesai' program.pk %}"
-      data-batas-dokumen="{{ batas_dokumen|unlocalize }}" data-batas-video="{{ batas_video|unlocalize }}" data-maks-berkas="{{ maks_berkas }}">
+      data-batas-dokumen="{{ batas_dokumen|unlocalize }}"{% if batas_video %} data-batas-video="{{ batas_video|unlocalize }}"{% endif %} data-maks-berkas="{{ maks_berkas }}">
     {% csrf_token %}
     <input type="hidden" name="pemilik" value="{{ pemilik }}">
     {% if pemilik_id %}<input type="hidden" name="pemilik_id" value="{{ pemilik_id }}">{% endif %}
@@ -14,7 +14,7 @@
         <label class="form-label small mb-0">Jenis</label>
         <select name="jenis" class="form-select form-select-sm">
             {% for kode, nama in jenis_bukti_pilihan %}
-                <option value="{{ kode }}"{% if pemilik == 'data_unit' and kode == 'DATA_SUMBER' %} selected{% endif %}>{{ nama }}</option>
+                <option value="{{ kode }}"{% if pemilik == 'data_unit' and kode == 'DATA_SUMBER' or kode == jenis_bawaan %} selected{% endif %}>{{ nama }}</option>
             {% endfor %}
         </select>
     </div>

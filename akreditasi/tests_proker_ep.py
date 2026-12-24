@@ -247,7 +247,7 @@ class WarisanEpTests(EpDasar):
         self.masalah(prog_bidang).ep_terkait.add(self.ep_a)
         self.masalah(self.prog_b).ep_terkait.add(self.ganda_1)  # bukan rantai
         self.assertEqual(
-            warisan(self.prog_a)['ep_terkait'], [self.ep_lama, self.ep_a, self.ep_b])
+            warisan(self.prog_a)['ep_terkait'], [self.ep_a, self.ep_b])  # katalog lama tidak ikut
 
         self.client.force_login(self.staf_a)
         html = self.layar(self.prog_a, 4).content.decode()

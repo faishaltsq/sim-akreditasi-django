@@ -13,6 +13,7 @@
     <form method="post" action="{% url 'akreditasi:proker_program_regulasi' program.pk %}">
         {% csrf_token %}
         <input type="hidden" name="tahap" value="{{ tahap }}">
+        {% if tahun_bawa %}<input type="hidden" name="tahun" value="{{ tahun_bawa }}">{% endif %}
         <ul class="list-unstyled small mb-2 text-break">
             {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>{% endfor %}
             {% for f in berkas_terpilih %}
@@ -37,6 +38,7 @@
         {% csrf_token %}
         <input type="hidden" name="pemilik" value="dokumen">
         <input type="hidden" name="tahap" value="{{ tahap }}">
+        {% if tahun_bawa %}<input type="hidden" name="tahun" value="{{ tahun_bawa }}">{% endif %}
         <label class="form-label small mb-0" for="unggah-kelompok">Jenis dokumen</label>
         <select name="kelompok" id="unggah-kelompok" class="form-select form-select-sm mb-1">
             {% for kode, nama in kelompok_unggah %}<option value="{{ kode }}">{{ nama }}</option>{% endfor %}
@@ -53,11 +55,12 @@
     <div class="small mt-2" role="group" aria-label="Filter dokumen Pusat Berkas">
         Tampilkan:
         {% for kode, nama in filter_pilihan %}
-            <a href="{{ url_program }}?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
+            <a href="{{ url_program }}?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}{% if tahun_bawa %}&amp;tahun={{ tahun_bawa }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
         {% endfor %}
     </div>
     <form method="get" action="{{ url_program }}" class="d-flex flex-wrap gap-1 mt-2 pmkp-cari-berkas" role="search">
         <input type="hidden" name="tahap" value="{{ tahap }}">
+        {% if tahun_bawa %}<input type="hidden" name="tahun" value="{{ tahun_bawa }}">{% endif %}
         <input type="hidden" name="berkas" value="{{ filter_berkas }}">
         <label class="visually-hidden" for="cari-berkas">Cari dokumen</label>
         <input type="search" class="form-control form-control-sm" id="cari-berkas" name="cari" value="{{ cari }}" maxlength="100" placeholder="Cari nama dokumen">

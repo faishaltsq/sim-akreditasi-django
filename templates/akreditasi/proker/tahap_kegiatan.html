@@ -1,0 +1,164 @@
+{% load akreditasi_tags %}
+{# Tahap 7: kegiatan, jadwal, dan RAB. Konteks: program, daftar_kegiatan, gantt, total_rab, konsolidasi, usulan, form_tambah, bisa_tulis. #}
+{# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
+<div data-tahap-kegiatan{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    {% if bisa_tulis %}
+    <datalist id="daftar-kode-ep">{% for kode, deskripsi in daftar_kode_ep %}<option value="{{ kode }}" label="{{ deskripsi }}"></option>{% endfor %}</datalist>
+    {% endif %}
+    <h2 class="h6">Rencana kegiatan, jadwal, dan anggaran</h2>
+
+    <p class="small mb-1">Mode anggaran: <strong>{{ program.get_mode_anggaran_display }}</strong>. Total RAB program ini: <strong data-total-rab>{{ total_rab|rupiah }}</strong>.</p>
+    {% if bisa_tulis %}
+    <form method="post" action="{% url 'akreditasi:proker_mode_anggaran' program.pk %}" class="d-flex flex-wrap align-items-end gap-2 mb-3" data-form-mode data-sekali>
+        {% csrf_token %}
+        <label class="visually-hidden" for="mode-anggaran">Mode anggaran</label>
+        <select name="mode_anggaran" id="mode-anggaran" class="form-select form-select-sm w-auto">
+            {% for kode, nama in mode_anggaran_pilihan %}<option value="{{ kode }}"{% if kode == program.mode_anggaran %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Simpan mode anggaran</button>
+    </form>
+    {% endif %}
+
+    {% if bisa_tulis and usulan %}
+    <section class="mb-3" aria-labelledby="judul-usulan">
+        <h3 class="h6" id="judul-usulan">Usulan kegiatan dari indikator yang disetujui</h3>
+        <ul class="list-unstyled mb-0" data-daftar-usulan>
+            {% for u in usulan %}
+            <li class="border rounded p-2 mb-2 pmkp-kegiatan" data-usulan="{{ u.program_indikator_id }}">
+                <p class="small fw-semibold mb-1">Usulan otomatis, periksa dan sesuaikan</p>
+                <p class="small mb-1"><strong>{{ u.kode_indikator }}</strong> {{ u.rincian }}</p>
+                <p class="small text-muted mb-1">{{ u.kelompok_teks }}; {{ u.metode_teks }}; jadwal: {{ u.jadwal_teks|default:"belum ditentukan" }}{% if u.mitigasi %}; mitigasi: {{ u.mitigasi }}{% endif %}</p>
+                <form method="post" action="{% url 'akreditasi:proker_kegiatan_usulan' program.pk %}" data-form-usulan data-sekali>
+                    {% csrf_token %}<input type="hidden" name="program_indikator_id" value="{{ u.program_indikator_id }}">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Pakai usulan</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    <h3 class="h6">Daftar kegiatan</h3>
+    {% for item in daftar_kegiatan %}
+    {% with k=item.kegiatan %}
+    <div class="border rounded p-2 mb-2 pmkp-kegiatan" data-kegiatan="{{ k.pk }}">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+            <strong>{{ k.urutan }}. {{ k.rincian|linebreaksbr }}</strong>
+            <span class="small">RAB {{ item.total|rupiah }}{% if k.tanpa_biaya %} &middot; Tanpa biaya{% endif %}</span>
+        </div>
+        {% if item.usulan %}<p class="small fw-semibold mb-1">Usulan otomatis, periksa dan sesuaikan</p>{% endif %}
+        <dl class="row small mb-1">
+            <dt class="col-sm-3">Perspektif</dt><dd class="col-sm-9 mb-0">{{ k.get_perspektif_display|default:"-" }}</dd>
+            {% if k.sasaran_bsc %}<dt class="col-sm-3">Sasaran BSC</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc }}</dd>{% endif %}
+            {% if k.sasaran_bsc.kpi %}<dt class="col-sm-3">KPI</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.kpi|linebreaksbr }}</dd>{% endif %}
+            {% if k.sasaran_bsc.target_teks %}<dt class="col-sm-3">Target</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.target_teks|linebreaksbr }}</dd>{% endif %}
+            {% if k.sasaran_bsc.ep_teks %}<dt class="col-sm-3">EP STARKES</dt><dd class="col-sm-9 mb-0">{{ k.sasaran_bsc.ep_teks }}</dd>{% endif %}
+            {% if k.program_indikator %}<dt class="col-sm-3">Indikator</dt><dd class="col-sm-9 mb-0">{{ k.program_indikator.indikator.kode_indikator }} {{ k.program_indikator.indikator.nama_indikator }}{% if k.program_indikator.status_penetapan != 'DISETUJUI' %} ({{ k.program_indikator.get_status_penetapan_display }}){% endif %}</dd>{% endif %}
+            {% if k.masalah %}<dt class="col-sm-3">Masalah</dt><dd class="col-sm-9 mb-0">{{ k.masalah.judul }}</dd>{% endif %}
+            {% if k.mitigasi %}<dt class="col-sm-3">Mitigasi</dt><dd class="col-sm-9 mb-0">{{ k.mitigasi|linebreaksbr }}</dd>{% endif %}
+            <dt class="col-sm-3">Kelompok dan metode</dt><dd class="col-sm-9 mb-0">{{ k.get_kelompok_display }}; {{ k.get_metode_display }}</dd>
+            <dt class="col-sm-3">Jadwal</dt><dd class="col-sm-9 mb-0">{{ item.jadwal|default:"Belum dijadwalkan" }}</dd>
+            <dt class="col-sm-3">Penanggung jawab</dt><dd class="col-sm-9 mb-0">{{ k.pj_teks|default:"-" }}</dd>
+            {% with ep_daftar=k.ep_terkait.all %}
+            {% if ep_daftar %}<dt class="col-sm-3">Elemen penilaian</dt><dd class="col-sm-9 mb-0">{% for ep in ep_daftar %}<span class="me-2" title="{{ ep.description }}">{{ ep.code }}</span>{% endfor %}</dd>{% endif %}
+            {% endwith %}
+        </dl>
+
+        {% if item.rab %}
+        <div class="table-responsive" tabindex="0" role="region" aria-label="RAB kegiatan {{ k.urutan }}">
+            <table class="table table-sm align-middle small mb-1 pmkp-tabel-rab" data-tabel-rab>
+                <thead><tr><th scope="col">Uraian</th><th scope="col">Volume</th><th scope="col">Satuan</th><th scope="col">Harga satuan</th><th scope="col">Jumlah</th><th scope="col">Kode COA</th>{% if bisa_tulis %}<th scope="col">Aksi</th>{% endif %}</tr></thead>
+                <tbody>
+                {% for r in item.rab %}
+                    <tr data-rab="{{ r.pk }}">
+                        <td>{{ r.uraian }}</td><td>{{ r.volume|floatformat:"-2" }}</td><td>{{ r.satuan }}</td>
+                        <td class="text-nowrap">{{ r.harga_satuan|rupiah }}</td><td class="text-nowrap">{{ r.total|rupiah }}</td><td>{{ r.kode_coa|default:"-" }}</td>
+                        {% if bisa_tulis %}
+                        <td>
+                            <form method="post" action="{% url 'akreditasi:proker_rab_hapus' program.pk r.pk %}" data-sekali>
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger" data-konfirmasi="Hapus item RAB &quot;{{ r.uraian }}&quot;?" aria-label="Hapus item RAB {{ r.uraian }}">Hapus</button>
+                            </form>
+                        </td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="small text-muted mb-1">Belum ada item RAB.</p>
+        {% endif %}
+
+        <a class="btn btn-sm btn-outline-secondary mt-1" href="{% url 'akreditasi:proker_tor' program.pk k.pk %}" data-buka-tor>{% if bisa_tulis %}Isi TOR{% else %}Lihat TOR{% endif %}</a>
+        {% if bisa_tulis %}
+        {% if not k.tanpa_biaya %}
+        <details class="mt-1" data-rab-tambah="{{ k.pk }}"{% if item.form_rab.is_bound %} open{% endif %}>
+            <summary class="small">Tambah item RAB</summary>
+            <form method="post" action="{% url 'akreditasi:proker_rab_item' program.pk k.pk %}" class="row g-2 mt-1" data-form-rab data-sekali>
+                {% csrf_token %}
+                {% for field in item.form_rab %}
+                <div class="{% if field.name == 'uraian' %}col-12{% else %}col-6 col-xl-3{% endif %}">
+                    <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                    {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+                <p class="col-12 form-text small mb-0">Angka: titik untuk ribuan, koma untuk desimal volume (contoh 2,5). Harga satuan dalam rupiah utuh (contoh 1.500.000).</p>
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah item</button></div>
+            </form>
+        </details>
+        {% endif %}
+        <details class="mt-1" data-ubah-kegiatan="{{ k.pk }}"{% if item.form.is_bound %} open{% endif %}>
+            <summary class="small">Ubah kegiatan</summary>
+            <form method="post" action="{% url 'akreditasi:proker_kegiatan_ubah' program.pk k.pk %}" class="mt-1" data-form-kegiatan-ubah data-sekali>
+                {% csrf_token %}
+                {% include "akreditasi/proker/_isian_kegiatan.html" with form=item.form %}
+                <button type="submit" class="btn btn-sm pmkp-btn-primer mt-2">Simpan perubahan</button>
+            </form>
+        </details>
+        <form method="post" action="{% url 'akreditasi:proker_kegiatan_hapus' program.pk k.pk %}" class="mt-1" data-form-kegiatan-hapus data-sekali>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-danger" data-konfirmasi="Hapus kegiatan {{ k.urutan }} beserta RAB dan TOR-nya? Tindakan ini tidak dapat dibatalkan.">Hapus kegiatan</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endwith %}
+    {% empty %}
+    <p class="small text-muted" data-kegiatan-kosong>Belum ada kegiatan.</p>
+    {% endfor %}
+
+    {% if bisa_tulis %}
+    <h3 class="h6 mt-3">Tambah kegiatan</h3>
+    <form method="post" action="{% url 'akreditasi:proker_kegiatan_tambah' program.pk %}" class="mb-3" data-form-kegiatan data-sekali>
+        {% csrf_token %}
+        {% include "akreditasi/proker/_isian_kegiatan.html" with form=form_tambah %}
+        <button type="submit" class="btn btn-sm pmkp-btn-primer mt-2">Tambah kegiatan</button>
+    </form>
+    {% endif %}
+
+    {% include "akreditasi/proker/_gantt.html" %}
+
+    {% if ada_konsolidasi %}
+    <section data-konsolidasi aria-labelledby="judul-konsolidasi">
+        <h3 class="h6" id="judul-konsolidasi">Konsolidasi RAB unit di bawah, tahun {{ program.tahun }}</h3>
+        {% if konsolidasi %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-konsolidasi">
+            <table class="table table-sm align-middle small">
+                <thead><tr><th scope="col">Unit</th><th scope="col">Program</th><th scope="col">Status</th><th scope="col">Total RAB</th></tr></thead>
+                <tbody>
+                {% for b in konsolidasi %}
+                    <tr><td>{{ b.unit.name }}</td><td>{% if b.bisa_buka %}<a href="{% url 'akreditasi:proker_program_layar' b.program.pk %}?tahap=7">{{ b.program.nomor }}</a>{% else %}{{ b.program.nomor }}{% endif %}</td><td>{{ b.program.get_status_display }}</td><td class="text-nowrap">{{ b.total|rupiah }}</td></tr>
+                {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr><th scope="row" colspan="3">Semua program</th><td class="text-nowrap">{{ jumlah_konsolidasi.semua|rupiah }}</td></tr>
+                    <tr><th scope="row" colspan="3">Sudah ditetapkan</th><td class="text-nowrap">{{ jumlah_konsolidasi.ditetapkan|rupiah }}</td></tr>
+                </tfoot>
+            </table>
+        </div>
+        {% else %}
+        <p class="small text-muted">Belum ada program unit di bawah pada tahun {{ program.tahun }}.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>

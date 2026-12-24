@@ -1,4 +1,6 @@
 """Model Program Kerja Unit (PMKP): penugasan peran per unit."""
+from decimal import Decimal
+
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -286,6 +288,10 @@ class BuktiProker(models.Model):
         DataUnitTahunan, null=True, blank=True, on_delete=models.CASCADE,
         related_name='bukti', verbose_name='Data Unit',
     )
+    tor = models.ForeignKey(
+        'TorKegiatan', null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='TOR',
+    )
     diunggah_oleh = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name='bukti_proker',
         verbose_name='Diunggah Oleh',
@@ -299,9 +305,14 @@ class BuktiProker(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(program__isnull=False, masalah__isnull=True, data_unit__isnull=True)
-                    | models.Q(program__isnull=True, masalah__isnull=False, data_unit__isnull=True)
-                    | models.Q(program__isnull=True, masalah__isnull=True, data_unit__isnull=False)
+                    models.Q(program__isnull=False, masalah__isnull=True,
+                             data_unit__isnull=True, tor__isnull=True)
+                    | models.Q(program__isnull=True, masalah__isnull=False,
+                               data_unit__isnull=True, tor__isnull=True)
+                    | models.Q(program__isnull=True, masalah__isnull=True,
+                               data_unit__isnull=False, tor__isnull=True)
+                    | models.Q(program__isnull=True, masalah__isnull=True,
+                               data_unit__isnull=True, tor__isnull=False)
                 ),
                 name='proker_bukti_satu_pemilik',
             ),
@@ -412,6 +423,185 @@ class ProgramIndikator(models.Model):
 
     def __str__(self):
         return f'{self.program_id} - {self.indikator_id}'
+
+
+class SasaranBSC(models.Model):
+    """Master sasaran Balanced Scorecard; diisi perintah ``seed_proker_master``."""
+
+    # Label disalin dari Bab 4 dokumen sumber v5.
+    PERSPEKTIF_CHOICES = [
+        ('KEUANGAN', '1. Keuangan (Financial)'),
+        ('PELANGGAN', '2. Pelanggan (Customer)'),
+        ('PROSES_BISNIS_INTERNAL', '3. Proses Bisnis Internal'),
+        ('PEMBELAJARAN_PERTUMBUHAN', '4. Pembelajaran & Pertumbuhan'),
+    ]
+
+    perspektif = models.CharField('Perspektif BSC', max_length=24, choices=PERSPEKTIF_CHOICES)
+    kode = models.CharField('Kode', max_length=20, unique=True)
+    sasaran = models.TextField('Sasaran Strategis')
+    kpi = models.TextField('Indikator Kinerja Utama (KPI)', blank=True)
+    target_teks = models.TextField('Target', blank=True)
+    ep_teks = models.CharField('EP STARKES', max_length=250, blank=True)
+    aktif = models.BooleanField('Aktif', default=True)
+
+    class Meta:
+        verbose_name = 'Sasaran BSC'
+        verbose_name_plural = 'Sasaran BSC'
+        ordering = ['pk']
+
+    def __str__(self):
+        return f'{self.kode} - {self.sasaran}'
+
+
+class KegiatanProker(models.Model):
+    """Satu baris rencana kegiatan (Tahap 7) pada program kerja."""
+
+    KELOMPOK_CHOICES = [
+        ('MUTU', 'Mutu'),
+        ('IKP', 'Insiden Keselamatan Pasien'),
+        ('MANAJEMEN_RISIKO', 'Manajemen Risiko'),
+        ('AUDIT_PPK_CP', 'Audit PPK dan Clinical Pathway'),
+        ('DIKLAT', 'Pendidikan dan Pelatihan'),
+        ('LAINNYA', 'Lainnya'),
+    ]
+    METODE_CHOICES = [
+        ('RAPAT_KOORDINASI', 'Rapat koordinasi'),
+        ('TELUSUR_LAPANGAN', 'Telusur lapangan'),
+        ('SENSUS_SIMRS', 'Sensus SIMRS'),
+        ('IHT', 'In-house training (IHT)'),
+        ('LAINNYA', 'Lainnya'),
+    ]
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='kegiatan', verbose_name='Program',
+    )
+    urutan = models.PositiveIntegerField('Urutan', default=0)
+    # Boleh kosong: usulan kegiatan tidak menentukan perspektif.
+    perspektif = models.CharField(
+        'Perspektif BSC', max_length=24, choices=SasaranBSC.PERSPEKTIF_CHOICES, blank=True)
+    sasaran_bsc = models.ForeignKey(
+        SasaranBSC, null=True, blank=True, on_delete=models.SET_NULL, related_name='kegiatan',
+        verbose_name='Sasaran BSC',
+    )
+    program_indikator = models.ForeignKey(
+        ProgramIndikator, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='kegiatan', verbose_name='Indikator Program',
+    )
+    masalah = models.ForeignKey(
+        MasalahUnit, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='kegiatan', verbose_name='Masalah',
+    )
+    mitigasi = models.TextField('Mitigasi', blank=True)
+    rincian = models.TextField('Rincian Kegiatan', blank=True)
+    kelompok = models.CharField(
+        'Kelompok', max_length=20, choices=KELOMPOK_CHOICES, default='LAINNYA')
+    metode = models.CharField(
+        'Metode', max_length=20, choices=METODE_CHOICES, default='LAINNYA')
+    jadwal_bulan = models.JSONField('Jadwal (Bulan)', default=list, blank=True)
+    pj_teks = models.CharField('Penanggung Jawab', max_length=200, blank=True)
+    pj_user = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='kegiatan_proker_pj', verbose_name='Akun Penanggung Jawab',
+    )
+    ep_terkait = models.ManyToManyField(
+        'akreditasi.StandardItem', blank=True, related_name='kegiatan_proker',
+        verbose_name='EP Terkait',
+    )
+    tanpa_biaya = models.BooleanField('Tanpa Biaya', default=False)
+    sumber_isian = models.JSONField('Sumber Isian', default=dict, blank=True)
+
+    class Meta:
+        verbose_name = 'Kegiatan Program Kerja'
+        verbose_name_plural = 'Kegiatan Program Kerja'
+        ordering = ['program_id', 'urutan', 'pk']
+
+    def __str__(self):
+        return self.rincian[:80] or f'Kegiatan {self.urutan}'
+
+    def clean(self):
+        super().clean()
+        jadwal = self.jadwal_bulan
+        # type() bukan isinstance(): True tidak boleh lolos sebagai bulan 1.
+        if (not isinstance(jadwal, list)
+                or any(type(b) is not int or not 1 <= b <= 12 for b in jadwal)
+                or len(set(jadwal)) != len(jadwal)):
+            raise ValidationError(
+                {'jadwal_bulan': 'Jadwal hanya boleh berisi bulan 1 sampai 12 tanpa pengulangan.'})
+        salah = {}
+        for nama, model in (('masalah', MasalahUnit), ('program_indikator', ProgramIndikator)):
+            pk = getattr(self, f'{nama}_id')
+            if pk and self.program_id and model.objects.filter(pk=pk).exclude(
+                    program_id=self.program_id).exists():
+                label = self._meta.get_field(nama).verbose_name
+                salah[nama] = f'{label} harus milik program kerja yang sama.'
+        if self.sasaran_bsc_id:
+            perspektif = SasaranBSC.objects.filter(
+                pk=self.sasaran_bsc_id).values_list('perspektif', flat=True).first()
+            if not self.perspektif:
+                self.perspektif = perspektif or ''
+            elif perspektif and self.perspektif != perspektif:
+                label = dict(SasaranBSC.PERSPEKTIF_CHOICES)[perspektif]
+                salah['perspektif'] = f'Perspektif harus mengikuti sasaran BSC terpilih: {label}.'
+        if salah:
+            raise ValidationError(salah)
+
+
+class ItemRAB(models.Model):
+    """Rincian anggaran satu kegiatan."""
+
+    kegiatan = models.ForeignKey(
+        KegiatanProker, on_delete=models.CASCADE, related_name='rab', verbose_name='Kegiatan',
+    )
+    uraian = models.CharField('Uraian', max_length=250)
+    volume = models.DecimalField('Volume', max_digits=10, decimal_places=2)
+    satuan = models.CharField('Satuan', max_length=50)
+    harga_satuan = models.DecimalField('Harga Satuan', max_digits=14, decimal_places=2)
+    kode_coa = models.CharField('Kode COA', max_length=30, blank=True)
+
+    class Meta:
+        verbose_name = 'Item RAB'
+        verbose_name_plural = 'Item RAB'
+        ordering = ['kegiatan_id', 'pk']
+
+    def __str__(self):
+        return self.uraian
+
+    def clean(self):
+        super().clean()
+        salah = {}
+        # Nilai yang gagal diurai tetap berupa teks di sini; galatnya sudah dari validasi field.
+        if isinstance(self.volume, Decimal) and self.volume < 0:
+            salah['volume'] = 'Volume tidak boleh negatif.'
+        if isinstance(self.harga_satuan, Decimal) and self.harga_satuan < 0:
+            salah['harga_satuan'] = 'Harga satuan tidak boleh negatif.'
+        if salah:
+            raise ValidationError(salah)
+
+    @property
+    def total(self):
+        return self.volume * self.harga_satuan
+
+
+class TorKegiatan(models.Model):
+    """Kerangka acuan (TOR) satu kegiatan."""
+
+    kegiatan = models.OneToOneField(
+        KegiatanProker, on_delete=models.CASCADE, related_name='tor', verbose_name='Kegiatan',
+    )
+    latar_belakang = models.TextField('Latar Belakang', blank=True)
+    tujuan = models.TextField('Tujuan', blank=True)
+    sasaran = models.TextField('Sasaran', blank=True)
+    metode = models.TextField('Metode', blank=True)
+    jadwal_teks = models.TextField('Jadwal', blank=True)
+    pj = models.CharField('Penanggung Jawab', max_length=200, blank=True)
+    sumber_isian = models.JSONField('Sumber Isian', default=dict, blank=True)
+
+    class Meta:
+        verbose_name = 'TOR Kegiatan'
+        verbose_name_plural = 'TOR Kegiatan'
+
+    def __str__(self):
+        return f'TOR kegiatan {self.kegiatan_id}'
 
 
 class ValidasiDataIndikator(models.Model):

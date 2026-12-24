@@ -28,11 +28,28 @@
         sinkron();
     }
 
-    // Tombol ber-data-konfirmasi (Tetapkan program). Peristiwa submit dipakai agar kirim lewat tombol
-    // Enter, yang memakai tombol pertama sebagai submitter, juga dikonfirmasi.
+    // Tombol ber-data-konfirmasi (Tetapkan program, hapus). Peristiwa submit dipakai agar kirim lewat
+    // tombol Enter, yang memakai tombol pertama sebagai submitter, juga dikonfirmasi.
+    // Formulir ber-data-sekali hanya terkirim sekali walau tombolnya diklik ganda.
     document.addEventListener('submit', function (e) {
         var pesan = e.submitter && e.submitter.getAttribute('data-konfirmasi');
-        if (pesan && !window.confirm(pesan)) { e.preventDefault(); }
+        if (pesan && !window.confirm(pesan)) { e.preventDefault(); return; }
+        var form = e.target;
+        if (!form.hasAttribute('data-sekali')) { return; }
+        if (form.hasAttribute('data-terkirim')) { e.preventDefault(); return; }
+        form.setAttribute('data-terkirim', '');
+        // Ditunda agar tombol pengirim tetap ikut dalam data formulir.
+        window.setTimeout(function () {
+            form.querySelectorAll('button[type="submit"]').forEach(function (t) { t.disabled = true; });
+        }, 0);
+    });
+
+    // Halaman yang dipulihkan lewat tombol kembali boleh mengirim lagi.
+    window.addEventListener('pageshow', function () {
+        document.querySelectorAll('form[data-terkirim]').forEach(function (form) {
+            form.removeAttribute('data-terkirim');
+            form.querySelectorAll('button[type="submit"]').forEach(function (t) { t.disabled = false; });
+        });
     });
 
     document.addEventListener('DOMContentLoaded', function () {
