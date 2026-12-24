@@ -2603,7 +2603,7 @@ def _konteks_tahap_9(program, user, rtl_dibuka=None, form_rtl=None, rtl_untuk=No
     """Lampu, kewajiban dan isian RTL, serta roll-up; jumlah kueri tetap. Tidak menulis apa pun."""
     bisa = akses.bisa_catat(user, program.unit)
     hari_ini = timezone.localdate()
-    indikator = layanan_evaluasi.indikator_program(program)
+    indikator = layanan_evaluasi.indikator_dinilai(program)
 
     # Hanya satu RTL dibuka lengkap dengan formulirnya, agar ukuran respons tidak tumbuh.
     dipilih = rtl_untuk if form_rtl is not None else rtl_dibuka
@@ -2681,7 +2681,7 @@ def rtl_buat(request, pk):
     try:
         if pemicu == 'MANUAL':
             form = RtlManualForm(
-                isian, indikator=layanan_evaluasi.indikator_program(program), auto_id='manual_%s')
+                isian, indikator=layanan_evaluasi.indikator_dinilai(program), auto_id='manual_%s')
             if not form.is_valid():
                 _pesan_form(request, form)
                 return _tolak_pelaksanaan(request, program, 9, form_manual=form)

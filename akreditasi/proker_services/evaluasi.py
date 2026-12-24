@@ -118,7 +118,7 @@ def _tahun_rtl(program):
     return (tahun_data(program), program.tahun)
 
 
-def indikator_program(program):
+def indikator_dinilai(program):
     """Indikator program selain yang ditolak, urut kode.
 
     Usulan ikut dinilai, agar penghalang RTL tidak bisa dilewati dengan membiarkan atau
@@ -165,7 +165,7 @@ def _wajib(keadaan, kunci, **isi):
 
 
 def _wajib_merah(program, keadaan):
-    indikator = indikator_program(program)
+    indikator = indikator_dinilai(program)
     if not indikator:
         return []
     data = _data_merah(indikator, _tahun_rtl(program))
@@ -218,7 +218,7 @@ def catat_log_rtl(program, rtl, aksi, user, sebutan, rincian=''):
 def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
     """Pastikan pemicunya memang milik program; kembalikan isian awal RTL."""
     if pemicu == 'MERAH_2_BULAN':
-        if tahun in _tahun_rtl(program) and indikator in indikator_program(program):
+        if tahun in _tahun_rtl(program) and indikator in indikator_dinilai(program):
             hasil = _pasangan_merah(
                 indikator, tahun, _data_merah([indikator], (tahun,))).get(bulan)
             if hasil is not None:
@@ -229,7 +229,7 @@ def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
         if kejadian not in _tahun_rtl(program) or not insiden_pemicu_rtl(
                 program.unit, kejadian).filter(pk=insiden.pk).exists():
             raise RtlDitolak('Insiden ini tidak memicu RTL pada program ini.')
-    if indikator is not None and indikator not in indikator_program(program):
+    if indikator is not None and indikator not in indikator_dinilai(program):
         raise RtlDitolak('Indikator bukan bagian dari program ini.')
     return {}
 
