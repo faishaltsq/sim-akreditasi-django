@@ -246,7 +246,8 @@ def _url_publik(dasar, path):
 def hapus_objek(path):
     """Hapus satu objek; objek yang memang sudah tidak ada dianggap berhasil.
 
-    Hanya untuk operasi pemeliharaan: alur unggah menimpa, tidak pernah menghapus.
+    Dipakai ``proker_services.bukti.hapus_bukti`` (hapus bukti oleh pengguna) dan perintah
+    pemeliharaan. Alur unggah menimpa, tidak pernah menghapus.
     """
     konfigurasi = _konfigurasi()
     if konfigurasi is None:

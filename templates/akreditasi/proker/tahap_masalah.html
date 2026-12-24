@@ -35,7 +35,7 @@
             <p class="small mb-1" data-ep-masalah>Elemen penilaian: {% for ep in ep_daftar %}<span class="me-2" title="{{ ep.description }}">{{ ep.code }}</span>{% endfor %}</p>
             {% endif %}
             {% endwith %}
-            {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti hapus=bisa_tulis %}
+            {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=item.bukti hapus=bisa_tulis bisa_cermin=bisa_tulis %}
             {% if bisa_tulis %}
             <details class="mt-1" data-ubah="{{ item.masalah.pk }}"{% if item.form.is_bound %} open{% endif %}>
                 <summary class="small">Ubah masalah, analisis, dan bukti</summary>

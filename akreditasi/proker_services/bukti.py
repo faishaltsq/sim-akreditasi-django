@@ -18,6 +18,7 @@ from akreditasi.proker_models import (
 )
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.pusat_berkas import _nama_simpan, _ukuran, nama_dari_berkas
+from akreditasi.storage import SupabaseMediaStorage
 from akreditasi.supabase_storage import upload_to_supabase_storage
 from akreditasi.unggah_langsung import (
     EKSTENSI_VIDEO, PESAN_COBA_LAGI, BerkasTersimpan, HapusGagal, UnggahDitolak, hapus_objek,
@@ -32,6 +33,11 @@ PESAN_TIDAK_DILAKUKAN = (
     'Kegiatan pada bulan ini dicatat tidak dilakukan, jadi bukti pelaksanaan tidak dapat '
     'diunggah.')
 PESAN_EP_TANPA_KEBUTUHAN = 'EP belum memiliki kebutuhan bukti'
+PESAN_TIDAK_DILAKUKAN_EP = (
+    'Kegiatan pada bulan ini dicatat tidak dilakukan, jadi buktinya tidak dapat ditampilkan pada EP.')
+PESAN_EP_TERKUNCI = (
+    'Data unit ini dipakai program yang tidak dapat disunting, jadi buktinya tidak dapat '
+    'ditampilkan pada EP. Kosongkan isian EP lalu unggah ulang.')
 PESAN_HAPUS_GAGAL = (
     'Berkas belum dapat dihapus dari penyimpanan, sehingga bukti tidak dihapus. '
     'Silakan coba lagi.')
@@ -236,10 +242,10 @@ def _ep_aktif(framework):
 
 
 def pilihan_ep(user, framework):
-    """(kode, deskripsi) EP aktif yang punya kebutuhan bukti dan boleh diubah pengguna (F6-R35)."""
+    """EP aktif yang punya kebutuhan bukti dan boleh diubah pengguna (F6-R35)."""
     items = _ep_aktif(framework).filter(
         evidence_reqs__isnull=False).distinct().order_by('code', 'pk')
-    return [(ep.code, ep.description[:80]) for ep in items if _boleh_ubah_ep(user, ep)]
+    return [ep for ep in items if _boleh_ubah_ep(user, ep)]
 
 
 def ep_dari_isian(isian):
@@ -283,14 +289,27 @@ def _kunci_bukti(bukti):
     return terkini
 
 
+def bisa_tulis_bukti(user, bukti):
+    """Hak tulis atas bukti, syarat mencerminkannya ke EP (F6-R37); hak baca tidak cukup.
+
+    TOR, masalah, dan data unit: hak sunting. Selain itu: hak mencatat pada unit pemilik."""
+    if bukti.data_unit_id:
+        return boleh_tulis_data(user, bukti.data_unit.unit, bukti.data_unit.tahun)
+    if bukti.masalah_id or bukti.tor_id:
+        program = program_pemilik(bukti)
+        return proker_akses.bisa_sunting(user, program.unit, program.status)
+    return proker_akses.bisa_catat(user, unit_pemilik(bukti))
+
+
 def cerminkan_bukti(bukti, ep, user, requirement=None):
     """Tampilkan bukti pada EP sebagai EvidenceFile yang memakai objek penyimpanan yang sama."""
-    if not (bisa_akses_bukti(user, bukti) and _boleh_ubah_ep(user, ep)):
-        raise PermissionDenied
     if requirement is not None and requirement.standard_item_id != ep.pk:
         raise BuktiDitolak('Kebutuhan bukti itu bukan milik EP yang dipilih.')
     with transaction.atomic():
         terkini = _kunci_bukti(bukti)
+        # Diperiksa pada baris yang dibaca ulang: status program bisa sudah berubah.
+        if not (bisa_tulis_bukti(user, terkini) and _boleh_ubah_ep(user, ep)):
+            raise PermissionDenied
         salinan = terkini.salinan_ep
         if salinan is not None:
             lama = salinan.requirement
@@ -299,6 +318,8 @@ def cerminkan_bukti(bukti, ep, user, requirement=None):
                     f'Bukti ini sudah tampil pada EP {lama.standard_item.code}. Lepas tautannya '
                     'lewat halaman EP itu lebih dulu.')
         else:
+            if terkini.pelaksanaan_id and terkini.pelaksanaan.status == 'TIDAK_DILAKUKAN':
+                raise BuktiDitolak(PESAN_TIDAK_DILAKUKAN_EP)
             if requirement is None:
                 pilihan = list(EvidenceReq.objects.filter(standard_item=ep).order_by('pk'))
                 if not pilihan:
@@ -333,16 +354,17 @@ def boleh_hapus_catatan(user, program):
         program.status != 'DITETAPKAN' or proker_akses.kepala_di(user, program.unit))
 
 
-def boleh_hapus_data(user, data_unit):
-    """Bukti data unit: pencatat, selama semua program yang memakai datanya dapat disunting."""
-    return proker_akses.bisa_catat(user, data_unit.unit) and not ProgramKerja.objects.filter(
-        unit_id=data_unit.unit_id, tahun=data_unit.tahun + 1,
+def boleh_tulis_data(user, unit, tahun):
+    """Bukti data unit tahun ``tahun``: pencatat, selama semua program yang memakai datanya dapat
+    disunting."""
+    return proker_akses.bisa_catat(user, unit) and not ProgramKerja.objects.filter(
+        unit_id=unit.pk, tahun=tahun + 1,
     ).exclude(status__in=proker_akses.STATUS_BISA_DISUNTING).exists()
 
 
 def bisa_hapus(user, bukti):
     if bukti.data_unit_id:
-        return boleh_hapus_data(user, bukti.data_unit)
+        return bisa_tulis_bukti(user, bukti)
     program = program_pemilik(bukti)
     if bukti.pelaksanaan_id or bukti.rapat_id:
         return boleh_hapus_catatan(user, program)
@@ -375,11 +397,15 @@ def tandai_sumber_dihapus(daftar_bukti):
 def _hapus_berkas(bukti):
     if not bukti.path:
         return
+    lokal = not bukti.file_url or bukti.file_url.startswith(settings.MEDIA_URL)
     try:
-        if not bukti.file_url or bukti.file_url.startswith(settings.MEDIA_URL):
-            default_storage.delete(bukti.path)
-        else:
+        # delete() milik SupabaseMediaStorage menelan galat, jadi path-nya dihapus sebagai objek.
+        if not lokal or isinstance(default_storage, SupabaseMediaStorage):
             hapus_objek(bukti.path)
+        else:
+            default_storage.delete(bukti.path)
+            if default_storage.exists(bukti.path):
+                raise HapusGagal('berkas lokal masih ada')
     except (HapusGagal, OSError) as exc:
         logger.error('Gagal menghapus berkas bukti #%s: %s', bukti.pk, exc)
         raise BuktiDitolak(PESAN_HAPUS_GAGAL) from None

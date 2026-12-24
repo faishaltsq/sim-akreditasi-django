@@ -54,7 +54,7 @@
                 {% endif %}
             {% elif b.bukti %}
                 <p class="small fst-italic mb-1">Tidak dihitung karena kegiatan tidak dilakukan:</p>
-                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 hapus=hapus_catatan %}
+                {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=b.bukti tombol_unduh=1 hapus=hapus_catatan bisa_cermin=False %}
             {% endif %}
             {% endif %}
 

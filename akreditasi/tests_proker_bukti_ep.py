@@ -14,7 +14,9 @@ from akreditasi.proker_models import (
     RapatMonev, TorKegiatan,
 )
 from akreditasi.proker_services import bukti as layanan
+from akreditasi.storage import SupabaseMediaStorage
 from akreditasi.tests_proker_views_data import PDF, DataViewDasar
+from akreditasi.tests_utils import make_user
 from akreditasi.unggah_langsung import BerkasTersimpan, HapusGagal
 
 AWAN = 'https://berkas.example/storage/v1/object/public/bucket/'
@@ -426,3 +428,138 @@ class HalamanEpTests(BuktiEpDasar):
         html = self.client.get(url).content.decode()
         self.assertIn('notulen.pdf', html)
         self.assertIn('sumber dihapus', html)
+
+
+class HakCerminTests(BuktiEpDasar):
+    """F6-R37: mencerminkan butuh hak tulis atas bukti proker, bukan hanya hak baca."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.irin.standar_terkait = {'UJI': []}
+        cls.irin.save(update_fields=['standar_terkait'])
+        cls.asesor = make_user('t66_asesor', 'ASESOR')
+        cls.kepala_b = make_user('t66_kepala_b', 'KEPALA_UNIT', unit=cls.unit_b)
+
+    def tanpa_hak(self):
+        # Semuanya lolos _can_modify_ep atas EP tujuan; yang kurang hanya hak tulis buktinya.
+        return {'asesor': self.asesor, 'admin_rs': self.admin, 'staf_unit': self.staf_a,
+                'kepala_induk': self.kepala_irin, 'unit_lain': self.kepala_b}
+
+    def test_tanpa_hak_tulis_ditolak_di_layanan_dan_rute(self):
+        bukti = self.bukti_a()
+        for nama, user in self.tanpa_hak().items():
+            with self.subTest(nama=nama):
+                with self.assertRaises(layanan.PermissionDenied):
+                    layanan.cerminkan_bukti(bukti, self.ep_satu, user)
+                self.client.force_login(user)
+                for isian in (self.ep_satu.code, 'XXX 9'):
+                    self.assertEqual(self.pos_ep(bukti, ep=isian).status_code, 403)
+        self.assertFalse(EvidenceFile.objects.exists())
+
+    def test_pengumpul_data_boleh_mencerminkan_bukti_pelaksanaan(self):
+        self.client.force_login(self.pengumpul)
+        self.assertEqual(self.pos_ep(self.bukti_a(), ep=self.ep_satu.code).status_code, 302)
+        self.assertEqual(EvidenceFile.objects.count(), 1)
+
+    def test_bukti_tor_masalah_data_butuh_hak_sunting(self):
+        tor = TorKegiatan.objects.create(kegiatan=self.kegiatan)
+        data = DataUnitTahunan.objects.create(unit=self.unit_a, tahun=self.prog_a.tahun - 1)
+        pemilik = {'tor': tor, 'masalah': self.masalah(self.prog_a), 'data_unit': data}
+        for n, (kolom, obj) in enumerate(pemilik.items()):
+            with self.subTest(kolom=kolom):
+                bukti = self.bukti_a(f'{n}.pdf', pelaksanaan=None, **{kolom: obj})
+                # Program DISETUJUI: masih dapat dicatat, tetapi tidak lagi dapat disunting.
+                with self.assertRaises(layanan.PermissionDenied):
+                    layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
+                self.assertEqual(self.pos_ep(bukti, ep=self.ep_satu.code).status_code, 403)
+                ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+                layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
+                ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
+
+    def test_unggah_data_unit_dengan_ep_saat_program_terkunci_ditolak_sebelum_disimpan(self):
+        url = self.url('proker_bukti_unggah', self.prog_a)
+
+        def kirim():
+            return self.client.post(url, {
+                'pemilik': 'data_unit', 'jenis': 'DATA_SUMBER', 'sumber_data': '1',
+                'berkas': self.berkas('data.pdf'), 'ep': self.ep_satu.code},
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+        self.assertEqual(kirim().status_code, 400)
+        tiket = self.client.post(self.url('proker_unggah_tiket', self.prog_a), {
+            'pemilik': 'data_unit', 'jenis': 'DATA_SUMBER', 'sumber_data': '1',
+            'nama': 'v.mp4', 'ukuran': 100, 'ep': self.ep_satu.code})
+        self.assertEqual(tiket.status_code, 400)
+        self.assertFalse(BuktiProker.objects.exists())
+        self.unggah.assert_not_called()
+        layar = self.url('proker_program_layar', self.prog_a)
+        self.assertNotIn('name="ep"', self.client.get(layar, {'tahap': 1}).content.decode())
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+        self.assertIn('name="ep"', self.client.get(layar, {'tahap': 1}).content.decode())
+        self.assertEqual(kirim().status_code, 200)
+        self.assertEqual(EvidenceFile.objects.count(), 1)
+
+    def test_tombol_ep_tertunda_hanya_bagi_yang_boleh_mengubah_ep(self):  # X4
+        bukti = self.bukti_a(ep_terkait=self.ep_luar)
+        layar = self.url('proker_program_layar', self.prog_a)
+        isian = {'tahap': 8, 'kegiatan': self.kegiatan.pk, 'bulan': 1}
+        html = self.client.get(layar, isian).content.decode()
+        self.assertIn(f'Belum tampil di halaman EP {self.ep_luar.code}', html)
+        self.assertNotIn(f'data-bukti-ep-tertunda="{bukti.pk}"', html)
+        bukti.ep_terkait = self.ep_dua
+        bukti.save(update_fields=['ep_terkait'])
+        html = self.client.get(layar, isian).content.decode()
+        self.assertIn(f'data-bukti-ep-tertunda="{bukti.pk}"', html)
+
+
+class PerbaikanHapusTests(BuktiEpDasar):
+    def bukti_tanpa_url(self):
+        return BuktiProker.objects.create(
+            jenis='NOTULEN', nama='t.pdf', path='proker-bukti/t.pdf', pelaksanaan=self.pelaksanaan)
+
+    def test_tanpa_url_objek_masih_ada_baris_dipertahankan(self):  # X2
+        bukti = self.bukti_tanpa_url()
+        with mock.patch.object(layanan, 'default_storage') as simpanan:
+            simpanan.exists.return_value = True  # delete() menelan galatnya
+            with self.assertRaisesMessage(layanan.BuktiDitolak, layanan.PESAN_HAPUS_GAGAL):
+                layanan.hapus_bukti(bukti, self.kepala_a)
+        simpanan.delete.assert_called_once_with('proker-bukti/t.pdf')
+        self.assertTrue(BuktiProker.objects.filter(pk=bukti.pk).exists())
+
+    def test_tanpa_url_pada_penyimpanan_supabase_memakai_hapus_objek(self):  # X2
+        bukti = self.bukti_tanpa_url()
+        self.hapus_objek.side_effect = HapusGagal('status 500')
+        tiruan = mock.MagicMock(spec=SupabaseMediaStorage)
+        with mock.patch.object(layanan, 'default_storage', tiruan):
+            with self.assertRaises(layanan.BuktiDitolak):
+                layanan.hapus_bukti(bukti, self.kepala_a)
+        self.hapus_objek.assert_called_once_with('proker-bukti/t.pdf')
+        tiruan.delete.assert_not_called()
+        self.assertTrue(BuktiProker.objects.filter(pk=bukti.pk).exists())
+
+    def test_kegiatan_tidak_dilakukan_tidak_dapat_dicerminkan(self):  # X5
+        bukti = self.bukti_a(ep_terkait=self.ep_satu)
+        PelaksanaanKegiatan.objects.filter(pk=self.pelaksanaan.pk).update(
+            status='TIDAK_DILAKUKAN', alasan='Ditunda')
+        with self.assertRaisesMessage(layanan.BuktiDitolak, 'tidak dilakukan'):
+            layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
+        resp = self.pos_ep(bukti, ep=self.ep_satu.code)
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(EvidenceFile.objects.exists())
+        html = self.client.get(resp.url).content.decode()
+        self.assertIn('notulen.pdf', html)
+        self.assertNotIn(reverse('akreditasi:proker_bukti_ep', args=[bukti.pk]), html)
+
+    def test_setelah_bukti_tor_terakhir_dihapus_kegiatan_dapat_dihapus(self):  # X6
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+        kegiatan = KegiatanProker.objects.create(
+            program=self.prog_a, rincian='Latihan', jadwal_bulan=[2], urutan=2)
+        tor = TorKegiatan.objects.create(kegiatan=kegiatan)
+        bukti = self.bukti_a(pelaksanaan=None, tor=tor)
+        url = self.url('proker_kegiatan_hapus', self.prog_a, kegiatan.pk)
+        self.client.post(url)
+        self.assertTrue(KegiatanProker.objects.filter(pk=kegiatan.pk).exists())
+        self.pos_hapus(bukti)
+        self.client.post(url)
+        self.assertFalse(KegiatanProker.objects.filter(pk=kegiatan.pk).exists())
