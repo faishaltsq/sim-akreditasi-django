@@ -133,13 +133,17 @@ def catat_bukti(tersimpan, jenis, pemilik, user, ep=None, sumber_data=''):
 
 
 def unit_pemilik(bukti):
-    """Unit kerja pemilik bukti, lewat program, masalah, data unit, atau TOR."""
+    """Unit kerja pemilik bukti (program, masalah, data unit, TOR, pelaksanaan, atau rapat)."""
     if bukti.program_id:
         return bukti.program.unit
     if bukti.masalah_id:
         return bukti.masalah.program.unit
     if bukti.tor_id:
         return bukti.tor.kegiatan.program.unit
+    if bukti.pelaksanaan_id:
+        return bukti.pelaksanaan.kegiatan.program.unit
+    if bukti.rapat_id:
+        return bukti.rapat.program.unit
     return bukti.data_unit.unit
 
 

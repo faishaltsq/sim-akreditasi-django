@@ -221,13 +221,16 @@ def ubah_kegiatan(program, kegiatan_id, data, user):
 
 
 def hapus_kegiatan(program, kegiatan_id, user):
-    """Hapus kegiatan beserta RAB dan TOR-nya; TOR yang sudah berbukti menghalangi.
+    """Hapus kegiatan beserta RAB dan TOR-nya; pelaksanaan atau TOR berbukti menghalangi.
 
     Objek bukti di penyimpanan tidak pernah dihapus otomatis, jadi barisnya juga dipertahankan.
     """
     with transaction.atomic():
         terkini = _kunci_program(program, user)
         kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        if kegiatan.pelaksanaan.exists():
+            raise KegiatanDitolak(
+                'Kegiatan tidak dapat dihapus karena sudah memiliki catatan pelaksanaan.')
         if BuktiProker.objects.filter(tor__kegiatan=kegiatan).exists():
             raise KegiatanDitolak(
                 'Kegiatan tidak dapat dihapus karena TOR-nya sudah memiliki bukti.')

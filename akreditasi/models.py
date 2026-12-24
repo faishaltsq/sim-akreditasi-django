@@ -489,6 +489,8 @@ class EvidenceFile(models.Model):
     version = models.PositiveIntegerField('Versi', default=1)
     status = models.CharField('Status Keabsahan', max_length=20, choices=STATUS_CHOICES, default='VALID')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    # db_default: kode lama masih menyisipkan baris selama deploy berlangsung.
+    sumber_dihapus = models.BooleanField('Sumber Dihapus', default=False, db_default=False)
 
     class Meta:
         verbose_name = 'Berkas Bukti'
