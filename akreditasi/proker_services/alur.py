@@ -55,6 +55,7 @@ MODUL_PEMERIKSA = (
     'akreditasi.proker_services.prioritas',
     'akreditasi.proker_services.validasi',
     'akreditasi.proker_services.evaluasi',
+    'akreditasi.proker_services.kegiatan',
 )
 
 

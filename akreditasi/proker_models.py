@@ -1,4 +1,6 @@
 """Model Program Kerja Unit (PMKP): penugasan peran per unit."""
+from decimal import Decimal
+
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -525,6 +527,23 @@ class KegiatanProker(models.Model):
                 or len(set(jadwal)) != len(jadwal)):
             raise ValidationError(
                 {'jadwal_bulan': 'Jadwal hanya boleh berisi bulan 1 sampai 12 tanpa pengulangan.'})
+        salah = {}
+        for nama, model in (('masalah', MasalahUnit), ('program_indikator', ProgramIndikator)):
+            pk = getattr(self, f'{nama}_id')
+            if pk and self.program_id and model.objects.filter(pk=pk).exclude(
+                    program_id=self.program_id).exists():
+                label = self._meta.get_field(nama).verbose_name
+                salah[nama] = f'{label} harus milik program kerja yang sama.'
+        if self.sasaran_bsc_id:
+            perspektif = SasaranBSC.objects.filter(
+                pk=self.sasaran_bsc_id).values_list('perspektif', flat=True).first()
+            if not self.perspektif:
+                self.perspektif = perspektif or ''
+            elif perspektif and self.perspektif != perspektif:
+                label = dict(SasaranBSC.PERSPEKTIF_CHOICES)[perspektif]
+                salah['perspektif'] = f'Perspektif harus mengikuti sasaran BSC terpilih: {label}.'
+        if salah:
+            raise ValidationError(salah)
 
 
 class ItemRAB(models.Model):
@@ -550,9 +569,10 @@ class ItemRAB(models.Model):
     def clean(self):
         super().clean()
         salah = {}
-        if self.volume is not None and self.volume < 0:
+        # Nilai yang gagal diurai tetap berupa teks di sini; galatnya sudah dari validasi field.
+        if isinstance(self.volume, Decimal) and self.volume < 0:
             salah['volume'] = 'Volume tidak boleh negatif.'
-        if self.harga_satuan is not None and self.harga_satuan < 0:
+        if isinstance(self.harga_satuan, Decimal) and self.harga_satuan < 0:
             salah['harga_satuan'] = 'Harga satuan tidak boleh negatif.'
         if salah:
             raise ValidationError(salah)

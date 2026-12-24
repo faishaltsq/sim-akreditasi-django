@@ -1,9 +1,12 @@
 """Pembuatan program kerja dan tampilan warisan dari program induk."""
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
-from akreditasi.models import AuditLog, StandardItem
-from akreditasi.proker_models import JENIS_PER_JENJANG, ProgramKerja
+from akreditasi.models import AuditLog, Framework, StandardItem
+from akreditasi.proker_models import (
+    JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
+)
 from akreditasi.proker_services.penomoran import nomor_berikut
 
 
@@ -98,8 +101,23 @@ def _ambil(pk):
     return ProgramKerja.objects.select_related('unit').filter(pk=pk).first()
 
 
-def warisan(program):
-    """Tampilan baca-saja warisan dari rantai program induk (L3 -> L2 -> L1)."""
+def _ep_terkait(program_ids, framework):
+    """EP katalog aktif yang tertaut pada masalah atau kegiatan program-program itu."""
+    if framework is None:
+        return []
+    masalah = MasalahUnit.ep_terkait.through.objects.filter(masalahunit__program_id__in=program_ids)
+    kegiatan = KegiatanProker.ep_terkait.through.objects.filter(
+        kegiatanproker__program_id__in=program_ids)
+    return list(StandardItem.objects.filter(
+        Q(pk__in=masalah.values('standarditem_id')) | Q(pk__in=kegiatan.values('standarditem_id')),
+        category__framework=framework,
+    ).order_by('code', 'pk'))
+
+
+def warisan(program, katalog=None):
+    """Tampilan baca-saja warisan dari rantai program induk (L3 -> L2 -> L1).
+
+    ``katalog`` (punya atribut ``framework``) menghindari membaca katalog aktif dua kali."""
     tujuan, regulasi, terlihat = [], [], set()
     ids_regulasi = set()
     induk = _ambil(program.induk_id)
@@ -112,11 +130,10 @@ def warisan(program):
                 ids_regulasi.add(berkas.pk)
                 regulasi.append(berkas)
         induk = _ambil(induk.induk_id)
-    ep_terkait = StandardItem.objects.filter(
-        masalah_unit__program_id__in=terlihat | {program.pk}).distinct().order_by('code', 'pk')
+    framework = katalog.framework if katalog is not None else Framework.active()
     return {
         'tujuan_umum': tujuan,
         'regulasi': regulasi,
-        'ep_terkait': list(ep_terkait),
+        'ep_terkait': _ep_terkait(terlihat | {program.pk}, framework),
         'ringkasan_uang': {},
     }

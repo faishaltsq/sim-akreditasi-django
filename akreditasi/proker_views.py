@@ -430,6 +430,8 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         tahun_tahap_2 = tahun_tahap_2 or _tahun_tahap_2(program, request.GET.get('tahun'))
         # Sebelum peringatan_ajukan, agar data catatan hanya dibaca sekali untuk layar ini.
         layanan_validasi.baca_data_program(program, tahun_tahap_2)
+    # Satu objek katalog per permintaan: panel warisan dan Tahap 5 memakainya bersama.
+    katalog = isian_tahap_5.pop('katalog', None) or KatalogEP()
     konteks = {
         'program': program,
         'tahap': tahap,
@@ -446,7 +448,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
         'peringatan': peringatan_ajukan(program) if set(aksi) - {'BUKA_REVISI'} else [],
-        'warisan': warisan(program),
+        'warisan': warisan(program, katalog),
         'kekurangan': kekurangan_unit(program.unit),
         'berkas_terpilih': terpilih,
         'berkas_lain': lainnya,
@@ -466,7 +468,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
     elif tahap == 2:
         konteks.update(_konteks_tahap_2(program, request, tahun_tahap_2, isian_validasi))
     elif tahap == 5:
-        konteks.update(_konteks_tahap_5(program, bisa_tulis, **isian_tahap_5))
+        konteks.update(_konteks_tahap_5(program, bisa_tulis, katalog, **isian_tahap_5))
     elif tahap == 6:
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     return render(request, 'akreditasi/proker/program_layar.html', konteks)
