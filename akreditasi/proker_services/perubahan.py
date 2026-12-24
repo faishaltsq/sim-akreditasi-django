@@ -27,23 +27,35 @@ def repr_log(sebutan, pk) -> str:
     return f'{sebutan[:230]} (#{pk})'
 
 
+def nama_pengubah(obj, aksi=None) -> str:
+    """Pelaku entri AuditLog terbaru ``obj``; ``aksi`` membatasi ke satu jenis aksi."""
+    log = AuditLog.objects.filter(
+        model_name=type(obj).__name__, object_repr__endswith=f'(#{obj.pk})',
+        **({'aksi': aksi} if aksi else {}),
+    ).select_related('user__profile').order_by('-pk').first()
+    return nama_tampil(log.user) if log and log.user else 'pengguna lain'
+
+
 def periksa_sidik(obj, isi, sidik, apa):
     """Tolak bila ``obj`` berubah sejak formulir dimuat; panggil di bawah kunci program.
 
     ``sidik`` None berarti pemanggil tidak memakai formulir. Isi yang sama persis dengan yang
-    tersimpan (klik ganda) tidak ditolak.
+    tersimpan (klik ganda) tidak ditolak. Sidik terisi tanpa ``obj`` berarti baris yang dimuat
+    formulir sudah dihapus: ditolak agar tidak dibuat lagi.
     """
-    if sidik is None or obj is None or all(getattr(obj, f) == v for f, v in isi.items()):
+    if sidik is None:
         return
-    if sidik == sidik_isi(obj, isi):
+    if obj is None:
+        if sidik:
+            raise IsiDiubah(
+                f'{apa} ini sudah dihapus sesudah formulir dimuat. Muat ulang halaman; isian '
+                'Anda masih ada di bawah.')
         return
-    log = AuditLog.objects.filter(
-        model_name=type(obj).__name__, object_repr__endswith=f'(#{obj.pk})',
-    ).select_related('user__profile').order_by('-pk').first()
-    nama = nama_tampil(log.user) if log and log.user else 'pengguna lain'
+    if all(getattr(obj, f) == v for f, v in isi.items()) or sidik == sidik_isi(obj, isi):
+        return
     raise IsiDiubah(
-        f'{apa} ini baru saja diubah oleh {nama}. Muat ulang untuk melihat isinya; isian Anda '
-        'masih ada di bawah.')
+        f'{apa} ini baru saja diubah oleh {nama_pengubah(obj)}. Muat ulang untuk melihat '
+        'isinya; isian Anda masih ada di bawah.')
 
 
 def rincian_perubahan(obj, lama) -> str:

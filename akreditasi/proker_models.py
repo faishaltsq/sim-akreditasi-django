@@ -931,3 +931,60 @@ class RencanaTindakLanjut(models.Model):
             salah['akar_masalah'] = 'Akar masalah harus berupa daftar kalimat.'
         if salah:
             raise ValidationError(salah)
+
+
+class BenchmarkIndikator(models.Model):
+    """Pembanding satu indikator pada satu tahun (Tahap 3).
+
+    Tanpa FK program: satu baris berlaku untuk semua program yang memakai indikator itu.
+    """
+
+    METODE_CHOICES = [
+        ('INTERNAL', 'Tren internal'),
+        ('RS_SETARA', 'Rumah sakit setara'),
+        ('NASIONAL', 'Standar nasional'),
+        ('PRAKTIK_TERBAIK', 'Praktik terbaik'),
+    ]
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', on_delete=models.CASCADE,
+        related_name='benchmark', verbose_name='Indikator',
+    )
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    metode = models.CharField('Metode', max_length=15, choices=METODE_CHOICES)
+    nilai = models.DecimalField(
+        'Nilai', max_digits=12, decimal_places=2, null=True, blank=True)
+    sumber = models.TextField('Sumber', blank=True)
+    label_anonim = models.CharField('Label Anonim', max_length=20, blank=True)
+    catatan = models.TextField('Catatan', blank=True)
+    sumber_isian = models.JSONField('Sumber Isian', default=dict, blank=True)
+
+    class Meta:
+        verbose_name = 'Benchmark Indikator'
+        verbose_name_plural = 'Benchmark Indikator'
+        ordering = ['indikator_id', 'tahun', 'metode', 'label_anonim']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['indikator', 'tahun', 'metode'],
+                condition=~models.Q(metode='RS_SETARA'), name='uniq_benchmark_metode',
+                violation_error_message='Benchmark metode ini pada tahun itu sudah ada.',
+            ),
+            models.UniqueConstraint(
+                fields=['indikator', 'tahun', 'label_anonim'],
+                condition=models.Q(metode='RS_SETARA'), name='uniq_benchmark_rs_setara',
+                violation_error_message='Rumah sakit pembanding ini sudah dicatat.',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(metode='RS_SETARA', label_anonim__in=[
+                        f'RS Pembanding {huruf}' for huruf in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'])
+                    | (~models.Q(metode='RS_SETARA') & models.Q(label_anonim=''))
+                ),
+                name='proker_benchmark_label_anonim',
+                violation_error_message=(
+                    'Label pembanding hanya "RS Pembanding A" sampai "RS Pembanding Z", dan '
+                    'hanya untuk rumah sakit setara.'),
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.indikator_id} {self.tahun} {self.metode} {self.label_anonim}'.strip()

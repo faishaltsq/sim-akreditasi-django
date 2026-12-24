@@ -781,9 +781,8 @@ class RincianBSCTests(Dasar):  # X3
 
 class TautanKonsolidasiTests(Dasar):  # X4
     def test_unit_di_luar_lingkup_baca_tanpa_tautan(self):
-        # Anak organisasi instalasi, tetapi induk perencanaannya bidang: ikut dijumlah, tak terbaca.
-        luar = make_unit('T53-LUAR', 'Bangsal Luar', level=4, parent=self.irin,
-                         jenjang_proker=4, induk_proker=self.bidang)
+        # Anak organisasi instalasi tanpa induk perencanaan: ikut dijumlah, tetapi tak terbaca.
+        luar = make_unit('T53-LUAR', 'Bangsal Luar', level=4, parent=self.irin, jenjang_proker=4)
         prog_luar = buat_program(luar, 2027, self.admin)
         self.item(self.keg(prog_luar), '1', '7000')
         self.client.force_login(self.kepala_irin)

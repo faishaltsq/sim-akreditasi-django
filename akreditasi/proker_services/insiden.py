@@ -56,6 +56,16 @@ def status_investigasi_tenggat(insiden, sekarang=None):
     return {'batas': batas, 'terlambat': terlambat, 'jenis': jenis}
 
 
+def ketepatan_investigasi(insiden, sekarang=None):
+    """'TIDAK_DAPAT_DINILAI' bila belum di-grading, belum jatuh tempo, atau tanpa waktu selesai."""
+    tenggat = status_investigasi_tenggat(insiden, sekarang)
+    if tenggat['terlambat']:
+        return 'TERLAMBAT'
+    if tenggat['batas'] is None or insiden.investigasi_selesai_at is None:
+        return 'TIDAK_DAPAT_DINILAI'
+    return 'TEPAT'
+
+
 def berwenang_grading(user, unit):
     """Kepala unit insiden atau kepala unit induknya; tanpa unit tidak ada yang berwenang."""
     return unit is not None and (kepala_di(user, unit) or kepala_di(user, unit.induk_proker))

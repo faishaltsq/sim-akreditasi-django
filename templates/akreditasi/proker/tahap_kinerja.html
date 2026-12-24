@@ -1,0 +1,57 @@
+{# Tahap 10: skor kinerja unit dan rerata unit di bawahnya. Konteks: program, kinerja, komponen, jumlah_tanpa_data, rollup_kinerja. #}
+<div data-tahap-kinerja>
+    <h2 class="h6" id="judul-kinerja">Penilaian kinerja {{ program.unit.name }} tahun {{ program.tahun }}</h2>
+    <p class="small">Skor 0 sampai 100 dari data tahun {{ program.tahun }}. Sampai 50 Buruk, di atas 50 sampai 85 Baik, di atas 85 Sangat Baik.</p>
+    {% if sedang_direvisi %}<p class="small mb-2" data-revisi>Program sedang direvisi: pencatatan pelaksanaan berhenti, dan bulan yang jatuh tempo dihitung belum dilakukan sampai disetujui kembali.</p>{% endif %}
+    <div class="border rounded p-2 mb-3" data-skor>
+        {% if kinerja.skor is None %}
+        <p class="mb-0" data-alasan-skor>{{ kinerja.alasan|default:"Skor belum dapat dihitung dari data yang ada." }}</p>
+        {% else %}
+        <p class="mb-0">Skor: <strong class="fs-4" data-angka-skor>{{ kinerja.skor|floatformat:"-1" }}</strong> <span class="pmkp-lampu-{{ kinerja.lampu }}" aria-hidden="true"></span> <strong data-kategori>{{ kinerja.kategori_teks }}</strong></p>
+        {% if jumlah_tanpa_data %}<p class="small mb-0">{{ jumlah_tanpa_data }} komponen belum punya data; bobotnya dibagikan ke komponen lain.</p>{% endif %}
+        {% endif %}
+    </div>
+
+    <h3 class="h6" id="judul-komponen">Komponen penilaian</h3>
+    <div class="table-responsive mb-3" tabindex="0" role="region" aria-labelledby="judul-komponen">
+        <table class="table table-sm small align-middle">
+            <thead><tr><th scope="col">Komponen</th><th scope="col">Nilai</th><th scope="col">Bobot</th><th scope="col">Bobot terpakai</th></tr></thead>
+            <tbody>
+            {% for k in komponen %}
+                <tr data-komponen="{{ k.kunci }}">
+                    <th scope="row">{{ k.nama }}
+                        {% if k.alasan %}<span class="d-block fw-normal">{{ k.alasan }}</span>{% endif %}
+                        <span class="d-block fw-normal text-muted">{{ k.keterangan }}</span></th>
+                    <td>{% if k.nilai is None %}Belum ada data{% else %}{{ k.nilai|floatformat:"-1" }}{% endif %}</td>
+                    <td>{{ k.bobot }}%</td>
+                    <td>{% if k.terpakai is None or kinerja.skor is None %}Tidak dipakai{% else %}{{ k.terpakai|floatformat:"-1" }}%{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if rollup_kinerja %}
+    <section data-rollup-kinerja aria-labelledby="judul-rollup-kinerja">
+        <h3 class="h6" id="judul-rollup-kinerja">Unit di bawah, tahun {{ program.tahun }}</h3>
+        {% if rollup_kinerja.skor is None %}
+        <p class="small mb-1">Belum ada unit di bawah yang punya skor.</p>
+        {% else %}
+        <p class="mb-1">Rata-rata skor: <strong>{{ rollup_kinerja.skor|floatformat:"-1" }}</strong> <span class="pmkp-lampu-{{ rollup_kinerja.lampu }}" aria-hidden="true"></span> <strong>{{ rollup_kinerja.kategori_teks }}</strong></p>
+        {% endif %}
+        <p class="small" data-ringkas-rollup>{{ rollup_kinerja.jumlah_unit }} unit: {{ rollup_kinerja.berskor }} punya skor, {{ rollup_kinerja.tanpa_program }} belum punya program kerja tahun {{ program.tahun }}, {{ rollup_kinerja.tanpa_skor }} punya program tetapi belum punya skor. Rata-rata hanya dari unit yang punya skor.</p>
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-rollup-kinerja">
+            <table class="table table-sm small align-middle">
+                <thead><tr><th scope="col">Unit</th><th scope="col">Skor</th><th scope="col">Kategori</th></tr></thead>
+                <tbody>
+                {% for u in rollup_kinerja.per_unit %}
+                    <tr data-unit="{{ u.unit.pk }}"><th scope="row">{{ u.unit.name }}</th>
+                        <td>{% if u.skor is None %}Belum ada skor{% else %}{{ u.skor|floatformat:"-1" }}{% endif %}</td>
+                        <td>{% if u.skor is None %}-{% else %}<span class="pmkp-lampu-{{ u.lampu }}" aria-hidden="true"></span> {{ u.kategori_teks }}{% endif %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+</div>

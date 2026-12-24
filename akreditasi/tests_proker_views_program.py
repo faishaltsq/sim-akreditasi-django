@@ -231,15 +231,15 @@ class LayarTests(ProgramViewsDasar):
         self.assertIn('Tujuan induk uji', html)
         self.assertIn('pmkp-panel-warisan', html)
 
-    def test_tahap_4_memuat_isian_dan_tahap_lain_segera_tersedia(self):
-        self.assertEqual(set(TAHAP_TEMPLATE), {1, 2, 4, 5, 6, 7, 8, 9})
+    def test_tahap_4_memuat_isian_dan_semua_tahap_sudah_dibangun(self):
+        self.assertEqual(set(TAHAP_TEMPLATE), set(range(1, 11)))
         self.client.force_login(self.kepala_a)
         html4 = self.layar(self.prog_a, tahap=4).content.decode()
         self.assertIn('name="pendahuluan"', html4)
         self.assertNotIn('data-tahap-segera', html4)
         html10 = self.layar(self.prog_a, tahap=10).content.decode()
-        self.assertIn('data-tahap-segera="10"', html10)
-        self.assertIn('Segera tersedia', html10)
+        self.assertIn('data-tahap-kinerja', html10)
+        self.assertNotIn('data-tahap-segera', html10)
         self.assertNotIn('name="pendahuluan"', html10)
 
     def test_tahap_tidak_valid_jatuh_ke_tahap_1(self):

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import proker_views
+from . import proker_views, proker_views_analisis
 
 urlpatterns = [
     path('', proker_views.program_daftar, name='proker_program_daftar'),
@@ -65,6 +65,12 @@ urlpatterns = [
     path('pelaksanaan/<int:plid>/laporan.pdf', proker_views.pelaksanaan_pdf,
          name='proker_pelaksanaan_pdf'),
     path('program/<int:pk>/rapat/', proker_views.rapat_catat, name='proker_rapat_catat'),
+    path('program/<int:pk>/analisis/benchmark/', proker_views_analisis.benchmark_simpan,
+         name='proker_benchmark_simpan'),
+    path('program/<int:pk>/analisis/benchmark/<int:bid>/hapus/',
+         proker_views_analisis.benchmark_hapus, name='proker_benchmark_hapus'),
+    path('program/<int:pk>/api/grafik/', proker_views_analisis.api_grafik,
+         name='proker_api_grafik'),
     path('program/<int:pk>/monev/', proker_views.monev, name='proker_monev'),
     path('program/<int:pk>/monev/rtl/', proker_views.rtl_buat, name='proker_rtl_buat'),
     path('program/<int:pk>/rtl/<int:rid>/', proker_views.rtl_ubah, name='proker_rtl_ubah'),

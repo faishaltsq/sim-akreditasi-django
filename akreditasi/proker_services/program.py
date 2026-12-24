@@ -37,12 +37,14 @@ TAHAP_STEPPER = (
 TAHAP_TEMPLATE = {
     1: 'akreditasi/proker/tahap_data.html',
     2: 'akreditasi/proker/tahap_validasi.html',
+    3: 'akreditasi/proker/tahap_analisis.html',
     4: 'akreditasi/proker/_isian_bab.html',
     5: 'akreditasi/proker/tahap_masalah.html',
     6: 'akreditasi/proker/tahap_indikator.html',
     7: 'akreditasi/proker/tahap_kegiatan.html',
     8: 'akreditasi/proker/tahap_pelaksanaan.html',
     9: 'akreditasi/proker/tahap_monev.html',
+    10: 'akreditasi/proker/tahap_kinerja.html',
 }
 
 #: Isian bab (nama field ProgramKerja) yang boleh disimpan lewat rute isian.

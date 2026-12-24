@@ -175,13 +175,8 @@ def target_efektif(indikator, tahun, periode, nomor=None, *, peta=None):
 
 def capaian_tahun(indikator, tahun):
     """(nilai, sumber): data bulanan bila ada, selain itu capaian manual, selain itu (None, None)."""
-    capaian = indikator.agregat_capaian(tahun)['capaian']
-    if capaian is not None:
-        return Decimal(str(capaian)), 'DATA'
-    manual = CapaianTahunanManual.objects.filter(indikator=indikator, tahun=tahun).first()
-    if manual is not None:
-        return manual.nilai, 'MANUAL'
-    return None, None
+    from akreditasi.proker_services.evaluasi import capaian_tahunan_massal  # impor melingkar
+    return capaian_tahunan_massal([indikator], tahun)[indikator.pk][:2]
 
 
 def _nilai_capaian_sah(indikator, nilai):

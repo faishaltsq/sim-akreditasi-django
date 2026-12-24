@@ -520,6 +520,15 @@ class RollupTests(Dasar):
         self.catat(self.indikator('E-ORG', self.buat(anak)), 1, 100, tahun=TAHUN_PROGRAM)
         self.assertEqual(evaluasi.rollup_lampu(l3)['HIJAU'], 1)
 
+    def test_rollup_tanpa_unit_nonaktif(self):
+        l3 = self.buat(self.l3)
+        self.catat(self.indikator('E-AKTIF'), 1, 100, tahun=TAHUN_PROGRAM)
+        mati = make_unit('E62-MATI', 'Unit Ditutup', level=4, jenjang_proker=4,
+                         induk_proker=self.l3, is_active=False)
+        self.catat(self.indikator('E-MATI', self.buat(mati)), 1, 10, tahun=TAHUN_PROGRAM)
+        self.assertEqual(evaluasi.rollup_lampu(l3), {
+            'HIJAU': 1, 'KUNING': 0, 'MERAH': 0, 'TANPA_DATA': 0, 'program_tanpa_data': 0})
+
     def test_rollup_kueri_tetap_saat_unit_dan_bulan_bertambah(self):
         l3 = self.buat(self.l3)
         ind = self.indikator('E-H')

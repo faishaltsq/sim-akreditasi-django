@@ -273,3 +273,26 @@
   .modul-pmkp [data-daftar-bukti] a,
   .modul-pmkp [data-pilih-requirement] label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
+
+/* Tahap 3 dan 10 */
+.modul-pmkp .pmkp-lampu-biru {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: #1D4ED8;
+}
+.modul-pmkp [data-tahap-analisis] th,
+.modul-pmkp [data-tahap-kinerja] th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp [data-tahap-analisis] tbody th,
+.modul-pmkp [data-tahap-kinerja] tbody th { vertical-align: middle; text-align: left; white-space: normal; }
+.modul-pmkp .pmkp-tabel-efisiensi tbody th { min-width: 10rem; }
+.modul-pmkp .pmkp-tabel-efisiensi { min-width: 40rem; }
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-analisis] .btn,
+  .modul-pmkp [data-tahap-analisis] .form-control,
+  .modul-pmkp [data-tahap-analisis] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-analisis] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-tanpa-indikator] a { display: inline-flex; align-items: center; min-height: 44px; }
+}

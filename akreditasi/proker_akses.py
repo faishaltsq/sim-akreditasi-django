@@ -223,11 +223,13 @@ def kepala_l1(user):
 
 
 def indikator_dalam_lingkup(user, program, indikator):
-    """Indikator boleh diakses lewat program ini: pengguna boleh membaca unit program dan
-    unit indikator berada dalam cakupan unit program (unit sendiri atau turunannya)."""
+    """Indikator boleh diakses lewat program ini: pengguna boleh membaca unit program, dan
+    indikator sudah tertaut ke program (tetap bisa diurus walau unitnya pindah) atau unitnya
+    berada dalam cakupan unit program. Usulan baru tetap dibatasi cakupan oleh pemanggilnya."""
+    from akreditasi.proker_models import ProgramIndikator
     from akreditasi.proker_services.struktur import cakupan_ids
-    return bool(
-        bisa_baca(user, program.unit)
-        and indikator.unit_id is not None
-        and indikator.unit_id in cakupan_ids(program.unit)
-    )
+    if not bisa_baca(user, program.unit):
+        return False
+    if ProgramIndikator.objects.filter(program=program, indikator=indikator).exists():
+        return True
+    return indikator.unit_id is not None and indikator.unit_id in cakupan_ids(program.unit)

@@ -1,0 +1,23 @@
+{# Isian bersama formulir benchmark. Konteks: indikator, tahun_data, isi, awalan, tanpa_nilai (metode baris). #}
+<input type="hidden" name="indikator" value="{{ indikator.pk }}">
+<input type="hidden" name="tahun" value="{{ tahun_data }}">
+<input type="hidden" name="sidik" value="{{ isi.sidik }}">
+{% if tanpa_nilai == "INTERNAL" %}
+<p class="col-12 form-text small mb-0">Nilai tren internal dihitung dari data; isi catatannya saja.</p>
+{% else %}
+<div class="col-12 col-md-4">
+    <label class="form-label small mb-0" for="bm-{{ awalan }}-nilai">Nilai</label>
+    <input class="form-control form-control-sm" id="bm-{{ awalan }}-nilai" name="nilai" value="{{ isi.nilai }}" inputmode="decimal" maxlength="20">
+    <div class="form-text small">Boleh memakai koma, contoh 90,5.</div>
+</div>
+{% endif %}
+<div class="col-12">
+    <label class="form-label small mb-0" for="bm-{{ awalan }}-sumber">Sumber</label>
+    <textarea class="form-control form-control-sm" id="bm-{{ awalan }}-sumber" name="sumber" rows="2" maxlength="1000" aria-describedby="bm-{{ awalan }}-awas-sumber">{{ isi.sumber }}</textarea>
+    <div class="form-text small" id="bm-{{ awalan }}-awas-sumber">Jangan menulis nama rumah sakit lain.</div>
+</div>
+<div class="col-12">
+    <label class="form-label small mb-0" for="bm-{{ awalan }}-catatan">Catatan</label>
+    <textarea class="form-control form-control-sm" id="bm-{{ awalan }}-catatan" name="catatan" rows="2" maxlength="2000" aria-describedby="bm-{{ awalan }}-awas-catatan">{{ isi.catatan }}</textarea>
+    <div class="form-text small" id="bm-{{ awalan }}-awas-catatan">Jangan menulis nama rumah sakit lain.</div>
+</div>

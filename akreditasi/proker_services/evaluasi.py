@@ -3,6 +3,8 @@
 Semua lampu dihitung saat dibaca. Bulan yang dikunci validasi (PERLU_KOREKSI) tidak dinilai
 dan dikeluarkan dari jumlah numerator serta denominator periode yang lebih panjang.
 """
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -12,7 +14,7 @@ from akreditasi.models import AuditLog
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_akses import bisa_catat
 from akreditasi.proker_models import (
-    ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator,
+    CapaianTahunanManual, ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator,
 )
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import target_efektif
@@ -20,7 +22,7 @@ from akreditasi.proker_services.insiden import insiden_pemicu_rtl, sebutan_insid
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.perubahan import repr_log
 from akreditasi.proker_services.program import tahun_data
-from akreditasi.proker_services.struktur import cakupan_ids
+from akreditasi.proker_services.struktur import peta_cakupan
 from akreditasi.proker_services.validasi import catatan_periode, matriks_validasi, peta_catatan
 
 WARNA = ('HIJAU', 'KUNING', 'MERAH', 'TANPA_DATA')
@@ -59,14 +61,8 @@ class DataEvaluasi:
             self.target[tahun][(pk, triwulan)] = nilai
 
 
-def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
-    """{capaian, target, persen, lampu, dikunci, bulan_dikunci} satu periode (ΣN/ΣD).
-
-    ``dikunci`` True bila tidak ada angka yang boleh dinilai karena bulannya dikunci.
-    ``data`` (DataEvaluasi) dipakai layar yang menilai banyak indikator atau periode.
-    """
-    bulan_list = _bulan_periode(periode, nomor)
-    data = data or DataEvaluasi([indikator], (tahun,))
+def capaian_bulan(indikator, tahun, bulan_list, data):
+    """(capaian ΣN/ΣD atas ``bulan_list``, bulan yang dikunci validasi dan tidak dihitung)."""
     num = den = 0
     bulan_dikunci = []
     for bulan in bulan_list:
@@ -77,7 +73,18 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
         if catatan is not None and catatan.nilai_denominator > 0:
             num += catatan.nilai_numerator
             den += catatan.nilai_denominator
-    capaian = indikator.capaian_dari(num, den)
+    return indikator.capaian_dari(num, den), bulan_dikunci
+
+
+def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
+    """{capaian, target, persen, lampu, dikunci, bulan_dikunci} satu periode (ΣN/ΣD).
+
+    ``dikunci`` True bila tidak ada angka yang boleh dinilai karena bulannya dikunci.
+    ``data`` (DataEvaluasi) dipakai layar yang menilai banyak indikator atau periode.
+    """
+    bulan_list = _bulan_periode(periode, nomor)
+    data = data or DataEvaluasi([indikator], (tahun,))
+    capaian, bulan_dikunci = capaian_bulan(indikator, tahun, bulan_list, data)
     target = target_efektif(indikator, tahun, periode, nomor, peta=data.target[tahun])
     persen = persen_pencapaian(
         capaian, None if target is None else float(target), indikator.arah_target)
@@ -85,6 +92,28 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
         'capaian': capaian, 'target': target, 'persen': persen, 'lampu': lampu(persen),
         'dikunci': capaian is None and bool(bulan_dikunci), 'bulan_dikunci': bulan_dikunci,
     }
+
+
+def capaian_tahunan_massal(indikator_list, tahun):
+    """{pk: (nilai, sumber, bulan_dikunci)}; jumlah kueri tetap.
+
+    Angkanya sama dengan lampu tahunan (tanpa bulan PERLU_KOREKSI); angka manual hanya dipakai
+    bila tidak ada data bulanan yang dapat dinilai. ``sumber``: 'DATA', 'MANUAL', atau None.
+    """
+    daftar = list(indikator_list)
+    data = DataEvaluasi(daftar, (tahun,))
+    manual = dict(CapaianTahunanManual.objects.filter(
+        indikator_id__in=data.peta, tahun=tahun).values_list('indikator_id', 'nilai'))
+    hasil = {}
+    for i in daftar:
+        tahunan = evaluasi_periode(i, tahun, 'tahunan', data=data)
+        if tahunan['capaian'] is not None:
+            nilai, sumber = Decimal(str(tahunan['capaian'])), 'DATA'
+        else:
+            nilai = manual.get(i.pk)
+            sumber = None if nilai is None else 'MANUAL'
+        hasil[i.pk] = (nilai, sumber, tahunan['bulan_dikunci'])
+    return hasil
 
 
 def _pasangan_merah(indikator, tahun, data):
@@ -118,14 +147,23 @@ def _tahun_rtl(program):
     return (tahun_data(program), program.tahun)
 
 
-def indikator_program(program):
-    """Indikator program selain yang ditolak, urut kode.
+def indikator_dinilai_massal(program_ids):
+    """{program_id: indikator selain yang ditolak, urut kode}; satu kueri.
 
     Usulan ikut dinilai, agar penghalang RTL tidak bisa dilewati dengan membiarkan atau
     mengembalikan indikator ke status Usulan.
     """
-    return [pi.indikator for pi in program.indikator.exclude(status_penetapan='DITOLAK')
-            .select_related('indikator').order_by('indikator__kode_indikator', 'pk')]
+    hasil = {pk: [] for pk in program_ids}
+    for pi in ProgramIndikator.objects.filter(program_id__in=hasil).exclude(
+            status_penetapan='DITOLAK').select_related('indikator').order_by(
+            'indikator__kode_indikator', 'pk'):
+        hasil[pi.program_id].append(pi.indikator)
+    return hasil
+
+
+def indikator_dinilai(program):
+    """Indikator program yang dinilai; lihat ``indikator_dinilai_massal``."""
+    return indikator_dinilai_massal([program.pk])[program.pk]
 
 
 def _ada_akar(akar):
@@ -165,7 +203,7 @@ def _wajib(keadaan, kunci, **isi):
 
 
 def _wajib_merah(program, keadaan):
-    indikator = indikator_program(program)
+    indikator = indikator_dinilai(program)
     if not indikator:
         return []
     data = _data_merah(indikator, _tahun_rtl(program))
@@ -218,7 +256,7 @@ def catat_log_rtl(program, rtl, aksi, user, sebutan, rincian=''):
 def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
     """Pastikan pemicunya memang milik program; kembalikan isian awal RTL."""
     if pemicu == 'MERAH_2_BULAN':
-        if tahun in _tahun_rtl(program) and indikator in indikator_program(program):
+        if tahun in _tahun_rtl(program) and indikator in indikator_dinilai(program):
             hasil = _pasangan_merah(
                 indikator, tahun, _data_merah([indikator], (tahun,))).get(bulan)
             if hasil is not None:
@@ -229,7 +267,7 @@ def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
         if kejadian not in _tahun_rtl(program) or not insiden_pemicu_rtl(
                 program.unit, kejadian).filter(pk=insiden.pk).exists():
             raise RtlDitolak('Insiden ini tidak memicu RTL pada program ini.')
-    if indikator is not None and indikator not in indikator_program(program):
+    if indikator is not None and indikator not in indikator_dinilai(program):
         raise RtlDitolak('Indikator bukan bagian dari program ini.')
     return {}
 
@@ -300,13 +338,14 @@ def pemeriksa_merah_tanpa_rtl(program):
 
 
 def rollup_lampu(program):
-    """Lampu tahunan indikator disetujui seluruh program turunan pada tahun program.
+    """Lampu tahunan indikator disetujui seluruh program unit turunan aktif pada tahun program.
 
     Indikator yang dipakai beberapa program dihitung sekali. ``program_tanpa_data`` adalah
     jumlah program turunan yang belum punya satu pun indikator berlampu.
     """
+    unit_ids = peta_cakupan([program.unit_id], aktif_saja=True)[program.unit_id]
     program_ids = list(ProgramKerja.objects.filter(
-        unit_id__in=cakupan_ids(program.unit) - {program.unit_id}, tahun=program.tahun,
+        unit_id__in=unit_ids - {program.unit_id}, tahun=program.tahun,
     ).values_list('pk', flat=True))
     indikator, per_program = {}, {pk: set() for pk in program_ids}
     for pi in ProgramIndikator.objects.filter(

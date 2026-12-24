@@ -505,6 +505,16 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         konteks.update(_konteks_tahap_1(program, request.user))
     elif tahap == 2:
         konteks.update(_konteks_tahap_2(program, request, tahun_tahap_2, isian_validasi))
+    elif tahap in (3, 10):
+        # Diimpor di sini: modul itu memakai pembantu layar dari modul ini.
+        from akreditasi import proker_views_analisis as analisis
+        if tahap == 10:
+            konteks.update(analisis.konteks_tahap_10(program))
+        else:
+            dipilih = isian_tahap_5.get('indikator_dipilih', request.GET.get('indikator'))
+            konteks.update(analisis.konteks_tahap_3(
+                program, request.user, bisa_tulis, dipilih,
+                isian_tahap_5.get('isian_benchmark')))
     elif tahap == 5:
         konteks.update(_konteks_tahap_5(program, bisa_tulis, katalog, **isian_tahap_5))
     elif tahap == 6:
@@ -1591,15 +1601,18 @@ def _konteks_tahap_6(program, user, bisa_tulis):
         indikator_id__in=ids, tahun=tahun_capaian).values_list('indikator_id', flat=True))
     manual = {c.indikator_id: c for c in CapaianTahunanManual.objects.filter(
         indikator_id__in=ids, tahun=tahun_capaian)}
+    capaian_semua = layanan_evaluasi.capaian_tahunan_massal(
+        [pi.indikator for pi in daftar], tahun_capaian)
     baris = []
     for pi in daftar:
         nilai = target.get(pi.indikator_id, {})
-        capaian, sumber = layanan_indikator.capaian_tahun(pi.indikator, tahun_capaian)
+        capaian, sumber, dikunci = capaian_semua[pi.indikator_id]
         terisi, total = pi.indikator.kelengkapan_profil()
         baris.append({
             'pi': pi, 'indikator': pi.indikator, 'terisi': terisi, 'total': total,
             'tahunan': nilai.get(0), 'tw': [(n, nilai.get(n)) for n in LABEL_TW],
             'capaian': capaian, 'sumber_capaian': sumber,
+            'tanpa_bulan': ', '.join(BULAN_NAMA[b - 1] for b in dikunci),
             'jenis_label': _LABEL_JENIS_PROFIL.get(
                 pi.indikator.jenis_standar, pi.indikator.get_jenis_display()),
             'manual': manual.get(pi.indikator_id),
@@ -2603,7 +2616,7 @@ def _konteks_tahap_9(program, user, rtl_dibuka=None, form_rtl=None, rtl_untuk=No
     """Lampu, kewajiban dan isian RTL, serta roll-up; jumlah kueri tetap. Tidak menulis apa pun."""
     bisa = akses.bisa_catat(user, program.unit)
     hari_ini = timezone.localdate()
-    indikator = layanan_evaluasi.indikator_program(program)
+    indikator = layanan_evaluasi.indikator_dinilai(program)
 
     # Hanya satu RTL dibuka lengkap dengan formulirnya, agar ukuran respons tidak tumbuh.
     dipilih = rtl_untuk if form_rtl is not None else rtl_dibuka
@@ -2681,7 +2694,7 @@ def rtl_buat(request, pk):
     try:
         if pemicu == 'MANUAL':
             form = RtlManualForm(
-                isian, indikator=layanan_evaluasi.indikator_program(program), auto_id='manual_%s')
+                isian, indikator=layanan_evaluasi.indikator_dinilai(program), auto_id='manual_%s')
             if not form.is_valid():
                 _pesan_form(request, form)
                 return _tolak_pelaksanaan(request, program, 9, form_manual=form)
@@ -2728,4 +2741,6 @@ def rtl_ubah(request, pk, rid):
             messages.success(request, 'RTL disimpan.')
             return _ke_rtl(program, rtl)
     _pesan_form(request, form)
-    return _tolak_pelaksanaan(request, program, 9, form_rtl=form, rtl_untuk=rtl.pk)
+    return _render_layar(
+        request, program, 9, url_layar=_url_layar(program, tahap=9, rtl=rtl.pk),
+        form_rtl=form, rtl_untuk=rtl.pk)
