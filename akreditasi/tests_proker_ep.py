@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from akreditasi.models import Category, Framework, QualityRecord, StandardItem
 from akreditasi.proker_models import MasalahUnit
+from akreditasi.proker_services.kandidat import kandidat_masalah
 from akreditasi.proker_services.program import warisan
 from akreditasi.tests_proker_views_data import DataViewDasar
 
@@ -74,7 +75,20 @@ class IsianKodeTests(EpDasar):
         self.assertFalse(resp.context['daftar_masalah'][0]['form'].is_bound)
         self.assertEqual(resp.context['daftar_masalah'][0]['masalah'], lain)
         # Halaman hasil POST: alamat dikembalikan ke layar agar muat ulang tidak mengirim ulang.
-        self.assertIn('history.replaceState', html)
+        alamat = reverse('akreditasi:proker_program_layar', args=[self.prog_a.pk])
+        self.assertIn(f'data-url-layar="{alamat}?tahap=5"', html)
+        self.assertNotIn('history.replaceState', html)  # skripnya di berkas statis
+
+    def test_halaman_ditolak_tautan_panel_menuju_layar_program(self):
+        alamat = reverse('akreditasi:proker_program_layar', args=[self.prog_a.pk])
+        for resp in (self.tambah(kode_ep='XXX 1'), self.layar(self.prog_a, 5)):
+            panel = resp.content.decode().split('data-zona="2a"')[1].split('</aside>')[0]
+            self.assertNotIn('href="?', panel)
+            self.assertEqual(panel.count(f'href="{alamat}?tahap=5&amp;berkas='), 4)
+            self.assertIn(f'<form method="get" action="{alamat}"', panel)
+
+    def test_layar_biasa_tanpa_alamat_pengganti(self):
+        self.assertNotIn('data-url-layar', self.layar(self.prog_a, 5).content.decode())
 
     def test_ubah_tidak_valid_menjaga_isian_dan_form_lain(self):  # RL-4
         m = self.masalah(self.prog_a, judul='Asli')
@@ -189,6 +203,31 @@ class KandidatEpTests(EpDasar):
             {'kunci': 'EP_SKOR_0|EP UJI 1 EP b belum terpenuhi', 'ep_id': self.ep_a.pk})
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(self.tertaut(MasalahUnit.objects.get()), {self.ep_b.pk})
+
+    def skor_0_dua_katalog(self):
+        """Kode sama di dua katalog; rekaman katalog lama dibuat lebih dulu (pk terkecil)."""
+        kembar_lama = self.ep(self.pokja_lama, 'UJI 1 EP b', 'Kembar lama')
+        for item in (kembar_lama, self.ep_lama, self.ep_b):
+            QualityRecord.objects.create(
+                standard_item=item, unit=self.unit_a, score=0, assessment_state='ASSESSED')
+        return kembar_lama
+
+    def test_kandidat_ep_hanya_dari_katalog_aktif(self):
+        self.skor_0_dua_katalog()
+        hasil = [k for k in kandidat_masalah(self.prog_a) if k['jenis'] == 'EP_SKOR_0']
+        self.assertEqual([(k['judul'], k['ep_id']) for k in hasil],
+                         [('EP UJI 1 EP b belum terpenuhi', self.ep_b.pk)])
+        self.client.force_login(self.kepala_a)
+        self.client.post(self.url('proker_masalah_jadikan', self.prog_a),
+                         {'kunci': 'EP_SKOR_0|EP UJI 1 EP b belum terpenuhi'})
+        self.assertEqual(self.tertaut(MasalahUnit.objects.get()), {self.ep_b.pk})
+
+    def test_kandidat_ep_tanpa_katalog_aktif_tetap_seperti_semula(self):
+        kembar_lama = self.skor_0_dua_katalog()
+        with mock.patch.object(Framework, 'active', return_value=None):
+            hasil = [k for k in kandidat_masalah(self.prog_a) if k['jenis'] == 'EP_SKOR_0']
+        self.assertEqual({k['ep_id'] for k in hasil},
+                         {kembar_lama.pk, self.ep_lama.pk, self.ep_b.pk})
 
 
 class WarisanEpTests(EpDasar):

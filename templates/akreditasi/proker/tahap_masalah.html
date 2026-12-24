@@ -1,9 +1,6 @@
 {# Tahap 5: daftar masalah, kandidat, rubrik USG, lalu prioritas. Konteks: program, daftar_masalah, form_masalah, kandidat, rubrik_usg, bisa_tulis. #}
-<div data-tahap-masalah>
-    {% if url_layar %}
-    {# Isian ditolak dirender dari POST: kembalikan alamat ke layar agar muat ulang dan tautan relatif tetap benar. #}
-    <script>history.replaceState(null, '', '{{ url_layar|escapejs }}');</script>
-    {% endif %}
+{# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
+<div data-tahap-masalah{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
     {% if bisa_tulis %}
     <datalist id="daftar-kode-ep">{% for kode, deskripsi in daftar_kode_ep %}<option value="{{ kode }}" label="{{ deskripsi }}"></option>{% endfor %}</datalist>
     {% endif %}

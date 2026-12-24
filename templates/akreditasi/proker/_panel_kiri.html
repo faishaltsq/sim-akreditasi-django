@@ -49,10 +49,10 @@
     <div class="small mt-2" role="group" aria-label="Filter dokumen Pusat Berkas">
         Tampilkan:
         {% for kode, nama in filter_pilihan %}
-            <a href="?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
+            <a href="{{ url_program }}?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
         {% endfor %}
     </div>
-    <form method="get" class="d-flex gap-1 mt-2" role="search">
+    <form method="get" action="{{ url_program }}" class="d-flex gap-1 mt-2" role="search">
         <input type="hidden" name="tahap" value="{{ tahap }}">
         <input type="hidden" name="berkas" value="{{ filter_berkas }}">
         <label class="visually-hidden" for="cari-berkas">Cari dokumen</label>

@@ -1,7 +1,7 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
 from django.db import transaction
 
-from akreditasi.models import AuditLog, QualityRecord
+from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
 from akreditasi.proker_services import kapasitas
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
@@ -68,10 +68,12 @@ def _risiko(S):
     return hasil
 
 
-def _ep(S):
+def _ep(S, framework):
     rekaman = QualityRecord.objects.filter(unit_id__in=S, score=0).exclude(
         assessment_state='UNASSESSED').select_related('standard_item').order_by(
         'standard_item__code', 'pk')
+    if framework is not None:  # kode yang sama di katalog lama berkunci sama dengan yang aktif
+        rekaman = rekaman.filter(standard_item__category__framework=framework)
     return [{**_kandidat(
         'EP_SKOR_0', f'EP {r.standard_item.code} belum terpenuhi',
         r.standard_item.description, '5', 'Skor self-assessment 0 (belum terpenuhi).'),
@@ -93,13 +95,17 @@ def _bor(unit, tahun):
         f'BOR {bor}% (pita Depkes {rendah}-{tinggi}%).')]
 
 
-def kandidat_masalah(program):
-    """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB."""
+def kandidat_masalah(program, katalog=None):
+    """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB.
+
+    ``katalog`` (KatalogEP) milik permintaan, agar ``Framework.active()`` tidak dibaca dua kali.
+    """
+    framework = katalog.framework if katalog else Framework.active()
     tahun = program.tahun - 1
     unit = program.unit
     S = cakupan_ids(unit)
     hasil = []
-    for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S),
+    for bagian in (_indikator(S, tahun), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
                    _survei(S, tahun), _bor(unit, tahun)):
         hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
     asal = {}  # satu kueri: kunci asal -> pk masalah terkecil

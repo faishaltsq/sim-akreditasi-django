@@ -108,6 +108,8 @@ class KandidatTests(KandidatDasar):
         self.assertIn('KNC', hasil[0]['judul'])
 
     def test_ep_skor_0_hanya_yang_sudah_dinilai(self):
+        # Kandidat hanya dari katalog aktif: fixture ini satu-satunya yang aktif.
+        Framework.objects.update(is_active=False, lifecycle='ARCHIVED')
         fw = Framework.objects.create(
             name='FW K25', version='1', edition='1', lifecycle='ACTIVE', is_active=True,
             source_hash='k25' * 21)

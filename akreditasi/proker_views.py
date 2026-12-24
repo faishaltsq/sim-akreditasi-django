@@ -394,6 +394,7 @@ def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
         'program': program,
         'tahap': tahap,
         'url_layar': url_layar,
+        'url_program': _url_layar(program),
         'langkah': [
             {'nomor': n, 'nama': nama, 'aktif': n == tahap, 'url': _url_layar(program, tahap=n)}
             for n, nama in TAHAP_STEPPER
@@ -563,7 +564,7 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         'bukti', Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
     ).order_by('pk'))
     ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
-    kandidat = layanan_kandidat.kandidat_masalah(program)
+    kandidat = layanan_kandidat.kandidat_masalah(program, katalog)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
     if program.jenis == 'RK_UNIT':
