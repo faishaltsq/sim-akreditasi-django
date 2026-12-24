@@ -447,18 +447,23 @@ def program_isian(request, pk):
 @require_POST
 def program_regulasi(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
-    mentah = request.POST.getlist('dokumen')
-    ids = [_int_atau_none(x) for x in mentah]
-    if any(i is None for i in ids):
+    ids = [_int_atau_none(x) for x in request.POST.getlist('dokumen')]
+    ids_awal = [_int_atau_none(x) for x in request.POST.getlist('terpilih_awal')]
+    if None in ids or None in ids_awal:
         return HttpResponseBadRequest('Id dokumen tidak valid.')
+    # Hanya perubahan dari halaman itu yang diterapkan, agar halaman lama tidak melepas
+    # dokumen yang ditambahkan sesudahnya. Tanpa ``terpilih_awal`` tidak ada yang dilepas.
+    tambah, lepas = set(ids) - set(ids_awal), set(ids_awal) - set(ids)
     # Lampiran lama yang kini tak tampil di Pusat Berkas tetap boleh dipertahankan;
     # hanya id BARU di luar Pusat Berkas yang ditolak.
     sudah = Q(pk__in=program.regulasi_acuan.values('pk'))
-    ditemukan = list(EvidenceFile.objects.filter(pk__in=ids).filter(
+    ditemukan = list(EvidenceFile.objects.filter(pk__in=tambah).filter(
         sudah | Q(pk__in=pusat_berkas.dokumen_tampil().values('pk'))))
-    if len(ditemukan) != len(set(ids)):
+    if len(ditemukan) != len(tambah):
         return HttpResponseBadRequest('Ada dokumen yang tidak tersedia di Pusat Berkas.')
-    program.regulasi_acuan.set(ditemukan)
+    with transaction.atomic():
+        program.regulasi_acuan.remove(*lepas)
+        program.regulasi_acuan.add(*ditemukan)
     messages.success(request, 'Regulasi acuan berhasil disimpan.')
     return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 1))
 
@@ -871,7 +876,10 @@ def unggah_selesai(request, pk):
                 sumber_data=sumber_data)
             nama = obj.nama
     except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
+        jawab = {'error': str(exc)}
+        if isinstance(exc, unggah_langsung.TiketMati):
+            jawab['tiket_mati'] = True
+        return JsonResponse(jawab, status=400)
     return JsonResponse({'id': obj.pk, 'nama': nama, 'ukuran': tersimpan.ukuran})
 
 

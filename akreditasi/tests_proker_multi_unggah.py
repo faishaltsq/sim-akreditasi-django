@@ -9,7 +9,8 @@ from django.urls import reverse
 from akreditasi import pusat_berkas, unggah_langsung as ul
 from akreditasi.models import AuditLog, EvidenceFile
 from akreditasi.proker_models import BuktiProker, DataUnitTahunan, ProgramKerja
-from akreditasi.tests_unggah_langsung import PDF, Dasar, objek
+from akreditasi.tests_unggah_langsung import PDF, Balasan, Dasar, objek
+from akreditasi.tests_utils import make_user
 
 GUDANG = 'https://berkas.example/'
 
@@ -334,6 +335,88 @@ class PanelDokumenTests(MultiDasar):
         self.assertIn(f'action="{self.url("proker_dokumen_unggah")}"', aside)
         self.assertRegex(aside, r'<input[^>]*name="berkas"[^>]*multiple')
         self.assertNotIn('data-batas-video', aside)
-        self.assertIn('data-tombol-regulasi', aside)
         ProgramKerja.objects.filter(pk=self.program.pk).update(status='DIAJUKAN')
         self.assertNotIn(self.url('proker_dokumen_unggah'), self.aside())
+
+
+class SimpanRegulasiTests(MultiDasar):
+    def dokumen(self, nama):
+        return EvidenceFile.objects.create(file_name=nama, kelompok='SOP')
+
+    def kirim_regulasi(self, **isian):
+        resp = self.client.post(self.url('proker_program_regulasi'), isian)
+        self.assertEqual(resp.status_code, 302)
+        return set(self.program.regulasi_acuan.values_list('file_name', flat=True))
+
+    def test_halaman_lama_tidak_melepas_dokumen_yang_lebih_baru(self):
+        lama, baru = self.dokumen('lama.pdf'), self.dokumen('baru.pdf')
+        self.program.regulasi_acuan.add(lama, baru)  # "baru" diunggah sesudah halaman dibuka
+        self.assertEqual(self.kirim_regulasi(dokumen=[lama.pk], terpilih_awal=[lama.pk]),
+                         {'lama.pdf', 'baru.pdf'})
+
+    def test_centang_dilepas_dan_ditambah(self):
+        a, b, c = self.dokumen('a.pdf'), self.dokumen('b.pdf'), self.dokumen('c.pdf')
+        self.program.regulasi_acuan.add(a, b)
+        self.assertEqual(self.kirim_regulasi(dokumen=[b.pk, c.pk], terpilih_awal=[a.pk, b.pk]),
+                         {'b.pdf', 'c.pdf'})
+        self.assertEqual(self.kirim_regulasi(terpilih_awal=[b.pk, c.pk]), set())
+
+    def test_halaman_lama_tidak_menghidupkan_yang_sudah_dilepas(self):
+        a = self.dokumen('a.pdf')
+        self.assertEqual(self.kirim_regulasi(dokumen=[a.pk], terpilih_awal=[a.pk]), set())
+
+    def test_tanpa_isian_tersembunyi_tidak_ada_yang_dilepas(self):
+        a, b = self.dokumen('a.pdf'), self.dokumen('b.pdf')
+        self.program.regulasi_acuan.add(a)
+        self.assertEqual(self.kirim_regulasi(dokumen=[b.pk]), {'a.pdf', 'b.pdf'})
+        self.assertEqual(self.kirim_regulasi(), {'a.pdf', 'b.pdf'})
+
+    def test_id_awal_tidak_valid_400(self):
+        resp = self.client.post(self.url('proker_program_regulasi'), {'terpilih_awal': ['x']})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_formulir_mengirim_yang_tercentang_saat_dibuka(self):
+        a, b = self.dokumen('a.pdf'), self.dokumen('b.pdf')
+        self.program.regulasi_acuan.add(a)
+        aside = self.layar().content.decode().split('data-zona="2a"')[1].split('</aside>')[0]
+        self.assertIn(f'<input type="hidden" name="terpilih_awal" value="{a.pk}">', aside)
+        self.assertNotIn(f'name="terpilih_awal" value="{b.pk}"', aside)
+        self.assertNotIn('data-tombol-regulasi', aside)
+
+
+class BacaSajaTests(MultiDasar):
+    def test_pembaca_unit_yang_sama_403(self):
+        pembaca = make_user('ul_pembaca', 'STAF_NAKES', unit=self.unit)
+        self.client.force_login(pembaca)
+        self.assertEqual(self.layar().status_code, 200)
+        self.assertEqual(self.kirim_dokumen([berkas('a.pdf')]).status_code, 403)
+        isian = {'pemilik': 'dokumen', 'kelompok': 'SOP', 'nama': 'a.pdf', 'ukuran': '10'}
+        for nama in ('proker_unggah_tiket', 'proker_unggah_selesai'):
+            self.assertEqual(self.client.post(self.url(nama), isian).status_code, 403, nama)
+        self.assertFalse(self.program.regulasi_acuan.exists())
+        self.post.assert_not_called()
+
+
+class TiketMatiTests(MultiDasar):
+    """``tiket_mati`` memberi tahu skrip bahwa tiket harus diganti, bukan dicoba lagi."""
+
+    def setUp(self):
+        super().setUp()
+        self.isian = {'pemilik': 'dokumen', 'kelompok': 'SOP'}
+        self.tiket = self.client.post(self.url('proker_unggah_tiket'), dict(
+            self.isian, nama='a.pdf', ukuran=str(len(PDF)))).json()['tiket']
+
+    def selesai(self, tiket):
+        resp = self.client.post(self.url('proker_unggah_selesai'), dict(self.isian, tiket=tiket))
+        self.assertEqual(resp.status_code, 400)
+        return resp.json()
+
+    def test_penyimpanan_tidak_terhubung_tiket_tetap_berlaku(self):
+        self.get.return_value = Balasan(500)
+        self.assertNotIn('tiket_mati', self.selesai(self.tiket))
+
+    def test_tiket_rusak_objek_hilang_dan_isi_ditolak_mematikan_tiket(self):
+        self.assertIs(self.selesai('palsu')['tiket_mati'], True)
+        for balasan in (Balasan(404), objek(b'MZ' + PDF[2:])):
+            self.get.return_value = balasan
+            self.assertIs(self.selesai(self.tiket)['tiket_mati'], True)

@@ -56,6 +56,10 @@ class UnggahDitolak(Exception):
     """Unggahan tidak dapat diterima; pesan siap tampil."""
 
 
+class TiketMati(UnggahDitolak):
+    """Tiket ini tidak akan pernah berhasil; berkas harus diunggah ulang dengan tiket baru."""
+
+
 @dataclass
 class BerkasTersimpan:
     path: str
@@ -143,11 +147,11 @@ def _baca_tiket(tiket, user, tujuan):
     try:
         isi = signing.TimestampSigner(salt=_GARAM).unsign_object(tiket or '', max_age=UMUR_TIKET)
     except signing.SignatureExpired:
-        raise UnggahDitolak('Tiket unggah sudah kedaluwarsa. Unggah ulang berkasnya.') from None
+        raise TiketMati('Tiket unggah sudah kedaluwarsa. Unggah ulang berkasnya.') from None
     except (signing.BadSignature, ValueError, TypeError):
-        raise UnggahDitolak(PESAN_TIKET) from None
+        raise TiketMati(PESAN_TIKET) from None
     if isi['user'] != user.pk or isi['tujuan'] != tujuan:
-        raise UnggahDitolak(PESAN_TIKET)
+        raise TiketMati(PESAN_TIKET)
     return isi
 
 
@@ -160,7 +164,7 @@ def _baca_objek(url, header):
         try:
             status = balasan.status_code
             if status in (400, 404):  # Storage membalas 400 untuk objek yang tidak ada
-                raise UnggahDitolak(
+                raise TiketMati(
                     'Berkas belum ada di penyimpanan. Unggah ulang lalu coba lagi.')
             if status in (200, 206) and balasan.headers.get(
                     'Content-Encoding', 'identity').lower() != 'identity':
@@ -256,9 +260,9 @@ def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
             raise UnggahDitolak(f"Isi berkas tidak sesuai dengan tipe '{ekstensi}'.")
         if not _tipe_cocok(ekstensi, tipe):
             raise UnggahDitolak(f"Tipe konten berkas tidak sesuai dengan tipe '{ekstensi}'.")
-    except UnggahDitolak:
+    except UnggahDitolak as exc:
         _ganti_bila_belum_tercatat(path, url, _url_publik(dasar, path), header)
-        raise
+        raise TiketMati(str(exc)) from None
     return BerkasTersimpan(
         path=path, url=_url_publik(dasar, path), nama=isi['nama'],
         ukuran=ukuran, content_type=TIPE_KONTEN[ekstensi])

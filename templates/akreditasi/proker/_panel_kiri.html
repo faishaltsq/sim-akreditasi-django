@@ -16,7 +16,7 @@
         <ul class="list-unstyled small mb-2 text-break">
             {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>{% endfor %}
             {% for f in berkas_terpilih %}
-                <li>{% if bisa_tulis %}<input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %} {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
+                <li>{% if bisa_tulis %}<input type="hidden" name="terpilih_awal" value="{{ f.pk }}"><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %} {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
             {% endfor %}
             {% if bisa_tulis %}
                 {% for f in berkas_lain %}
@@ -24,7 +24,7 @@
                 {% endfor %}
             {% endif %}
         </ul>
-        {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer" data-tombol-regulasi>Simpan regulasi</button>{% endif %}
+        {% if bisa_tulis %}<button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan regulasi</button>{% endif %}
     </form>
     {% if bisa_tulis %}
     <form method="post" action="{% url 'akreditasi:proker_dokumen_unggah' program.pk %}" enctype="multipart/form-data" class="mt-3"
