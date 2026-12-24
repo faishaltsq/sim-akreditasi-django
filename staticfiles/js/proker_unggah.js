@@ -9,6 +9,17 @@
     var berjalan = 0; // jumlah formulir yang sedang mengunggah
     var PESAN_PUTUS = 'Koneksi terputus. Coba lagi.';
 
+    function jagaHalaman(e) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+
+    function adaCentangBelumDisimpan() {
+        return Array.prototype.some.call(
+            document.querySelectorAll('input[type="checkbox"][name="dokumen"]'),
+            function (c) { return c.checked !== c.defaultChecked; });
+    }
+
     function kirim(metode, url, isi, header, kemajuan) {
         return new Promise(function (selesai, gagal) {
             var xhr = new XMLHttpRequest(); // fetch tidak melaporkan kemajuan unggah
@@ -38,8 +49,7 @@
         else if (res.status === 200) { pesan = 'Jawaban server tidak dikenali. Muat ulang halaman lalu coba lagi.'; }
         else { pesan = 'Server menolak permintaan (kode ' + res.status + ').'; }
         var galat = new Error(pesan);
-        // Ditolak setelah diperiksa (400): tiket tidak dipakai lagi.
-        galat.ditolak = res.status === 400;
+        galat.tiketMati = Boolean(data && data.tiket_mati);
         throw galat;
     }
 
@@ -50,9 +60,14 @@
         if (!input || !tombol || !area) { return; }
         var daftar = [];
 
-        function isian(tambahan) {
-            var data = new FormData(form);
-            data.delete('berkas');
+        // Isian dipotret saat dikirim: mengubah formulir di tengah antrean tidak berpengaruh.
+        function potretIsian() {
+            return Array.from(new FormData(form)).filter(function (p) { return p[0] !== 'berkas'; });
+        }
+
+        function isian(item, tambahan) {
+            var data = new FormData();
+            item.isian.forEach(function (p) { data.append(p[0], p[1]); });
             Object.keys(tambahan).forEach(function (k) { data.append(k, tambahan[k]); });
             return data;
         }
@@ -86,10 +101,11 @@
 
         function laporSelesai(item) {
             tulis(item, 'Memeriksa');
-            return keServer(form.getAttribute('data-url-selesai'), isian({ tiket: item.tiket }))
+            return keServer(form.getAttribute('data-url-selesai'), isian(item, { tiket: item.tiket }))
                 .catch(function (galat) {
-                    // Putus atau 5xx: tiket disimpan agar "Coba lagi" tidak menggandakan berkas.
-                    if (galat.ditolak) { item.tiket = null; }
+                    // Tiket disimpan agar "Coba lagi" tidak mengunggah ulang atau menggandakan berkas,
+                    // kecuali server menyatakan tiketnya sendiri tidak berlaku.
+                    if (galat.tiketMati) { item.tiket = null; }
                     throw galat;
                 });
         }
@@ -101,10 +117,10 @@
                 periksaUkuran(berkas);
                 tulis(item, 'Mengunggah 0%');
                 return keServer(form.getAttribute('data-url-tiket'),
-                    isian({ nama: berkas.name, ukuran: String(berkas.size) }))
+                    isian(item, { nama: berkas.name, ukuran: String(berkas.size) }))
                     .then(function (jawab) {
                         if (!jawab.langsung) {
-                            var data = isian({});
+                            var data = isian(item, {});
                             data.append('berkas', berkas, berkas.name);
                             return keServer(form.getAttribute('action'), data, persen(item));
                         }
@@ -130,7 +146,7 @@
             induk.appendChild(t);
         }
 
-        function buatBaris(berkas) {
+        function buatBaris(berkas, potret) {
             var baris = document.createElement('li');
             var nama = document.createElement('span');
             var status = document.createElement('span');
@@ -138,17 +154,19 @@
             status.textContent = 'Menunggu';
             baris.appendChild(nama);
             baris.appendChild(status);
-            return { berkas: berkas, baris: baris, status: status, tiket: null, beres: false };
+            return { berkas: berkas, isian: potret, baris: baris, status: status, tiket: null, beres: false };
         }
 
         function akhiri() {
             var gagal = daftar.filter(function (i) { return !i.beres; });
             var lama = area.querySelector('[data-muat-ulang]');
             if (lama) { lama.remove(); }
+            var belumDisimpan = adaCentangBelumDisimpan();
             if (!gagal.length) {
                 area.removeAttribute('data-ada-gagal');
-                // Jangan memotong formulir lain yang sedang berjalan atau membuang daftar gagalnya.
-                if (!berjalan && !document.querySelector('[data-ada-gagal]')) {
+                // Jangan memotong formulir lain yang sedang berjalan, membuang daftar gagalnya,
+                // atau membuang centang regulasi yang belum disimpan.
+                if (!berjalan && !document.querySelector('[data-ada-gagal]') && !belumDisimpan) {
                     window.location.reload();
                     return;
                 }
@@ -158,6 +176,9 @@
             var wadah = document.createElement('div');
             wadah.setAttribute('data-muat-ulang', '');
             wadah.className = 'mt-1';
+            if (belumDisimpan) {
+                wadah.textContent = 'Ada centang regulasi yang belum disimpan; muat ulang akan membuangnya.';
+            }
             tambahTombol(wadah, 'Muat ulang halaman', function () { window.location.reload(); });
             area.appendChild(wadah);
         }
@@ -166,11 +187,7 @@
             if (tombol.disabled) { return; }
             tombol.disabled = true;
             berjalan += 1;
-            if (form.querySelector('input[name="pemilik"][value="dokumen"]')) {
-                // Daftar centang di halaman ini belum memuat dokumen baru; menyimpannya
-                // akan melepas dokumen itu dari acuan. Aktif lagi setelah dimuat ulang.
-                document.querySelectorAll('[data-tombol-regulasi]').forEach(function (t) { t.disabled = true; });
-            }
+            window.addEventListener('beforeunload', jagaHalaman);
             area.querySelectorAll('button').forEach(function (t) { t.remove(); });
             antrean.forEach(function (item) { tulis(item, 'Menunggu'); });
             // Berurutan; kegagalan satu berkas tidak menghentikan yang lain.
@@ -186,6 +203,7 @@
             }, Promise.resolve()).then(function () {
                 tombol.disabled = false;
                 berjalan -= 1;
+                if (!berjalan) { window.removeEventListener('beforeunload', jagaHalaman); }
                 daftar.forEach(function (item) {
                     if (!item.beres) {
                         tambahTombol(item.baris, 'Coba lagi', function () { jalankan([item]); });
@@ -209,7 +227,8 @@
             }
             var ul = document.createElement('ul');
             ul.className = 'list-unstyled mb-0';
-            daftar = berkas.map(buatBaris);
+            var potret = potretIsian();
+            daftar = berkas.map(function (f) { return buatBaris(f, potret); });
             daftar.forEach(function (item) { ul.appendChild(item.baris); });
             area.appendChild(ul);
             // Dikosongkan agar kirim ulang tidak mengunggah dua kali yang sudah selesai.
