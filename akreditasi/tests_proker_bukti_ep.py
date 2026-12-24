@@ -462,43 +462,71 @@ class HakCerminTests(BuktiEpDasar):
         self.assertEqual(self.pos_ep(self.bukti_a(), ep=self.ep_satu.code).status_code, 302)
         self.assertEqual(EvidenceFile.objects.count(), 1)
 
-    def test_bukti_tor_masalah_data_butuh_hak_sunting(self):
+    def bukti_per_pemilik(self):
+        """(kolom, bukti, alamat layar daftarnya) untuk pemilik yang hak hapusnya ikut status."""
         tor = TorKegiatan.objects.create(kegiatan=self.kegiatan)
         data = DataUnitTahunan.objects.create(unit=self.unit_a, tahun=self.prog_a.tahun - 1)
-        pemilik = {'tor': tor, 'masalah': self.masalah(self.prog_a), 'data_unit': data}
-        for n, (kolom, obj) in enumerate(pemilik.items()):
-            with self.subTest(kolom=kolom):
-                bukti = self.bukti_a(f'{n}.pdf', pelaksanaan=None, **{kolom: obj})
-                # Program DISETUJUI: masih dapat dicatat, tetapi tidak lagi dapat disunting.
-                with self.assertRaises(layanan.PermissionDenied):
-                    layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
-                self.assertEqual(self.pos_ep(bukti, ep=self.ep_satu.code).status_code, 403)
-                ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
-                layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
-                ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
-
-    def test_unggah_data_unit_dengan_ep_saat_program_terkunci_ditolak_sebelum_disimpan(self):
-        url = self.url('proker_bukti_unggah', self.prog_a)
-
-        def kirim():
-            return self.client.post(url, {
-                'pemilik': 'data_unit', 'jenis': 'DATA_SUMBER', 'sumber_data': '1',
-                'berkas': self.berkas('data.pdf'), 'ep': self.ep_satu.code},
-                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-
-        self.assertEqual(kirim().status_code, 400)
-        tiket = self.client.post(self.url('proker_unggah_tiket', self.prog_a), {
-            'pemilik': 'data_unit', 'jenis': 'DATA_SUMBER', 'sumber_data': '1',
-            'nama': 'v.mp4', 'ukuran': 100, 'ep': self.ep_satu.code})
-        self.assertEqual(tiket.status_code, 400)
-        self.assertFalse(BuktiProker.objects.exists())
-        self.unggah.assert_not_called()
         layar = self.url('proker_program_layar', self.prog_a)
-        self.assertNotIn('name="ep"', self.client.get(layar, {'tahap': 1}).content.decode())
-        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+        pemilik = {
+            'tor': (tor, self.url('proker_tor', self.prog_a, self.kegiatan.pk)),
+            'masalah': (self.masalah(self.prog_a), f'{layar}?tahap=5'),
+            'data_unit': (data, f'{layar}?tahap=1'),
+        }
+        return [(kolom, self.bukti_a(f'{kolom}.pdf', pelaksanaan=None, **{kolom: obj}), url)
+                for kolom, (obj, url) in pemilik.items()]
+
+    def test_dicerminkan_setelah_program_diajukan_disetujui_atau_ditetapkan(self):
+        daftar = self.bukti_per_pemilik()
+        for status in ('DIAJUKAN', 'DISETUJUI', 'DITETAPKAN'):
+            ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status=status)
+            for kolom, bukti, url in daftar:
+                with self.subTest(status=status, kolom=kolom):
+                    EvidenceFile.objects.all().delete()
+                    bukti.refresh_from_db()
+                    html = self.client.get(url).content.decode()
+                    self.assertIn(f'data-bukti-cermin="{bukti.pk}"', html)
+                    self.assertIn('<datalist id="ep-bukti">', html)
+                    self.assertNotIn(
+                        reverse('akreditasi:proker_bukti_hapus', args=[bukti.pk]), html)
+                    isi = BuktiProker.objects.values(
+                        'nama', 'path', 'file_url', 'jenis').get(pk=bukti.pk)
+                    self.assertEqual(self.pos_ep(bukti, ep=self.ep_satu.code).status_code, 302)
+                    self.assertEqual(EvidenceFile.objects.get().file_url, bukti.file_url)
+                    self.assertEqual(BuktiProker.objects.values(
+                        'nama', 'path', 'file_url', 'jenis').get(pk=bukti.pk), isi)
+                    self.assertEqual(
+                        ProgramKerja.objects.get(pk=self.prog_a.pk).status, status)
+                    self.assertEqual(self.pos_hapus(bukti).status_code, 403)
+
+    def test_program_ditetapkan_tetap_403_tanpa_hak_catat(self):
+        daftar = self.bukti_per_pemilik()
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DITETAPKAN')
+        for nama, user in self.tanpa_hak().items():
+            self.client.force_login(user)
+            for kolom, bukti, _ in daftar:
+                with self.subTest(nama=nama, kolom=kolom):
+                    with self.assertRaises(layanan.PermissionDenied):
+                        layanan.cerminkan_bukti(bukti, self.ep_satu, user)
+                    self.assertEqual(self.pos_ep(bukti, ep=self.ep_satu.code).status_code, 403)
+        self.assertFalse(EvidenceFile.objects.exists())
+
+    def test_unggah_data_unit_dengan_ep_tercermin_walau_program_disetujui(self):
+        layar = self.url('proker_program_layar', self.prog_a)
         self.assertIn('name="ep"', self.client.get(layar, {'tahap': 1}).content.decode())
-        self.assertEqual(kirim().status_code, 200)
+        resp = self.client.post(self.url('proker_bukti_unggah', self.prog_a), {
+            'pemilik': 'data_unit', 'jenis': 'DATA_SUMBER', 'sumber_data': '1',
+            'berkas': self.berkas('data.pdf'), 'ep': self.ep_satu.code},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 200)
         self.assertEqual(EvidenceFile.objects.count(), 1)
+
+    def test_tombol_pilih_kebutuhan_tampil_setelah_program_ditetapkan(self):
+        bukti = self.bukti_a(ep_terkait=self.ep_dua)
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DITETAPKAN')
+        html = self.client.get(
+            self.url('proker_program_layar', self.prog_a),
+            {'tahap': 8, 'kegiatan': self.kegiatan.pk, 'bulan': 1}).content.decode()
+        self.assertIn(f'data-bukti-ep-tertunda="{bukti.pk}"', html)
 
     def test_tombol_ep_tertunda_hanya_bagi_yang_boleh_mengubah_ep(self):  # X4
         bukti = self.bukti_a(ep_terkait=self.ep_luar)

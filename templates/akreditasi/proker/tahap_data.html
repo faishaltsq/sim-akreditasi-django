@@ -114,8 +114,8 @@
 
     <hr>
     <h3 class="h6">Bukti data</h3>
-    {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=bukti_data hapus=tulis_data bisa_cermin=tulis_data %}
+    {% include "akreditasi/proker/_daftar_bukti.html" with bukti_daftar=bukti_data hapus=hapus_data %}
     {% if bisa_catat_data %}
-        {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="data_unit" bisa_cermin=tulis_data %}
+        {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="data_unit" %}
     {% endif %}
 </div>

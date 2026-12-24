@@ -35,9 +35,6 @@ PESAN_TIDAK_DILAKUKAN = (
 PESAN_EP_TANPA_KEBUTUHAN = 'EP belum memiliki kebutuhan bukti'
 PESAN_TIDAK_DILAKUKAN_EP = (
     'Kegiatan pada bulan ini dicatat tidak dilakukan, jadi buktinya tidak dapat ditampilkan pada EP.')
-PESAN_EP_TERKUNCI = (
-    'Data unit ini dipakai program yang tidak dapat disunting, jadi buktinya tidak dapat '
-    'ditampilkan pada EP. Kosongkan isian EP lalu unggah ulang.')
 PESAN_HAPUS_GAGAL = (
     'Berkas belum dapat dihapus dari penyimpanan, sehingga bukti tidak dihapus. '
     'Silakan coba lagi.')
@@ -289,15 +286,10 @@ def _kunci_bukti(bukti):
     return terkini
 
 
-def bisa_tulis_bukti(user, bukti):
-    """Hak tulis atas bukti, syarat mencerminkannya ke EP (F6-R37); hak baca tidak cukup.
+def bisa_cerminkan(user, bukti):
+    """Hak mencatat pada unit pemilik bukti (F6-R37); hak baca tidak cukup.
 
-    TOR, masalah, dan data unit: hak sunting. Selain itu: hak mencatat pada unit pemilik."""
-    if bukti.data_unit_id:
-        return boleh_tulis_data(user, bukti.data_unit.unit, bukti.data_unit.tahun)
-    if bukti.masalah_id or bukti.tor_id:
-        program = program_pemilik(bukti)
-        return proker_akses.bisa_sunting(user, program.unit, program.status)
+    Tidak bergantung status program: mencerminkan tidak mengubah program."""
     return proker_akses.bisa_catat(user, unit_pemilik(bukti))
 
 
@@ -307,8 +299,8 @@ def cerminkan_bukti(bukti, ep, user, requirement=None):
         raise BuktiDitolak('Kebutuhan bukti itu bukan milik EP yang dipilih.')
     with transaction.atomic():
         terkini = _kunci_bukti(bukti)
-        # Diperiksa pada baris yang dibaca ulang: status program bisa sudah berubah.
-        if not (bisa_tulis_bukti(user, terkini) and _boleh_ubah_ep(user, ep)):
+        # Diperiksa pada baris yang dibaca ulang di bawah kunci pemiliknya.
+        if not (bisa_cerminkan(user, terkini) and _boleh_ubah_ep(user, ep)):
             raise PermissionDenied
         salinan = terkini.salinan_ep
         if salinan is not None:
@@ -354,17 +346,16 @@ def boleh_hapus_catatan(user, program):
         program.status != 'DITETAPKAN' or proker_akses.kepala_di(user, program.unit))
 
 
-def boleh_tulis_data(user, unit, tahun):
-    """Bukti data unit tahun ``tahun``: pencatat, selama semua program yang memakai datanya dapat
-    disunting."""
-    return proker_akses.bisa_catat(user, unit) and not ProgramKerja.objects.filter(
-        unit_id=unit.pk, tahun=tahun + 1,
+def boleh_hapus_data(user, data_unit):
+    """Bukti data unit: pencatat, selama semua program yang memakai datanya dapat disunting."""
+    return proker_akses.bisa_catat(user, data_unit.unit) and not ProgramKerja.objects.filter(
+        unit_id=data_unit.unit_id, tahun=data_unit.tahun + 1,
     ).exclude(status__in=proker_akses.STATUS_BISA_DISUNTING).exists()
 
 
 def bisa_hapus(user, bukti):
     if bukti.data_unit_id:
-        return bisa_tulis_bukti(user, bukti)
+        return boleh_hapus_data(user, bukti.data_unit)
     program = program_pemilik(bukti)
     if bukti.pelaksanaan_id or bukti.rapat_id:
         return boleh_hapus_catatan(user, program)

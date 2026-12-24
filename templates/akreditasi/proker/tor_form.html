@@ -67,7 +67,7 @@
     </section>
 
     <h3 class="h6 mt-3">Bukti TOR</h3>
-    {% include "akreditasi/proker/_daftar_bukti.html" with hapus=bisa_tulis bisa_cermin=bisa_tulis %}
+    {% include "akreditasi/proker/_daftar_bukti.html" with hapus=bisa_tulis %}
     {% include "akreditasi/proker/_datalist_ep_bukti.html" %}
     {% if bisa_tulis %}
         {% url 'akreditasi:proker_tor_unggah' program.pk kegiatan.pk as url_unggah_tor %}

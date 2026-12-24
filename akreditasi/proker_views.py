@@ -658,7 +658,6 @@ def _konteks_tahap_1(program, user):
     konteks = {
         'tahun_data': tahun_data,
         'data_unit': data,
-        'tulis_data': layanan_bukti.boleh_tulis_data(user, program.unit, tahun_data),
         'bisa_catat_data': akses.bisa_catat(user, program.unit),
         'kelompok_data': [
             {'kunci': k, 'judul': j, 'keterangan': KETERANGAN_KELOMPOK[k]}
@@ -676,6 +675,7 @@ def _konteks_tahap_1(program, user):
         konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
         konteks.update(_ringkasan_tahap_1(otomatis, tahunan))
         konteks['bukti_data'] = list(layanan_bukti.dengan_ep(data.bukti.all()))
+        konteks['hapus_data'] = layanan_bukti.boleh_hapus_data(user, data)
     manual = (data.manual if data else None) or {}
     konteks['kelompok_manual'] = [
         {'kunci': kunci, 'judul': judul, 'isian': [
@@ -951,13 +951,7 @@ def _periksa_unggahan(request, jenis_pemilik, sasaran):
     layanan_bukti.periksa_isian(
         request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
     layanan_bukti.periksa_pelaksanaan(sasaran)
-    ep = layanan_bukti.ep_untuk_unggahan(request.user, request.POST.get('ep', ''))
-    # Rute unggah sudah memeriksa hak tulis pemiliknya; data unit juga bergantung status program.
-    if ep and jenis_pemilik == 'data_unit':
-        program = get_object_or_404(ProgramKerja, pk=request.resolver_match.kwargs['pk'])
-        if not layanan_bukti.boleh_tulis_data(request.user, program.unit, _tahun_data(program)):
-            raise layanan_bukti.BuktiDitolak(layanan_bukti.PESAN_EP_TERKUNCI)
-    return ep
+    return layanan_bukti.ep_untuk_unggahan(request.user, request.POST.get('ep', ''))
 
 
 def _cerminkan_unggahan(request, bukti, ep):
@@ -1183,7 +1177,7 @@ def _url_asal(bukti, program):
 def bukti_ep(request, bid):
     """Tampilkan bukti pada halaman EP, atau minta pilihan kebutuhan buktinya."""
     bukti = _bukti_atau_403(request, bid)
-    akses.wajib(layanan_bukti.bisa_tulis_bukti(request.user, bukti))
+    akses.wajib(layanan_bukti.bisa_cerminkan(request.user, bukti))
     program = layanan_bukti.program_pemilik(bukti)
     url = _url_asal(bukti, program)
     try:
