@@ -1,5 +1,6 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
 from django.db import transaction
+from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
@@ -36,8 +37,8 @@ def _indikator(S, tahun):
             hasil.append(_kandidat(
                 'INDIKATOR_MERAH_KUNING', f'Capaian indikator {ind.nama_indikator} belum mencapai target',
                 f'Indikator {ind.kode_indikator} berstatus {warna} pada tahun {tahun}.', '1',
-                f'Capaian {capaian} {ind.satuan} dari target {ind.target_nilai} '
-                f'({persen:.1f}% pencapaian, arah {ind.arah_target}).'))
+                f'Capaian {localize(capaian)} {ind.satuan} dari target {localize(ind.target_nilai)} '
+                f'({localize(round(persen, 1))}% pencapaian, arah {ind.arah_target}).'))
     return hasil
 
 
@@ -92,7 +93,7 @@ def _bor(unit, tahun):
     return [_kandidat(
         'BOR_DI_LUAR_PITA', 'BOR di luar pita ideal',
         f'BOR tahun {tahun} berada di luar pita {rendah}-{tinggi}%.', '4',
-        f'BOR {bor}% (pita Depkes {rendah}-{tinggi}%).')]
+        f'BOR {localize(bor)}% (pita Depkes {rendah}-{tinggi}%).')]
 
 
 def kandidat_masalah(program, katalog=None):

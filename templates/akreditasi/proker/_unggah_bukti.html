@@ -6,11 +6,11 @@
     {% csrf_token %}
     <input type="hidden" name="pemilik" value="{{ pemilik }}">
     {% if pemilik_id %}<input type="hidden" name="pemilik_id" value="{{ pemilik_id }}">{% endif %}
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-xl-4">
         <label class="form-label small mb-0">Berkas</label>
         <input type="file" name="berkas" class="form-control form-control-sm" multiple required>
     </div>
-    <div class="col-6 col-md-2">
+    <div class="col-6 col-xl-2">
         <label class="form-label small mb-0">Jenis</label>
         <select name="jenis" class="form-select form-select-sm">
             {% for kode, nama in jenis_bukti_pilihan %}
@@ -18,7 +18,7 @@
             {% endfor %}
         </select>
     </div>
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-xl-4">
         <label class="form-label small mb-0">Sumber Data (untuk jenis Data Sumber)</label>
         <select name="sumber_data" class="form-select form-select-sm">
             <option value="">Pilih sumber data</option>
@@ -27,7 +27,7 @@
             {% endfor %}
         </select>
     </div>
-    <div class="col-12 col-md-2">
+    <div class="col-12 col-xl-2">
         <button type="submit" class="btn btn-sm pmkp-btn-primer">Unggah</button>
     </div>
     <div class="col-12 small" aria-live="polite" data-status-unggah></div>

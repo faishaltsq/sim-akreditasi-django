@@ -16,11 +16,15 @@
         <ul class="list-unstyled small mb-2 text-break">
             {% for f in warisan.regulasi %}<li>{{ f.file_name }} <span class="text-muted">(dari induk)</span> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>{% endfor %}
             {% for f in berkas_terpilih %}
-                <li>{% if bisa_tulis %}<input type="hidden" name="terpilih_awal" value="{{ f.pk }}"><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label>{% else %}{{ f.file_name }}{% endif %} {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
+                {% if bisa_tulis %}
+                <li class="pmkp-baris-dokumen"><input type="hidden" name="terpilih_awal" value="{{ f.pk }}"><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}" checked><span><label for="dok-{{ f.pk }}">{{ f.file_name }}</label> {% include "akreditasi/proker/_tautan_dokumen.html" %}</span></li>
+                {% else %}
+                <li>{{ f.file_name }} {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
+                {% endif %}
             {% endfor %}
             {% if bisa_tulis %}
                 {% for f in berkas_lain %}
-                    <li><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}"> <label for="dok-{{ f.pk }}">{{ f.file_name }}</label> {% include "akreditasi/proker/_tautan_dokumen.html" %}</li>
+                    <li class="pmkp-baris-dokumen"><input type="checkbox" name="dokumen" value="{{ f.pk }}" id="dok-{{ f.pk }}"><span><label for="dok-{{ f.pk }}">{{ f.file_name }}</label> {% include "akreditasi/proker/_tautan_dokumen.html" %}</span></li>
                 {% endfor %}
             {% endif %}
         </ul>
@@ -52,7 +56,7 @@
             <a href="{{ url_program }}?tahap={{ tahap }}&amp;berkas={{ kode }}{% if cari %}&amp;cari={{ cari|urlencode }}{% endif %}" class="{% if kode == filter_berkas %}fw-bold{% endif %}">{{ nama }}</a>{% if not forloop.last %} | {% endif %}
         {% endfor %}
     </div>
-    <form method="get" action="{{ url_program }}" class="d-flex gap-1 mt-2" role="search">
+    <form method="get" action="{{ url_program }}" class="d-flex flex-wrap gap-1 mt-2 pmkp-cari-berkas" role="search">
         <input type="hidden" name="tahap" value="{{ tahap }}">
         <input type="hidden" name="berkas" value="{{ filter_berkas }}">
         <label class="visually-hidden" for="cari-berkas">Cari dokumen</label>

@@ -49,7 +49,7 @@
 
     {% if ringkasan %}
     <div class="card mb-3">
-        <div class="card-header fw-semibold">Ringkasan tahun {{ tahun }}</div>
+        <div class="card-header fw-semibold">Ringkasan tahun {{ tahun }}{% if ringkasan_sampai %} <span class="fw-normal small text-muted">s.d. {{ ringkasan_sampai|date:"d/m/Y" }}</span>{% endif %}</div>
         <div class="card-body">
             <div class="table-responsive">
                 <table class="table table-sm small align-middle mb-0" data-tabel-ringkasan>

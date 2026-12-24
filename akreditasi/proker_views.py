@@ -10,7 +10,6 @@ from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.core.exceptions import PermissionDenied
 from django.http import (
-    HttpResponseBadRequest,
     Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
@@ -35,8 +34,10 @@ from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
+from akreditasi.proker_services.insiden import JENIS_BAKU
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
+from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
@@ -527,6 +528,41 @@ def _tahun_data(program):
     return program.tahun - 1
 
 
+def _tanggal_iso(nilai):
+    try:
+        return dt.date.fromisoformat(nilai)
+    except (TypeError, ValueError):
+        return None
+
+
+def _urut_baku(isi, urutan):
+    """Pasangan (kunci, nilai) menurut ``urutan``; kunci lain di akhir. jsonb mengacak urutan kunci."""
+    isi = isi or {}
+    kunci = [k for k in urutan if k in isi] + sorted(k for k in isi if k not in urutan)
+    return [(k, isi[k]) for k in kunci]
+
+
+def _terbanyak_dulu(isi):
+    pasangan = [('Belum diisi' if k == '-' else k, v) for k, v in (isi or {}).items()]
+    return sorted(pasangan, key=lambda p: (-p[1], p[0].casefold()))
+
+
+def _ringkasan_tahap_1(otomatis, tahunan):
+    """Rincian data otomatis dengan urutan dan label tampil yang tetap."""
+    sdm = otomatis.get('sdm') or {}
+    return {
+        'periode_sampai': _tanggal_iso(tahunan.get('sampai')),
+        'risiko_tingkat': [
+            (LABEL_TINGKAT.get(k, k), v)
+            for k, v in _urut_baku(otomatis.get('risiko_per_level'), layanan_data.TINGKAT)],
+        'insiden_rekap': [
+            ('Sentinel' if k == 'SENTINEL' else k, v)
+            for k, v in _urut_baku(otomatis.get('insiden'), (*JENIS_BAKU, 'K3'))],
+        'sdm_profesi': _terbanyak_dulu(sdm.get('per_profesi')),
+        'sdm_jenjang': _terbanyak_dulu(sdm.get('per_jenjang')),
+    }
+
+
 def _baris_kapasitas(tahunan):
     """Baris tampil metrik kapasitas; nilai None tampil "Tidak tersedia" beserta alasannya."""
     baris = []
@@ -567,6 +603,7 @@ def _konteks_tahap_1(program, user):
         konteks['otomatis'] = otomatis
         konteks['tahunan'] = tahunan
         konteks['baris_kapasitas'] = _baris_kapasitas(tahunan)
+        konteks.update(_ringkasan_tahap_1(otomatis, tahunan))
         konteks['bukti_data'] = list(data.bukti.select_related('diunggah_oleh'))
     manual = (data.manual if data else None) or {}
     konteks['kelompok_manual'] = [
@@ -1321,6 +1358,12 @@ def _grafik_kapasitas(bulanan, tahun):
     return grafik
 
 
+def _sampai_sebelum_akhir_tahun(tahunan, tahun):
+    """Tanggal akhir ringkasan tahunan bila tahunnya belum penuh, selain itu None."""
+    sampai = _tanggal_iso(tahunan.get('sampai')) if isinstance(tahunan, dict) else None
+    return sampai if sampai and sampai < dt.date(tahun, 12, 31) else None
+
+
 @login_required
 @require_GET
 def kapasitas_dasbor(request):
@@ -1346,6 +1389,7 @@ def kapasitas_dasbor(request):
         tahunan, bulanan = kapasitas.get('tahunan'), kapasitas.get('bulanan')
         konteks.update({
             'data_unit': data,
+            'ringkasan_sampai': _sampai_sebelum_akhir_tahun(tahunan, tahun),
             'bisa_catat_data': akses.bisa_catat(request.user, unit),
             'ringkasan': _baris_kapasitas(tahunan) if isinstance(tahunan, dict) and tahunan else [],
         })

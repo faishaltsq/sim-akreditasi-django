@@ -25,7 +25,7 @@
 
             {% if kel.kunci == 'profil_produktivitas' %}
                 <p class="small mb-1">Periode kapasitas
-                    {% if tahunan.sampai %}s.d. {{ tahunan.sampai }}{% else %}belum berjalan{% endif %};
+                    {% if periode_sampai %}s.d. {{ periode_sampai|date:"d/m/Y" }}{% else %}belum berjalan{% endif %};
                     {{ tahunan.hari }} hari, {{ tahunan.hp }} hari perawatan, {{ tahunan.d }} pasien keluar.</p>
                 <div class="table-responsive">
                 <table class="table table-sm align-middle" data-tabel-kapasitas>
@@ -65,17 +65,17 @@
                     <ul class="small">{% for i in otomatis.baseline_indikator %}<li>{{ i.kode }} {{ i.nama }}: {% if i.capaian is None %}Tidak tersedia{% else %}{{ i.capaian }}{% endif %}</li>{% endfor %}</ul>
                 {% else %}<p class="small text-muted">Belum ada indikator mutu unit.</p>{% endif %}
                 <h4 class="h6">Rekap insiden</h4>
-                <p class="small">{% for k, v in otomatis.insiden.items %}{{ k }} {% if v is None %}tidak tersedia{% else %}{{ v }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+                <p class="small">{% for k, v in insiden_rekap %}{{ k }} {% if v is None %}tidak tersedia{% else %}{{ v }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
 
             {% elif kel.kunci == 'sdm' %}
                 {% if otomatis.sdm.tersedia %}
                     <p class="small mb-1">Total staf aktif: {{ otomatis.sdm.total }}.</p>
-                    <p class="small mb-1">Per profesi: {% for k, v in otomatis.sdm.per_profesi.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
-                    <p class="small mb-0">Per jenjang: {% for k, v in otomatis.sdm.per_jenjang.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
+                    <p class="small mb-1">Per profesi: {% for k, v in sdm_profesi %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
+                    <p class="small mb-0">Per jenjang: {% for k, v in sdm_jenjang %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% empty %}-{% endfor %}.</p>
                 {% else %}<p class="small text-muted">Data SDM tidak tersedia.</p>{% endif %}
 
             {% elif kel.kunci == 'risiko_umpan_balik' %}
-                <p class="small mb-1">Risiko menurut tingkat: {% for k, v in otomatis.risiko_per_level.items %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
+                <p class="small mb-1">Risiko menurut tingkat: {% for k, v in risiko_tingkat %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
                 <p class="small mb-0">Survei kepuasan: {% if otomatis.survei %}tersedia{% else %}belum tersedia{% endif %}.</p>
             {% endif %}
         </section>

@@ -99,6 +99,9 @@ class Penyimpanan:
 
 @override_settings(SUPABASE_URL=BASIS + '/', SUPABASE_KEY='sb_publishable_x', SUPABASE_BUCKET=BUCKET)
 class Dasar(TestCase):
+    #: 0 = semua berkas memakai jalur langsung, agar tes alurnya cukup dengan berkas kecil.
+    batas_rute_biasa = 0
+
     @classmethod
     def setUpTestData(cls):
         UnitKerja.objects.update(jenjang_proker=None, induk_proker=None)
@@ -117,6 +120,10 @@ class Dasar(TestCase):
         env = mock.patch.dict(os.environ, {'SUPABASE_STORAGE_SERVICE_KEY': KUNCI})
         env.start()
         self.addCleanup(env.stop)
+        if self.batas_rute_biasa is not None:
+            batas = mock.patch.object(ul, 'BATAS_RUTE_BIASA', self.batas_rute_biasa, create=True)
+            batas.start()
+            self.addCleanup(batas.stop)
         self.post = self._tiru('post', side_effect=balasan_tanda_tangan)
         self.get = self._tiru('get', return_value=objek())
         self.hapus = self._tiru('delete', return_value=Balasan(200))
@@ -193,6 +200,34 @@ class TiketTests(Dasar):
         with override_settings(SUPABASE_URL='', SUPABASE_KEY=''):
             hasil = ul.buat_tiket(self.kepala_a, 'a.pdf', 10, 'program:1', 'proker-bukti')
         self.assertEqual(hasil, {'langsung': False})
+        self.post.assert_not_called()
+
+
+class RuteBiasaTests(Dasar):
+    """Sampai 4 MB selain video tetap lewat formulir biasa; di atasnya dan MP4 unggah langsung."""
+
+    batas_rute_biasa = None
+    empat_mb = 4 * 1024 * 1024
+
+    def buat(self, nama, ukuran, video=True):
+        return ul.buat_tiket(self.kepala_a, nama, ukuran, 'program:1', 'proker-bukti', video=video)
+
+    def test_sampai_4_mb_tanpa_menghubungi_penyimpanan(self):
+        for nama, ukuran in (('a.pdf', 1), ('a.pdf', self.empat_mb), ('a.DOCX', 10)):
+            with self.subTest(nama=nama, ukuran=ukuran):
+                self.assertEqual(self.buat(nama, ukuran), {'langsung': False})
+        self.post.assert_not_called()
+
+    def test_lebih_dari_4_mb_dan_video_langsung(self):
+        for nama, ukuran in (('a.pdf', self.empat_mb + 1), ('a.mp4', 1), ('A.MP4', self.empat_mb)):
+            with self.subTest(nama=nama, ukuran=ukuran):
+                self.assertIs(self.buat(nama, ukuran)['langsung'], True)
+
+    def test_pemeriksaan_tetap_mendahului_jawaban(self):
+        for nama, ukuran, video in (('a.exe', 10, True), ('a.pdf', 0, True), ('a.pdf', None, True),
+                                    ('a.mp4', 10, False)):
+            with self.subTest(nama=nama, ukuran=ukuran), self.assertRaises(ul.UnggahDitolak):
+                self.buat(nama, ukuran, video)
         self.post.assert_not_called()
 
 

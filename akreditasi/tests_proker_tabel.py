@@ -14,6 +14,7 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.risiko_models import CatatanIndikator
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_proker_views_indikator import IndikatorViewDasar
 from akreditasi.tests_utils import make_user
 
@@ -90,9 +91,11 @@ class TabelMasalahTests(TabelDasar):
                     self.target(ind, '90')
 
         isi(0, 1)
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as satu:
             layanan_prioritas.tabel_masalah_indikator(self.prog_a)
         isi(1, 11)
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as dua_belas:
             tabel = layanan_prioritas.tabel_masalah_indikator(self.prog_a)
         self.assertEqual(len(tabel), 12)

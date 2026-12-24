@@ -9,6 +9,7 @@ from akreditasi.models import Category, Framework, QualityRecord, StandardItem
 from akreditasi.proker_models import MasalahUnit
 from akreditasi.proker_services.kandidat import kandidat_masalah
 from akreditasi.proker_services.program import warisan
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_proker_views_data import DataViewDasar
 
 DESKRIPSI_PANJANG = 'Rumah sakit menetapkan tata kelola ' + 'yang baik ' * 20
@@ -182,10 +183,12 @@ class LayarTests(EpDasar):
             self.tambah(kode_ep='XXX 1')
             self.assertEqual(aktif.call_count, 1)
         self.masalah(self.prog_a, judul='Satu').ep_terkait.add(self.ep_a)
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as satu:
             self.layar(self.prog_a, 5)
         for i in range(3):
             self.masalah(self.prog_a, judul=f'M{i}').ep_terkait.add(self.ep_b)
+        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as empat:
             self.layar(self.prog_a, 5)
         kueri_ep = [[q for q in k.captured_queries if 'akreditasi_standarditem' in q['sql']]

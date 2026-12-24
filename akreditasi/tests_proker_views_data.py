@@ -8,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import (
@@ -123,6 +124,13 @@ class AksesTests(DataViewDasar):
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(DataUnitTahunan.objects.get().tahun, self.tahun - 1)
 
+    def test_pembaca_tidak_boleh_menyimpan_data_manual(self):
+        self.client.force_login(self.staf_a)
+        self.assertEqual(self.layar(self.prog_a, 1).status_code, 200)
+        resp = self.client.post(self.url('proker_data_manual', self.prog_a), {'keluhan': 'Ada'})
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(DataUnitTahunan.objects.exists())
+
     def test_post_only_rute_menolak_get(self):
         masalah = self.masalah(self.prog_a)
         self.client.force_login(self.admin)
@@ -193,10 +201,38 @@ class Tahap1Tests(DataViewDasar):
                                            'ruangan_belum_dipetakan': ['Ruangan belum dipetakan: R1']}}})
         self.client.force_login(self.kepala_a)
         html = self.layar(self.prog_a, 1).content.decode()
-        self.assertIn('s.d. 2026-01-10', html)
+        self.assertIn('s.d. 10/01/2026', html)
         self.assertIn('2 kunjungan selesai tanpa tanggal keluar tidak dihitung dalam hari perawatan', html)
         self.assertIn('Ruangan belum dipetakan: R1', html)
         self.assertIn('di luar pita', html)
+
+    def teks_tahap_1(self, otomatis):
+        DataUnitTahunan.objects.create(
+            unit=self.unit_a, tahun=self.tahun - 1, disegarkan_at=timezone.now(), otomatis=otomatis)
+        self.client.force_login(self.kepala_a)
+        return ' '.join(strip_tags(self.layar(self.prog_a, 1).content.decode()).split())
+
+    def test_urutan_tetap_walau_kunci_json_diacak(self):
+        # jsonb di PostgreSQL menyusun ulang kunci; urutan tampil tidak boleh bergantung padanya.
+        teks = self.teks_tahap_1({
+            'risiko_per_level': {
+                'RENDAH': 4, 'LAIN': 9, 'SEDANG': 2, 'TINGGI': 1, 'SANGAT_RENDAH': 0,
+                'SANGAT_TINGGI': 0},
+            'insiden': {'K3': 6, 'KTC': 3, 'BARU': 7, 'KPC': 1, 'KTD': 4, 'SENTINEL': 5, 'KNC': None},
+            'sdm': {'tersedia': True, 'total': 12,
+                    'per_profesi': {'-': 2, 'Perawat': 7, 'Dokter': 1, 'Bidan': 2},
+                    'per_jenjang': {'PK II': 1, 'PK I': 1, 'PK III': 3}},
+        })
+        self.assertIn('Risiko menurut tingkat: Sangat tinggi 0; Tinggi 1; Sedang 2; Rendah 4; '
+                      'Sangat rendah 0; LAIN 9.', teks)
+        self.assertIn('KPC 1; KNC tidak tersedia; KTC 3; KTD 4; Sentinel 5; K3 6; BARU 7', teks)
+        self.assertIn('Per profesi: Perawat 7; Belum diisi 2; Bidan 2; Dokter 1.', teks)
+        self.assertIn('Per jenjang: PK III 3; PK I 1; PK II 1.', teks)
+
+    def test_data_tanpa_rincian_tidak_error(self):
+        teks = self.teks_tahap_1({'sdm': {'tersedia': True, 'total': 0}})
+        self.assertIn('Per profesi: -.', teks)
+        self.assertIn('Periode kapasitas belum berjalan', teks)
 
     def test_simpan_manual_membuat_baris_dan_membuang_kunci_asing(self):
         self.client.force_login(self.kepala_a)

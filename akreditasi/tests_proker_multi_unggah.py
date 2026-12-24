@@ -7,7 +7,9 @@ from django.db.models import QuerySet
 from django.urls import reverse
 
 from akreditasi import pusat_berkas, unggah_langsung as ul
-from akreditasi.models import AuditLog, EvidenceFile
+from akreditasi.models import (
+    AuditLog, Category, EvidenceFile, EvidenceReq, Framework, StandardItem,
+)
 from akreditasi.proker_models import BuktiProker, DataUnitTahunan, ProgramKerja
 from akreditasi.tests_unggah_langsung import PDF, Balasan, Dasar, objek
 from akreditasi.tests_utils import make_user
@@ -382,6 +384,48 @@ class SimpanRegulasiTests(MultiDasar):
         self.assertIn(f'<input type="hidden" name="terpilih_awal" value="{a.pk}">', aside)
         self.assertNotIn(f'name="terpilih_awal" value="{b.pk}"', aside)
         self.assertNotIn('data-tombol-regulasi', aside)
+
+
+class NamaPanjangTests(MultiDasar):
+    """``AuditLog.object_repr`` 250 karakter; SQLite tidak menegakkannya, jadi panjang diperiksa."""
+
+    nama = 'a' * 246 + '.pdf'
+
+    def periksa_catatan(self, jumlah):
+        catatan = list(AuditLog.objects.filter(model_name='EvidenceFile')
+                       .values_list('object_repr', flat=True))
+        self.assertEqual(len(catatan), jumlah)
+        self.assertLessEqual(max(map(len, catatan)), 250)
+
+    def test_rute_langsung(self):
+        isian = {'pemilik': 'dokumen', 'kelompok': 'SOP'}
+        tiket = self.client.post(self.url('proker_unggah_tiket'), dict(
+            isian, nama=self.nama, ukuran=str(len(PDF)))).json()['tiket']
+        resp = self.client.post(self.url('proker_unggah_selesai'), dict(isian, tiket=tiket))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(EvidenceFile.objects.get(pk=resp.json()['id']).file_name, self.nama)
+        self.periksa_catatan(1)
+
+    def test_rute_formulir(self):
+        self.assertEqual(self.kirim_dokumen([berkas(self.nama)]).status_code, 302)
+        self.assertEqual(self.program.regulasi_acuan.get().file_name, self.nama)
+        self.periksa_catatan(1)
+
+    def test_sunting_usul_dan_tautkan_di_pusat_berkas(self):
+        self.kirim_dokumen([berkas(self.nama)])
+        dokumen = self.program.regulasi_acuan.get()
+        self.client.force_login(make_user('ul_admin_panjang', 'SUPER_ADMIN'))
+        url = reverse('akreditasi:pusat_berkas_sunting', args=[dokumen.pk])
+        self.assertEqual(self.client.post(url, {'file_name': self.nama}).status_code, 302)
+        with mock.patch.object(pusat_berkas, 'usulkan_ep', return_value=[]):
+            url = reverse('akreditasi:pusat_berkas_tautan', args=[dokumen.pk])
+            self.assertEqual(self.client.post(url, {'aksi': 'usulkan'}).status_code, 200)
+        pokja = Category.objects.create(framework=Framework.active(), code='ULN', name='Uji')
+        ep = StandardItem.objects.create(
+            category=pokja, sub_standard='S', sub_title='T', code='ULN 1 EP a', description='d')
+        req = EvidenceReq.objects.create(standard_item=ep, category_type='D', title='t')
+        pusat_berkas.tautkan_ke_requirement(dokumen, req, self.kepala_a)
+        self.periksa_catatan(4)
 
 
 class BacaSajaTests(MultiDasar):

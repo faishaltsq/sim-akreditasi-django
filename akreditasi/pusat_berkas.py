@@ -310,7 +310,7 @@ def daftarkan_berkas(tersimpan, kelompok, user, sumber_regulasi='', meta=None):
     )
     AuditLog.objects.create(
         user=user, aksi='UPLOAD', model_name='EvidenceFile',
-        object_repr=f"Pusat Berkas {kelompok} - {nama}",
+        object_repr=f"Pusat Berkas {kelompok} - {nama}"[:250],
         detail='Berkas diunggah ke Pusat Berkas; metadata menunggu konfirmasi')
     return ef
 
@@ -366,7 +366,7 @@ def tautkan_ke_requirement(induk, requirement, user):
     )
     AuditLog.objects.create(
         user=user, aksi='UPLOAD', model_name='EvidenceFile',
-        object_repr=f"{requirement.standard_item.code} - {salinan.file_name}",
+        object_repr=f"{requirement.standard_item.code} - {salinan.file_name}"[:250],
         detail=f"Menautkan berkas Pusat Berkas ({induk.kelompok}) ke EP")
     return salinan, True
 

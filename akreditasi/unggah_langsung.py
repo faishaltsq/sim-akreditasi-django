@@ -1,4 +1,4 @@
-"""Unggah langsung dari peramban ke Supabase Storage.
+"""Unggah langsung dari peramban ke Supabase Storage, untuk video dan berkas di atas 4 MB.
 
 Server hanya menandatangani (``buat_tiket``) lalu memeriksa objek yang benar-benar
 tersimpan (``selesaikan``). Bucket bersifat publik, jadi semua isian klien tidak
@@ -23,6 +23,8 @@ from akreditasi.supabase_auth import kunci_tulis_storage
 
 BATAS_DOKUMEN = MAX_FILE_SIZE_BYTES  # 25 MB
 BATAS_VIDEO = 50 * 1024 * 1024
+# Sampai batas ini berkas selain video lewat formulir biasa: Vercel menolak permintaan di atas 4,5 MB.
+BATAS_RUTE_BIASA = 4 * 1024 * 1024
 EKSTENSI_VIDEO = ('.mp4',)
 UMUR_TIKET = 7200
 BATAS_WAKTU = 15  # detik, untuk setiap panggilan ke penyimpanan
@@ -113,13 +115,18 @@ def _path_baru(folder, nama):
 
 
 def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str, video=True) -> dict:
-    """Tiket dan URL unggah bertanda tangan untuk satu berkas; ``video=False`` menolak MP4."""
+    """Tiket dan URL unggah bertanda tangan untuk satu berkas; ``video=False`` menolak MP4.
+
+    ``{'langsung': False}`` berarti berkas dikirim lewat rute formulir biasa.
+    """
     # Cc dan Cf: karakter kontrol dan pembalik arah tidak boleh ada di nama tampil.
     nama = nama_dari_berkas(
         ''.join(c for c in nama or '' if unicodedata.category(c) not in ('Cc', 'Cf')))
     ekstensi = _periksa_nama_ukuran(nama, ukuran)
     if not video and ekstensi in EKSTENSI_VIDEO:
         raise UnggahDitolak('Video tidak dapat diunggah sebagai dokumen.')
+    if ekstensi not in EKSTENSI_VIDEO and ukuran <= BATAS_RUTE_BIASA:
+        return {'langsung': False}
     konfigurasi = _konfigurasi()
     if konfigurasi is None:
         return {'langsung': False}

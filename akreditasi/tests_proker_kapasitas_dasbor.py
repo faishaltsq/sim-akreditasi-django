@@ -221,6 +221,20 @@ class DasborKapasitasTests(TestCase):
         self.assertIs(ringkas['bto']['luar_pita'], True)
         self.assertEqual(ringkas['bto']['pita'], '40-50')
 
+    def kepala_ringkasan(self, sampai, tahun):
+        DataUnitTahunan.objects.create(
+            unit=self.unit, tahun=tahun, disegarkan_at=timezone.now(),
+            otomatis={'kapasitas': {'tahunan': _baris(sampai), 'bulanan': _setahun(tahun)}})
+        html = self.buka(url=self.url(self.unit, tahun)).content.decode()
+        return html.split(f'Ringkasan tahun {tahun}')[1].split('data-tabel-ringkasan')[0]
+
+    def test_ringkasan_tahun_berjalan_menyebut_sampai_tanggal(self):
+        tahun = self.tahun + 1
+        self.assertIn(f's.d. 15/03/{tahun}', self.kepala_ringkasan(f'{tahun}-03-15', tahun))
+
+    def test_ringkasan_setahun_penuh_tanpa_sampai_tanggal(self):
+        self.assertNotIn('s.d.', self.kepala_ringkasan(f'{self.tahun}-12-31', self.tahun))
+
     # -- segarkan
 
     def test_segarkan_butuh_hak_catat(self):
