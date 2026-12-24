@@ -143,6 +143,78 @@ class KesiapanAlurTests(KesiapanDasar):
                 self.assertEqual(nama in b['penyusun'], akses._penyunting(user, unit), konteks)
                 self.assertEqual(nama in b['validator'], akses.bisa_validasi(user, unit), konteks)
                 self.assertEqual(nama in b['penetap'], akses.kepala_l1(user), konteks)
+                if unit.jenjang_proker == 4 and unit.induk_proker is not None:
+                    self.assertEqual(
+                        nama in b['penerus'], akses.bisa_setujui(user, unit.induk_proker), konteks)
+
+    PENERUS_KOSONG = (
+        'Belum ada kepala unit aktif di Bidang Yanmed Uji (T3B2-YANMED) untuk meneruskan Program '
+        'Kerja Instalasi Rawat Inap Uji (T3B2-IRIN), sehingga RK-UNIT belum dapat ditetapkan.')
+
+    def test_penerus_di_bidang_kosong_disebut(self):  # F1
+        self.assertEqual(baris_untuk(self.bangsal)['penerus'], ['t3b2_kabid'])
+        self.kepala_bidang.delete()
+        baris = baris_untuk(self.bangsal)
+        self.assertEqual((baris['penerus'], baris['kurang']), ([], ['PENERUS']))
+        self.assertEqual(kekurangan_unit(self.bangsal), [self.PENERUS_KOSONG])
+        # Pada L3 penerus sama dengan penyetuju: kodenya tidak muncul.
+        irin = baris_untuk(self.irin)
+        self.assertEqual((irin['penerus'], irin['kurang']), ([], ['PENYETUJU']))
+        for unit in (self.rs, self.bidang):
+            self.assertEqual(baris_untuk(unit)['penerus'], [])
+
+    def test_penyetuju_dan_penerus_kosong_keduanya_disebut(self):  # F1
+        self.kepala_irin.delete()
+        self.kepala_bidang.delete()
+        self.assertEqual(baris_untuk(self.bangsal)['kurang'], ['PENYETUJU', 'PENERUS'])
+        self.assertEqual(kekurangan_unit(self.bangsal), [
+            'Belum ada kepala unit aktif di Instalasi Rawat Inap Uji (T3B2-IRIN) untuk menyetujui.',
+            self.PENERUS_KOSONG])
+
+    def test_instalasi_tanpa_induk_disebut(self):  # F1
+        UnitKerja.objects.filter(pk=self.irin.pk).update(induk_proker=None)
+        self.bangsal.refresh_from_db()
+        self.assertEqual(baris_untuk(self.bangsal)['kurang'], ['PENERUS'])
+        self.assertEqual(kekurangan_unit(self.bangsal), [
+            'Instalasi Rawat Inap Uji (T3B2-IRIN) belum memiliki induk perencanaan, sehingga '
+            'RK-UNIT belum dapat ditetapkan.'])
+
+    def test_l4_tidak_di_bawah_instalasi(self):  # F2
+        tugaskan(self.validator, self.rs, 'VALIDATOR_DATA')  # tetap di rantai bangsal
+        for induk in (self.bidang, self.rs):
+            UnitKerja.objects.filter(pk=self.bangsal.pk).update(induk_proker=induk)
+            self.bangsal.refresh_from_db()
+            baris = baris_untuk(self.bangsal)
+            self.assertEqual((baris['penerus'], baris['kurang']), ([], ['PENERUS']), induk.code)
+            self.assertEqual(kekurangan_unit(self.bangsal), [
+                'Bangsal Uji (T3B2-BA) tidak berada di bawah instalasi, sehingga RK-UNIT tidak '
+                'dapat ditetapkan.'])
+
+    def test_l1_dan_l2_tanpa_kalimat_menyetujui(self):  # F3
+        self.kepala_rs.delete()
+        penetap = 'Belum ada kepala unit aktif di Direksi Uji (T3B2-DIRUT) untuk menetapkan.'
+        for unit in (self.rs, self.bidang):
+            self.assertIn('PENYETUJU', baris_untuk(unit)['kurang'])
+            kalimat = kekurangan_unit(unit)
+            self.assertIn(penetap, kalimat)
+            self.assertFalse([k for k in kalimat if 'menyetujui' in k], unit.code)
+
+    def test_l2_tanpa_induk_tetap_disebut(self):  # F3
+        UnitKerja.objects.filter(pk=self.bidang.pk).update(induk_proker=None)
+        self.bidang.refresh_from_db()
+        self.assertIn(
+            'Bidang Yanmed Uji (T3B2-YANMED) belum memiliki induk perencanaan, sehingga belum ada '
+            'yang dapat menyetujui.', kekurangan_unit(self.bidang))
+
+    def test_superuser_hanya_dihitung_sebagai_penyusun(self):  # F4
+        User.objects.filter(pk__in=[
+            u.pk for u in (self.kepala_rs, self.kepala_bidang, self.kepala_irin)
+        ]).update(is_superuser=True)
+        baris = baris_untuk(self.bangsal)
+        self.assertEqual(
+            (baris['penyetuju'], baris['penerus'], baris['penetap']), ([], [], []))
+        self.assertEqual(baris['kurang'], ['PENYETUJU', 'PENERUS', 'PENETAP'])
+        self.assertEqual(baris_untuk(self.irin)['penyusun'], ['t3b2_kairin'])
 
     def test_jumlah_kueri_tetap(self):
         def hitung():
@@ -183,6 +255,15 @@ class KesiapanLayarTests(KesiapanDasar):
         self.assertEqual(resp.status_code, 200)
         self.assertNotContains(resp, 'Kesiapan alur persetujuan')
         self.assertNotIn('kesiapan', resp.context)
+
+    def test_tabel_menandai_penerus_kosong_pada_baris_l4(self):  # F1
+        self.kepala_bidang.delete()
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse('akreditasi:proker_struktur')).content.decode()
+        baris = {kode: next(b for b in html.split('<tr>') if f'>{kode}</code>' in b and '<td>' in b)
+                 for kode in ('T3B2-BA', 'T3B2-IRIN')}
+        self.assertIn('data-kurang="PENERUS"', baris['T3B2-BA'])
+        self.assertNotIn('data-kurang="PENERUS"', baris['T3B2-IRIN'])
 
     def test_layar_program_menyebut_jabatan_kosong(self):
         program = buat_program(self.bangsal, timezone.localdate().year, self.admin)

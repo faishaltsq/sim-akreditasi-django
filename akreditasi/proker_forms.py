@@ -124,6 +124,9 @@ class PenugasanForm(forms.Form):
     def clean(self):
         data = super().clean()
         mulai, selesai = data.get('mulai'), data.get('selesai')
-        if mulai and selesai and selesai < mulai:
+        if selesai and selesai < timezone.localdate():
+            self.add_error('selesai', 'Tanggal selesai sudah lewat. Gunakan tombol Akhiri untuk '
+                                      'menutup penugasan.')
+        elif mulai and selesai and selesai < mulai:
             self.add_error('selesai', 'Tanggal selesai tidak boleh sebelum tanggal mulai.')
         return data

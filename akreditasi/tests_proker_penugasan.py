@@ -98,8 +98,9 @@ class PenugasanViewsTests(TestCase):
         self.assertTrue(p.aktif)
 
     def test_selesai_sebelum_mulai_ditolak(self):
-        kemarin = (self.hari_ini - timedelta(days=1)).isoformat()
-        resp = self.simpan(selesai=kemarin)
+        lusa = (self.hari_ini + timedelta(days=2)).isoformat()
+        kemarin = (self.hari_ini + timedelta(days=1)).isoformat()  # sebelum mulai, belum lewat
+        resp = self.simpan(mulai=lusa, selesai=kemarin)
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(PenugasanPMKP.objects.exists())
         self.assertFalse(AuditLog.objects.filter(model_name='PenugasanPMKP').exists())
@@ -110,6 +111,18 @@ class PenugasanViewsTests(TestCase):
         self.assertIn(f'value="{kemarin}"', html)
         self.assertIn(f'<option value="{self.staf.pk}" selected>', html)
         self.assertIn(f'<option value="{self.bangsal.pk}" selected>', html)
+
+    def test_selesai_yang_sudah_lewat_ditolak(self):  # F6
+        lama = self.buat(mulai=self.hari_ini - timedelta(days=30))
+        kemarin = self.hari_ini - timedelta(days=1)
+        for mulai in (lama.mulai, self.hari_ini):
+            resp = self.simpan(mulai=mulai.isoformat(), selesai=kemarin.isoformat())
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.context['form'].errors['selesai'], [
+                'Tanggal selesai sudah lewat. Gunakan tombol Akhiri untuk menutup penugasan.'])
+        lama.refresh_from_db()
+        self.assertEqual((lama.aktif, lama.selesai), (True, None))
+        self.assertFalse(AuditLog.objects.filter(model_name='PenugasanPMKP').exists())
 
     def test_selesai_sama_dengan_mulai_diterima(self):
         self.assertEqual(self.simpan(selesai=self.hari_ini.isoformat()).status_code, 302)
@@ -213,6 +226,24 @@ class PenugasanViewsTests(TestCase):
         self.assertIn(reverse('akreditasi:proker_penugasan_akhiri', args=[nanti.pk]), html)
         for p in (nonaktif, lewat):
             self.assertNotIn(reverse('akreditasi:proker_penugasan_akhiri', args=[p.pk]), html)
+
+    def test_akun_nonaktif_diberi_status_dan_diurutkan(self):  # F5
+        kemarin = self.hari_ini - timedelta(days=1)
+        berakhir = self.buat(peran='PENGUMPUL_DATA', mulai=kemarin, selesai=kemarin)
+        mati = self.buat(user=self.nonaktif)
+        mati_berakhir = self.buat(user=self.nonaktif, peran='VALIDATOR_DATA', aktif=False)
+        aktif = self.buat(user=self.kepala, peran='VALIDATOR_DATA')
+        resp = self.layar()
+        daftar = resp.context['daftar']
+        status = {p.pk: p.status_tampil for p in daftar}
+        self.assertEqual(status, {aktif.pk: 'Aktif', mati.pk: 'Akun nonaktif',
+                                  berakhir.pk: 'Berakhir', mati_berakhir.pk: 'Berakhir'})
+        self.assertEqual([p.pk for p in daftar[:2]], [aktif.pk, mati.pk])
+        self.assertContains(resp, 'Akun nonaktif')
+        self.assertContains(resp, reverse('akreditasi:proker_penugasan_akhiri', args=[mati.pk]))
+        self.assertEqual(self.akhiri(mati.pk).status_code, 302)
+        mati.refresh_from_db()
+        self.assertEqual((mati.aktif, mati.selesai), (False, self.hari_ini))
 
     def test_jumlah_kueri_tetap(self):
         def hitung():

@@ -5,7 +5,7 @@ Data awal hanya ``petakan_jenjang_proker`` dan ``siapkan_akun_uji_proker`` (sama
 satu akun ADMIN_RS uji. Langkah selanjutnya lewat peramban; ORM hanya untuk memeriksa hasil dan mencari id isian.
 Sandi acak dari ``sandi_acak()`` hanya hidup di memori dan tidak pernah dicetak.
 
-Butir: s1, p1, p2, p3, k1, k2, e1, e2, e3, v1, j1, j2.
+Butir: s1, p1, p2, p3, k1, k2, e1, e2, e3, v1, v2, j1, j2.
 
 Urutan persetujuan sebenarnya (menurut ``proker_services/alur.py``):
 1. uji.pj.bangsal  AJUKAN    RK-UNIT   DRAF -> DIAJUKAN
@@ -18,7 +18,7 @@ Urutan persetujuan sebenarnya (menurut ``proker_services/alur.py``):
 6. uji.dirut       TETAPKAN  PRG-INST  DIREVIEW -> DITETAPKAN (RK-UNIT ikut DITETAPKAN berantai)
 7. uji.dirut       TETAPKAN  PRG-BID   DIAJUKAN -> DITETAPKAN
 8. uji.dirut       TETAPKAN  PRG-RS    DRAF -> DITETAPKAN
-Urutan eksekusi butir: s1, p1, p2, p3, k1, e1, e3 (di tengah e2), e2, k2, v1, j1, j2.
+Urutan eksekusi butir: s1, p1, p2, p3, k1, e1, e3 (di tengah e2), e2, k2, v1, v2, j1, j2.
 """
 import io
 import os
@@ -179,7 +179,9 @@ def isi(keluaran, laporan, base, browser):
             is_staff=False, is_superuser=False).count()
         tugas = sorted(PenugasanPMKP.objects.filter(aktif=True, user__username__startswith='uji.')
                        .values_list('user__username', 'unit__code', 'peran'))
-        ok = (bangsal.jenjang_proker == 4 and induk == 'IRIN' and n_akun == 6 and len(tugas) == 2)
+        harap_tugas = [(PJ, 'BANGSAL-DEWASA', 'PJ_PMKP_UNIT'),
+                       ('uji.validator.pmkp', 'BID-YANMED', 'VALIDATOR_DATA')]
+        ok = (bangsal.jenjang_proker == 4 and induk == 'IRIN' and n_akun == 6 and tugas == harap_tugas)
         return ok, f'BANGSAL-DEWASA jenjang={bangsal.jenjang_proker} induk={induk}; akun={n_akun}; penugasan={tugas}'
     butir('s1 pemetaan, enam akun, dua penugasan', s1)
     laporan.tambah_catatan('Keluaran perintah data awal: ' + rapat(ringkasan))
@@ -230,11 +232,11 @@ def isi(keluaran, laporan, base, browser):
         harap = {'user': str(akun('uji.validator.pmkp').pk), 'unit': str(unit('IGD').pk),
                  'peran': 'PENGUMPUL_DATA', 'mulai': hari_ini.isoformat(), 'selesai': kemarin.isoformat()}
         foto(page, 'p2_galat_tanggal_1366')
-        ok = teks == 'Tanggal selesai tidak boleh sebelum tanggal mulai.' and nilai == harap \
-            and PenugasanPMKP.objects.count() == n
+        ok = teks == 'Tanggal selesai sudah lewat. Gunakan tombol Akhiri untuk menutup penugasan.' \
+            and nilai == harap and PenugasanPMKP.objects.count() == n
         return ok, f'galat di isian selesai="{teks}"; isian tetap={nilai == harap}; baris db {n} -> ' \
                    f'{PenugasanPMKP.objects.count()}'
-    butir('p2 selesai sebelum mulai: galat di samping isian, isian lain tetap', p2)
+    butir('p2 selesai sudah lewat: galat di samping isian, isian lain tetap', p2)
 
     def p3():
         page = pg(KAIRIN)
@@ -301,9 +303,13 @@ def isi(keluaran, laporan, base, browser):
         buka(page, layar + '?tahap=1')
         kirim(page, '[data-tombol-segarkan]')
         p_segar = pesan(page)
-        page.fill('[data-form-manual] textarea >> nth=0', 'Data manual uji 3B')
+        isian_pertama = page.locator('[data-form-manual] textarea >> nth=0')
+        kunci = isian_pertama.get_attribute('name')
+        isian_pertama.fill('Data manual uji 3B')
         kirim(page, 'button:text-is("Simpan data manual")')
         data = DataUnitTahunan.objects.filter(unit=program.unit, tahun=TAHUN - 1).first()
+        tersimpan = bool(data) and data.manual.get(kunci) == 'Data manual uji 3B'
+        tampil = page.locator(f'[data-form-manual] textarea[name="{kunci}"]').input_value() == 'Data manual uji 3B'
         foto(page, 'e1_rk_tahap1_1366')
 
         buka(page, layar + '?tahap=5')
@@ -332,8 +338,9 @@ def isi(keluaran, laporan, base, browser):
         usulan = ProgramIndikator.objects.filter(
             program=program, indikator__nama_indikator=NAMA_INDIKATOR).first()
         foto(page, 'e1_rk_tahap6_1366')
-        ok = bool(data and data.disegarkan_at and masalah and usulan)
-        return ok, (f'Tahap 1 pesan="{p_segar}", data {TAHUN - 1} disegarkan={bool(data and data.disegarkan_at)}; '
+        ok = bool(data and data.disegarkan_at and tersimpan and tampil and masalah and usulan)
+        return ok, (f'Tahap 1 pesan="{p_segar}", data {TAHUN - 1} disegarkan={bool(data and data.disegarkan_at)}, '
+                    f'data manual "{kunci}" tersimpan={tersimpan}, tampil={tampil}; '
                     f'Tahap 5 pesan="{p_masalah}"; Tahap 6 pesan="{p_indikator}", status indikator='
                     f'{usulan.status_penetapan if usulan else None}')
 
@@ -378,7 +385,10 @@ def isi(keluaran, laporan, base, browser):
                                f'harap {tujuan}; pesan="{hasil}"')
         return hasil
 
+    e3_dijalankan = []
+
     def e3():
+        e3_dijalankan.append(True)
         url = rute('proker_program_layar', st['rk'].pk)
         sebelum = (status('rk'), PersetujuanProker.objects.filter(program=st['rk']).count())
         r_get = minta(KAIRJ, url)
@@ -395,7 +405,10 @@ def isi(keluaran, laporan, base, browser):
     def e2():
         aksi(PJ, 'rk', 'AJUKAN', 'DIAJUKAN', 'e2_pj_sebelum_ajukan_1366')
         butir('e3 uji.ka.irj tidak dapat menyetujui RK-UNIT BANGSAL-DEWASA', e3)
-        aksi(KAIRIN, 'inst', 'AJUKAN', 'DRAF', 'e2_kairin_inst_sebelum_rk_disetujui_1366')
+        ditolak = aksi(KAIRIN, 'inst', 'AJUKAN', 'DRAF', 'e2_kairin_inst_sebelum_rk_disetujui_1366')
+        penghalang = f'RK-UNIT {st["rk"].nomor} masih berstatus'
+        if penghalang not in ditolak:
+            raise RuntimeError(f'penolakan PRG-INST tidak menyebut "{penghalang}": "{ditolak}"')
         foto(pg(KAIRIN), 'e2_inst_ditolak_ajukan_1366')
         page = pg(KAIRIN)
         buka(page, rute('proker_program_layar', st['rk'].pk) + '?tahap=6')
@@ -414,10 +427,21 @@ def isi(keluaran, laporan, base, browser):
         akhir = {st[k].nomor: status(k) for k, *_ in PROGRAM}
         indikator = list(ProgramIndikator.objects.filter(program=st['rk'])
                          .values_list('status_penetapan', flat=True))
-        ok = berantai == 'DITETAPKAN' and set(akhir.values()) == {'DITETAPKAN'}
+        harap_pelaku = {
+            'rk': [('AJUKAN', PJ), ('SETUJUI', KAIRIN), ('TETAPKAN', DIRUT)],
+            'inst': [('AJUKAN', KAIRIN), ('TERUSKAN', KABID), ('TETAPKAN', DIRUT)],
+            'bid': [('AJUKAN', KABID), ('TETAPKAN', DIRUT)],
+            'rs': [('TETAPKAN', DIRUT)],
+        }
+        pelaku = {k: list(PersetujuanProker.objects.filter(program=st[k]).order_by('pk')
+                          .values_list('aksi', 'oleh__username')) for k in harap_pelaku}
+        ok = berantai == 'DITETAPKAN' and set(akhir.values()) == {'DITETAPKAN'} and pelaku == harap_pelaku
         return ok, (f'status akhir={akhir}; RK-UNIT sesudah penetapan PRG-INST={berantai}; status indikator '
-                    f'RK-UNIT={indikator}')
+                    f'RK-UNIT={indikator}; pelaku transisi={pelaku}')
     butir('e2 keempat program sampai Ditetapkan oleh akun berwenang', e2)
+    if not e3_dijalankan:
+        laporan.butir('e3 uji.ka.irj tidak dapat menyetujui RK-UNIT BANGSAL-DEWASA', False,
+                      'tidak dijalankan: e1 atau e2 gagal sebelum RK-UNIT diajukan')
     for baris in pesan_alur:
         laporan.tambah_catatan(baris)
 
@@ -461,6 +485,20 @@ def isi(keluaran, laporan, base, browser):
             page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
         return ok, '; '.join(obs)
     butir('v1 Penugasan dan Struktur pada 768 px tanpa gulir mendatar halaman', v1)
+
+    # ------------------------------------------------------------------ v2
+    def v2():
+        page = pg(ADMIN)
+        warna = {}
+        for nama, url in (('/proker/', rute('proker_program_daftar')),
+                          ('layar program', rute('proker_program_layar', st['rk'].pk))):
+            buka(page, url)
+            warna[nama] = page.eval_on_selector_all(
+                '.modul-pmkp .pmkp-bar h1', 'els => els.map(e => getComputedStyle(e).color)')
+            foto(page, 'v2_' + ('daftar' if nama == '/proker/' else 'layar_program') + '_1366')
+        ok = all(w == ['rgb(255, 255, 255)'] for w in warna.values())
+        return ok, f'warna judul bilah navy={warna}'
+    butir('v2 judul di bilah navy berwarna putih', v2)
 
     # ------------------------------------------------------------------ j1, j2
     galat = [f'[{peran}] {g}' for peran, p in pengumpul for g in p.galat]

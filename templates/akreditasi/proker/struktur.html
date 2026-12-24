@@ -90,7 +90,7 @@
                         <tr>
                             <td>{{ b.unit.name }} <code class="text-muted">{{ b.unit.code }}</code></td>
                             <td>{% for n in b.penyusun %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENYUSUN">Belum ada</span>{% endfor %}</td>
-                            <td>{% for n in b.penyetuju %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENYETUJU">Belum ada</span>{% endfor %}</td>
+                            <td>{% for n in b.penyetuju %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENYETUJU">Belum ada</span>{% endfor %}{% if 'PENERUS' in b.kurang %}<span class="badge text-bg-warning d-table mt-1" data-kurang="PENERUS">Penerus belum ada</span>{% endif %}</td>
                             <td>{% for n in b.penetap %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENETAP">Belum ada</span>{% endfor %}</td>
                             <td>{% for n in b.validator %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="VALIDATOR">Belum ada</span>{% endfor %}</td>
                         </tr>

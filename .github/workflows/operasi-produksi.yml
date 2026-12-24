@@ -20,6 +20,9 @@ name: Operasi Produksi
 #   unit kerja; unit bertanda manual dilewati. Aman diulang. Ringkasan tampil di ringkasan job.
 #   Operasi sebenarnya mencadangkan UnitKerja dulu (artefak terenkripsi, 90 hari;
 #   butuh secret CADANGAN_PASSPHRASE).
+#   Membatalkan pemetaan: selama belum ada Program Kerja, cara paling aman adalah mengosongkan
+#   jenjang_proker dan induk_proker pada unit dengan jenjang_proker_manual=False. Jangan
+#   mengandalkan loaddata dari cadangan: loaddata menimpa semua kolom UnitKerja.
 # - akun-uji-proker: membuat/memperbarui enam akun uji Program Kerja dan dua penugasannya.
 #   Sandi hanya dari secret AKUN_UJI_PASSWORD. Jalankan sesudah petakan-jenjang-proker.
 # - akun-uji-proker-nonaktif: menutup keenam akun uji itu dan mengakhiri penugasannya.

@@ -25,6 +25,19 @@
   gap: 0.75rem;
   flex-wrap: wrap;
 }
+/* style.css mewarnai h1-h6 dengan tinta gelap; di bilah navy judul mengikuti warna bilah. */
+.modul-pmkp .pmkp-bar h1,
+.modul-pmkp .pmkp-bar h2,
+.modul-pmkp .pmkp-bar h3,
+.modul-pmkp .pmkp-bar h4,
+.modul-pmkp .pmkp-bar h5,
+.modul-pmkp .pmkp-bar h6,
+.modul-pmkp .pmkp-bar .h1,
+.modul-pmkp .pmkp-bar .h2,
+.modul-pmkp .pmkp-bar .h3,
+.modul-pmkp .pmkp-bar .h4,
+.modul-pmkp .pmkp-bar .h5,
+.modul-pmkp .pmkp-bar .h6 { color: inherit; }
 
 /* Tombol utama: kuning dengan teks navy */
 .modul-pmkp .pmkp-btn-primer {

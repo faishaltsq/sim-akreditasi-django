@@ -121,6 +121,14 @@ class CssProkerTests(TestCase):
         css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
         return re.findall(r'([^{}]+)\{([^{}]*)\}', css)
 
+    def test_judul_di_bilah_navy_mewarisi_warna_bilah(self):  # F8
+        aturan = {
+            s.strip(): isi for pemilih, isi in self.aturan() for s in pemilih.split(',')}
+        for judul in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+                      '.h1', '.h2', '.h3', '.h4', '.h5', '.h6'):
+            self.assertRegex(
+                aturan.get(f'.modul-pmkp .pmkp-bar {judul}', ''), r'color:\s*inherit', judul)
+
     def test_css_tidak_memuat_teks_kuning_di_putih(self):
         teks_kuning = re.compile(r'(?<![-\w])color\s*:\s*(var\(--pmkp-kuning\)|#FACC15)', re.I)
         latar_navy = re.compile(r'background(-color)?\s*:\s*(var\(--pmkp-navy\)|#1E3A5F)', re.I)

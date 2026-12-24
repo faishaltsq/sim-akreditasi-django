@@ -186,9 +186,11 @@ def struktur_anak(request):
 # ---------------------------------------------------------------- penugasan PMKP
 
 def _status_penugasan(p, hari_ini):
-    """Cermin `proker_akses._penugasan_aktif`."""
+    """Cermin `proker_akses._penugasan_aktif`; akun nonaktif tidak dapat memakai penugasannya."""
     if not p.aktif or (p.selesai and p.selesai < hari_ini):
         return 'Berakhir'
+    if not p.user.is_active:
+        return 'Akun nonaktif'
     if p.mulai > hari_ini:
         return 'Belum mulai'
     return 'Aktif'
@@ -209,7 +211,8 @@ def _layar_penugasan(request, form):
     for p in daftar:
         p.status_tampil = _status_penugasan(p, hari_ini)
         p.nama_pengguna = nama_tampil(p.user)
-    daftar.sort(key=lambda p: p.status_tampil == 'Berakhir')  # stabil: urutan model tetap
+    urutan = {'Akun nonaktif': 1, 'Berakhir': 2}
+    daftar.sort(key=lambda p: urutan.get(p.status_tampil, 0))  # stabil: urutan model tetap
     return render(request, 'akreditasi/proker/penugasan.html', {
         'form': form,
         'daftar': daftar,
