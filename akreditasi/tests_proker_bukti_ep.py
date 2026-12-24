@@ -1,4 +1,5 @@
 """Task 6.6: bukti Program Kerja dicerminkan ke halaman EP, dan penghapusan bukti."""
+import os
 from unittest import mock
 
 from django.db import connection
@@ -377,7 +378,15 @@ class HapusTests(BuktiEpDasar):
         masalah = self.masalah(self.prog_a)
         bukti = self.bukti_a(pelaksanaan=None, masalah=masalah)
         salinan = layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
-        self.client.post(self.url('proker_masalah_hapus', self.prog_a, masalah.pk))
+        hapus_masalah = self.url('proker_masalah_hapus', self.prog_a, masalah.pk)
+        self.client.post(hapus_masalah)  # V5: ditolak selama masih berbukti
+        self.assertTrue(BuktiProker.objects.filter(pk=bukti.pk).exists())
+        salinan.refresh_from_db()
+        self.assertIs(salinan.sumber_dihapus, False)
+        self.assertEqual(self.pos_hapus(bukti).status_code, 302)
+        self.client.post(hapus_masalah)
+        self.assertFalse(type(masalah).objects.filter(pk=masalah.pk).exists())
+        self.hapus_objek.reset_mock()
         salinan.refresh_from_db()
         self.assertIs(salinan.sumber_dihapus, True)
         self.hapus_objek.assert_not_called()
@@ -591,3 +600,38 @@ class PerbaikanHapusTests(BuktiEpDasar):
         self.pos_hapus(bukti)
         self.client.post(url)
         self.assertFalse(KegiatanProker.objects.filter(pk=kegiatan.pk).exists())
+
+
+class HapusTanpaKunciLayananTests(BuktiEpDasar):
+    """V1: tanpa kunci layanan, "tidak ada" dari Storage tidak dapat dipercaya."""
+
+    def setUp(self):
+        super().setUp()
+        mock.patch.stopall()  # hapus_objek yang asli
+        self.client.force_login(self.kepala_a)
+        hapus = mock.patch('akreditasi.unggah_langsung.requests.delete')
+        self.delete = hapus.start()
+        self.addCleanup(hapus.stop)
+        self.delete.return_value = mock.Mock(
+            status_code=400, json=mock.Mock(return_value={'message': 'Object not found'}))
+
+    def hapus_dengan(self, kunci):
+        bukti = self.bukti_a()
+        env = {'SUPABASE_STORAGE_SERVICE_KEY': kunci, 'HC_PRIVATE_STORAGE_SERVICE_KEY': ''}
+        with mock.patch.dict(os.environ, env), override_settings(
+                SUPABASE_URL='https://berkas.example', SUPABASE_KEY='eyJ.anon.x',
+                SUPABASE_BUCKET='bucket'):
+            resp = self.client.post(
+                reverse('akreditasi:proker_bukti_hapus', args=[bukti.pk]), follow=True)
+        return bukti, resp
+
+    def test_tanpa_kunci_layanan_baris_tetap_tanpa_permintaan(self):
+        bukti, resp = self.hapus_dengan('')
+        self.delete.assert_not_called()
+        self.assertTrue(BuktiProker.objects.filter(pk=bukti.pk).exists())
+        self.assertIn(layanan.PESAN_HAPUS_GAGAL, self.pesan(resp))
+
+    def test_dengan_kunci_layanan_tidak_ada_dianggap_terhapus(self):
+        bukti, _ = self.hapus_dengan('kunci-layanan')
+        self.delete.assert_called_once()
+        self.assertFalse(BuktiProker.objects.filter(pk=bukti.pk).exists())

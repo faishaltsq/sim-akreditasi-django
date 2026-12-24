@@ -3,7 +3,6 @@
 Sasarannya tetap di kode; tidak ada argumen untuk menambah atau mengubahnya. Tanpa
 ``--jalankan`` perintah hanya menampilkan apa yang akan dihapus.
 """
-import os
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -11,7 +10,7 @@ from django.db import transaction
 from akreditasi import unggah_langsung as ul
 from akreditasi.models import AuditLog, EvidenceFile
 from akreditasi.proker_models import BuktiProker
-from akreditasi.supabase_auth import VAR_KUNCI_SERVICE
+from akreditasi.supabase_auth import VAR_KUNCI_SERVICE, ada_kunci_layanan
 
 PENGUNGGAH = 'uji.pj.bangsal'
 SASARAN = (
@@ -68,7 +67,7 @@ class Command(BaseCommand):
 
     def _periksa_penyimpanan(self, semua):
         # Kunci anon bisa membalas "tidak ada" untuk objek yang masih tersimpan.
-        if not any(os.environ.get(nama, '').strip() for nama in VAR_KUNCI_SERVICE):
+        if not ada_kunci_layanan():
             raise CommandError(
                 f'{VAR_KUNCI_SERVICE[0]} belum diatur. Tidak ada yang dihapus.')
         konfigurasi = ul._konfigurasi()

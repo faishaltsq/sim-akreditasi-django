@@ -7,6 +7,7 @@ from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
 
 from akreditasi.models import RumahSakitProfile
 from akreditasi.mutu_laporan import BULAN_NAMA
+from akreditasi.proker_models import BuktiProker
 from akreditasi.proker_services.pelaksanaan import UANG
 from akreditasi.proker_services.teks_pdf import teks_aman
 from akreditasi.templatetags.akreditasi_tags import rupiah
@@ -45,7 +46,7 @@ def baris_laporan(pelaksanaan):
     ]
 
     bukti = _per_jenis(pelaksanaan.bukti.all())
-    sebutan_jenis = dict(pelaksanaan.bukti.model.JENIS_CHOICES) | UANG
+    sebutan_jenis = dict(BuktiProker.JENIS_CHOICES) | UANG
     judul_sisa = 'Bukti (tidak dihitung karena kegiatan tidak dilakukan)'
     if dilakukan:
         bagian.append(('Bukti UANG', [
@@ -63,7 +64,7 @@ def laporan_kegiatan_pdf(pelaksanaan) -> bytes:
     """PDF laporan satu pelaksanaan menurut keadaan yang tersimpan."""
     judul = pu._style('lk_judul', fontName='Helvetica-Bold', fontSize=13, leading=17, alignment=1)
     kepala = pu._style('lk_kepala', fontName='Helvetica-Bold', textColor=pu.TEAL, spaceBefore=8,
-                       spaceAfter=3)
+                       spaceAfter=3, keepWithNext=1)
     nilai_gaya = pu._style('lk_nilai', fontSize=9, spaceAfter=3)
     rs = RumahSakitProfile.objects.first()
 

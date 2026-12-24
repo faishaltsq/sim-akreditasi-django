@@ -865,9 +865,9 @@ class RencanaTindakLanjut(models.Model):
         'Bulan', null=True, blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(12)])
     capaian = models.DecimalField(
-        'Capaian', max_digits=10, decimal_places=2, null=True, blank=True)
+        'Capaian', max_digits=20, decimal_places=2, null=True, blank=True)
     target = models.DecimalField(
-        'Target', max_digits=10, decimal_places=2, null=True, blank=True)
+        'Target', max_digits=20, decimal_places=2, null=True, blank=True)
     pemicu = models.CharField('Pemicu', max_length=20, choices=PEMICU_CHOICES)
     akar_masalah = models.JSONField('Akar Masalah (5-Why)', default=list, blank=True)
     rtl_capa = models.TextField('Rencana Tindak Lanjut (CAPA)', blank=True)

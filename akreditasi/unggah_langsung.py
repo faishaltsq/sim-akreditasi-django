@@ -18,7 +18,7 @@ from akreditasi.file_security import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES
 from akreditasi.models import EvidenceFile
 from akreditasi.proker_models import BuktiProker
 from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
-from akreditasi.supabase_auth import kunci_tulis_storage
+from akreditasi.supabase_auth import ada_kunci_layanan, kunci_tulis_storage
 
 BATAS_DOKUMEN = MAX_FILE_SIZE_BYTES  # 25 MB
 BATAS_VIDEO = 50 * 1024 * 1024
@@ -247,8 +247,11 @@ def hapus_objek(path):
     """Hapus satu objek; objek yang memang sudah tidak ada dianggap berhasil.
 
     Dipakai ``proker_services.bukti.hapus_bukti`` (hapus bukti oleh pengguna) dan perintah
-    pemeliharaan. Alur unggah menimpa, tidak pernah menghapus.
+    pemeliharaan. Alur unggah menimpa, tidak pernah menghapus. Ditolak tanpa kunci layanan:
+    kunci anon bisa membalas "tidak ada" untuk objek yang masih tersimpan.
     """
+    if not ada_kunci_layanan():
+        raise HapusGagal('kunci layanan penyimpanan belum diatur')
     konfigurasi = _konfigurasi()
     if konfigurasi is None:
         raise HapusGagal('penyimpanan belum diatur')

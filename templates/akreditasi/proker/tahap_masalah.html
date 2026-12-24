@@ -57,7 +57,7 @@
                 {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="masalah" pemilik_id=item.masalah.pk %}
             </details>
             <a class="btn btn-sm btn-outline-secondary mt-1" href="{% url 'akreditasi:proker_indikator_dari_masalah' program.pk item.masalah.pk %}" data-tombol-buat-indikator>Buat indikator</a>
-            <form method="post" action="{% url 'akreditasi:proker_masalah_hapus' program.pk item.masalah.pk %}" class="mt-1" data-form-masalah-hapus="{{ item.masalah.pk }}" onsubmit="return confirm('Hapus masalah ini beserta buktinya? Tindakan ini tidak dapat dibatalkan.');">
+            <form method="post" action="{% url 'akreditasi:proker_masalah_hapus' program.pk item.masalah.pk %}" class="mt-1" data-form-masalah-hapus="{{ item.masalah.pk }}" onsubmit="return confirm('Hapus masalah ini? Tindakan ini tidak dapat dibatalkan.');">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-danger" data-tombol-hapus-masalah>Hapus</button>
             </form>

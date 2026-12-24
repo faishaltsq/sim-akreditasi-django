@@ -4,8 +4,8 @@ Unit, akun, program, indikator, dan kegiatan dibuat sendiri (kode UJI6-), karena
 data demo. Langkah pengguna lewat peramban sebagai kepala ruang dan kepala instalasi (tanpa superuser).
 Sandi acak hanya hidup di memori. Butir: s1, 1 (catat pelaksanaan), 2 (empat bukti UANG, panel kiri
 lengkap), 3 (rapat bulanan, isian ditolak bertahan), 4 (lampu pada 1366 dan 768 px), 5 (ajukan ditolak
-dengan tautan), 6 (buat dan isi RTL), 7 (ajukan berhasil), 8 (roll-up), 9 (sasaran sentuh), 10 (pembaca),
-11 (galat). Bukti pada EP (dijalankan sebelum butir 10): 12 (tercermin ke EP berkebutuhan tunggal), 13 (pilih
+dengan tautan), 6 (buat dan isi RTL), 7 (ajukan berhasil), 8 (roll-up), 16 (formulir hanya untuk RTL yang
+dipilih, angka capaian panjang, insiden tanpa lokasi), 9 (sasaran sentuh), 10 (pembaca), 11 (galat). Bukti pada EP (dijalankan sebelum butir 10): 12 (tercermin ke EP berkebutuhan tunggal), 13 (pilih
 kebutuhan bukti), 14 (hapus berkonfirmasi, tanda "sumber dihapus"), 15 (hapus berkas yang tidak dicerminkan). Unggahan lokal tanpa Supabase tersimpan di media/bukti.
 """
 import datetime as dt
@@ -329,6 +329,46 @@ def isi(keluaran, laporan, base, browser):
         ok = 'hijau' in blok.lower() and 'program tanpa data' in blok.lower() and tanpa
         return ok, f'"{blok}"; ruang tanpa roll-up={tanpa}'
     butir('8 roll-up tampil di instalasi dan tidak di ruang', b8)
+
+    def b16():
+        from akreditasi.risiko_models import InsidenKeselamatan
+
+        InsidenKeselamatan.objects.create(
+            unit=prog_b.unit, tanggal_kejadian=data['hari_ini'], jenis_insiden='KTD',
+            tingkat_keparahan='MINOR', lokasi_kejadian='Kamar Tn. Rahasia',
+            deskripsi_kejadian='Uji', grading='MERAH')
+        besar = RencanaTindakLanjut.objects.create(
+            program=prog_b, pemicu='MANUAL', tahun=tahun, capaian=100_000_000, target=100,
+            rtl_capa='Perbaiki pencatatan numerator dan denominator indikator. ' * 20)
+        page = pg('b')
+        obs, ok = [], True
+        for lebar in (LEBAR_UTAMA, LEBAR_SEMPIT):
+            page.set_viewport_size({'width': lebar, 'height': TINGGI})
+            buka(page, layar(prog_b, 9))
+            tanpa = page.locator('[data-form-rtl]').count()
+            tahap = rapat(page.locator('[data-tahap-monev]').inner_text())
+            g = geser(page)
+            d.screenshot(page, keluaran, f'b16_ringkasan_{lebar}')
+            kirim(page, page.locator(f'[data-rtl="{besar.pk}"]').get_by_role(
+                'link', name='Isi atau ubah RTL'))
+            satu = page.locator('[data-form-rtl]').count()
+            kartu = page.locator(f'[data-rtl="{besar.pk}"]')
+            teks = rapat(kartu.inner_text())
+            g2 = geser(page)
+            kecil = page.evaluate("""() => Array.from(document.querySelectorAll(
+                '[data-tahap-monev] .btn, [data-tahap-monev] summary, [data-tahap-monev] .form-control, [data-tahap-monev] .form-select'))
+                .filter(e => e.offsetParent !== null)
+                .map(e => Math.round(e.getBoundingClientRect().height)).filter(h => h < 44)""")
+            kartu.screenshot(path=str(keluaran / f'b16_rtl_terbuka_{lebar}.png'))
+            ok = (ok and tanpa == 0 and satu == 1 and g <= 0 and g2 <= 0
+                  and f'rtl={besar.pk}' in page.url and '100000000 dari target 100' in teks
+                  and 'Rahasia' not in tahap and 'Insiden KTD #' in tahap
+                  and (lebar == LEBAR_UTAMA or not kecil))
+            obs.append(f'{lebar}px: form tanpa pilihan={tanpa}, dipilih={satu}, geser={g}/{g2}, '
+                       f'di bawah 44px={kecil[:5]}')
+        page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        return ok, '; '.join(obs)
+    butir('16 formulir hanya untuk RTL terpilih; angka panjang utuh; insiden tanpa lokasi', b16)
 
     def b9():
         page = pg('a')

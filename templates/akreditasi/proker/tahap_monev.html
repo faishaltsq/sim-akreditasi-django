@@ -55,7 +55,8 @@
         {% for item in daftar_rtl %}
         {% with r=item.rtl %}
         <div class="border rounded p-2 mb-2 pmkp-kegiatan" id="rtl-{{ r.pk }}" data-rtl="{{ r.pk }}">
-            <p class="small mb-1"><strong>{{ r.get_pemicu_display }}</strong>: {% if r.indikator %}{{ r.indikator.kode_indikator }} {{ r.indikator.nama_indikator }}, {% endif %}{% if r.insiden %}insiden {{ r.insiden.jenis_insiden }} di {{ r.insiden.lokasi_kejadian }}, {% endif %}{{ item.bulan }} {{ r.tahun }}</p>
+            <p class="small mb-1"><strong>{{ r.get_pemicu_display }}</strong>: {% if r.indikator %}{{ r.indikator.kode_indikator }} {{ r.indikator.nama_indikator }}, {% endif %}{% if item.insiden %}{{ item.insiden }}, {% endif %}{{ item.bulan }} {{ r.tahun }}</p>
+            {% if item.terbuka %}
             <dl class="row small mb-1">
                 {% if r.capaian is not None %}<dt class="col-sm-3">Capaian dan target</dt><dd class="col-sm-9 mb-0">{{ r.capaian|floatformat:"-2" }} dari target {{ r.target|floatformat:"-2"|default:"-" }}</dd>{% endif %}
                 <dt class="col-sm-3">Akar masalah</dt><dd class="col-sm-9 mb-0">{% if item.akar %}<ol class="mb-0 ps-3">{% for a in item.akar %}<li>{{ a }}</li>{% endfor %}</ol>{% else %}Belum diisi{% endif %}</dd>
@@ -65,7 +66,7 @@
                 <dt class="col-sm-3">Status</dt><dd class="col-sm-9 mb-0">{{ r.get_status_display }}</dd>
             </dl>
             {% if item.form %}
-            <details data-isi-rtl="{{ r.pk }}"{% if item.terbuka %} open{% endif %}>
+            <details data-isi-rtl="{{ r.pk }}" open>
                 <summary class="small">Isi atau ubah RTL</summary>
                 <form method="post" action="{% url 'akreditasi:proker_rtl_ubah' program.pk r.pk %}" class="row g-2 mt-1" data-form-rtl data-sekali>
                     {% csrf_token %}
@@ -73,6 +74,10 @@
                     <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan RTL</button></div>
                 </form>
             </details>
+            {% endif %}
+            {% else %}
+            <p class="small mb-1">{% if r.capaian is not None %}Capaian {{ r.capaian|floatformat:"-2" }} dari target {{ r.target|floatformat:"-2"|default:"-" }}. {% endif %}Status {{ r.get_status_display }}. Penanggung jawab: {{ r.pj|default:"-" }}. Waktu selesai: {{ r.waktu_selesai|date:"j F Y"|default:"-" }}.<br>Rencana tindak lanjut: {{ r.rtl_capa|truncatechars:150|default:"Belum diisi" }}</p>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_program }}?tahap=9&amp;rtl={{ r.pk }}#rtl-{{ r.pk }}">{% if bisa_rtl %}Isi atau ubah RTL{% else %}Lihat RTL{% endif %}</a>
             {% endif %}
         </div>
         {% endwith %}

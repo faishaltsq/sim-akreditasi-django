@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
+from django.utils.formats import date_format
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_akses import kepala_di, unit_dikepalai
@@ -90,6 +91,13 @@ def beri_grading(insiden, grading, user):
     insiden.grading = terkunci.grading
     insiden.grading_oleh = terkunci.grading_oleh
     insiden.grading_at = terkunci.grading_at
+
+
+def sebutan_insiden(insiden):
+    """Sebutan insiden di layar proker; tanpa lokasi, teks bebas yang dapat memuat identitas."""
+    unit = insiden.unit.name if insiden.unit else 'tanpa unit'
+    return (f'Insiden {insiden.jenis_insiden} #{insiden.pk}, {unit}, '
+            f'{date_format(insiden.tanggal_kejadian, "j F Y")}')
 
 
 def insiden_pemicu_rtl(unit, tahun):

@@ -857,11 +857,15 @@ def masalah_hapus(request, pk, mid):
     program = _program_atau_403(request, pk, tulis=True)
     masalah = _masalah_program(program, mid)
     with transaction.atomic():
-        # Kunci yang sama dengan pencerminan, agar salinan baru tidak lolos tanpa tanda.
+        # Kunci yang sama dengan pencatatan bukti, agar bukti baru tidak lolos pemeriksaan.
         ProgramKerja.objects.select_for_update().get(pk=program.pk)
         judul = masalah.judul
-        layanan_bukti.tandai_sumber_dihapus(masalah.bukti.all())
-        masalah.delete()  # bukti milik masalah ikut terhapus (CASCADE)
+        # Menghapus masalah akan menghapus baris bukti (CASCADE) dan menyisakan objeknya.
+        if masalah.bukti.exists():
+            messages.error(request, 'Masalah tidak dapat dihapus karena sudah memiliki bukti. '
+                                    'Hapus buktinya terlebih dahulu.')
+            return _ke_tahap(program, 5)
+        masalah.delete()
         AuditLog.objects.create(
             user=request.user, aksi='DELETE', model_name='MasalahUnit', object_repr=judul[:250],
             detail=f'Masalah dihapus dari program {program.nomor}.')
@@ -2452,7 +2456,7 @@ def pelaksanaan_catat(request, pk):
         except ValidationError as exc:
             _galat_ke_form(form, exc)
         except IsiDiubah as exc:
-            form.add_error(None, str(exc))
+            messages.error(request, str(exc))  # sekali saja, tidak juga di formulir
         except layanan_pelaksanaan.PencatatanDitolak as exc:
             messages.error(request, str(exc))
             return _ke_tahap(program, 8)
@@ -2522,7 +2526,7 @@ def rapat_catat(request, pk):
         except ValidationError as exc:
             _galat_ke_form(form, exc)
         except IsiDiubah as exc:
-            form.add_error(None, str(exc))
+            messages.error(request, str(exc))  # sekali saja, tidak juga di formulir
         except layanan_pelaksanaan.PencatatanDitolak as exc:
             messages.error(request, str(exc))
             return _ke_tahap(program, 8)
@@ -2594,34 +2598,31 @@ def _tabel_lampu(program, indikator, hari_ini):
     return baris
 
 
-def _indikator_program(program):
-    """Indikator program selain yang ditolak, urut kode."""
-    return [pi.indikator for pi in program.indikator.exclude(status_penetapan='DITOLAK')
-            .select_related('indikator').order_by('indikator__kode_indikator', 'pk')]
-
-
 def _konteks_tahap_9(program, user, rtl_dibuka=None, form_rtl=None, rtl_untuk=None,
                      form_manual=None):
     """Lampu, kewajiban dan isian RTL, serta roll-up; jumlah kueri tetap. Tidak menulis apa pun."""
     bisa = akses.bisa_catat(user, program.unit)
     hari_ini = timezone.localdate()
-    indikator = _indikator_program(program)
+    indikator = layanan_evaluasi.indikator_program(program)
 
+    # Hanya satu RTL dibuka lengkap dengan formulirnya, agar ukuran respons tidak tumbuh.
+    dipilih = rtl_untuk if form_rtl is not None else rtl_dibuka
     daftar_rtl = []
-    for r in program.rtl.select_related('indikator', 'insiden').order_by('tahun', 'bulan', 'pk'):
+    for r in program.rtl.select_related('indikator', 'insiden__unit').order_by(
+            'tahun', 'bulan', 'pk'):
         akar = r.akar_masalah if isinstance(r.akar_masalah, list) else []
-        item = {'rtl': r, 'akar': akar,
-                'bulan': BULAN_NAMA[r.bulan - 1] if r.bulan else ''}
-        if bisa:
-            if form_rtl is not None and rtl_untuk == r.pk:
-                item['form'], item['terbuka'] = form_rtl, True
+        item = {'rtl': r, 'akar': akar, 'terbuka': r.pk == dipilih,
+                'bulan': BULAN_NAMA[r.bulan - 1] if r.bulan else '',
+                'insiden': layanan_insiden.sebutan_insiden(r.insiden) if r.insiden else ''}
+        if bisa and item['terbuka']:
+            if form_rtl is not None:
+                item['form'] = form_rtl
             else:
                 awal = {'rtl_capa': r.rtl_capa, 'waktu_selesai': r.waktu_selesai, 'pj': r.pj,
                         'status': r.status,
                         'sidik': sidik_isi(r, layanan_rtl.KOLOM_ISIAN),
                         **{f'akar{n}': a for n, a in enumerate(akar[:5], 1)}}
                 item['form'] = RtlForm(initial=awal, auto_id=f'r{r.pk}_%s')
-                item['terbuka'] = r.pk == rtl_dibuka
         daftar_rtl.append(item)
 
     wajib = layanan_evaluasi.daftar_wajib_rtl(program)
@@ -2679,7 +2680,8 @@ def rtl_buat(request, pk):
         pk=i, program_indikator__program=program).first())
     try:
         if pemicu == 'MANUAL':
-            form = RtlManualForm(isian, indikator=_indikator_program(program), auto_id='manual_%s')
+            form = RtlManualForm(
+                isian, indikator=layanan_evaluasi.indikator_program(program), auto_id='manual_%s')
             if not form.is_valid():
                 _pesan_form(request, form)
                 return _tolak_pelaksanaan(request, program, 9, form_manual=form)
@@ -2718,7 +2720,7 @@ def rtl_ubah(request, pk, rid):
                 program, rtl.pk, form.cleaned_data, request.user,
                 sidik=form.cleaned_data['sidik'])
         except IsiDiubah as exc:
-            form.add_error(None, str(exc))
+            messages.error(request, str(exc))  # sekali saja, tidak juga di formulir
         except layanan_evaluasi.RtlDitolak as exc:
             messages.error(request, str(exc))
             return _ke_tahap(program, 9)
