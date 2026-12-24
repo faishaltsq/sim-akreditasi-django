@@ -139,6 +139,23 @@ def rekap_insiden(unit, tahun, bulan=None):
     return hasil
 
 
+def rata_waktu_lapor(unit, tahun):
+    """{jam, jumlah, negatif}: rata-rata ``dilaporkan_at - diketahui_at``; cakupan sama dengan rekap.
+
+    Hanya insiden ``JENIS_BAKU`` yang punya kedua waktu. Selisih negatif (salah isi) tidak ikut
+    dihitung, hanya dijumlah pada ``negatif``. ``jam`` None bila tidak ada yang dapat dihitung.
+    """
+    selisih = [
+        lapor - tahu for lapor, tahu in InsidenKeselamatan.objects.filter(
+            unit_id__in=cakupan_ids(unit), tanggal_kejadian__year=tahun,
+            jenis_insiden__in=JENIS_BAKU, diketahui_at__isnull=False,
+        ).values_list('dilaporkan_at', 'diketahui_at')]
+    sah = [s for s in selisih if s >= timedelta(0)]
+    return {
+        'jam': sum(sah, timedelta()).total_seconds() / 3600 / len(sah) if sah else None,
+        'jumlah': len(sah), 'negatif': len(selisih) - len(sah)}
+
+
 def id_sudah_rca(pasangan):
     """Id insiden yang RCA-nya dilakukan: ditandai pada insiden, atau punya RTL lengkap.
 

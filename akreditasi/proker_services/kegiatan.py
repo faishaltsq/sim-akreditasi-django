@@ -16,6 +16,7 @@ from akreditasi.proker_models import (
 )
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import indikator_disetujui
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.struktur import cakupan_ids
 
 # [konfirmasi] Bulan bawaan tiap metode pada usulan kegiatan.
@@ -136,10 +137,10 @@ def peringatan_indikator_ditolak(program):
 def matriks_gantt(program):
     """Baris Gantt: ``{kegiatan, bulan: 12 bool (Januari sampai Desember), pj}``."""
     hasil = []
-    for k in program.kegiatan.select_related('pj_user'):
+    for k in program.kegiatan.select_related('pj_user__profile'):
         pj = k.pj_teks
         if not pj and k.pj_user:
-            pj = k.pj_user.get_full_name() or k.pj_user.username
+            pj = nama_tampil(k.pj_user)
         # Data rusak (bukan daftar) diperlakukan kosong, agar layar tetap terbuka.
         jadwal = k.jadwal_bulan if isinstance(k.jadwal_bulan, list) else []
         hasil.append({'kegiatan': k, 'bulan': [b in jadwal for b in range(1, 13)], 'pj': pj})

@@ -17,7 +17,7 @@ from akreditasi import unggah_langsung as ul
 from akreditasi.models import Category, Framework, IndikatorMutu, StandardItem, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
-    SasaranBSC, TorKegiatan,
+    RencanaTindakLanjut, SasaranBSC, TorKegiatan,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import kegiatan as layanan
@@ -812,6 +812,15 @@ class PeringatanCetakTests(Dasar):
         ditemukan = [f for f in re.findall(r'<form\b.*?</form>', html, re.S) if penanda in f]
         self.assertTrue(ditemukan, f'{penanda} tidak ada di {url}')
         return ditemukan
+
+    def test_formulir_koreksi_rtl_memuat_peringatan(self):  # L8
+        rtl = RencanaTindakLanjut.objects.create(
+            program=self.prog_a, pemicu='MANUAL', tahun=2027, rtl_capa='Perbaiki')
+        for form in self.formulir(
+                f'{self.url("proker_program_layar")}?tahap=9&rtl={rtl.pk}', 'data-form-rtl '):
+            self.assertEqual(form.count(self.KALIMAT), 1)
+            self.assertIn('name="akar1"', form)
+            self.assertIn('name="rtl_capa"', form)
 
     def test_setiap_formulir_isian_tercetak_memuat_peringatan(self):
         kegiatan = self.keg()

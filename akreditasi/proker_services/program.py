@@ -7,6 +7,7 @@ from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
 )
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
 
@@ -83,7 +84,7 @@ def buat_program(unit, tahun, user):
     induk = None
     if unit.induk_proker_id:
         induk = ProgramKerja.objects.filter(unit_id=unit.induk_proker_id, tahun=tahun).first()
-    nama = (user.get_full_name() or user.username) if user else ''
+    nama = nama_tampil(user) if user else ''
     try:
         with transaction.atomic():
             program = ProgramKerja.objects.create(

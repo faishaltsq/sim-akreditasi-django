@@ -83,7 +83,8 @@ def unduh_rab(request, pk):
     program = inti._program_atau_403(request, pk)
     konsolidasi = request.GET.get('konsolidasi') == '1'
     return _berkas(
-        request, program, lambda: rab_xlsx(program, konsolidasi), XLSX,
+        request, program,
+        lambda: rab_xlsx(program, konsolidasi, akses.unit_lingkup_baca(request.user)), XLSX,
         'RAB-konsolidasi-' if konsolidasi else 'RAB-', '.xlsx',
         inti._url_layar(program, tahap=7))
 

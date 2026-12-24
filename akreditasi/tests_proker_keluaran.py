@@ -1,22 +1,24 @@
 """Tes Lembar RK-UNIT, laporan triwulan, dan ekspor .xlsx program kerja."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 from unittest import mock
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from akreditasi.proker_models import (
     ItemRAB, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, ProgramKerja,
-    RencanaTindakLanjut,
+    RencanaTindakLanjut, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.alur import jalankan_aksi
 from akreditasi.proker_services.dokumen import (
     Paragraf, Tabel, TandaTangan, susun_laporan_triwulan, susun_lembar_rk_unit,
 )
 from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
+from akreditasi.proker_services.kegiatan import matriks_gantt
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_services.render_docx import render_docx
 from akreditasi.proker_services.render_pdf import render_pdf
@@ -160,6 +162,104 @@ class LembarRkUnitTests(DasarUnit):
         self.assertIn('Rekapitulasi insiden', self.teks(a))
 
 
+    def imut_unit(self, kode):
+        pi = self.imut(kode)
+        pi.program = self.rk
+        pi.save()
+        return pi.indikator
+
+    def validasi(self, indikator, bulan, sesuai, status):
+        catatan = CatatanIndikator.objects.create(
+            indikator=indikator, tahun=2026, bulan=bulan, nilai_numerator=79,
+            nilai_denominator=100)
+        return ValidasiDataIndikator.objects.create(
+            indikator=indikator, tahun=2026, bulan=bulan, pemicu='RUTIN', metode='REABSTRAKSI',
+            nilai_numerator=catatan.nilai_numerator,
+            nilai_denominator=catatan.nilai_denominator, populasi=30, sampel=30, sesuai=sesuai,
+            status=status)
+
+    def test_blok_a_akurasi_sampel_validasi_terakhir(self):  # L2
+        sudah = self.imut_unit('IMU-A1')
+        self.validasi(sudah, 2, 10, 'PERLU_KOREKSI')
+        self.validasi(sudah, 3, 29, 'TERVALIDASI')
+        self.imut_unit('IMU-A2')
+        with pada(date(2027, 1, 10)):
+            tabel = self.tabel(
+                self.bagian(susun_lembar_rk_unit(self.rk), BLOK_A), 'Validasi Terakhir')
+        kolom = tabel.kepala.index('Validasi Terakhir')
+        self.assertEqual(
+            [b[kolom] for b in tabel.baris],
+            ['Tervalidasi, akurasi sampel 96,67% (Maret 2026)', 'Belum divalidasi'])
+
+    def test_blok_a_validasi_atas_data_yang_sudah_berubah(self):  # L2
+        indikator = self.imut_unit('IMU-A1')
+        self.validasi(indikator, 3, 29, 'TERVALIDASI')
+        CatatanIndikator.objects.filter(indikator=indikator).update(nilai_numerator=50)
+        with pada(date(2027, 1, 10)):
+            teks = self.teks(self.bagian(susun_lembar_rk_unit(self.rk), BLOK_A))
+        self.assertIn('Belum divalidasi ulang, data berubah (Maret 2026)', teks)
+        self.assertNotIn('akurasi sampel', teks)
+
+    def insiden_bgs(self, jenis='KNC', jam_lapor=None, **isi):
+        diketahui = timezone.make_aware(datetime(2026, 3, 5, 8))
+        if jam_lapor is not None:
+            isi.update(diketahui_at=diketahui,
+                       dilaporkan_at=diketahui + timezone.timedelta(hours=jam_lapor))
+        insiden = self.insiden(jenis=jenis, **isi)
+        insiden.unit = self.l4
+        insiden.save()
+        return insiden
+
+    def blok_a(self):
+        with pada(date(2027, 1, 10)):
+            return self.teks(self.bagian(susun_lembar_rk_unit(self.rk), BLOK_A))
+
+    def test_rata_rata_waktu_lapor_dan_jumlah_kasus(self):  # L5, L6
+        self.insiden_bgs(jam_lapor=12)
+        self.insiden_bgs(jenis='KTC', jam_lapor=25)
+        self.insiden_bgs(jam_lapor=-3)
+        self.insiden_bgs()  # tanpa waktu diketahui
+        teks = self.blok_a()
+        self.assertIn('Jumlah seluruh kasus insiden keselamatan pasien: 4 kasus', teks)
+        self.assertIn('Rata-rata waktu lapor insiden: 18,5 jam (dari 2 insiden)', teks)
+        self.assertIn('1 insiden dengan waktu lapor mendahului waktu diketahui tidak dihitung',
+                      teks)
+
+    def test_rata_rata_waktu_lapor_tanpa_data(self):  # L5
+        self.insiden_bgs()
+        self.assertIn('Rata-rata waktu lapor insiden: Belum ada data', self.blok_a())
+
+    def test_checklist_bukti_uang_program_induk(self):  # L6
+        self.rk.induk = self.program
+        self.rk.save()
+        k = self.kegiatan(program=self.program)
+        PelaksanaanKegiatan.objects.create(
+            kegiatan=k, bulan=1, status='DILAKUKAN', tanggal=date(2027, 1, 5))
+        bagian = self.bagian(susun_lembar_rk_unit(self.rk), 'Program Induk Diwarisi')
+        self.assertIn('Checklist Bukti (UANG)', self.teks(bagian))
+        baris = dict(self.tabel(bagian, 'Bukti').baris)
+        self.assertEqual(baris['Undangan'], '0 dari 1')
+
+    def test_nama_lengkap_profil_tercetak_dan_tetap(self):  # L10
+        self.k4.profile.full_name = 'Siti Rahma, S.Kep'
+        self.k4.profile.save()
+        rk = buat_program(
+            make_unit('K84-B9', 'Bangsal Mawar', level=4, jenjang_proker=4, induk_proker=self.l3),
+            2027, self.k4)
+        self.assertEqual(rk.nama_penyusun, 'Siti Rahma, S.Kep')
+        self.kegiatan(program=self.rk, pj_user=self.k4)
+        self.assertEqual(matriks_gantt(self.rk)[0]['pj'], 'Siti Rahma, S.Kep')
+        with pada(date(2027, 6, 10)):
+            realisasi = self.bagian(susun_laporan_triwulan(self.rk, 1), 'Realisasi Kegiatan')
+        self.assertIn('Siti Rahma, S.Kep', self.teks(realisasi))
+        with mock.patch('akreditasi.proker_services.alur.PEMERIKSA_AJUKAN', []):
+            jalankan_aksi(self.rk, 'AJUKAN', self.k4)
+        self.k4.profile.full_name = 'Nama Baru'
+        self.k4.profile.save()
+        penyusun = self.tanda(susun_lembar_rk_unit(self.rk))[0]
+        self.assertEqual(penyusun.nama, 'Siti Rahma, S.Kep')
+
+
 class LaporanTriwulanTests(DasarUnit):
     def setUp(self):
         super().setUp()
@@ -213,6 +313,42 @@ class LaporanTriwulanTests(DasarUnit):
         rekap = dict(self.tabel(
             self.bagian(dok, 'Rekapitulasi Insiden'), 'Jenis insiden').baris)
         self.assertEqual(rekap['KNC'], '1')
+
+    def test_lampu_berjalan_bersifat_sementara(self):  # L3
+        with pada(date(2027, 2, 15)):
+            bagian = self.bagian(susun_laporan_triwulan(self.rk, 1), 'Capaian Indikator Mutu')
+        self.assertEqual(
+            bagian.blok[0], Paragraf('Lampu bulan dan periode berjalan bersifat sementara.'))
+        self.assertIn('Bulan berjalan', self.teks(bagian))
+        self.assertIn('Periode berjalan', self.teks(bagian))
+
+    def test_kewajiban_rtl_dibagi_triwulan_ini_dan_sebelumnya(self):  # L4
+        def insiden(tanggal):
+            objek = self.insiden(tanggal=tanggal, grading='KUNING')
+            objek.unit = self.l4
+            objek.save()
+            return objek
+
+        insiden(date(2027, 5, 3))  # triwulan ini
+        insiden(date(2027, 1, 7))  # sebelumnya, belum dibuat
+        selesai = insiden(date(2027, 2, 9))  # sebelumnya, sudah lengkap
+        RencanaTindakLanjut.objects.create(
+            program=self.rk, pemicu='INSIDEN_KUNING_MERAH', insiden=selesai, tahun=2027, bulan=2,
+            akar_masalah=['A'], rtl_capa='B')
+        with pada(date(2027, 6, 10)):
+            blok = self.bagian(
+                susun_laporan_triwulan(self.rk, 2), 'Status Rencana Tindak Lanjut').blok
+
+        def sesudah(judul):
+            posisi = next(i for i, b in enumerate(blok)
+                          if isinstance(b, Paragraf) and b.teks.startswith(judul))
+            return [b[0] for b in blok[posisi + 1].baris]
+
+        self.assertEqual(
+            sesudah('Kewajiban RTL triwulan ini'), ['Insiden KNC, 3 Mei 2027, grading Kuning'])
+        self.assertEqual(
+            sesudah('Belum selesai dari periode sebelumnya'),
+            ['Insiden KNC, 7 Januari 2027, grading Kuning'])
 
     def test_triwulan_belum_mulai_dan_berjalan(self):
         with pada(date(2027, 2, 15)):
@@ -287,7 +423,7 @@ class RabXlsxTests(DasarUnit):
         buat_program(tiga, 2027, self.admin)
         ProgramKerja.objects.filter(pk=self.rk.pk).update(status='DITETAPKAN')
 
-        wb = buku(rab_xlsx(self.program, konsolidasi=True))
+        wb = buku(rab_xlsx(self.program, konsolidasi=True, unit_terbaca=None))
 
         self.assertEqual(wb.sheetnames[0], 'Ringkasan')
         self.assertEqual(len(wb.sheetnames), 1 + 4)
@@ -307,6 +443,36 @@ class RabXlsxTests(DasarUnit):
             sel = baris(ringkas, label)[3]
             self.assertEqual((sel.value, sel.data_type), (nilai, 'n'), label)
         self.assertEqual(baris(wb['Bangsal Melati'], 'Total')[5].value, 450000)
+
+    def test_konsolidasi_rincian_hanya_unit_yang_boleh_dibaca(self):
+        self.item(self.kegiatan(program=self.program), uraian='Barang instalasi', harga=1000)
+        self.item(self.kegiatan(), uraian='Barang rahasia bangsal', harga=7777)
+
+        wb = buku(rab_xlsx(self.program, konsolidasi=True, unit_terbaca={self.l3.pk}))
+
+        self.assertEqual(wb.sheetnames, ['Ringkasan', 'Instalasi Rawat Inap'])
+        semua = [c.value for ws in wb.worksheets for r in ws.iter_rows() for c in r]
+        self.assertNotIn('Barang rahasia bangsal', semua)
+        self.assertNotIn(7777, semua)
+        self.assertEqual(
+            [c.value for c in baris(wb['Ringkasan'], 'Bangsal Melati')],
+            ['Bangsal Melati', self.rk.nomor, 'Draf', 23331])
+
+    def test_karakter_u_fffe_dibuang_dan_nama_sheet_sah(self):  # L7
+        self.item(self.kegiatan(program=self.program), uraian='a\ufffeb\uffffc')
+        ws = buku(rab_xlsx(self.program)).active
+        self.assertEqual(ws.cell(baris(ws, 'Kegiatan')[0].row + 1, 2).value, 'abc')
+        for kode, nama in (('K84-H', 'History'), ('K84-P', 'B' * 30 + "'ujung")):
+            buat_program(make_unit(kode, nama, level=4, jenjang_proker=4, induk_proker=self.l3),
+                         2027, self.admin)
+        nama_sheet = buku(rab_xlsx(self.program, konsolidasi=True, unit_terbaca=None)).sheetnames
+        for nama in nama_sheet:
+            self.assertFalse(nama.startswith("'") or nama.endswith("'"), nama)
+            self.assertNotEqual(nama.lower(), 'history')
+
+    def test_konsolidasi_wajib_menyebut_lingkup(self):
+        with self.assertRaises(TypeError):
+            rab_xlsx(self.program, konsolidasi=True)
 
     def test_renop_xlsx_penanda_bulan(self):
         self.kegiatan(jadwal=(1, 12), pj_teks='=Karu')
@@ -353,7 +519,7 @@ class UkuranDanKueriTests(DasarUnit):
             'lembar': lambda: susun_lembar_rk_unit(self.rk),
             'triwulan': lambda: susun_laporan_triwulan(self.rk, 1),
             'rab': lambda: rab_xlsx(self.rk),
-            'konsolidasi': lambda: rab_xlsx(self.program, konsolidasi=True),
+            'konsolidasi': lambda: rab_xlsx(self.program, konsolidasi=True, unit_terbaca=None),
             'renop': lambda: renop_xlsx(self.rk),
         }
         with pada(date(2027, 6, 10)):
@@ -383,7 +549,7 @@ class UkuranDanKueriTests(DasarUnit):
         with CaptureQueriesContext(connection) as q:
             susun_lembar_rk_unit(self.rk)
             susun_laporan_triwulan(self.rk, 1)
-            rab_xlsx(self.rk, konsolidasi=True)
+            rab_xlsx(self.rk, konsolidasi=True, unit_terbaca=None)
             renop_xlsx(self.rk)
         tulis = [s['sql'] for s in q if s['sql'].split()[0] in ('INSERT', 'UPDATE', 'DELETE')]
         self.assertEqual(tulis, [])

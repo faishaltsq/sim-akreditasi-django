@@ -9,6 +9,7 @@ from akreditasi.proker_akses import (
     bisa_setujui, bisa_sunting, kepala_di, kepala_l1, peran_penyunting,
 )
 from akreditasi.proker_models import PersetujuanProker, ProgramKerja
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.penomoran import nomor_revisi
 
 AKSI_URUT = ('AJUKAN', 'SETUJUI', 'TERUSKAN', 'TETAPKAN', 'KEMBALIKAN', 'BUKA_REVISI')
@@ -197,7 +198,7 @@ def aksi_tersedia(program, user):
 def _tulis_jejak(program, aksi, user, jenjang, catatan, detail):
     # Selain mengajukan, semua aksi hanya untuk kepala unit (lihat ``_pelaku_sah``).
     peran = peran_penyunting(user, program.unit) if aksi == 'AJUKAN' else 'KEPALA_UNIT'
-    nama = user.get_full_name() or user.username
+    nama = nama_tampil(user)
     PersetujuanProker.objects.create(
         program=program, aksi=aksi, oleh=user, jenjang_pelaku=jenjang, catatan=catatan,
         nama_pelaku=nama[:200], peran_pelaku=peran)

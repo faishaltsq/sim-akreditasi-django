@@ -20,14 +20,22 @@ from akreditasi.proker_services.kegiatan import (
 TEKS_MAKS = 32767
 NAMA_SHEET_MAKS = 31
 _AWAL_RUMUS = ('=', '+', '-', '@', '\t', '\r')
+#: Bukan karakter XML; lolos dari ILLEGAL_CHARACTERS_RE milik openpyxl.
+_BUKAN_XML = str.maketrans('', '', '\ufffe\uffff')
 _TEBAL = Font(bold=True)
 _ISIAN_KEPALA = PatternFill('solid', fgColor='E2E8F0')
 _BUNGKUS = Alignment(wrap_text=True, vertical='top')
+#: Penanda "lingkup belum disebut": konsolidasi tidak punya bawaan yang membuka semuanya.
+_WAJIB = object()
+
+
+def _bersih(teks):
+    return ILLEGAL_CHARACTERS_RE.sub('', str(teks)).translate(_BUKAN_XML)
 
 
 def teks_sel_aman(teks):
     """Teks isian untuk satu sel: tanpa karakter kontrol, rumus diberi awalan ``'``."""
-    teks = ILLEGAL_CHARACTERS_RE.sub('', str(teks))
+    teks = _bersih(teks)
     if teks.startswith(_AWAL_RUMUS):
         teks = "'" + teks
     if len(teks) > TEKS_MAKS:
@@ -83,14 +91,14 @@ def _lebar(ws, *lebar):
 
 def _nama_sheet(nama, terpakai):
     """Nama sheet yang sah dan unik (tanpa membedakan huruf besar)."""
-    bersih = ILLEGAL_CHARACTERS_RE.sub('', nama)
-    bersih = ' '.join(''.join(' ' if c in '[]:*?/\\' else c for c in bersih).split()).strip("'")
-    bersih = bersih or 'Unit'
-    hasil, n = bersih[:NAMA_SHEET_MAKS].strip(), 1
-    while hasil.lower() in terpakai:
+    bersih = ''.join(' ' if c in '[]:*?/\\' else c for c in _bersih(nama))
+    bersih = ' '.join(bersih.split()).strip("' ") or 'Unit'
+    n, hasil = 1, bersih[:NAMA_SHEET_MAKS].rstrip("' ")
+    # "History" nama cadangan Excel.
+    while hasil.lower() in terpakai or hasil.lower() == 'history':
         n += 1
         akhiran = f' ({n})'
-        hasil = bersih[:NAMA_SHEET_MAKS - len(akhiran)].strip() + akhiran
+        hasil = bersih[:NAMA_SHEET_MAKS - len(akhiran)].rstrip("' ") + akhiran
     terpakai.add(hasil.lower())
     return hasil
 
@@ -142,8 +150,15 @@ def _bytes(buku):
     return buf.getvalue()
 
 
-def rab_xlsx(program, konsolidasi: bool = False) -> bytes:
-    """RAB program; ``konsolidasi`` menambah ringkasan dan satu sheet per program unit turunan."""
+def rab_xlsx(program, konsolidasi: bool = False, unit_terbaca=_WAJIB) -> bytes:
+    """RAB program; ``konsolidasi`` menambah ringkasan dan satu sheet per program unit turunan.
+
+    ``unit_terbaca`` (wajib bila konsolidasi) adalah ``unit_lingkup_baca`` pengguna; None berarti
+    semua unit. Rincian item hanya untuk unit itu, sama dengan tautan di Tahap 7; unit lain hanya
+    tampil di Ringkasan.
+    """
+    if konsolidasi and unit_terbaca is _WAJIB:
+        raise TypeError('rab_xlsx konsolidasi wajib menyebut unit_terbaca.')
     buku = Workbook()
     ws = buku.active
     total = total_rab_program(program)
@@ -154,9 +169,10 @@ def rab_xlsx(program, konsolidasi: bool = False) -> bytes:
     turunan = rab_konsolidasi(program)
     ws.title = 'Ringkasan'
     _ringkasan(ws, program, turunan, total)
-    item = _item_per_program([program.pk, *[b['program'].pk for b in turunan]])
+    terbuka = [b for b in turunan if unit_terbaca is None or b['unit'].pk in unit_terbaca]
+    item = _item_per_program([program.pk, *[b['program'].pk for b in terbuka]])
     terpakai = {'ringkasan'}
-    for p, nilai in [(program, total), *[(b['program'], b['total']) for b in turunan]]:
+    for p, nilai in [(program, total), *[(b['program'], b['total']) for b in terbuka]]:
         _sheet_rab(buku.create_sheet(_nama_sheet(p.unit.name, terpakai)), p, item[p.pk], nilai)
     return _bytes(buku)
 

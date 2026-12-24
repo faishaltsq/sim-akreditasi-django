@@ -17,6 +17,7 @@ from akreditasi.models import RumahSakitProfile
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_models import (
     ItemRAB, KegiatanProker, PelaksanaanKegiatan, ProgramKerja, RencanaTindakLanjut, TorKegiatan,
+    ValidasiDataIndikator,
 )
 from akreditasi.proker_services.evaluasi import (
     STATUS_WAJIB_RTL, DataEvaluasi, capaian_tahunan_massal, daftar_wajib_rtl, evaluasi_periode,
@@ -24,17 +25,19 @@ from akreditasi.proker_services.evaluasi import (
 )
 from akreditasi.proker_services.indikator import indikator_disetujui, target_efektif
 from akreditasi.proker_services.insiden import (
-    BATAS_LAPOR, JENIS_BAKU, TENGGAT_INVESTIGASI, rekap_insiden, rincian_insiden,
+    BATAS_LAPOR, JENIS_BAKU, TENGGAT_INVESTIGASI, rata_waktu_lapor, rekap_insiden, rincian_insiden,
 )
 from akreditasi.proker_services.kapasitas import kapasitas_unit
 from akreditasi.proker_services.kegiatan import (
     biaya_tor, jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
 )
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
-from akreditasi.proker_services.pelaksanaan import UANG, teks_sel
+from akreditasi.proker_services.pelaksanaan import UANG, ringkasan_uang, teks_sel
 from akreditasi.proker_services.prioritas import semua_prioritas
 from akreditasi.proker_services.program import tahun_data, warisan
 from akreditasi.proker_services.struktur import cakupan_ids
+from akreditasi.proker_services.validasi import akurasi, catatan_periode
 from akreditasi.risiko_models import (
     _LABEL_JENIS_PROFIL, IndikatorMutu, InsidenKeselamatan, RenstraRoadmap,
 )
@@ -195,7 +198,7 @@ def _rincian(kegiatan):
 
 
 def _nama_orang(user):
-    return (user.get_full_name() or user.username) if user else ''
+    return nama_tampil(user) if user else ''
 
 
 class _Bahan:
@@ -317,7 +320,20 @@ def _pendahuluan(bahan):
     return blok + _kapasitas(program, bahan.td)
 
 
-def _insiden(unit, tahun):
+def _waktu_lapor(unit, tahun):
+    data = rata_waktu_lapor(unit, tahun)
+    isi = (BELUM_ADA_DATA if data['jam'] is None
+           else f'{_angka(data["jam"])} jam (dari {data["jumlah"]} insiden)')
+    blok = [Paragraf(f'Rata-rata waktu lapor insiden: {isi}')]
+    if data['negatif']:
+        blok.append(Paragraf(
+            f'{data["negatif"]} insiden dengan waktu lapor mendahului waktu diketahui tidak '
+            'dihitung.'))
+    return blok
+
+
+def _insiden(unit, tahun, ringkasan=False):
+    """``ringkasan``: tambahkan jumlah kasus dan rata-rata waktu lapor (lembar RK-UNIT)."""
     sampai = _sampai(tahun)
     blok = [Paragraf(f'Rekapitulasi insiden keselamatan pasien dan K3 {unit.name} tahun '
                      f'{tahun}{sampai or ""}:')]
@@ -325,11 +341,16 @@ def _insiden(unit, tahun):
         return [*blok, Paragraf(BELUM_ADA_DATA)]
     rekap = rekap_insiden(unit, tahun)
     if not any(rekap.values()):
-        return [*blok, Paragraf(f'Tidak ada insiden tercatat pada tahun {tahun}.')]
+        blok.append(Paragraf(f'Tidak ada insiden tercatat pada tahun {tahun}.'))
+        return blok + (_waktu_lapor(unit, tahun) if ringkasan else [])
     nama = dict(InsidenKeselamatan._meta.get_field('grading').choices)
     jenis = [[j, str(rekap[j])] for j in JENIS_BAKU]
     jenis.append(['K3 (pegawai)', 'Tidak tersedia' if rekap['K3'] is None else str(rekap['K3'])])
     blok.append(_tabel(('Jenis insiden', 'Jumlah'), jenis, (2, 1)))
+    if ringkasan:
+        total = sum(rekap[j] for j in JENIS_BAKU)
+        blok.append(Paragraf(f'Jumlah seluruh kasus insiden keselamatan pasien: {total} kasus'))
+        blok += _waktu_lapor(unit, tahun)
     if not any(rekap[j] for j in JENIS_BAKU):
         return blok
     rinci = rincian_insiden(unit, tahun)
@@ -592,7 +613,7 @@ def _nama_jejak(jejak):
 def _jejak_berlaku(program):
     """{aksi: jejak terakhir} sesudah pengembalian atau revisi terakhir."""
     berlaku = {}
-    for jejak in program.jejak.select_related('oleh').order_by('waktu', 'pk'):
+    for jejak in program.jejak.select_related('oleh__profile').order_by('waktu', 'pk'):
         if jejak.aksi in ('KEMBALIKAN', 'BUKA_REVISI'):
             berlaku = {}
         else:
@@ -728,6 +749,10 @@ def _diwarisi(bahan):
     blok += [Paragraf(f'- {nama}') for nama in regulasi.values()] or [Paragraf(BELUM_DIISI)]
     ep = ', '.join(e.code for e in warisan_['ep_terkait'])
     blok.append(Paragraf(f'EP STARKES terkait: {ep or BELUM_DIISI}'))
+    uang = ringkasan_uang(program.induk) if program.induk else {}
+    blok.append(Paragraf('Checklist Bukti (UANG) program induk:'))
+    blok.append(_tabel(('Bukti', 'Kegiatan berbukti'), [list(p) for p in uang.items()], (2, 1))
+                if uang else Paragraf(BELUM_ADA_DATA))
     return blok
 
 
@@ -742,6 +767,22 @@ def _status_validasi_bulan(data, indikator, tahun):
     return ', '.join(f'{n} {sebutan}' for n, sebutan in jumlah if n) or 'Tidak ada bulan wajib validasi'
 
 
+def _validasi_terakhir(data, validasi):
+    """Sebutan berita acara selesai terakhir satu indikator, dengan akurasi sampelnya."""
+    if validasi is None:
+        return 'Belum divalidasi'
+    periode = f'({BULAN_NAMA[validasi.bulan - 1]} {validasi.tahun})'
+    catatan = catatan_periode(data.peta, validasi.indikator_id, validasi.tahun, validasi.bulan)
+    # Sama dengan layar Tahap 2: validasi atas angka yang sudah berubah tidak berlaku lagi.
+    if validasi.status == 'TERVALIDASI' and (catatan is None or (
+            catatan.nilai_numerator, catatan.nilai_denominator) != (
+            validasi.nilai_numerator, validasi.nilai_denominator)):
+        return f'Belum divalidasi ulang, data berubah {periode}'
+    nilai = akurasi(validasi.sesuai, validasi.sampel)
+    sampel = '' if nilai is None else f', akurasi sampel {nilai:.2f}%'.replace('.', ',')
+    return f'{validasi.get_status_display()}{sampel} {periode}'
+
+
 def _capaian_tervalidasi(program, tahun):
     sampai = _sampai(tahun)
     judul = Paragraf(f'Capaian indikator mutu dan status validasi data tahun {tahun}{sampai or ""}:')
@@ -752,6 +793,9 @@ def _capaian_tervalidasi(program, tahun):
         return [judul, Paragraf(BELUM_DIISI)]
     capaian = capaian_tahunan_massal(daftar, tahun)
     data = DataEvaluasi(daftar, (tahun,))
+    terakhir = {v.indikator_id: v for v in ValidasiDataIndikator.objects.filter(
+        indikator_id__in=data.peta, tahun=tahun, status__in=('TERVALIDASI', 'PERLU_KOREKSI'),
+    ).order_by('waktu', 'pk')}
     baris = []
     for i in daftar:
         nilai, sumber, _ = capaian[i.pk]
@@ -760,14 +804,16 @@ def _capaian_tervalidasi(program, tahun):
             _sebutan_indikator(i),
             BELUM_ADA_DATA if nilai is None else _nilai_indikator(i, nilai) + manual,
             _target(i, target_efektif(i, tahun, 'tahunan', peta=data.target[tahun])),
-            _status_validasi_bulan(data, i, tahun)])
+            _status_validasi_bulan(data, i, tahun),
+            _validasi_terakhir(data, terakhir.get(i.pk))])
     return [judul, _tabel(
-        ('Indikator', f'Capaian {tahun}', f'Target {tahun}', 'Status Validasi (bulan)'), baris,
-        (5, 2, 2, 4))]
+        ('Indikator', f'Capaian {tahun}', f'Target {tahun}', 'Status Validasi (bulan)',
+         'Validasi Terakhir'), baris, (5, 2, 2, 4, 4))]
 
 
 def _blok_a(bahan):
-    return _capaian_tervalidasi(bahan.program, bahan.td) + _insiden(bahan.program.unit, bahan.td)
+    return _capaian_tervalidasi(bahan.program, bahan.td) + _insiden(
+        bahan.program.unit, bahan.td, ringkasan=True)
 
 
 def _blok_b(bahan):
@@ -929,14 +975,14 @@ def _capaian_triwulan(program, triwulan, bulan, hari_ini):
             sel.append('\n'.join(teks + isi['catatan']))
         usulan = '' if i.pk in disetujui else ' (usulan, belum disetujui)'
         baris.append([_sebutan_indikator(i) + usulan, _target(i, hasil['target']), *sel])
-    return [_tabel(
+    return [Paragraf('Lampu bulan dan periode berjalan bersifat sementara.'), _tabel(
         ('Indikator', f'Target {sebutan_tw}', *[BULAN_GANTT[b - 1] for b in bulan], sebutan_tw),
         baris, (5, 2, 3, 3, 3, 3))]
 
 
 def _realisasi(program, bulan, hari_ini):
     """Isi sel sama dengan matriks Tahap 8; hanya bulan yang sudah selesai yang dihitung."""
-    kegiatan = list(program.kegiatan.select_related('pj_user').prefetch_related(
+    kegiatan = list(program.kegiatan.select_related('pj_user__profile').prefetch_related(
         Prefetch('pelaksanaan', queryset=PelaksanaanKegiatan.objects.prefetch_related('bukti'))))
     bulan_ini = (hari_ini.year, hari_ini.month)
     baris, alasan = [], []
@@ -973,28 +1019,29 @@ def _realisasi(program, bulan, hari_ini):
     return blok
 
 
-def _status_rtl(program, batas):
-    """RTL dan kewajiban RTL sampai akhir triwulan (``batas`` = (tahun, bulan))."""
-    def termasuk(tahun, bulan):
-        return (tahun, bulan or 0) <= batas
-
-    rtl = [r for r in _daftar_rtl(program) if termasuk(r.tahun, r.bulan)]
+def _status_rtl(program, bulan):
+    """RTL sampai akhir triwulan, lalu kewajiban triwulan itu dan tunggakan sebelumnya."""
+    awal, akhir = (program.tahun, bulan[0]), (program.tahun, bulan[-1])
+    rtl = [r for r in _daftar_rtl(program) if (r.tahun, r.bulan or 0) <= akhir]
     blok = [Paragraf('Rencana Tindak Lanjut (status saat dokumen dibuat):'),
             _tabel_rtl(rtl) if rtl else Paragraf('Belum ada RTL yang dicatat.')]
-    baris = []
+    kini, tunggakan = [], []
     for w in daftar_wajib_rtl(program):
-        if not termasuk(w['tahun'], w['bulan']):
+        periode = (w['tahun'], w['bulan'])
+        if periode > akhir or (periode < awal and w['status'] == 'LENGKAP'):
             continue
         status = STATUS_WAJIB_RTL[w['status']]
         if w['program_asal']:
             status += f' (pada program {w["program_asal"]})'
-        baris.append([
+        (kini if periode >= awal else tunggakan).append([
             _perihal_rtl(w['pemicu'], w['indikator'], w['insiden']),
             _periode_rtl(w['tahun'], w['bulan']), status])
-    if baris:
-        blok += [Paragraf('Kewajiban RTL (Merah 2 bulan berturut-turut dan insiden grading Kuning '
-                          'atau Merah):'),
-                 _tabel(('Perihal', 'Periode', 'Status'), baris, (6, 3, 3))]
+    for judul, baris in (
+            ('Kewajiban RTL triwulan ini (Merah 2 bulan berturut-turut dan insiden grading '
+             'Kuning atau Merah):', kini),
+            ('Belum selesai dari periode sebelumnya:', tunggakan)):
+        blok += [Paragraf(judul), _tabel(('Perihal', 'Periode', 'Status'), baris, (6, 3, 3))
+                 if baris else Paragraf('Tidak ada.')]
     return blok
 
 
@@ -1028,7 +1075,7 @@ def susun_laporan_triwulan(program, triwulan: int) -> Dokumen:
         ('Capaian Indikator Mutu',
          lambda: _capaian_triwulan(program, triwulan, bulan, hari_ini)),
         ('Realisasi Kegiatan', lambda: _realisasi(program, bulan, hari_ini)),
-        ('Status Rencana Tindak Lanjut', lambda: _status_rtl(program, (tahun, bulan[-1]))),
+        ('Status Rencana Tindak Lanjut', lambda: _status_rtl(program, bulan)),
         ('Rekapitulasi Insiden', lambda: _rekap_triwulan(program, bulan)),
     )
     nama_program = ('Program Kerja Rumah Sakit' if program.jenis == 'PRG_RS' else

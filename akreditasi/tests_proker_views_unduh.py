@@ -137,6 +137,19 @@ class RuteUnduhTests(DasarUnduh):
         tor = Document(BytesIO(self.unduh('tor').content))
         self.assertIn('Kerangka Acuan', '\n'.join(p.text for p in tor.paragraphs))
 
+    def test_konsolidasi_tanpa_rincian_unit_di_luar_lingkup_baca(self):  # RF-1
+        # Anak organisasi instalasi tanpa induk perencanaan: ikut dijumlah, tetapi tak terbaca.
+        luar = make_unit('K85-LUAR', 'Bangsal Luar', level=4, parent=self.l3, jenjang_proker=4)
+        self.item(self.kegiatan(buat_program(luar, 2027, self.admin)),
+                  uraian='Barang rahasia', harga=7777)
+        wb = load_workbook(BytesIO(self.unduh('konsolidasi').content))
+        self.assertNotIn('Bangsal Luar', wb.sheetnames)
+        self.assertIn('Bangsal Melati', wb.sheetnames)
+        semua = [c.value for ws in wb.worksheets for r in ws.iter_rows() for c in r]
+        self.assertIn('Bangsal Luar', semua)
+        self.assertNotIn('Barang rahasia', semua)
+        self.assertNotIn(7777, semua)
+
     def test_rk_unit_memakai_lembar(self):
         self.client.force_login(self.k4)
         pdf = teks_pdf(self.unduh('pdf', self.rk, self.keg_rk).content)
