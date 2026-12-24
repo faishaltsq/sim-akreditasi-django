@@ -180,3 +180,32 @@
 .modul-pmkp .pmkp-matriks .pmkp-sel-belum_ada_data { color: #475569; }
 /* Isian yang disembunyikan skrip mengikuti pemicu ([hidden] kalah oleh .row dan .col) */
 .modul-pmkp [data-form-validasi] [hidden] { display: none !important; }
+
+/* Tahap 7: Gantt menggulir di dalam wadahnya; bulan terjadwal diarsir dan diberi teks "Ya" */
+.modul-pmkp .pmkp-gantt { min-width: 40rem; font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-gantt th,
+.modul-pmkp .pmkp-gantt td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-gantt tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-gantt .pmkp-gantt-kegiatan { text-align: left; white-space: normal; min-width: 8rem; max-width: 12rem; }
+.modul-pmkp .pmkp-gantt td.pmkp-gantt-on {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.modul-pmkp .pmkp-tabel-rab { min-width: 34rem; }
+.modul-pmkp .pmkp-bulan { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.modul-pmkp .pmkp-kegiatan { overflow-wrap: anywhere; }
+.modul-pmkp .pmkp-tor-teks { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Sasaran sentuh Tahap 7 dan TOR pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-kegiatan] .btn,
+  .modul-pmkp [data-tor] .btn,
+  .modul-pmkp [data-tahap-kegiatan] .form-control,
+  .modul-pmkp [data-tahap-kegiatan] .form-select,
+  .modul-pmkp [data-tor] .form-control,
+  .modul-pmkp [data-tor] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-kegiatan] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp .pmkp-bulan .form-check { display: flex; align-items: center; gap: 0.25rem; }
+  .modul-pmkp [data-tahap-kegiatan] .form-check-label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
