@@ -405,6 +405,7 @@ class KejujuranTests(Dasar):
         ProgramKerja.objects.filter(pk=anak.pk).update(status='DITETAPKAN')
         tabel = self.tabel(self.bab('Bab VIII.'), 'Nomor Program')
         self.assertEqual(tabel.baris[-1][-1], 'Rp 3.000')
+        self.assertEqual(tabel.rata, ['kiri', 'kiri', 'kiri', 'kanan'])
         # Program bidang dan rumah sakit juga memuatnya.
         rs = buat_program(self.l1, 2027, self.admin)
         tabel = self.tabel(self.bab('Bab VIII.', susun_dokumen(rs)), 'Nomor Program')

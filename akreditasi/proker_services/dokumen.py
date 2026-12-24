@@ -68,6 +68,8 @@ class Tabel:
     baris: list[list[str]]
     #: Bagian lebar halaman tiap kolom (jumlahnya 1); None berarti dibagi rata.
     lebar: list[float] | None = None
+    #: 'kiri' atau 'kanan' per kolom; None berarti semua rata kiri.
+    rata: list[str] | None = None
 
 
 @dataclass
@@ -93,9 +95,11 @@ class Dokumen:
     bagian: list[Bagian]
 
 
-def _tabel(kepala, baris, bobot):
+def _tabel(kepala, baris, bobot, kanan=()):
+    """``kanan``: judul kolom yang rata kanan (angka uang)."""
     total = sum(bobot)
-    return Tabel(list(kepala), baris, [b / total for b in bobot])
+    rata = ['kanan' if judul in kanan else 'kiri' for judul in kepala] if kanan else None
+    return Tabel(list(kepala), baris, [b / total for b in bobot], rata)
 
 
 def _isian(teks):
@@ -454,7 +458,7 @@ def _rab_program(bahan):
         ['', 'Total program ini', '', '', '', rupiah(total_rab_program(program)), ''])
     return [judul, mode, _tabel(
         ('No Kegiatan', 'Uraian', 'Volume', 'Satuan', 'Harga Satuan', 'Jumlah', 'Kode COA'),
-        baris, (2, 7, 2, 2, 4, 4, 2))]
+        baris, (2, 7, 2, 2, 4, 4, 2), kanan=('Harga Satuan', 'Jumlah'))]
 
 
 def _konsolidasi(program):
@@ -473,7 +477,8 @@ def _konsolidasi(program):
     ]
     return [
         Paragraf(f'Konsolidasi RAB unit di bawahnya tahun {program.tahun}:'),
-        _tabel(('Unit', 'Nomor Program', 'Status', 'Jumlah'), baris, (5, 4, 2, 3))]
+        _tabel(('Unit', 'Nomor Program', 'Status', 'Jumlah'), baris, (5, 4, 2, 3),
+               kanan=('Jumlah',))]
 
 
 def _anggaran(bahan):

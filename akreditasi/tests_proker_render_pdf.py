@@ -44,6 +44,16 @@ def semua(pdf):
     return '\n'.join(halaman(pdf))
 
 
+def garis_datar(hal):
+    """Posisi tegak garis mendatar pada satu halaman."""
+    return sorted({round(g['top'], 1) for g in hal.lines if abs(g['top'] - g['bottom']) < 0.1})
+
+
+def letak_teks(hal, teks):
+    return next((g['top'] for g in hal.filter(_mendatar).extract_text_lines()
+                 if teks in g['text']), None)
+
+
 def isian(n):
     return [Paragraf(f'Baris pengisi {i}.') for i in range(n)]
 
@@ -191,12 +201,125 @@ class RenderPdfTest(SimpleTestCase):
             .replace('021-000', ''))
 
     def test_orientasi(self):
-        dok = dokumen(Bagian(BAB_11[1], [gantt(2)]))
+        dok = dokumen(Bagian(BAB_11[1], isian(2)))
         for orientasi, ukuran in (('portrait', A4), ('landscape', A4[::-1])):
             with pdfplumber.open(BytesIO(render_pdf(dok, orientasi))) as berkas:
                 self.assertAlmostEqual(berkas.pages[0].width, ukuran[0], places=1)
         with self.assertRaises(KeyError):
             render_pdf(dok, 'miring')
+
+
+class BarisUtuhTest(SimpleTestCase):
+    def _lembar(self, pdf):
+        berkas = pdfplumber.open(BytesIO(pdf))
+        self.addCleanup(berkas.close)
+        return berkas.pages
+
+    def test_baris_yang_muat_satu_halaman_tidak_dipotong(self):
+        sel = '\n'.join(f'b{i:02};' for i in range(17))  # sekitar 60 mm
+        for n in range(20, 48):
+            pdf = render_pdf(dokumen(
+                Bagian('Bab Awal', isian(n)),
+                Bagian('Bab Uji', [Tabel(['No', 'Isi'], [['1', sel]], [0.2, 0.8])]), tanda=''))
+            self.assertNotIn('lanjutan', semua(pdf))
+            kena = [h for h in self._lembar(pdf) if letak_teks(h, 'b00;') is not None]
+            self.assertEqual(len(kena), 1, n)
+            atas, bawah = letak_teks(kena[0], 'b00;'), letak_teks(kena[0], 'b16;')
+            self.assertIsNotNone(bawah, n)
+            self.assertFalse([y for y in garis_datar(kena[0]) if atas < y < bawah], n)
+
+    def test_baris_lebih_tinggi_dari_halaman_bersambung(self):
+        sel = '\n'.join(f'b{i:03};' for i in range(150))
+        pdf = render_pdf(dokumen(Bagian('Bab Uji', [
+            Tabel(['No', 'Isi'], [['7', sel]], [1 / 23, 22 / 23])]), tanda=''))
+        teks = semua(pdf)
+        for i in range(150):
+            self.assertEqual(teks.count(f'b{i:03};'), 1, i)
+        # Halaman kop bisa tanpa baris: potongan pertama setinggi satu halaman penuh.
+        lembar = [h for h in self._lembar(pdf) if letak_teks(h, ';') is not None]
+        self.assertGreater(len(lembar), 2)
+        for nomor, hal in enumerate(lembar):
+            baris = [g for g in hal.extract_text_lines() if ';' in g['text']]
+            atas, bawah = baris[0]['top'], baris[-1]['top']
+            self.assertFalse([y for y in garis_datar(hal) if atas < y < bawah], nomor)
+            if nomor:
+                isi = hal.extract_text()
+                self.assertIn('(lanjutan)', isi)
+                self.assertRegex(isi, r'(?m)^7 b\d{3};')
+                # Tidak ada baris kosong di awal potongan.
+                self.assertLess(atas - letak_teks(hal, 'Isi'), 20)
+
+    def test_gantt_baris_bersambung_diarsir_sekali_per_bulan(self):
+        jadwal = gantt(1)
+        jadwal.baris[0][1] = '\n'.join(f'langkah {i};' for i in range(150))
+        pdf = render_pdf(dokumen(Bagian(BAB_11[7], [jadwal]), tanda=''))
+        lembar = self._lembar(pdf)
+        self.assertGreater(len(lembar), 2)
+        navy = [r for h in lembar for r in h.rects
+                if r['fill'] and len(r['non_stroking_color'] or ()) == 3
+                and all(abs(a - b) < 0.01 for a, b in zip(r['non_stroking_color'], NAVY))]
+        self.assertEqual(len(navy), 3)
+
+    def test_judul_pengantar_kepala_dan_baris_pertama_sehalaman(self):
+        sel = '\n'.join(f'b{i:02};' for i in range(12))
+        for n in range(1, 50):
+            lembar = halaman(render_pdf(dokumen(
+                Bagian('Bab Awal', isian(n)),
+                Bagian('Bab Uji', [Paragraf('Pengantar:'),
+                                   Tabel(['Kepala'], [[sel], ['lain']])]), tanda='')))
+            kunci = ('Bab Uji', 'Pengantar:', 'Kepala', 'b00;', 'b11;')
+            letak = {tuple(i for i, isi in enumerate(lembar) if k in isi) for k in kunci}
+            self.assertEqual(len(letak), 1, f'{n}: {letak}')
+
+    def test_tanda_tangan_utuh_sesudah_penutup_banyak_baris(self):
+        tanda = [TandaTangan(f'Peran{i}', f'Nama{i}', f'{i} Maret 2027') for i in range(1, 5)]
+        penutup = Paragraf('\n'.join(f'butir {i}' for i in range(45)))
+        for n in range(1, 50):
+            lembar = halaman(render_pdf(dokumen(
+                Bagian('Bab Awal', isian(n)), Bagian(BAB_11[11], [penutup, *tanda]))))
+            letak = {tuple(i for i, isi in enumerate(lembar) if k in isi)
+                     for k in ('Peran1', 'Nama4', '4 Maret 2027')}
+            self.assertEqual(len(letak), 1, f'{n}: {letak}')
+
+
+class StrukturPdfTest(SimpleTestCase):
+    def test_tabel_salah_bentuk_ditolak_dengan_jelas(self):
+        salah = [
+            Tabel(['A', 'B'], [['x']]), Tabel(['A'], [['x', 'hilang']]),
+            Tabel(['A', 'B'], [], [1.0]), Tabel([], []),
+            Tabel(['A', 'B'], [], rata=['kiri']), Tabel(['A'], [], rata=['tengah']),
+        ]
+        for tabel in salah:
+            with self.assertRaisesRegex(ValueError, 'Tabel', msg=tabel):
+                render_pdf(dokumen(Bagian('Bab', [tabel])))
+
+    def test_nama_dan_kepala_sangat_panjang_tetap_tercetak(self):
+        nama, kepala = 'Nama ' * 2000, 'Judul ' * 2000
+        teks = semua(render_pdf(dokumen(
+            Bagian('Bab', [Tabel([kepala, 'B'], [['isi', 'dua']], [0.1, 0.9])]),
+            Bagian(BAB_11[11], [TandaTangan('Penyusun', nama), TandaTangan('Direktur', '')]))))
+        self.assertGreaterEqual(teks.count('Nama'), 2000)
+        self.assertGreaterEqual(teks.count('Judul'), 2000)
+
+    def test_kolom_rata_kanan(self):
+        tabel = Tabel(['Uraian', 'Jumlah'], [['a', 'Rp 1'], ['b', 'Rp 1.000.000']],
+                      rata=['kiri', 'kanan'])
+        with pdfplumber.open(BytesIO(render_pdf(dokumen(Bagian('Bab', [tabel]), tanda='')))) as f:
+            ujung = [g['x1'] for g in f.pages[0].extract_text_lines() if 'Rp' in g['text']]
+        self.assertEqual(len(ujung), 2)
+        self.assertAlmostEqual(*ujung, places=1)
+
+    def test_tabel_bulan_di_halaman_mendatar_lalu_tegak_lagi(self):
+        pdf = render_pdf(dokumen(
+            Bagian('Bab Awal', isian(2)), Bagian(BAB_11[7], [gantt(3)]),
+            Bagian('Bab Akhir', isian(2)), tanda=''))
+        with pdfplumber.open(BytesIO(pdf)) as berkas:
+            self.assertEqual([p.width > p.height for p in berkas.pages], [False, True, False])
+            mendatar = berkas.pages[1]
+            self.assertIn(BAB_11[7], mendatar.extract_text())
+            kecil = [c['size'] for c in mendatar.chars
+                     if c['text'].strip() and c['top'] < mendatar.height - 40]
+            self.assertGreaterEqual(min(kecil), 7.5)
 
 
 class RenderPdfProgramBesarTest(TestCase):
@@ -229,7 +352,13 @@ class RenderPdfProgramBesarTest(TestCase):
                 satuan='paket', harga_satuan=150000)
         MasalahUnit.objects.create(program=program, judul='Masalah uji')
 
-        pdf = render_pdf(susun_dokumen(program))
+        dok = susun_dokumen(program)
+        rab = next(b for bagian in dok.bagian for b in bagian.blok
+                   if isinstance(b, Tabel) and 'Harga Satuan' in b.kepala)
+        self.assertEqual(
+            [j for j, r in zip(rab.kepala, rab.rata) if r == 'kanan'],
+            ['Harga Satuan', 'Jumlah'])
+        pdf = render_pdf(dok)
 
         self.assertLess(len(pdf), BATAS_UKURAN)
         teks = semua(pdf)
