@@ -16,6 +16,13 @@ name: Operasi Produksi
 #   butuh secret CADANGAN_PASSPHRASE).
 # - stempel-unit-poli-rajal(-dry-run): pindahkan kunjungan RAJAL aktif yang masih ber-unit
 #   loket pendaftaran ke unit poli tujuannya (data sebelum perbaikan 2026-12-20). Aman diulang.
+# - petakan-jenjang-proker(-dry-run): mengisi jenjang perencanaan Program Kerja (L1-L4) pada
+#   unit kerja; unit bertanda manual dilewati. Aman diulang. Ringkasan tampil di ringkasan job.
+#   Operasi sebenarnya mencadangkan UnitKerja dulu (artefak terenkripsi, 90 hari;
+#   butuh secret CADANGAN_PASSPHRASE).
+# - akun-uji-proker: membuat/memperbarui enam akun uji Program Kerja dan dua penugasannya.
+#   Sandi hanya dari secret AKUN_UJI_PASSWORD. Jalankan sesudah petakan-jenjang-proker.
+# - akun-uji-proker-nonaktif: menutup keenam akun uji itu dan mengakhiri penugasannya.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -37,6 +44,10 @@ on:
           - lengkapi-katalog-2024
           - stempel-unit-poli-rajal-dry-run
           - stempel-unit-poli-rajal
+          - petakan-jenjang-proker-dry-run
+          - petakan-jenjang-proker
+          - akun-uji-proker
+          - akun-uji-proker-nonaktif
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -247,3 +258,62 @@ jobs:
       - name: Stempel unit poli kunjungan RAJAL
         if: inputs.operasi == 'stempel-unit-poli-rajal'
         run: python manage.py stempel_unit_poli_rajal --terapkan
+
+      - name: Petakan jenjang perencanaan (dry-run)
+        if: inputs.operasi == 'petakan-jenjang-proker-dry-run'
+        run: |
+          set -euo pipefail
+          python manage.py petakan_jenjang_proker --dry-run | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Pemetaan hanya menulis akreditasi.UnitKerja. Cadangan terenkripsi diunggah sebelum
+      # penulisan; repo ini publik, jadi berkas polos selalu dihapus dan tidak diunggah.
+      - name: Cadangkan UnitKerja (terenkripsi)
+        if: inputs.operasi == 'petakan-jenjang-proker'
+        env:
+          CADANGAN_PASSPHRASE: ${{ secrets.CADANGAN_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CADANGAN_PASSPHRASE}" ]; then
+            echo "::error::Secret CADANGAN_PASSPHRASE belum dikonfigurasi; cadangan terenkripsi wajib sebelum menulis."
+            exit 1
+          fi
+          trap 'if [ -f cadangan-unitkerja.json ]; then shred -u cadangan-unitkerja.json; fi' EXIT
+          python manage.py dumpdata akreditasi.unitkerja --indent 1 > cadangan-unitkerja.json
+          test -s cadangan-unitkerja.json
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase "$CADANGAN_PASSPHRASE" -o cadangan-unitkerja.json.gpg cadangan-unitkerja.json
+          shred -u cadangan-unitkerja.json
+          test -s cadangan-unitkerja.json.gpg
+          ls -l cadangan-unitkerja.json.gpg
+
+      - name: Unggah cadangan UnitKerja terenkripsi
+        if: inputs.operasi == 'petakan-jenjang-proker'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadangan-unitkerja-${{ github.run_id }}
+          path: cadangan-unitkerja.json.gpg
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Petakan jenjang perencanaan
+        if: inputs.operasi == 'petakan-jenjang-proker'
+        run: |
+          set -euo pipefail
+          python manage.py petakan_jenjang_proker --dry-run | tee -a "$GITHUB_STEP_SUMMARY"
+          python manage.py petakan_jenjang_proker | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Siapkan akun uji Program Kerja
+        if: inputs.operasi == 'akun-uji-proker'
+        env:
+          AKUN_UJI_PASSWORD: ${{ secrets.AKUN_UJI_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AKUN_UJI_PASSWORD}" ]; then
+            echo "::error::Secret AKUN_UJI_PASSWORD belum dikonfigurasi."
+            exit 1
+          fi
+          python manage.py siapkan_akun_uji_proker
+
+      - name: Nonaktifkan akun uji Program Kerja
+        if: inputs.operasi == 'akun-uji-proker-nonaktif'
+        run: python manage.py siapkan_akun_uji_proker --nonaktifkan
