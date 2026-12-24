@@ -1,5 +1,5 @@
 """Tes struktur dokumen netral Program Kerja 11 Bab (``susun_dokumen``)."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from unittest import mock
 
@@ -12,7 +12,7 @@ from django.utils.formats import date_format
 from akreditasi.models import Category, Framework, IndikatorMutu, RumahSakitProfile, StandardItem
 from akreditasi.proker_models import (
     CapaianTahunanManual, ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, PersetujuanProker,
-    ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator, ValidasiDataIndikator,
+    PelaksanaanKegiatan, ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.alur import jalankan_aksi
 from akreditasi.proker_services.dokumen import (
@@ -22,8 +22,8 @@ from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import (
     CatatanIndikator, InsidenKeselamatan, RenstraFokusItem, RenstraRoadmap,
 )
-from akreditasi.tests_utils import make_unit, make_user
-from pasien.models import Ruangan
+from akreditasi.tests_utils import make_kunjungan, make_pasien, make_unit, make_user
+from pasien.models import Bed, Ruangan
 
 BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
@@ -213,6 +213,22 @@ class TandaTanganTests(Dasar):
         self.k1.delete()
         self.k3.delete()
         self.assertEqual(self.tanda(), sebelum)
+
+    def test_program_rs_ditetapkan_tetap_walau_akun_penyusun_berubah(self):
+        rs = buat_program(self.l1, 2027, self.admin)
+        jalankan_aksi(rs, 'TETAPKAN', self.k1)
+        sebelum = susun_dokumen(ProgramKerja.objects.get(pk=rs.pk))
+        self.admin.first_name = 'Nama Baru'
+        self.admin.save()
+        self.assertEqual(susun_dokumen(ProgramKerja.objects.get(pk=rs.pk)), sebelum)
+        self.admin.delete()
+        self.assertEqual(susun_dokumen(ProgramKerja.objects.get(pk=rs.pk)), sebelum)
+        self.assertEqual(self.tanda(sebelum)[0].nama, 'k81_adm')
+
+    def test_baris_lama_tanpa_nama_penyusun_memakai_akun_pembuat(self):
+        ProgramKerja.objects.filter(pk=self.program.pk).update(nama_penyusun='')
+        self.program.refresh_from_db()
+        self.assertEqual(self.tanda()[0].nama, 'k81_adm')
 
     def test_baris_lama_tanpa_peran_tidak_mengisi_reviewer(self):
         for aksi, user in (('AJUKAN', self.k3), ('TERUSKAN', self.k2), ('TETAPKAN', self.k1)):
@@ -440,13 +456,45 @@ class KejujuranTests(Dasar):
             self.assertFalse([b for b in bab.blok if isinstance(b, Tabel)
                               and ({'Ukuran', 'Jenis insiden'} & set(b.kepala))])
 
-    def test_peringatan_kapasitas_dan_tahun_di_judul(self):
-        Ruangan.objects.create(kode='K81-R', nama='Ruang', jenis='RANAP')
+    def test_tahun_di_judul_rab_dan_masalah(self):
         KegiatanProker.objects.create(program=self.program, urutan=1, rincian='A')
         dok = susun_dokumen(self.program)
-        self.assertIn('Ruangan belum dipetakan: K81-R', self.teks(self.bab('Bab I.', dok)))
         self.assertIn('tahun 2027', self.bab('Bab VIII.', dok).blok[0].teks)
         self.assertIn('Masalah prioritas program tahun 2027', self.teks(self.bab('Bab II.', dok)))
+
+    def test_ruangan_belum_dipetakan_satu_kalimat_hanya_bila_memengaruhi(self):
+        ruang = [Ruangan.objects.create(kode=f'K81-R{n}', nama=f'R{n}', jenis='RANAP')
+                 for n in (1, 2)]
+        kalimat = 'ruangan rawat inap belum dipetakan ke unit kerja'
+
+        def catatan(program):
+            teks = self.semua_teks(susun_dokumen(program))
+            self.assertNotIn('K81-R', teks)
+            return [b for b in teks.split('\n') if kalimat in b]
+
+        self.assertEqual(catatan(self.program), [])
+        rs = buat_program(self.l1, 2027, self.admin)
+        jumlah = Ruangan.objects.filter(jenis__in=('RANAP', 'ICU'), unit_kerja=None).count()
+        self.assertEqual(len(catatan(rs)), 1)
+        self.assertIn(f'{jumlah} {kalimat}', catatan(rs)[0])
+
+        bed = Bed.objects.create(ruangan=ruang[0], kode_bed='1')
+        make_kunjungan(
+            make_pasien('K81-1', 'Pasien'), 'K81-V1', unit_kerja=self.l3, bed=bed, status='RANAP',
+            tanggal_masuk=timezone.make_aware(datetime(2026, 3, 1)))
+        self.assertEqual(len(catatan(self.program)), 1)
+        self.assertIn(f'1 {kalimat}', catatan(self.program)[0])
+
+    def test_judul_bukti_bab_x_menyebut_data_sampai_pada_tahun_berjalan(self):
+        k = KegiatanProker.objects.create(
+            program=self.program, urutan=1, rincian='A', jadwal_bulan=[1])
+        PelaksanaanKegiatan.objects.create(
+            kegiatan=k, bulan=1, status='DILAKUKAN', tanggal=date(2027, 1, 5))
+        for hari, ada in ((date(2027, 6, 30), True), (date(2028, 1, 2), False)):
+            with mock.patch('django.utils.timezone.localdate', return_value=hari):
+                teks = self.teks(self.bab('Bab X.'))
+            self.assertIn('Kelengkapan bukti kegiatan', teks)
+            self.assertEqual('tahun 2027 (data sampai 30 Juni 2027):' in teks, ada)
 
 
 class KueriTests(Dasar):

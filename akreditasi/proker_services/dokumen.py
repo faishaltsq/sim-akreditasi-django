@@ -8,7 +8,7 @@ Judul bab dan kalimat baku disalin dari Bab 5 berkas kutipan v5 (baris 196-207).
 """
 from dataclasses import dataclass
 
-from django.db.models import prefetch_related_objects
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 from django.utils.formats import date_format
 
@@ -22,7 +22,7 @@ from akreditasi.proker_services.indikator import indikator_disetujui, target_efe
 from akreditasi.proker_services.insiden import (
     BATAS_LAPOR, JENIS_BAKU, TENGGAT_INVESTIGASI, rekap_insiden, rincian_insiden,
 )
-from akreditasi.proker_services.kapasitas import kapasitas_unit
+from akreditasi.proker_services.kapasitas import JENIS_RANAP, kapasitas_unit
 from akreditasi.proker_services.kegiatan import (
     jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
 )
@@ -33,6 +33,7 @@ from akreditasi.proker_services.program import tahun_data, warisan
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan, RenstraRoadmap
 from akreditasi.templatetags.akreditasi_tags import rupiah
+from pasien.models import KunjunganPasien
 
 BAB_11 = (
     'Kop Surat & Identitas Regulasi',
@@ -208,7 +209,25 @@ def _renstra(tahun):
     return blok
 
 
-def _kapasitas(unit, tahun):
+def _ruangan_terdampak(program, tahun, belum_dipetakan):
+    """Jumlah ruangan belum dipetakan yang memengaruhi dokumen ini.
+
+    Tingkat rumah sakit: semuanya. Unit lain: yang tempat tidurnya dipakai kunjungan rawat inap
+    milik unit itu (kunjungan berbed tidak dihitung bagi unit mana pun sebelum ruangannya
+    dipetakan).
+    """
+    if program.jenis == 'PRG_RS' or not belum_dipetakan:
+        return len(belum_dipetakan)
+    return KunjunganPasien.objects.exclude(status='BATAL').filter(
+        Q(tanggal_keluar__isnull=True) | Q(tanggal_keluar__year__gte=tahun),
+        jenis_kunjungan='RANAP', tanggal_masuk__year__lte=tahun,
+        unit_kerja_id__in=cakupan_ids(program.unit), bed__ruangan__unit_kerja__isnull=True,
+        bed__ruangan__jenis__in=JENIS_RANAP,
+    ).values('bed__ruangan_id').distinct().count()
+
+
+def _kapasitas(program, tahun):
+    unit = program.unit
     sampai = _sampai(tahun)
     judul = Paragraf(f'Profil kapasitas {unit.name} tahun {tahun}{sampai or ""}:')
     if sampai is None:
@@ -233,7 +252,10 @@ def _kapasitas(unit, tahun):
     if data['tanpa_tanggal_keluar']:
         catatan.append(f'{data["tanpa_tanggal_keluar"]} kunjungan selesai tanpa tanggal keluar '
                        'tidak dihitung dalam hari perawatan.')
-    catatan += data['ruangan_belum_dipetakan']
+    ruangan = _ruangan_terdampak(program, tahun, data['ruangan_belum_dipetakan'])
+    if ruangan:
+        catatan.append(f'{ruangan} ruangan rawat inap belum dipetakan ke unit kerja, sehingga '
+                       'tempat tidurnya belum ikut dihitung.')
     return [judul, _tabel(('Ukuran', 'Nilai'), baris, (1, 2)),
             *[Paragraf(f'Catatan: {c}') for c in catatan]]
 
@@ -250,7 +272,7 @@ def _pendahuluan(bahan):
     for induk in bahan.warisan['tujuan_umum']:
         blok += [Paragraf(f'Tujuan umum program induk ({induk["unit"].name}):'),
                  Paragraf(induk['teks'])]
-    return blok + _kapasitas(program.unit, bahan.td)
+    return blok + _kapasitas(program, bahan.td)
 
 
 def _insiden(unit, tahun):
@@ -510,7 +532,7 @@ def _pencatatan(bahan):
     if ringkasan:
         blok += [
             Paragraf(f'Kelengkapan bukti kegiatan yang sudah dilaksanakan tahun '
-                     f'{bahan.program.tahun}:'),
+                     f'{bahan.program.tahun}{_sampai(bahan.program.tahun) or ""}:'),
             _tabel(('Bukti', 'Kegiatan berbukti'), [list(p) for p in ringkasan.items()], (2, 1))]
     return blok
 
@@ -542,8 +564,8 @@ def _tanda_tangan(program):
         return TandaTangan(peran, TIDAK_BERLAKU)
 
     ajukan = berlaku.get('AJUKAN')
-    penyusun = (langkah('Penyusun', ajukan) if ajukan
-                else TandaTangan('Penyusun', _nama_orang(program.dibuat_oleh)))
+    penyusun = (langkah('Penyusun', ajukan) if ajukan else TandaTangan(
+        'Penyusun', program.nama_penyusun or _nama_orang(program.dibuat_oleh)))
     instalasi, bidang = 'Reviewer Instalasi', 'Reviewer Bidang'
     # Pengaju mewakili unitnya sebagai reviewer hanya bila saat itu ia kepala unit.
     kepala = ajukan if ajukan and ajukan.peran_pelaku == 'KEPALA_UNIT' else None

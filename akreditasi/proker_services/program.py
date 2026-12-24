@@ -83,11 +83,12 @@ def buat_program(unit, tahun, user):
     induk = None
     if unit.induk_proker_id:
         induk = ProgramKerja.objects.filter(unit_id=unit.induk_proker_id, tahun=tahun).first()
+    nama = (user.get_full_name() or user.username) if user else ''
     try:
         with transaction.atomic():
             program = ProgramKerja.objects.create(
                 jenis=jenis, unit=unit, tahun=tahun, nomor=nomor_berikut(jenis, unit, tahun),
-                induk=induk, dibuat_oleh=user)
+                induk=induk, dibuat_oleh=user, nama_penyusun=nama[:200])
             # Program unit anak yang dibuat lebih dulu belum punya induk: adopsi.
             ProgramKerja.objects.filter(
                 unit__induk_proker=unit, tahun=tahun, induk__isnull=True,

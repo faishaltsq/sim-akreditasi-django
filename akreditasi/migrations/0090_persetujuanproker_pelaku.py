@@ -20,4 +20,9 @@ class Migration(migrations.Migration):
             name='peran_pelaku',
             field=models.CharField(blank=True, db_default='', default='', max_length=30, verbose_name='Peran Pelaku'),
         ),
+        migrations.AddField(
+            model_name='programkerja',
+            name='nama_penyusun',
+            field=models.CharField(blank=True, db_default='', default='', max_length=200, verbose_name='Nama Penyusun'),
+        ),
     ]

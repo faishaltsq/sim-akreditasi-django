@@ -97,6 +97,9 @@ class ProgramKerja(models.Model):
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name='program_kerja_dibuat',
         verbose_name='Dibuat Oleh',
     )
+    # Nama pembuat saat program dibuat, untuk tanda tangan; kosong pada baris lama.
+    nama_penyusun = models.CharField(
+        'Nama Penyusun', max_length=200, blank=True, default='', db_default='')
     dibuat_at = models.DateTimeField('Dibuat', auto_now_add=True)
     diubah_at = models.DateTimeField('Diubah', auto_now=True)
 
