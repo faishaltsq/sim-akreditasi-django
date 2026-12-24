@@ -11,6 +11,7 @@ from django.db.models import Count, Q, Min, Exists, OuterRef
 from django.utils import timezone
 from django.core.paginator import Paginator
 from django.views.decorators.http import require_GET, require_POST
+from datetime import datetime
 from decimal import Decimal
 
 from .risiko_models import RisikoUnit, TindakLanjutRisiko, InsidenKeselamatan, IndikatorMutu, CatatanIndikator
@@ -1539,6 +1540,11 @@ def insiden_update_status(request, pk):
                 pass
 
         insiden.rca_dilakukan = rca_flag
+        # Waktu selesai dipakai menilai tenggat investigasi.
+        if new_status != 'SELESAI':
+            insiden.investigasi_selesai_at = None
+        elif old_status != 'SELESAI' and insiden.investigasi_selesai_at is None:
+            insiden.investigasi_selesai_at = timezone.now()
         insiden.save()
 
         _log(request.user, 'UPDATE', insiden,
@@ -1548,6 +1554,23 @@ def insiden_update_status(request, pk):
         messages.error(request, 'Status tidak valid.')
 
     return redirect('akreditasi:insiden_detail', pk=pk)
+
+
+def _waktu_diketahui(teks):
+    """Isian ``datetime-local`` menjadi waktu sadar zona; kosong berarti None."""
+    if not teks:
+        return None
+    for pola in ('%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S'):
+        try:
+            waktu = timezone.make_aware(datetime.strptime(teks, pola))
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError('Format waktu insiden diketahui tidak dikenali.')
+    if waktu > timezone.now():
+        raise ValueError('Waktu insiden diketahui tidak boleh di masa depan.')
+    return waktu
 
 
 @login_required
@@ -1566,6 +1589,7 @@ def insiden_lapor(request):
                 tindakan_segera=request.POST.get('tindakan_segera', ''),
                 pasien_terpapar='pasien_terpapar' in request.POST,
                 pelapor_anonim=True,
+                diketahui_at=_waktu_diketahui(request.POST.get('diketahui_at', '').strip()),
             )
             insiden.full_clean()
             insiden.save()
@@ -1576,6 +1600,7 @@ def insiden_lapor(request):
             messages.error(request, f'Gagal: {e}')
 
     ctx = {
+        'isian': request.POST,  # dikembalikan ke formulir bila kiriman ditolak
         'units': units,
         'jenis_choices': InsidenKeselamatan.JENIS_CHOICES,
         'keparahan_choices': InsidenKeselamatan.KEPARAHAN_CHOICES,

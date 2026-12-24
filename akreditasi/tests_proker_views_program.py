@@ -232,7 +232,7 @@ class LayarTests(ProgramViewsDasar):
         self.assertIn('pmkp-panel-warisan', html)
 
     def test_tahap_4_memuat_isian_dan_tahap_lain_segera_tersedia(self):
-        self.assertEqual(set(TAHAP_TEMPLATE), {1, 4, 5, 6})
+        self.assertEqual(set(TAHAP_TEMPLATE), {1, 2, 4, 5, 6})
         self.client.force_login(self.kepala_a)
         html4 = self.layar(self.prog_a, tahap=4).content.decode()
         self.assertIn('name="pendahuluan"', html4)

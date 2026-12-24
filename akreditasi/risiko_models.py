@@ -10,6 +10,7 @@ from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Sum
+from django.db.models.functions import Now
 from .models import UnitKerja, StandardItem
 
 
@@ -558,6 +559,13 @@ class InsidenKeselamatan(models.Model):
         ('SELESAI',     'Selesai'),
     ]
 
+    GRADING_CHOICES = [
+        ('BIRU',   'Biru'),
+        ('HIJAU',  'Hijau'),
+        ('KUNING', 'Kuning'),
+        ('MERAH',  'Merah'),
+    ]
+
     unit               = models.ForeignKey(UnitKerja, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='Unit Terkait')
     kunjungan          = models.ForeignKey(
         'pasien.KunjunganPasien', on_delete=models.SET_NULL, null=True, blank=True,
@@ -578,6 +586,14 @@ class InsidenKeselamatan(models.Model):
     status_investigasi = models.CharField('Status Investigasi', max_length=12, choices=STATUS_INVESTIGASI_CHOICES, default='DILAPORKAN')
     pj_investigasi     = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='insiden_investigasi', verbose_name='PJ Investigasi')
     rca_dilakukan      = models.BooleanField('RCA Dilakukan', default=False)
+
+    # Tenggat PMKP: lapor paling lambat 48 jam sejak diketahui, investigasi menurut grading.
+    diketahui_at           = models.DateTimeField('Diketahui Pada', null=True, blank=True)
+    dilaporkan_at          = models.DateTimeField('Dilaporkan Pada', default=timezone.now, db_default=Now())
+    grading                = models.CharField('Grading Risiko', max_length=6, choices=GRADING_CHOICES, blank=True, db_default='')
+    grading_oleh           = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='insiden_digrading', verbose_name='Grading Oleh')
+    grading_at             = models.DateTimeField('Grading Pada', null=True, blank=True)
+    investigasi_selesai_at = models.DateTimeField('Investigasi Selesai Pada', null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

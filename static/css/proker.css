@@ -154,3 +154,29 @@
 
 /* Bingkai grafik Chart.js (tinggi tetap; disembunyikan bila Chart.js tidak termuat) */
 .modul-pmkp .pmkp-grafik { position: relative; height: 13rem; }
+
+/* Tahap 2: matriks validasi 12 bulan; menggulir di dalam .table-responsive, kolom indikator tetap */
+.modul-pmkp .pmkp-matriks { font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-matriks th,
+.modul-pmkp .pmkp-matriks td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-matriks tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-matriks .pmkp-matriks-indikator {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  text-align: left;
+  white-space: normal;
+  min-width: 7.5rem;
+  max-width: 10rem;
+}
+.modul-pmkp .pmkp-sel a { color: inherit; display: block; }
+/* Tabel insiden menggulir daripada memeras kolomnya */
+.modul-pmkp .pmkp-tabel-insiden { min-width: 34rem; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-tervalidasi { background: var(--pmkp-navy); color: #FFFFFF; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-menunggu_pengesahan { background: var(--pmkp-kuning); color: var(--pmkp-navy); font-weight: 600; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-belum_divalidasi { background: var(--pmkp-kuning-muda); color: var(--pmkp-navy); font-weight: 600; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-perlu_koreksi { background: #FFFFFF; color: var(--pmkp-lampu-merah); box-shadow: inset 0 0 0 2px var(--pmkp-lampu-merah); font-weight: 700; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-belum_ada_data { color: #475569; }
+/* Isian yang disembunyikan skrip mengikuti pemicu ([hidden] kalah oleh .row dan .col) */
+.modul-pmkp [data-form-validasi] [hidden] { display: none !important; }

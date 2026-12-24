@@ -412,3 +412,85 @@ class ProgramIndikator(models.Model):
 
     def __str__(self):
         return f'{self.program_id} - {self.indikator_id}'
+
+
+class ValidasiDataIndikator(models.Model):
+    """Riwayat validasi data indikator (PMKP 5); satu periode boleh punya banyak baris."""
+
+    PEMICU_CHOICES = [
+        ('BARU', 'Indikator baru'),
+        ('PERUBAHAN_DEFINISI', 'Perubahan definisi'),
+        ('LONJAKAN', 'Lonjakan capaian'),
+        ('RUTIN', 'Rutin'),
+    ]
+    METODE_CHOICES = [
+        ('REABSTRAKSI', 'Reabstraksi'),
+        ('AUDIT_SILANG', 'Audit silang'),
+        ('VERIFIKASI_KASUS', 'Verifikasi kasus'),
+    ]
+    STATUS_CHOICES = [
+        ('TERVALIDASI', 'Tervalidasi'),
+        ('PERLU_KOREKSI', 'Perlu koreksi'),
+        ('MENUNGGU_PENGESAHAN', 'Menunggu pengesahan'),
+    ]
+
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', on_delete=models.CASCADE,
+        related_name='validasi_data', verbose_name='Indikator',
+    )
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    bulan = models.PositiveSmallIntegerField(
+        'Bulan', validators=[MinValueValidator(1), MaxValueValidator(12)])
+    pemicu = models.CharField('Pemicu', max_length=20, choices=PEMICU_CHOICES)
+    metode = models.CharField('Metode', max_length=20, choices=METODE_CHOICES)
+    periode_mulai = models.DateField('Periode Mulai', null=True, blank=True)
+    periode_selesai = models.DateField('Periode Selesai', null=True, blank=True)
+    # Nilai catatan saat divalidasi; validasi lulus hanya berlaku selama nilainya sama.
+    nilai_numerator = models.DecimalField(
+        'Nilai Numerator', max_digits=10, decimal_places=2, null=True, blank=True)
+    nilai_denominator = models.DecimalField(
+        'Nilai Denominator', max_digits=10, decimal_places=2, null=True, blank=True)
+    populasi = models.PositiveIntegerField('Populasi')
+    sampel = models.PositiveIntegerField('Sampel')
+    sesuai = models.PositiveIntegerField('Sesuai')
+    penjelasan_kasus = models.JSONField(
+        'Penjelasan Kasus', default=list, blank=True,
+        help_text='Daftar {kasus, bukti, penyebab, jumlah}.',
+    )
+    status = models.CharField('Status', max_length=20, choices=STATUS_CHOICES)
+    validator = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='validasi_data_dilakukan', verbose_name='Validator',
+    )
+    pengumpul = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='validasi_data_dikumpulkan', verbose_name='Pengumpul',
+    )
+    disahkan_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='validasi_data_disahkan', verbose_name='Disahkan Oleh',
+    )
+    disahkan_at = models.DateTimeField('Disahkan', null=True, blank=True)
+    catatan = models.TextField('Catatan', blank=True)
+    nomor_berita_acara = models.CharField('Nomor Berita Acara', max_length=60, blank=True)
+    seed_acak = models.CharField('Seed Acak', max_length=64, blank=True)
+    waktu = models.DateTimeField('Waktu', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Validasi Data Indikator'
+        verbose_name_plural = 'Validasi Data Indikator'
+        ordering = ['-waktu', '-pk']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(bulan__gte=1, bulan__lte=12),
+                name='proker_validasi_bulan_1_12',
+            ),
+            models.UniqueConstraint(
+                fields=['nomor_berita_acara'],
+                condition=~models.Q(nomor_berita_acara=''),
+                name='uniq_nomor_berita_acara',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.indikator_id} {self.tahun}-{self.bulan:02d} {self.pemicu}'

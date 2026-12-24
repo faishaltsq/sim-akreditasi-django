@@ -26,6 +26,8 @@ name: Operasi Produksi
 # - akun-uji-proker: membuat/memperbarui enam akun uji Program Kerja dan dua penugasannya.
 #   Sandi hanya dari secret AKUN_UJI_PASSWORD. Jalankan sesudah petakan-jenjang-proker.
 # - akun-uji-proker-nonaktif: menutup keenam akun uji itu dan mengakhiri penugasannya.
+# - hapus-berkas-uji-proker(-dry-run): menghapus dua bukti uji unggah milik uji.pj.bangsal
+#   (objek penyimpanan lalu barisnya). Sasaran tetap di kode; tidak bisa dibatalkan. Aman diulang.
 # Tidak ada `migrate` di sini: skema produksi diterapkan saat cold start Vercel.
 on:
   workflow_dispatch:
@@ -51,6 +53,8 @@ on:
           - petakan-jenjang-proker
           - akun-uji-proker
           - akun-uji-proker-nonaktif
+          - hapus-berkas-uji-proker-dry-run
+          - hapus-berkas-uji-proker
       reviewer:
         description: 'Username peninjau klinis untuk katalog penunjang Bedah (kosong = katalog dilewati)'
         required: false
@@ -320,3 +324,33 @@ jobs:
       - name: Nonaktifkan akun uji Program Kerja
         if: inputs.operasi == 'akun-uji-proker-nonaktif'
         run: python manage.py siapkan_akun_uji_proker --nonaktifkan
+
+      - name: Hapus berkas uji unggah (dry-run)
+        if: inputs.operasi == 'hapus-berkas-uji-proker-dry-run'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          SUPABASE_STORAGE_SERVICE_KEY: ${{ secrets.SUPABASE_STORAGE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_KEY}" ] || [ -z "${SUPABASE_BUCKET}" ] || [ -z "${SUPABASE_STORAGE_SERVICE_KEY}" ]; then
+            echo "::error::Secret SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET, dan SUPABASE_STORAGE_SERVICE_KEY wajib ada."
+            exit 1
+          fi
+          python manage.py hapus_berkas_uji_proker | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Hapus berkas uji unggah
+        if: inputs.operasi == 'hapus-berkas-uji-proker'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          SUPABASE_STORAGE_SERVICE_KEY: ${{ secrets.SUPABASE_STORAGE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_KEY}" ] || [ -z "${SUPABASE_BUCKET}" ] || [ -z "${SUPABASE_STORAGE_SERVICE_KEY}" ]; then
+            echo "::error::Secret SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET, dan SUPABASE_STORAGE_SERVICE_KEY wajib ada."
+            exit 1
+          fi
+          python manage.py hapus_berkas_uji_proker --jalankan | tee -a "$GITHUB_STEP_SUMMARY"

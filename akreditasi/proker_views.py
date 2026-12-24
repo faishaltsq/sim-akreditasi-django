@@ -2,15 +2,17 @@
 import calendar
 import datetime as dt
 import re
+from itertools import zip_longest
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.core.exceptions import PermissionDenied
 from django.http import (
-    Http404, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
+    Http404, HttpResponse, HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseRedirect, JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -27,12 +29,16 @@ from akreditasi.proker_forms import (
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, CapaianTahunanManual, DataUnitTahunan,
     MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja, TargetIndikator,
+    ValidasiDataIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
 from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
+from akreditasi.proker_services import insiden as layanan_insiden
+from akreditasi.proker_services import validasi as layanan_validasi
+from akreditasi.proker_services.bav_pdf import bav_pdf
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
 from akreditasi.proker_services.insiden import JENIS_BAKU
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
@@ -40,9 +46,13 @@ from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, 
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
+    tahun_data as _tahun_data,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
-from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu
+from akreditasi.mutu_laporan import BULAN_NAMA
+from akreditasi.risiko_models import (
+    _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu, InsidenKeselamatan,
+)
 from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -407,13 +417,19 @@ def program_layar(request, pk):
     return _render_layar(request, program, tahap)
 
 
-def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
-    """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya."""
+def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, tahun_tahap_2=None,
+                  **isian_tahap_5):
+    """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya,
+    ``isian_validasi`` data POST formulir validasi yang ditolak, ``tahun_tahap_2`` tahunnya."""
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
     cari = (request.GET.get('cari') or '').strip()[:100]
     terpilih, lainnya, total_kandidat = _berkas_panel(program, kode_filter, cari)
+    if tahap == 2:
+        tahun_tahap_2 = tahun_tahap_2 or _tahun_tahap_2(program, request.GET.get('tahun'))
+        # Sebelum peringatan_ajukan, agar data catatan hanya dibaca sekali untuk layar ini.
+        layanan_validasi.baca_data_program(program, tahun_tahap_2)
     konteks = {
         'program': program,
         'tahap': tahap,
@@ -447,6 +463,8 @@ def _render_layar(request, program, tahap, url_layar=None, **isian_tahap_5):
     konteks.update(_konteks_zona1(request.user, program))
     if tahap == 1:
         konteks.update(_konteks_tahap_1(program, request.user))
+    elif tahap == 2:
+        konteks.update(_konteks_tahap_2(program, request, tahun_tahap_2, isian_validasi))
     elif tahap == 5:
         konteks.update(_konteks_tahap_5(program, bisa_tulis, **isian_tahap_5))
     elif tahap == 6:
@@ -522,10 +540,6 @@ METRIK_KAPASITAS = (
     ('volume_kunjungan', 'Volume kunjungan', ''),
 )
 JENIS_BUKTI_DATA = [(k, n) for k, n in BuktiProker.JENIS_CHOICES]
-
-
-def _tahun_data(program):
-    return program.tahun - 1
 
 
 def _tanggal_iso(nilai):
@@ -1000,6 +1014,344 @@ def bukti_unduh(request, bid):
     if not bukti.file_url:
         raise Http404('Berkas tidak tersedia.')
     return HttpResponseRedirect(bukti.file_url)
+
+
+# ------------------------------------------------- Tahap 2: validasi data dan grading insiden
+
+#: Status sel matriks -> (teks pendek, keterangan). Status dibaca dari teks, bukan hanya warna.
+STATUS_VALIDASI = {
+    'TERVALIDASI': ('Valid', 'Tervalidasi'),
+    'PERLU_KOREKSI': ('Koreksi', 'Perlu koreksi dan validasi ulang'),
+    'MENUNGGU_PENGESAHAN': ('Menunggu', 'Menunggu pengesahan kepala unit induk'),
+    'BELUM_DIVALIDASI': ('Belum', 'Wajib divalidasi dan belum divalidasi'),
+    'TIDAK_PERLU': ('Tak wajib', 'Ada data, tidak ada pemicu validasi wajib'),
+    'BELUM_ADA_DATA': ('Kosong', 'Belum ada data'),
+}
+BULAN_PENDEK = ('Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des')
+KOLOM_KASUS = ('kasus', 'jumlah', 'bukti', 'penyebab')
+BARIS_KASUS_MINIMAL = 5
+LABEL_PEMICU = dict(ValidasiDataIndikator.PEMICU_CHOICES)
+
+
+def _tanpa_nul(data):
+    """Salinan QueryDict tanpa karakter NUL, yang ditolak PostgreSQL."""
+    bersih = data.copy()
+    for kunci, nilai in data.lists():
+        bersih.setlist(kunci, [v.replace('\x00', '') for v in nilai])
+    return bersih
+
+
+def _pemicu_bawaan(per_pemicu):
+    """Pemicu pertama yang belum lulus; lalu yang menunggu pengesahan; lalu pemicu pertama."""
+    urut = [p for p in layanan_validasi.URUTAN_PEMICU if p in (per_pemicu or {})]
+    for dicari in (('PERLU_KOREKSI', 'BELUM_DIVALIDASI'), ('MENUNGGU_PENGESAHAN',)):
+        for pemicu in urut:
+            if per_pemicu[pemicu] in dicari:
+                return pemicu
+    return urut[0] if urut else 'RUTIN'
+
+
+def _label_pemicu(pemicu):
+    return ', '.join(LABEL_PEMICU[p] for p in layanan_validasi.URUTAN_PEMICU if p in pemicu)
+
+
+def _baris_kasus(data):
+    """Baris kasus dari POST (empat daftar sejajar), termasuk baris kosong."""
+    kolom = [data.getlist(k) for k in KOLOM_KASUS]
+    return [dict(zip(KOLOM_KASUS, isi)) for isi in zip_longest(*kolom, fillvalue='')]
+
+
+def _tahun_tahap_2(program, nilai):
+    """Tahun yang ditampilkan Tahap 2: tahun program bila diminta, selain itu tahun data (T-1)."""
+    return program.tahun if _int_atau_none(nilai) == program.tahun else _tahun_data(program)
+
+
+def _url_tahap_2(program, tahun):
+    if tahun == _tahun_data(program):
+        return _url_layar(program, tahap=2)
+    return _url_layar(program, tahap=2, tahun=tahun)
+
+
+def _konteks_insiden(program, user, tahun):
+    daftar = list(InsidenKeselamatan.objects.filter(
+        unit_id__in=cakupan_ids(program.unit), tanggal_kejadian__year=tahun,
+        jenis_insiden__in=JENIS_BAKU,
+    ).select_related('unit', 'unit__induk_proker').order_by('tanggal_kejadian', 'pk'))
+    wewenang = layanan_insiden.unit_berwenang_grading(user, [i.unit for i in daftar])
+    hasil = []
+    for i in daftar:
+        tenggat = layanan_insiden.status_investigasi_tenggat(i)
+        if not tenggat['batas']:
+            keterangan = 'Belum di-grading'
+        elif i.investigasi_selesai_at:
+            keterangan = 'Selesai terlambat' if tenggat['terlambat'] else 'Selesai tepat waktu'
+        elif i.status_investigasi == 'SELESAI':
+            keterangan = 'Waktu selesai tidak tercatat'
+        else:
+            keterangan = 'Lewat tenggat' if tenggat['terlambat'] else 'Dalam tenggat'
+        # Lokasi, deskripsi, dan pelapor sengaja tidak dibawa ke layar (F4-R6).
+        hasil.append({
+            'pk': i.pk, 'tanggal': i.tanggal_kejadian, 'unit': i.unit.name,
+            'jenis': i.jenis_insiden, 'keparahan': i.get_tingkat_keparahan_display(),
+            'lapor': layanan_insiden.ketepatan_lapor(i), 'grading': i.grading,
+            'grading_label': i.get_grading_display(), 'tenggat': tenggat,
+            'keterangan': keterangan, 'status': i.get_status_investigasi_display(),
+            'bisa_grading': i.unit_id in wewenang,
+        })
+    return hasil
+
+
+def _konteks_tahap_2(program, request, tahun, isian=None):
+    """``isian`` = data POST formulir validasi yang ditolak. Tidak menulis apa pun."""
+    user, hari_ini = request.user, timezone.localdate()
+    indikator, peta = program.validasi_terbaca
+    per_pemicu = layanan_validasi.status_pemicu(indikator, tahun, peta)
+    matriks = {k: layanan_validasi.status_periode(v) for k, v in per_pemicu.items()}
+
+    baris_matriks, tindak_lanjut = [], []
+    for i in indikator:
+        sel = []
+        for bulan in range(1, 13):
+            status = matriks[(i.pk, bulan)]
+            teks, keterangan = STATUS_VALIDASI[status]
+            sel.append({'bulan': bulan, 'nama_bulan': BULAN_PENDEK[bulan - 1], 'status': status,
+                        'teks': teks, 'keterangan': keterangan,
+                        'selesai': (tahun, bulan) < (hari_ini.year, hari_ini.month)})
+            if status in layanan_validasi.URUTAN_STATUS[:3]:
+                tindak_lanjut.append({
+                    'indikator': i, 'bulan': bulan, 'nama_bulan': BULAN_NAMA[bulan - 1],
+                    'keterangan': keterangan,
+                    'pemicu': _label_pemicu([
+                        p for p, s in per_pemicu[(i.pk, bulan)].items() if s != 'TERVALIDASI'])})
+        baris_matriks.append({'indikator': i, 'sel': sel})
+
+    riwayat = []
+    baris_validasi = layanan_validasi.riwayat_validasi(indikator, tahun, peta)
+    pengesah = akses.unit_disetujui(
+        user, [v.indikator.unit for v in baris_validasi if v.indikator.unit is not None])
+    lingkup = akses.unit_lingkup_baca(user)
+    for v in baris_validasi:
+        unit = v.indikator.unit
+        menunggu = (v.status == 'MENUNGGU_PENGESAHAN' and v.terbaru and not v.data_berubah
+                    and unit is not None and unit.pk in pengesah)
+        terlibat = user.pk in (v.validator_id, v.pengumpul_id)
+        riwayat.append({
+            'v': v, 'nama_bulan': BULAN_NAMA[v.bulan - 1],
+            'status_periode': matriks[(v.indikator_id, v.bulan)],
+            'status_periode_teks': STATUS_VALIDASI[matriks[(v.indikator_id, v.bulan)]][1],
+            'validator': v.validator and nama_tampil(v.validator),
+            'pengumpul': v.pengumpul and nama_tampil(v.pengumpul),
+            'pengesah': v.disahkan_oleh and nama_tampil(v.disahkan_oleh),
+            'bisa_sahkan': menunggu and not terlibat,
+            'terhalang_sahkan': menunggu and terlibat,
+            # Sama dengan pemeriksaan ``validasi_bav``.
+            'bisa_unduh': unit is not None and (lingkup is None or unit.pk in lingkup),
+        })
+
+    unit_ids = {i.unit_id for i in indikator if i.unit_id is not None}
+    boleh = akses.unit_divalidasi(user, unit_ids)
+    pilihan = [i for i in indikator if i.unit_id in boleh]
+    data_unit = DataUnitTahunan.objects.filter(unit=program.unit, tahun=tahun).first()
+    konteks = {
+        'tahun_data': tahun,
+        'tahun_data_pilihan': [
+            (t, _url_layar(program, tahap=2, tahun=t))
+            for t in (_tahun_data(program), program.tahun)],
+        'bulan_pendek': BULAN_PENDEK,
+        'baris_matriks': baris_matriks,
+        'legenda': list(STATUS_VALIDASI.items()),
+        'tindak_lanjut': tindak_lanjut,
+        'riwayat': riwayat,
+        'daftar_insiden': _konteks_insiden(program, user, tahun),
+        'grading_pilihan': [
+            (kode, label, *layanan_insiden.TENGGAT_INVESTIGASI[kode])
+            for kode, label in InsidenKeselamatan.GRADING_CHOICES],
+        'bukti_daftar': list(data_unit.bukti.all()) if data_unit else [],
+        'indikator_divalidasi': pilihan,
+        'pk_divalidasi': {i.pk for i in pilihan},
+    }
+    if not pilihan:
+        return konteks
+
+    parameter = _tanpa_nul(request.GET)
+    sumber = isian if isian is not None else parameter
+    iid, bulan = _int_atau_none(sumber.get('indikator')), _int_atau_none(sumber.get('bulan'))
+    terpilih = next((i for i in pilihan if i.pk == iid), None)
+    nilai = {k: isian.get(k, '') if isian is not None else '' for k in (
+        'pemicu', 'populasi', 'sesuai', 'periode_mulai', 'periode_selesai', 'catatan', 'seed_acak')}
+    nilai['pengumpul'] = _int_atau_none(sumber.get('pengumpul'))
+    if terpilih and bulan in range(1, 13):
+        pemicu = per_pemicu[(terpilih.pk, bulan)] or {}
+        konteks['periode_terpilih'] = {
+            'indikator': terpilih, 'nama_bulan': BULAN_NAMA[bulan - 1],
+            'catatan': layanan_validasi.catatan_periode(peta, terpilih.pk, tahun, bulan),
+            # RUTIN bukan pemicu wajib.
+            'pemicu': _label_pemicu([p for p in pemicu if p != 'RUTIN'])}
+        if isian is None:
+            nilai['pemicu'] = _pemicu_bawaan(pemicu)
+        if request.method == 'GET' and parameter.get('acak'):
+            sampel = layanan_validasi.sampel_acak_rme(
+                terpilih, tahun, bulan, seed=parameter.get('seed') or None)
+            konteks['sampel_acak'] = sampel
+            nilai['seed_acak'] = sampel['seed']
+
+    unit_pilihan = {i.unit_id: i.unit for i in pilihan}
+    sebut_unit = len({i.unit_id for i in indikator if i.unit_id is not None}) > 1
+    pengumpul = []
+    for u, unit_u in akses.calon_pengumpul(unit_pilihan):
+        if u.pk != user.pk:
+            label = nama_tampil(u)
+            if sebut_unit:
+                label += f" ({', '.join(sorted(unit_pilihan[pk].name for pk in unit_u))})"
+            pengumpul.append((u.pk, label))
+    baris = _baris_kasus(isian) if isian is not None else []
+    baris += [dict.fromkeys(KOLOM_KASUS, '') for _ in range(BARIS_KASUS_MINIMAL - len(baris))]
+    konteks.update({
+        'indikator_terpilih': iid,
+        'bulan_terpilih': bulan,
+        'bulan_pilihan': list(enumerate(BULAN_NAMA, 1)),
+        'pemicu_pilihan': ValidasiDataIndikator.PEMICU_CHOICES,
+        'pengumpul_pilihan': sorted(pengumpul, key=lambda p: (p[1].casefold(), p[0])),
+        'nilai': nilai,
+        'baris_kasus': baris,
+        'baris_kasus_maks': layanan_validasi.BARIS_KASUS_MAKS,
+    })
+    return konteks
+
+
+def _angka_formulir(teks):
+    """None bila kosong atau bukan bilangan bulat; layanan yang menyebutkan kesalahannya."""
+    return _int_atau_none((teks or '').strip())
+
+
+def _isian_validasi(post):
+    """Argumen ``catat_validasi`` dari POST; ValidasiDitolak untuk isian yang tidak terbaca.
+
+    Hanya isian yang dipakai metode pemicu itu yang dibaca.
+    """
+    pemicu = post.get('pemicu', '')
+    metode = layanan_validasi.METODE_PEMICU.get(pemicu)
+    pengumpul_id = _int_atau_none(post.get('pengumpul'))
+    data = {
+        'pemicu': pemicu,
+        'pengumpul': User.objects.filter(pk=pengumpul_id).first() if pengumpul_id else None,
+        'catatan': post.get('catatan', ''),
+        'seed_acak': post.get('seed_acak', '').strip(),
+    }
+    if metode == 'VERIFIKASI_KASUS':
+        kasus = _baris_kasus(post)
+        for baris in kasus:
+            teks = baris['jumlah'].strip()
+            baris['jumlah'] = _int_atau_none(teks)
+            if teks and baris['jumlah'] is None:
+                raise layanan_validasi.ValidasiDitolak(
+                    'Jumlah kasus harus berupa bilangan bulat minimal 1.')
+        data['penjelasan_kasus'] = kasus
+        return data
+    data['populasi'] = _angka_formulir(post.get('populasi'))
+    data['sesuai'] = _angka_formulir(post.get('sesuai'))
+    if metode == 'AUDIT_SILANG':
+        for kunci in ('periode_mulai', 'periode_selesai'):
+            teks = post.get(kunci, '').strip()
+            data[kunci] = _tanggal_iso(teks)
+            if teks and data[kunci] is None:
+                raise layanan_validasi.ValidasiDitolak('Tanggal periode audit tidak terbaca.')
+    return data
+
+
+@login_required
+@require_GET
+def validasi_daftar(request, pk):
+    return _ke_tahap(_program_atau_403(request, pk), 2)
+
+
+@login_required
+@require_POST
+def validasi_catat(request, pk):
+    program = _program_atau_403(request, pk)
+    isian = _tanpa_nul(request.POST)
+    tahun = _tahun_tahap_2(program, isian.get('tahun'))
+    iid = _int_atau_none(isian.get('indikator'))
+    indikator = None
+    if iid is not None:
+        indikator = get_object_or_404(layanan_validasi.indikator_program(program), pk=iid)
+        if indikator.unit is not None:
+            akses.wajib(akses.bisa_validasi(request.user, indikator.unit))
+    else:
+        akses.wajib(akses.unit_divalidasi(request.user, cakupan_ids(program.unit)))
+    try:
+        if indikator is None:
+            raise layanan_validasi.ValidasiDitolak('Pilih indikator yang divalidasi.')
+        hasil = layanan_validasi.catat_validasi(
+            indikator, tahun, _int_atau_none(isian.get('bulan')),
+            validator=request.user, **_isian_validasi(isian))
+    except layanan_validasi.ValidasiDitolak as exc:
+        messages.error(request, str(exc))
+        return _render_layar(request, program, 2, url_layar=_url_tahap_2(program, tahun),
+                             isian_validasi=isian, tahun_tahap_2=tahun)
+    messages.success(
+        request, f'Validasi {hasil.nomor_berita_acara} dicatat dengan status '
+                 f'{hasil.get_status_display()}.')
+    return redirect(_url_tahap_2(program, tahun))
+
+
+def _validasi_atau_403(request, vid):
+    validasi = get_object_or_404(
+        ValidasiDataIndikator.objects.select_related('indikator', 'indikator__unit'), pk=vid)
+    unit = validasi.indikator.unit
+    akses.wajib(unit is not None and akses.bisa_baca(request.user, unit))
+    return validasi
+
+
+def _kembali_ke_tahap_2(request, tahun_rekaman):
+    """Layar program asal (isian ``program``) bila masih boleh dibaca, selain itu daftar program.
+
+    Tahunnya mengikuti rekaman yang baru ditindaklanjuti.
+    """
+    pk = _int_atau_none(request.POST.get('program'))
+    program = ProgramKerja.objects.select_related('unit').filter(pk=pk).first() if pk else None
+    if program is not None and akses.bisa_baca(request.user, program.unit):
+        return redirect(_url_tahap_2(program, _tahun_tahap_2(program, tahun_rekaman)))
+    return redirect('akreditasi:proker_program_daftar')
+
+
+@login_required
+@require_POST
+def validasi_sahkan(request, vid):
+    validasi = _validasi_atau_403(request, vid)
+    try:
+        layanan_validasi.sahkan_validasi(validasi, request.user)
+    except layanan_validasi.ValidasiDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'Validasi {validasi.nomor_berita_acara} disahkan.')
+    return _kembali_ke_tahap_2(request, validasi.tahun)
+
+
+@login_required
+@require_GET
+def validasi_bav(request, vid):
+    validasi = _validasi_atau_403(request, vid)
+    respons = HttpResponse(bav_pdf(validasi), content_type='application/pdf')
+    nama = re.sub(r'[^A-Za-z0-9._-]+', '-', validasi.nomor_berita_acara) or f'BAV-{validasi.pk}'
+    respons['Content-Disposition'] = f'attachment; filename="{nama}.pdf"'
+    return respons
+
+
+@login_required
+@require_POST
+def insiden_grading(request, iid):
+    insiden = get_object_or_404(InsidenKeselamatan, pk=iid)
+    try:
+        layanan_insiden.beri_grading(
+            insiden, _tanpa_nul(request.POST).get('grading', ''), request.user)
+    except layanan_insiden.GradingTidakBerwenang:
+        raise  # PermissionDenied: menjadi 403
+    except layanan_insiden.GradingDitolak as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f'Grading insiden #{insiden.pk} disimpan.')
+    return _kembali_ke_tahap_2(request, insiden.tanggal_kejadian.year)
 
 
 # ------------------------------------------------------------ Tahap 6: indikator mutu

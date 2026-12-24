@@ -61,6 +61,10 @@ class TiketMati(UnggahDitolak):
     """Tiket ini tidak akan pernah berhasil; berkas harus diunggah ulang dengan tiket baru."""
 
 
+class HapusGagal(Exception):
+    """Objek tidak dapat dipastikan terhapus; pesan tanpa alamat maupun kunci."""
+
+
 @dataclass
 class BerkasTersimpan:
     path: str
@@ -237,6 +241,33 @@ def _tipe_cocok(ekstensi, tipe):
 
 def _url_publik(dasar, path):
     return f'{dasar}/object/public/{_bucket()}/{path}'
+
+
+def hapus_objek(path):
+    """Hapus satu objek; objek yang memang sudah tidak ada dianggap berhasil.
+
+    Hanya untuk operasi pemeliharaan: alur unggah menimpa, tidak pernah menghapus.
+    """
+    konfigurasi = _konfigurasi()
+    if konfigurasi is None:
+        raise HapusGagal('penyimpanan belum diatur')
+    dasar, header = konfigurasi
+    try:
+        balasan = requests.delete(
+            f'{dasar}/object/{_bucket()}/{path}', headers=header, timeout=BATAS_WAKTU)
+    except requests.RequestException as exc:
+        raise HapusGagal(type(exc).__name__) from None
+    if balasan.status_code == 200:
+        return
+    # Storage membalas 400 atau 404; status saja tidak cukup (kunci atau bucket salah juga begitu).
+    if balasan.status_code in (400, 404):
+        try:
+            isi = balasan.json()
+            if isi.get('message') == 'Object not found' or isi.get('code') == 'NoSuchKey':
+                return
+        except (ValueError, AttributeError):
+            pass
+    raise HapusGagal(f'status {balasan.status_code}')
 
 
 def _ganti_bila_belum_tercatat(path, url, url_publik, header):
