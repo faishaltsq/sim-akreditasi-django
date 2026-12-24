@@ -1,6 +1,7 @@
 /* Unggah banyak berkas Program Kerja Unit, satu per satu dengan status per nama.
- * Per berkas: minta tiket, PUT langsung ke penyimpanan, lalu lapor selesai. Bila unggah
- * langsung tidak tersedia, berkas dikirim lewat rute formulir biasa. Tanpa pustaka;
+ * Per berkas: minta tiket, PUT langsung ke penyimpanan, lalu lapor selesai. Bila server tidak
+ * memberi tiket (berkas kecil selain video, atau penyimpanan tidak diatur), berkas dikirim
+ * lewat rute formulir biasa. Tanpa pustaka;
  * tanpa skrip ini formulir tetap berjalan sebagai multipart biasa.
  */
 (function () {
@@ -72,10 +73,29 @@
         e.returnValue = '';
     }
 
-    function adaCentangBelumDisimpan() {
+    function berubah(el) {
+        if (el.type === 'checkbox') { return el.checked !== el.defaultChecked; }
+        if (el.tagName === 'SELECT') {
+            // Tanpa atribut selected, peramban memilih opsi pertama.
+            var opsi = Array.prototype.slice.call(el.options);
+            var bawaan = opsi.filter(function (o) { return o.defaultSelected; });
+            if (el.multiple) { return opsi.some(function (o) { return o.selected !== o.defaultSelected; }); }
+            return el.selectedIndex !== (bawaan.length ? bawaan[bawaan.length - 1].index : 0);
+        }
+        return el.value !== el.defaultValue;
+    }
+
+    // Isian yang akan hilang bila halaman dimuat ulang. Formulir unggah, pemilih Zona 1, dan
+    // isian cari tidak dihitung. Halaman hasil isian yang ditolak selalu dihitung.
+    function adaIsianBelumDisimpan() {
+        if (ditolak) { return true; }
         return Array.prototype.some.call(
-            document.querySelectorAll('input[type="checkbox"][name="dokumen"]'),
-            function (c) { return c.checked !== c.defaultChecked; });
+            document.querySelectorAll(
+                'textarea, select, input[type="text"], input[type="number"], input[type="checkbox"]'),
+            function (el) {
+                return !el.closest('form[data-unggah-langsung], [data-zona="1"], [role="search"]')
+                    && berubah(el);
+            });
     }
 
     function kirim(metode, url, isi, header, kemajuan) {
@@ -219,11 +239,11 @@
             var gagal = daftar.filter(function (i) { return !i.beres; });
             var lama = area.querySelector('[data-muat-ulang]');
             if (lama) { lama.remove(); }
-            var belumDisimpan = adaCentangBelumDisimpan();
+            var belumDisimpan = adaIsianBelumDisimpan();
             if (!gagal.length) {
                 area.removeAttribute('data-ada-gagal');
                 // Jangan memotong formulir lain yang sedang berjalan, membuang daftar gagalnya,
-                // atau membuang centang regulasi yang belum disimpan.
+                // atau membuang isian yang belum disimpan.
                 if (!berjalan && !document.querySelector('[data-ada-gagal]') && !belumDisimpan) {
                     muatUlang();
                     return;
@@ -235,7 +255,7 @@
             wadah.setAttribute('data-muat-ulang', '');
             wadah.className = 'mt-1';
             if (belumDisimpan) {
-                wadah.textContent = 'Ada centang regulasi yang belum disimpan; muat ulang akan membuangnya.';
+                wadah.textContent = 'Ada isian yang belum disimpan; muat ulang akan membuangnya.';
             }
             tambahTombol(wadah, 'Muat ulang halaman', muatUlang);
             area.appendChild(wadah);
