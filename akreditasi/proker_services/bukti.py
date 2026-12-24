@@ -1,6 +1,8 @@
 """Unggah dan akses bukti Program Kerja Unit (undangan, absensi, notulen, data sumber, dll.)."""
 import uuid
 
+from django.db import transaction
+
 from akreditasi import proker_akses
 from akreditasi.file_security import validate_uploaded_file
 from akreditasi.models import AuditLog
@@ -9,6 +11,7 @@ from akreditasi.proker_models import (
 )
 from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
 from akreditasi.supabase_storage import upload_to_supabase_storage
+from akreditasi.unggah_langsung import BerkasTersimpan
 
 FOLDER = 'proker-bukti'
 JENIS_VALID = {kode for kode, _ in BuktiProker.JENIS_CHOICES}
@@ -29,13 +32,18 @@ def _kolom_pemilik(pemilik):
     raise BuktiDitolak('Pemilik bukti tidak dikenal.')
 
 
-def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
-    """Simpan satu berkas sebagai bukti milik program, masalah, atau data unit."""
+def periksa_isian(jenis, sumber_data=''):
+    """Aturan jenis dan Sumber Data; dipakai juga sebelum tiket unggah diterbitkan."""
     if jenis not in JENIS_VALID:
         raise BuktiDitolak('Jenis bukti tidak dikenal.')
-    kolom = _kolom_pemilik(pemilik)
     if jenis == 'DATA_SUMBER' and sumber_data not in SUMBER_DATA_VALID:
         raise BuktiDitolak('Pilih Sumber Data (1-11) untuk bukti Data Sumber.')
+
+
+def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
+    """Simpan satu berkas sebagai bukti milik program, masalah, atau data unit."""
+    periksa_isian(jenis, sumber_data)
+    _kolom_pemilik(pemilik)
     ok, pesan = validate_uploaded_file(file_obj)
     if not ok:
         raise BuktiDitolak(pesan)
@@ -47,18 +55,44 @@ def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
     if not simpan.get('success'):
         raise BuktiDitolak(simpan.get('error') or 'Gagal menyimpan berkas.')
 
-    obj = BuktiProker.objects.create(
-        jenis=jenis, nama=nama, path=simpan.get('path', ''), file_url=simpan.get('url', ''),
-        content_type=(getattr(file_obj, 'content_type', '') or '')[:100],
-        ukuran=file_obj.size, ep_terkait=ep,
-        sumber_data=sumber_data if jenis == 'DATA_SUMBER' else '',
-        diunggah_oleh=user if getattr(user, 'is_authenticated', False) else None,
-        **{kolom: pemilik},
-    )
-    AuditLog.objects.create(
-        user=obj.diunggah_oleh, aksi='UPLOAD', model_name='BuktiProker',
-        object_repr=f'Bukti {jenis} - {nama}'[:250],
-        detail=f'Bukti Program Kerja Unit diunggah ({kolom} #{pemilik.pk})')
+    tersimpan = BerkasTersimpan(
+        path=simpan.get('path', ''), url=simpan.get('url', ''), nama=nama, ukuran=file_obj.size,
+        content_type=getattr(file_obj, 'content_type', '') or '')
+    return catat_bukti(tersimpan, jenis, pemilik, user, ep=ep, sumber_data=sumber_data)
+
+
+def _kunci_pemilik(pemilik):
+    """Kunci baris pemilik (program, atau data unit) sampai transaksi selesai."""
+    if isinstance(pemilik, DataUnitTahunan):
+        model, pk = DataUnitTahunan, pemilik.pk
+    else:
+        model = ProgramKerja
+        pk = pemilik.pk if isinstance(pemilik, ProgramKerja) else pemilik.program_id
+    model.objects.select_for_update().get(pk=pk)
+
+
+def catat_bukti(tersimpan, jenis, pemilik, user, ep=None, sumber_data=''):
+    """Catat berkas yang sudah ada di penyimpanan; path yang sudah tercatat tidak digandakan."""
+    periksa_isian(jenis, sumber_data)
+    kolom = _kolom_pemilik(pemilik)
+    with transaction.atomic():
+        # Kunci dulu baru periksa, agar dua penyelesaian serentak menghasilkan satu baris.
+        _kunci_pemilik(pemilik)
+        if tersimpan.path:
+            ada = BuktiProker.objects.filter(path=tersimpan.path).first()
+            if ada is not None:
+                return ada
+        obj = BuktiProker.objects.create(
+            jenis=jenis, nama=tersimpan.nama, path=tersimpan.path, file_url=tersimpan.url,
+            content_type=tersimpan.content_type[:100], ukuran=tersimpan.ukuran, ep_terkait=ep,
+            sumber_data=sumber_data if jenis == 'DATA_SUMBER' else '',
+            diunggah_oleh=user if getattr(user, 'is_authenticated', False) else None,
+            **{kolom: pemilik},
+        )
+        AuditLog.objects.create(
+            user=obj.diunggah_oleh, aksi='UPLOAD', model_name='BuktiProker',
+            object_repr=f'Bukti {jenis} - {obj.nama}'[:250],
+            detail=f'Bukti Program Kerja Unit diunggah ({kolom} #{pemilik.pk})')
     return obj
 
 

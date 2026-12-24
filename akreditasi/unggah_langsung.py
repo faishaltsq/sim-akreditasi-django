@@ -1,0 +1,242 @@
+"""Unggah langsung dari peramban ke Supabase Storage.
+
+Server hanya menandatangani (``buat_tiket``) lalu memeriksa objek yang benar-benar
+tersimpan (``selesaikan``). Bucket bersifat publik, jadi semua isian klien tidak
+dipercaya: path dipilih server, tanda tangan tanpa upsert, dan berkas yang gagal
+diperiksa dihapus.
+"""
+import re
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+import requests
+from django.conf import settings
+from django.core import signing
+
+from akreditasi.file_security import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES
+from akreditasi.proker_models import BuktiProker
+from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
+from akreditasi.supabase_auth import kunci_tulis_storage
+
+BATAS_DOKUMEN = MAX_FILE_SIZE_BYTES  # 25 MB
+BATAS_VIDEO = 50 * 1024 * 1024
+EKSTENSI_VIDEO = ('.mp4',)
+UMUR_TIKET = 7200
+BATAS_WAKTU = 15  # detik, untuk setiap panggilan ke penyimpanan
+_GARAM = 'akreditasi.unggah_langsung'
+
+_OFFICE = 'application/vnd.openxmlformats-officedocument.'
+TIPE_KONTEN = {
+    '.pdf': 'application/pdf',
+    '.doc': 'application/msword',
+    '.docx': _OFFICE + 'wordprocessingml.document',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': _OFFICE + 'spreadsheetml.sheet',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.pptx': _OFFICE + 'presentationml.presentation',
+    '.txt': 'text/plain',
+    '.csv': 'text/csv',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.zip': 'application/zip',
+    '.mp4': 'video/mp4',
+}
+
+PESAN_COBA_LAGI = 'Penyimpanan berkas sedang tidak dapat dihubungi. Silakan coba lagi.'
+PESAN_TIKET = 'Tiket unggah tidak berlaku. Unggah ulang berkasnya.'
+
+
+class UnggahDitolak(Exception):
+    """Unggahan tidak dapat diterima; pesan siap tampil."""
+
+
+@dataclass
+class BerkasTersimpan:
+    path: str
+    url: str
+    nama: str
+    ukuran: int
+    content_type: str
+
+
+def _konfigurasi():
+    """(alamat dasar, header berkunci), atau None bila Supabase tidak diatur."""
+    dasar = (getattr(settings, 'SUPABASE_URL', '') or '').rstrip('/')
+    kunci_settings = getattr(settings, 'SUPABASE_KEY', '')
+    if not (dasar and kunci_settings):
+        return None
+    kunci = kunci_tulis_storage(kunci_settings)
+    if not kunci:
+        return None
+    return f'{dasar}/storage/v1', {'Authorization': f'Bearer {kunci}', 'apiKey': kunci}
+
+
+def _bucket():
+    return getattr(settings, 'SUPABASE_BUCKET', 'bukti-akreditasi')
+
+
+def _batas(ekstensi):
+    return BATAS_VIDEO if ekstensi in EKSTENSI_VIDEO else BATAS_DOKUMEN
+
+
+def _periksa_nama_ukuran(nama, ukuran):
+    ekstensi = Path(nama).suffix.lower()
+    if ekstensi not in ALLOWED_EXTENSIONS and ekstensi not in EKSTENSI_VIDEO:
+        raise UnggahDitolak(
+            'Tipe berkas tidak diizinkan. Format yang diterima: PDF, DOC, DOCX, XLS, XLSX, '
+            'PPT, PPTX, TXT, CSV, JPG, PNG, WEBP, ZIP, MP4.')
+    if not isinstance(ukuran, int):
+        raise UnggahDitolak('Ukuran berkas tidak valid.')
+    if ukuran <= 0:
+        raise UnggahDitolak('Berkas yang diunggah kosong (0 byte).')
+    if ukuran > _batas(ekstensi):
+        raise UnggahDitolak(
+            f'Ukuran berkas melebihi batas maksimal {_batas(ekstensi) // (1024 * 1024)} MB.')
+    return ekstensi
+
+
+def _path_baru(folder, nama):
+    # Storage hanya menerima kunci ASCII; huruf lain diganti garis bawah.
+    akar, ekstensi = Path(_nama_simpan(nama)).stem, Path(nama).suffix.lower()
+    akar = re.sub(r'[^A-Za-z0-9\-]+', '_', akar).strip('_') or 'berkas'
+    return f'{folder}/{uuid.uuid4().hex[:12]}_{akar}{ekstensi}'
+
+
+def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str) -> dict:
+    """Tiket dan URL unggah bertanda tangan untuk satu berkas."""
+    nama = nama_dari_berkas(re.sub(r'[\x00-\x1f\x7f]', '', nama or ''))
+    ekstensi = _periksa_nama_ukuran(nama, ukuran)
+    konfigurasi = _konfigurasi()
+    if konfigurasi is None:
+        return {'langsung': False}
+    dasar, header = konfigurasi
+    path = _path_baru(folder, nama)
+    try:
+        # Tanpa upsert: objek yang sudah lolos pemeriksaan tidak bisa ditimpa.
+        balasan = requests.post(
+            f'{dasar}/object/upload/sign/{_bucket()}/{path}',
+            headers={**header, 'x-upsert': 'false'}, timeout=BATAS_WAKTU)
+        if balasan.status_code != 200:
+            raise UnggahDitolak(PESAN_COBA_LAGI)
+        url = balasan.json()['url']
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        raise UnggahDitolak(PESAN_COBA_LAGI) from None
+    tiket = signing.TimestampSigner(salt=_GARAM).sign_object({
+        'user': user.pk, 'path': path, 'nama': nama, 'ukuran': ukuran, 'tujuan': tujuan})
+    return {
+        'langsung': True, 'tiket': tiket, 'url_unggah': f'{dasar}{url}',
+        'content_type': TIPE_KONTEN[ekstensi],
+    }
+
+
+def _baca_tiket(tiket, user, tujuan):
+    try:
+        isi = signing.TimestampSigner(salt=_GARAM).unsign_object(tiket or '', max_age=UMUR_TIKET)
+    except signing.SignatureExpired:
+        raise UnggahDitolak('Tiket unggah sudah kedaluwarsa. Unggah ulang berkasnya.') from None
+    except (signing.BadSignature, ValueError, TypeError):
+        raise UnggahDitolak(PESAN_TIKET) from None
+    if isi['user'] != user.pk or isi['tujuan'] != tujuan:
+        raise UnggahDitolak(PESAN_TIKET)
+    return isi
+
+
+def _baca_objek(url, header):
+    """(ukuran sebenarnya, 16 byte pertama, content type) tanpa mengunduh seluruh berkas."""
+    try:
+        balasan = requests.get(
+            url, headers={**header, 'Range': 'bytes=0-15', 'Accept-Encoding': 'identity'},
+            stream=True, timeout=BATAS_WAKTU)
+        try:
+            status = balasan.status_code
+            if status in (400, 404):  # Storage membalas 400 untuk objek yang tidak ada
+                raise UnggahDitolak(
+                    'Berkas belum ada di penyimpanan. Unggah ulang lalu coba lagi.')
+            if status == 416:  # tidak ada byte 0: objek kosong
+                return 0, b'', ''
+            if status == 206:
+                ukuran = balasan.headers.get('Content-Range', '').rpartition('/')[2]
+            elif status == 200:
+                ukuran = balasan.headers.get('Content-Length', '')
+            else:
+                raise UnggahDitolak(PESAN_COBA_LAGI)
+            ukuran = int(ukuran)
+            awal = b''
+            for potongan in balasan.iter_content(chunk_size=16):
+                awal += potongan
+                if len(awal) >= 16:
+                    break
+            return ukuran, awal[:16], balasan.headers.get('Content-Type', '')
+        finally:
+            balasan.close()
+    except (requests.RequestException, ValueError):
+        raise UnggahDitolak(PESAN_COBA_LAGI) from None
+
+
+def _isi_cocok(ekstensi, awal):
+    if ekstensi == '.pdf':
+        return awal.startswith(b'%PDF')
+    if ekstensi == '.mp4':
+        return awal[4:8] == b'ftyp'
+    if ekstensi in ('.docx', '.xlsx', '.pptx', '.zip'):
+        return awal.startswith(b'PK')
+    if ekstensi in ('.doc', '.xls', '.ppt'):
+        return awal.startswith(b'\xd0\xcf\x11\xe0')
+    if ekstensi in ('.jpg', '.jpeg'):
+        return awal.startswith(b'\xff\xd8\xff')
+    if ekstensi == '.png':
+        return awal.startswith(b'\x89PNG\r\n\x1a\n')
+    if ekstensi == '.webp':
+        return awal[:4] == b'RIFF' and awal[8:12] == b'WEBP'
+    if ekstensi in ('.txt', '.csv'):
+        return b'\x00' not in awal and not awal.removeprefix(b'\xef\xbb\xbf').lstrip().startswith(b'<')
+    return False
+
+
+def _tipe_cocok(ekstensi, tipe):
+    tipe = tipe.lower()
+    # Koma ditolak: peramban dapat memakai tipe terakhir dari daftar.
+    if any(terlarang in tipe for terlarang in (',', 'html', 'svg')):
+        return False
+    return tipe.split(';')[0].strip() == TIPE_KONTEN[ekstensi]
+
+
+def _hapus_bila_belum_tercatat(path, url, header):
+    if BuktiProker.objects.filter(path=path).exists():
+        return
+    try:
+        status = requests.delete(url, headers=header, timeout=BATAS_WAKTU).status_code
+    except requests.RequestException as exc:
+        status = type(exc).__name__
+    if status not in (200, 204):
+        print(f'[Unggah Langsung]: gagal menghapus {path} ({status})')
+
+
+def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
+    """Periksa objek yang benar-benar tersimpan untuk tiket ini."""
+    isi = _baca_tiket(tiket, user, tujuan)
+    konfigurasi = _konfigurasi()
+    if konfigurasi is None:
+        raise UnggahDitolak(PESAN_COBA_LAGI)
+    dasar, header = konfigurasi
+    path = isi['path']
+    url = f'{dasar}/object/{_bucket()}/{path}'
+    ukuran, awal, tipe = _baca_objek(url, header)
+    ekstensi = Path(path).suffix
+    try:
+        _periksa_nama_ukuran(path, ukuran)
+        if ukuran != isi['ukuran']:
+            raise UnggahDitolak('Ukuran berkas tidak sama dengan yang didaftarkan.')
+        if not _isi_cocok(ekstensi, awal):
+            raise UnggahDitolak(f"Isi berkas tidak sesuai dengan tipe '{ekstensi}'.")
+        if not _tipe_cocok(ekstensi, tipe):
+            raise UnggahDitolak(f"Tipe konten berkas tidak sesuai dengan tipe '{ekstensi}'.")
+    except UnggahDitolak:
+        _hapus_bila_belum_tercatat(path, url, header)
+        raise
+    return BerkasTersimpan(
+        path=path, url=f'{dasar}/object/public/{_bucket()}/{path}', nama=isi['nama'],
+        ukuran=ukuran, content_type=TIPE_KONTEN[ekstensi])

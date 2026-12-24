@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from akreditasi import proker_akses as akses
-from akreditasi import pusat_berkas
+from akreditasi import pusat_berkas, unggah_langsung
 from akreditasi.models import AuditLog, EvidenceFile, UnitKerja
 from akreditasi.proker_forms import (
     IndikatorBaruForm, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
@@ -682,28 +682,46 @@ def masalah_analisis(request, pk, mid):
     return redirect(reverse('akreditasi:risiko_detail', kwargs={'risiko_id': risiko.pk}))
 
 
+def _sasaran_bukti(request, pk):
+    """Program, jenis pemilik, tahap, dan masalah tujuan bukti, setelah hak akses diperiksa.
+
+    Tidak membuat baris apa pun; DataUnitTahunan baru dibuat oleh ``_pemilik_bukti``.
+    """
+    jenis = request.POST.get('pemilik', '')
+    if jenis == 'data_unit':
+        program = _program_atau_403(request, pk)
+        akses.wajib(akses.bisa_catat(request.user, program.unit))
+        return program, jenis, 1, None
+    if jenis not in ('program', 'masalah'):
+        raise layanan_bukti.BuktiDitolak('Pemilik bukti tidak dikenal.')
+    program = _program_atau_403(request, pk, tulis=True)
+    masalah = None
+    if jenis == 'masalah':
+        mid = _int_atau_none(request.POST.get('pemilik_id'))
+        if mid is None:
+            raise layanan_bukti.BuktiDitolak('Masalah pemilik bukti tidak valid.')
+        masalah = _masalah_program(program, mid)
+    return program, jenis, 5, masalah
+
+
+def _pemilik_bukti(program, jenis, masalah):
+    if jenis == 'data_unit':
+        return _data_unit_program(program)
+    return masalah or program
+
+
+def _tujuan_tiket(program, jenis, masalah):
+    return f'{jenis}:{masalah.pk if masalah else program.pk}'
+
+
 @login_required
 @require_POST
 def bukti_unggah(request, pk):
-    pemilik_jenis = request.POST.get('pemilik', '')
-    if pemilik_jenis == 'data_unit':
-        program = _program_atau_403(request, pk)
-        akses.wajib(akses.bisa_catat(request.user, program.unit))
-        tahap = 1
-    elif pemilik_jenis in ('program', 'masalah'):
-        program = _program_atau_403(request, pk, tulis=True)
-        tahap = 5
-    else:
-        return HttpResponseBadRequest('Pemilik bukti tidak dikenal.')
-    if pemilik_jenis == 'masalah':
-        mid = _int_atau_none(request.POST.get('pemilik_id'))
-        if mid is None:
-            return HttpResponseBadRequest('Masalah pemilik bukti tidak valid.')
-        pemilik = _masalah_program(program, mid)
-    elif pemilik_jenis == 'program':
-        pemilik = program
-    else:
-        pemilik = _data_unit_program(program)
+    try:
+        program, jenis_pemilik, tahap, masalah = _sasaran_bukti(request, pk)
+    except layanan_bukti.BuktiDitolak as exc:
+        return HttpResponseBadRequest(str(exc))
+    pemilik = _pemilik_bukti(program, jenis_pemilik, masalah)
     berkas = request.FILES.get('berkas')
     if berkas is None:
         messages.error(request, 'Pilih berkas yang akan diunggah.')
@@ -717,6 +735,42 @@ def bukti_unggah(request, pk):
     else:
         messages.success(request, 'Bukti berhasil diunggah.')
     return _ke_tahap(program, tahap)
+
+
+@login_required
+@require_POST
+def unggah_tiket(request, pk):
+    """Tiket unggah langsung; tidak membuat baris apa pun."""
+    try:
+        program, jenis_pemilik, _, masalah = _sasaran_bukti(request, pk)
+        layanan_bukti.periksa_isian(
+            request.POST.get('jenis', ''), request.POST.get('sumber_data', ''))
+        hasil = unggah_langsung.buat_tiket(
+            request.user, request.POST.get('nama', ''),
+            _int_atau_none(request.POST.get('ukuran')),
+            _tujuan_tiket(program, jenis_pemilik, masalah), layanan_bukti.FOLDER)
+    except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return JsonResponse(hasil)
+
+
+@login_required
+@require_POST
+def unggah_selesai(request, pk):
+    """Periksa berkas yang sudah diunggah langsung lalu catat sebagai bukti."""
+    jenis, sumber_data = request.POST.get('jenis', ''), request.POST.get('sumber_data', '')
+    try:
+        program, jenis_pemilik, _, masalah = _sasaran_bukti(request, pk)
+        layanan_bukti.periksa_isian(jenis, sumber_data)
+        tersimpan = unggah_langsung.selesaikan(
+            request.POST.get('tiket', ''), request.user,
+            _tujuan_tiket(program, jenis_pemilik, masalah))
+        obj = layanan_bukti.catat_bukti(
+            tersimpan, jenis, _pemilik_bukti(program, jenis_pemilik, masalah), request.user,
+            sumber_data=sumber_data)
+    except (layanan_bukti.BuktiDitolak, unggah_langsung.UnggahDitolak) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return JsonResponse({'id': obj.pk, 'nama': obj.nama, 'ukuran': obj.ukuran})
 
 
 @login_required
