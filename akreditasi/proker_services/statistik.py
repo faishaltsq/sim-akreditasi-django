@@ -6,7 +6,8 @@ Lingkup baca diputuskan pemanggil.
 """
 import math
 from bisect import bisect_right
-from statistics import median
+from collections import Counter
+from fractions import Fraction
 
 from akreditasi.proker_services.data_unit import ambil_data_unit
 from akreditasi.proker_services.validasi import catatan_periode, matriks_validasi, peta_catatan
@@ -31,13 +32,52 @@ def _tanda(selisih):
     return (selisih > 0) - (selisih < 0)
 
 
+def _median(ada):
+    """Median yang tidak meluap untuk angka sangat besar."""
+    urut = sorted(ada)
+    n = len(urut)
+    return urut[n // 2] if n % 2 else urut[n // 2 - 1] / 2 + urut[n // 2] / 2
+
+
+def _trend(nilai):
+    """Indeks anggota trend: aturan run chart Perla, Provost, dan Murray (2011).
+
+    Nilai yang sama dengan titik sebelumnya tidak menambah dan tidak memutus; None memutus.
+    Titik kembar di dalam deretan ikut dalam indeks, di ujung deretan tidak.
+    """
+    hasil = set()
+    dataran, deret, naik = None, [], 0  # dataran = [indeks awal, indeks akhir, nilai]
+
+    def tutup():
+        if len(deret) >= PANJANG_TREND:
+            hasil.update(range(deret[0][1], deret[-1][0] + 1))
+
+    for i, v in enumerate(nilai):
+        if v is None:
+            tutup()
+            dataran, deret, naik = None, [], 0
+        elif dataran is not None and v == dataran[2]:
+            dataran[1] = i
+        else:
+            arah = 0 if dataran is None else _tanda(v - dataran[2])
+            baru = [i, i, v]
+            if arah and arah == naik:
+                deret.append(baru)
+            else:
+                tutup()
+                deret = [dataran, baru] if arah else [baru]
+            dataran, naik = baru, arah
+    tutup()
+    return sorted(hasil)
+
+
 def run_chart(nilai):
-    """{'median', 'shift', 'trend'} menurut aturan IHI; shift dan trend berisi indeks bulan."""
+    """{'median', 'shift', 'trend'}; shift dan trend berisi indeks bulan."""
     nilai = [_angka(v) for v in nilai]
     ada = [v for v in nilai if v is not None]
     if not ada:
         return {'median': None, 'shift': [], 'trend': []}
-    tengah = median(ada)
+    tengah = _median(ada)
 
     # Shift: titik tepat pada median dilewati; bulan kosong memutus.
     shift, rantai, sisi = set(), [], 0
@@ -52,18 +92,7 @@ def run_chart(nilai):
         if arah:
             rantai.append(i)
 
-    # Trend: nilai sama dan bulan kosong memutus; titik balik dipakai dua deret.
-    trend, rantai, naik = set(), [], 0
-    for i, v in enumerate(nilai + [None]):
-        sebelum = nilai[i - 1] if i else None
-        arah = 0 if v is None or sebelum is None else _tanda(v - sebelum)
-        if arah and arah == naik:
-            rantai.append(i)
-            continue
-        if len(rantai) >= PANJANG_TREND:
-            trend.update(rantai)
-        rantai, naik = ([i - 1, i] if arah else []), arah
-    return {'median': tengah, 'shift': sorted(shift), 'trend': sorted(trend)}
+    return {'median': tengah, 'shift': sorted(shift), 'trend': _trend(nilai)}
 
 
 def p_chart(n, d):
@@ -112,7 +141,11 @@ def histogram(nilai, kelas=10):
     bawah, atas = min(ada), max(ada)
     if bawah == atas:
         return {'batas': [bawah, atas], 'jumlah': [len(ada)]}
-    batas = [bawah + (atas - bawah) * i / kelas for i in range(kelas)] + [atas]
+    # Tepi dihitung eksak dari bentuk desimal angkanya, baru dibulatkan ke float: pembulatan
+    # biner tidak menggeser nilai yang tepat di batas, dan rentang sangat besar tidak meluap.
+    awal = Fraction(repr(bawah))
+    lebar = (Fraction(repr(atas)) - awal) / kelas
+    batas = [float(awal + lebar * i) for i in range(kelas + 1)]
     jumlah = [0] * kelas
     for v in ada:
         jumlah[min(bisect_right(batas, v), kelas) - 1] += 1
@@ -132,14 +165,26 @@ def pareto(pasangan):
     return hasil
 
 
-def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None):
-    """{'nilai', 'jumlah_dikunci'}: capaian bulanan indikator bernama sama pada ``unit_ids``.
+def _skala(indikator):
+    """Indikator dengan skala sama dihitung dengan rumus sama; persen selalu dikali 100."""
+    if indikator.tipe_pengukuran == 'persen':
+        return ('persen', 100)
+    return (indikator.tipe_pengukuran, indikator.faktor_pengali or 100)
 
-    ``unit_ids`` adalah unit yang boleh dibaca; tanpa itu tidak ada yang dibaca. Bulan yang
-    dikunci validasi dan bulan tanpa denominator tidak ikut.
+
+def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None, acuan=None):
+    """{'nilai', 'jumlah_dikunci', 'jumlah_dikeluarkan'} capaian bulanan indikator bernama sama.
+
+    ``unit_ids`` adalah unit yang boleh dibaca; tanpa itu tidak ada yang dibaca. Hanya satu
+    skala (tipe pengukuran dan faktor pengali) yang digabung: skala indikator ``acuan``, atau
+    skala dengan indikator terbanyak. ``jumlah_dikeluarkan`` = indikator berskala lain. Bulan
+    yang dikunci validasi dan bulan tanpa denominator tidak ikut.
     """
-    indikator = list(IndikatorMutu.objects.filter(
+    senama = list(IndikatorMutu.objects.filter(
         nama_indikator__iexact=indikator_nama, unit_id__in=unit_ids or ()).order_by('pk'))
+    skala = Counter(map(_skala, senama))
+    pakai = _skala(acuan) if acuan is not None else max(skala, key=skala.get, default=None)
+    indikator = [i for i in senama if _skala(i) == pakai]
     peta = peta_catatan(indikator, tahun)
     kunci = matriks_validasi(indikator, tahun, peta)
     nilai, dikunci = [], 0
@@ -154,7 +199,8 @@ def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None):
             capaian = i.capaian_dari(catatan.nilai_numerator, catatan.nilai_denominator)
             if capaian is not None:
                 nilai.append(capaian)
-    return {'nilai': nilai, 'jumlah_dikunci': dikunci}
+    return {'nilai': nilai, 'jumlah_dikunci': dikunci,
+            'jumlah_dikeluarkan': len(senama) - len(indikator)}
 
 
 def disparitas_shift(unit, tahun):

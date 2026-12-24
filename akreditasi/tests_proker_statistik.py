@@ -35,9 +35,21 @@ class RunChartTest(SimpleTestCase):
         self.assertEqual(run_chart([1, 2, 3, 4, 5])['trend'], [0, 1, 2, 3, 4])
         self.assertEqual(run_chart([5, 4, 3, 2, 1])['trend'], [0, 1, 2, 3, 4])
         self.assertEqual(run_chart([1, 2, 3, 4, 4])['trend'], [])
-        self.assertEqual(run_chart([1, 2, 3, 4, 4, 5])['trend'], [])
         # Titik balik dipakai bersama oleh deret naik dan turun.
         self.assertEqual(run_chart([1, 2, 3, 4, 5, 4, 3, 2, 1])['trend'], list(range(9)))
+
+    def test_trend_mengabaikan_nilai_berulang(self):
+        trend = lambda nilai: run_chart(nilai)['trend']
+        self.assertEqual(trend([1, 2, 3, 4, 4, 5]), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(trend([5, 4, 4, 4, 3, 2, 1]), list(range(7)))
+        self.assertEqual(trend([1, 2, 3, 4, 4]), [])
+        # Titik kembar di ujung deretan tidak ikut.
+        self.assertEqual(trend([1, 1, 2, 3, 4, 5, 5]), [1, 2, 3, 4, 5])
+        self.assertEqual(trend([1, 2, 3, 4, None, 4, 5]), [])
+
+    def test_median_masukan_sangat_besar_terhingga(self):
+        self.assertEqual(run_chart([1e308, 1.5e308])['median'], 1.25e308)
+        self.assertEqual(run_chart([-1.5e308, -1e308])['median'], -1.25e308)
 
     def test_bulan_kosong_memutus_rantai(self):
         self.assertEqual(run_chart([1, 2, 3, None, 4, 5, 6])['trend'], [])
@@ -132,6 +144,19 @@ class HistogramParetoTest(SimpleTestCase):
         self.assertEqual(histogram([7, 7, 7]), {'batas': [7.0, 7.0], 'jumlah': [3]})
         self.assertEqual(histogram([None, float('inf')]), {'batas': [], 'jumlah': []})
 
+    def test_histogram_nilai_tepat_di_batas_kelas(self):
+        self.assertEqual(histogram([0.1, 0.3, 1.1])['jumlah'], [1, 0, 1, 0, 0, 0, 0, 0, 0, 1])
+        for awal in range(0, 300, 7):
+            for lebar in range(1, 60):
+                nilai = [float(Decimal(awal + lebar * i) / 100) for i in range(11)]
+                self.assertEqual(
+                    histogram(nilai), {'batas': nilai, 'jumlah': [1] * 9 + [2]}, (awal, lebar))
+
+    def test_histogram_masukan_sangat_besar_terhingga(self):
+        hasil = histogram([-1.5e308, 0, 1.5e308])
+        self.assertEqual(sum(hasil['jumlah']), 3)
+        json.dumps(hasil, allow_nan=False)
+
     def test_pareto_kumulatif_100(self):
         hasil = pareto([('B', 1), ('A', 6), ('C', 1)])
         self.assertEqual(hasil, [
@@ -150,9 +175,10 @@ class DataStatistikTest(TestCase):
         self.a = make_unit('ST-A', 'Unit A')
         self.b = make_unit('ST-B', 'Unit B')
 
-    def indikator(self, kode, unit, nama='Kepatuhan Uji'):
+    def indikator(self, kode, unit, nama='Kepatuhan Uji', **kw):
         return IndikatorMutu.objects.create(
-            nama_indikator=nama, kode_indikator=kode, unit=unit, jenis='IMU', target_nilai=80)
+            nama_indikator=nama, kode_indikator=kode, unit=unit, jenis='IMU', target_nilai=80,
+            **kw)
 
     def catat(self, ind, bulan, n, d=10, tahun=2026):
         CatatanIndikator.objects.create(
@@ -167,7 +193,7 @@ class DataStatistikTest(TestCase):
         self.catat(ib, 1, 5)
         self.catat(lain, 1, 2)
         ambil = lambda **kw: data_indikator_komparasi_histogram('Kepatuhan Uji', 2026, **kw)
-        self.assertEqual(ambil(unit_ids={self.a.pk}), {'nilai': [90.0], 'jumlah_dikunci': 0})
+        self.assertEqual(ambil(unit_ids={self.a.pk}), {'nilai': [90.0], 'jumlah_dikunci': 0, 'jumlah_dikeluarkan': 0})
         self.assertEqual(sorted(ambil(unit_ids={self.a.pk, self.b.pk})['nilai']), [50.0, 90.0])
         # Tanpa lingkup tidak membaca seluruh rumah sakit.
         self.assertEqual(ambil()['nilai'], [])
@@ -184,7 +210,34 @@ class DataStatistikTest(TestCase):
             nomor_berita_acara='BAV-ST-2026-001')
         self.assertEqual(
             data_indikator_komparasi_histogram('Kepatuhan Uji', 2026, unit_ids={self.a.pk}),
-            {'nilai': [80.0], 'jumlah_dikunci': 1})
+            {'nilai': [80.0], 'jumlah_dikunci': 1, 'jumlah_dikeluarkan': 0})
+
+    def test_komparasi_tidak_mencampur_skala(self):
+        persen = self.indikator('ST-1', self.a)
+        persen_lain = self.indikator('ST-2', self.b, faktor_pengali=1000)  # persen: faktor diabaikan
+        mil = self.indikator('ST-3', self.a, tipe_pengukuran='rate_absolut', faktor_pengali=1000)
+        for ind in (persen, persen_lain, mil):
+            self.catat(ind, 1, 5)
+        ambil = lambda **kw: data_indikator_komparasi_histogram(
+            'Kepatuhan Uji', 2026, unit_ids={self.a.pk, self.b.pk}, **kw)
+        # Tanpa acuan: skala dengan indikator terbanyak.
+        self.assertEqual(ambil(), {'nilai': [50.0, 50.0], 'jumlah_dikunci': 0,
+                                   'jumlah_dikeluarkan': 1})
+        self.assertEqual(ambil(acuan=mil), {'nilai': [500.0], 'jumlah_dikunci': 0,
+                                            'jumlah_dikeluarkan': 2})
+
+    def test_jumlah_kueri_tetap(self):
+        unit_ids, dibuat = {self.a.pk}, []
+        for jumlah in (1, 6):
+            for n in range(len(dibuat), jumlah):
+                dibuat.append(n)
+                self.catat(self.indikator(f'ST-{n}', self.a), 1, 9)
+            with self.assertNumQueries(3):
+                hasil = data_indikator_komparasi_histogram(
+                    'Kepatuhan Uji', 2026, unit_ids=unit_ids)
+            self.assertEqual(len(hasil['nilai']), jumlah)
+            with self.assertNumQueries(1):
+                disparitas_shift(self.a, 2026)
 
     def test_disparitas_shift_tidak_tersedia(self):
         kosong = {'tersedia': False, 'pesan': 'data shift tidak tersedia'}
