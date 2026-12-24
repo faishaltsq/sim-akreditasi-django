@@ -113,7 +113,7 @@ def bisa_catat(user, unit):
 
 def bisa_jadi_pengumpul(user, unit):
     """Boleh dipilih sebagai pengumpul data saat validasi (F4-R5)."""
-    if user is None or not getattr(user, 'is_authenticated', False):
+    if user is None or not getattr(user, 'is_authenticated', False) or not user.is_active:
         return False
     return (kepala_di(user, unit)
             or _penugasan_aktif(user, 'PENGUMPUL_DATA', [unit.pk])
@@ -121,16 +121,36 @@ def bisa_jadi_pengumpul(user, unit):
 
 
 def calon_pengumpul(unit_ids):
-    """Pengguna yang memenuhi ``bisa_jadi_pengumpul`` di salah satu unit (dua kueri, untuk pilihan)."""
+    """[(user, {unit_id})] yang memenuhi ``bisa_jadi_pengumpul`` (kueri tetap, untuk pilihan)."""
     hari_ini = timezone.localdate()
     ditugaskan = PenugasanPMKP.objects.filter(
         peran__in=('PENGUMPUL_DATA', 'PJ_PMKP_UNIT'), unit_id__in=unit_ids, aktif=True,
         mulai__lte=hari_ini,
-    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini)).values('user_id')
-    kepala = UserProfile.objects.filter(
-        role='KEPALA_UNIT', unit_kerja_id__in=unit_ids).values('user_id')
-    return list(User.objects.filter(
-        Q(pk__in=ditugaskan) | Q(pk__in=kepala), is_active=True).select_related('profile'))
+    ).filter(Q(selesai__isnull=True) | Q(selesai__gte=hari_ini))
+    kepala = UserProfile.objects.filter(role='KEPALA_UNIT', unit_kerja_id__in=unit_ids)
+    unit_user = {}
+    for user_id, unit_id in [*ditugaskan.values_list('user_id', 'unit_id'),
+                             *kepala.values_list('user_id', 'unit_kerja_id')]:
+        unit_user.setdefault(user_id, set()).add(unit_id)
+    return [
+        (u, unit_user[u.pk])
+        for u in User.objects.filter(pk__in=unit_user, is_active=True).select_related('profile')]
+
+
+def unit_dikepalai(user):
+    """Id unit yang dikepalai pengguna (aturan ``kepala_di``), atau None; satu kueri."""
+    profil = _profil(user)
+    if profil is None or profil.role != 'KEPALA_UNIT':
+        return None
+    return profil.unit_kerja_id
+
+
+def unit_disetujui(user, units):
+    """Id dari ``units`` yang memenuhi ``bisa_setujui``; satu kueri berapa pun jumlah unitnya."""
+    kepala = unit_dikepalai(user)
+    return set() if kepala is None else {
+        u.pk for u in units
+        if kepala == (u.pk if u.jenjang_proker == 1 else u.induk_proker_id)}
 
 
 def unit_divalidasi(user, unit_ids):

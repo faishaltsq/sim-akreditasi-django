@@ -3,7 +3,8 @@
 Data awal dibuat lewat ORM dan ``petakan_jenjang_proker``; langkah pengguna lewat peramban dengan peran nyata
 (tanpa superuser): validator di instalasi, kepala unit, dan kepala instalasi (pengesah). Sandi acak hanya
 hidup di memori. Butir: s1, 1 (matriks 1366 dan 768 px), 2 (rutin), 3 (ditolak, isian bertahan),
-4 (lonjakan kasus berkelompok lalu disahkan), 5 (unduh BAV), 6 (grading), 7 (sampel acak), 12 (galat).
+4 (lonjakan kasus berkelompok lalu disahkan), 5 (unduh BAV), 6 (grading dan "Buka laporan"), 7 (sampel acak),
+8 (klik ganda), 9 (batas 100 baris kasus), 12 (galat).
 """
 import datetime as dt
 import io
@@ -209,6 +210,43 @@ def isi(keluaran, laporan, base, browser):
         return ok, f'pesan="{teks}"; isian={sisa}; url={page.url}'
     butir('3 penolakan menampilkan pesan dan isian bertahan', b3)
 
+    def b8():
+        page = pg('v')
+        buka(page)
+        page.select_option(f'{FORM} [name="indikator"]', str(rutin.pk))
+        page.select_option(f'{FORM} [name="bulan"]', '8')
+        page.select_option(f'{FORM} [name="pemicu"]', 'RUTIN')
+        pilih_pengumpul(page)
+        page.fill(f'{FORM} [name="populasi"]', '100')
+        page.fill(f'{FORM} [name="sesuai"]', '30')
+        sebelum = ValidasiDataIndikator.objects.count()
+        kiriman = []
+        catat = lambda r: kiriman.append(r.url) if r.method == 'POST' else None
+        page.on('request', catat)
+        with page.expect_navigation():
+            page.locator(f'{FORM} button[type="submit"]').dblclick()
+        page.wait_for_load_state('load')
+        page.remove_listener('request', catat)
+        tambah = ValidasiDataIndikator.objects.count() - sebelum
+        teks = pesan(page)
+        return tambah == 1 and len(kiriman) == 1 and 'Tervalidasi' in teks, (
+            f'kiriman POST={len(kiriman)}; validasi baru={tambah}; "{teks}"')
+    butir('8 klik ganda pada Simpan validasi mengirim sekali', b8)
+
+    def b9():
+        page = pg('v')
+        buka(page)
+        page.select_option(f'{FORM} [name="pemicu"]', 'LONJAKAN')
+        tombol = page.locator(f'{FORM} [data-tambah-baris]')
+        for _ in range(95):
+            tombol.click()
+        jumlah = page.locator(f'{FORM} [data-baris-kasus]').count()
+        mati = tombol.is_disabled()
+        page.locator(f'{FORM} [data-hapus-baris]').click()
+        hidup = tombol.is_enabled()
+        return jumlah == 100 and mati and hidup, f'baris={jumlah}; tambah nonaktif={mati}; aktif lagi={hidup}'
+    butir('9 baris kasus berhenti di 100', b9)
+
     def b4():
         page = pg('v')
         buka(page)
@@ -270,6 +308,12 @@ def isi(keluaran, laporan, base, browser):
         buka(page)
         identitas = 'rahasia' in page.content().lower()
         insiden = InsidenKeselamatan.objects.get(jenis_insiden='KTD')
+        with page.expect_navigation():
+            page.locator(f'[data-buka-laporan="{insiden.pk}"]').click()
+        page.wait_for_load_state('load')
+        laporan_terbuka = page.url.endswith(f'/insiden/{insiden.pk}/') and 'Isi rahasia uji' in page.content()
+        d.screenshot(page, keluaran, 'b6_laporan_insiden', full_page=False)
+        buka(page)
         form = page.locator(f'tr[data-insiden="{insiden.pk}"] [data-form-grading]')
         form.locator('select').select_option('KUNING')
         kirim(page, form.locator('button'))
@@ -280,9 +324,9 @@ def isi(keluaran, laporan, base, browser):
         page.locator('[data-tabel-insiden]').screenshot(path=str(keluaran / 'b6_tabel_insiden.png'))
         unduh = page.locator('[data-tahap-validasi] [data-bukti-unduh]').count()
         ok = (tanpa == 0 and insiden.grading == 'KUNING' and 'disimpan' in teks and 'Terlambat lapor' in baris
-              and 'RCA' in baris and 'Dalam tenggat' in baris and not identitas and unduh == 1)
+              and 'RCA' in baris and 'Dalam tenggat' in baris and not identitas and unduh == 1 and laporan_terbuka)
         return ok, (f'tombol grading untuk validator={tanpa}; "{teks}"; baris="{baris}"; '
-                    f'identitas tampil={identitas}; dokumen={unduh}')
+                    f'identitas tampil={identitas}; dokumen={unduh}; Buka laporan={laporan_terbuka}')
     butir('6 grading oleh kepala unit; validator tidak melihat tombol grading', b6)
 
     for peran, page in konteks.items():

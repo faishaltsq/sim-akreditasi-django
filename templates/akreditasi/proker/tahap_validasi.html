@@ -129,7 +129,7 @@
                 <fieldset class="col-12" data-untuk="LONJAKAN">
                     <legend class="h6 mb-1">Penjelasan kasus lonjakan</legend>
                     <p class="small text-muted mb-1" id="bantuan-kasus">Jangan menulis nama atau nomor rekam medis pasien. Kasus sejenis boleh digabung dalam satu baris dengan jumlahnya (kosong berarti 1). Semua kasus numerator harus terjelaskan.</p>
-                    <div data-daftar-kasus>
+                    <div data-daftar-kasus data-maks="{{ baris_kasus_maks }}">
                         {% for k in baris_kasus %}
                         <div class="row g-1 mb-2 pmkp-baris-kasus" data-baris-kasus>
                             <div class="col-9 col-md-4"><input type="text" class="form-control form-control-sm" name="kasus" value="{{ k.kasus }}" placeholder="Kasus" aria-label="Kasus baris {{ forloop.counter }}" aria-describedby="bantuan-kasus"></div>
@@ -145,7 +145,8 @@
 
                 <div class="col-12">
                     <label class="form-label small mb-0" for="v-catatan">Catatan</label>
-                    <textarea class="form-control form-control-sm" id="v-catatan" name="catatan" rows="2">{{ nilai.catatan }}</textarea>
+                    <textarea class="form-control form-control-sm" id="v-catatan" name="catatan" rows="2" aria-describedby="bantuan-catatan">{{ nilai.catatan }}</textarea>
+                    <div class="form-text small" id="bantuan-catatan">Jangan menulis nama atau nomor rekam medis pasien.</div>
                 </div>
                 <div class="col-12 col-xl-6">
                     <label class="form-label small mb-0" for="v-seed">Seed sampel acak (bila dipakai)</label>
@@ -180,7 +181,7 @@
                         </td>
                         <td>Validator: {{ r.validator|default:"-" }}<span class="d-block">Pengumpul: {{ r.pengumpul|default:"-" }}</span>{% if r.pengesah %}<span class="d-block">Disahkan: {{ r.pengesah }}, {{ r.v.disahkan_at|date:"d/m/Y" }}</span>{% endif %}</td>
                         <td>
-                            <a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'akreditasi:proker_validasi_bav' r.v.pk %}" aria-label="Unduh berita acara {{ r.v.nomor_berita_acara }}">Unduh BAV</a>
+                            {% if r.bisa_unduh %}<a class="btn btn-sm btn-outline-secondary mb-1" href="{% url 'akreditasi:proker_validasi_bav' r.v.pk %}" aria-label="Unduh berita acara {{ r.v.nomor_berita_acara }}">Unduh BAV</a>{% endif %}
                             {% if r.bisa_sahkan %}
                             <form method="post" action="{% url 'akreditasi:proker_validasi_sahkan' r.v.pk %}" data-form-sahkan>
                                 {% csrf_token %}<input type="hidden" name="program" value="{{ program.pk }}">
@@ -211,6 +212,7 @@
                         <td>
                             <span class="d-block">{% if i.grading %}{{ i.grading_label }}{% else %}Belum di-grading{% endif %}</span>
                             {% if i.bisa_grading %}
+                            <a class="d-block" href="{% url 'akreditasi:insiden_detail' i.pk %}" data-buka-laporan="{{ i.pk }}" aria-label="Buka laporan insiden #{{ i.pk }}">Buka laporan</a>
                             <form method="post" action="{% url 'akreditasi:proker_insiden_grading' i.pk %}" class="d-flex gap-1 mt-1" data-form-grading>
                                 {% csrf_token %}<input type="hidden" name="program" value="{{ program.pk }}">
                                 <select class="form-select form-select-sm w-auto" name="grading" aria-label="Grading risiko insiden #{{ i.pk }}">

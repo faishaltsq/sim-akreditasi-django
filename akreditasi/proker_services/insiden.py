@@ -9,7 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from akreditasi.models import AuditLog
-from akreditasi.proker_akses import kepala_di
+from akreditasi.proker_akses import kepala_di, unit_dikepalai
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import InsidenKeselamatan
 
@@ -58,6 +58,13 @@ def status_investigasi_tenggat(insiden, sekarang=None):
 def berwenang_grading(user, unit):
     """Kepala unit insiden atau kepala unit induknya; tanpa unit tidak ada yang berwenang."""
     return unit is not None and (kepala_di(user, unit) or kepala_di(user, unit.induk_proker))
+
+
+def unit_berwenang_grading(user, units):
+    """Id dari ``units`` yang memenuhi ``berwenang_grading``; satu kueri."""
+    kepala = unit_dikepalai(user)
+    return set() if kepala is None else {
+        u.pk for u in units if kepala in (u.pk, u.induk_proker_id)}
 
 
 @transaction.atomic

@@ -235,7 +235,7 @@ class CatatValidasiTests(ValidasiDasar):
 
     def test_nomor_bav_berurutan(self):
         self.assertEqual(self.validasi().nomor_berita_acara, 'BAV-BANGSAL-INTERNA-2027-001')
-        self.assertEqual(self.validasi().nomor_berita_acara, 'BAV-BANGSAL-INTERNA-2027-002')
+        self.assertEqual(self.validasi(catatan='Kedua').nomor_berita_acara, 'BAV-BANGSAL-INTERNA-2027-002')
 
     def test_audit_silang_menolak_periode_kurang_dari_sebulan(self):
         self.diubah(dt.date(2027, 3, 10))

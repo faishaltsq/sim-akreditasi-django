@@ -1,4 +1,5 @@
 """Berita acara validasi data indikator (PMKP 5) dalam PDF A4."""
+import unicodedata
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -6,7 +7,9 @@ from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.units import mm
-from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+)
 
 from akreditasi.models import RumahSakitProfile
 from akreditasi.mutu_laporan import BULAN_NAMA
@@ -18,6 +21,28 @@ from pasien import pdf_utils as pu
 LEBAR_KASUS = (9 * mm, 40 * mm, 16 * mm, 50 * mm, 50 * mm)
 
 
+#: Font bawaan PDF hanya memuat WinAnsi (cp1252); simbol umum diberi pengganti yang terbaca.
+PENGGANTI = str.maketrans({
+    '\u2265': '>=', '\u2264': '<=', '\u2192': '->', '\u2190': '<-', '\u2194': '<->', '\u21d2': '=>',
+    '\u2260': '!=', '\u2248': '~', '\u2212': '-', '\u2713': 'v', '\u2714': 'v',
+})
+
+
+def _winansi(teks):
+    hasil = []
+    for c in teks.translate(PENGGANTI):
+        if c not in '\n\t' and unicodedata.category(c) == 'Cc':
+            continue
+        try:
+            c.encode('cp1252')
+        except UnicodeEncodeError:
+            if unicodedata.category(c) == 'Mn':
+                continue
+            c = unicodedata.normalize('NFKD', c).encode('cp1252', 'ignore').decode('cp1252') or '?'
+        hasil.append(c)
+    return ''.join(hasil)
+
+
 def _gaya():
     return {
         'rs': pu._style('rs', fontName='Helvetica-Bold', fontSize=14, leading=18, alignment=TA_CENTER),
@@ -26,6 +51,7 @@ def _gaya():
         'sec_head': pu._style('sh', fontName='Helvetica-Bold', textColor=pu.WHITE),
         'label': pu._style('lb', fontName='Helvetica-Bold', fontSize=8.5, textColor=pu.MUTED),
         'value': pu._style('vl', fontSize=8.5),
+        'ttd': pu._style('tt', fontSize=8.5, alignment=TA_CENTER),
     }
 
 
@@ -33,7 +59,7 @@ def _teks(nilai):
     """Nilai dinamis yang aman untuk Paragraph: di-escape, baris baru dipertahankan."""
     if nilai is None or nilai == '':
         return '-'
-    return escape(str(nilai)).replace('\r\n', '\n').replace('\n', '<br/>')
+    return escape(_winansi(str(nilai).replace('\r\n', '\n'))).replace('\n', '<br/>')
 
 
 def _nama(user):
@@ -77,6 +103,22 @@ def _tabel_kasus(kasus, gaya):
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
     ]))
     return tabel
+
+
+def _tanda_tangan(validasi, gaya):
+    """Kolom tanda tangan; Pengesah hanya untuk lonjakan. Tidak terpotong antarhalaman."""
+    orang = [('Validator', validasi.validator), ('Pengumpul data', validasi.pengumpul)]
+    if validasi.pemicu == 'LONJAKAN':
+        orang.append(('Pengesah', validasi.disahkan_oleh))
+    tengah = gaya['ttd']
+    tabel = Table([
+        [Paragraph(jabatan, tengah) for jabatan, _ in orang],
+        [Spacer(1, 18 * mm) for _ in orang],
+        [Paragraph(f'( {_teks(nama_tampil(u)) if u else "........................"} )', tengah)
+         for _, u in orang],
+    ], colWidths=[165 * mm / len(orang)] * len(orang))
+    tabel.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return KeepTogether([Spacer(1, 3 * mm), Paragraph('Tanda tangan', gaya['label']), tabel])
 
 
 def bav_pdf(validasi):
@@ -131,6 +173,7 @@ def bav_pdf(validasi):
         ('Pengesah', _nama(validasi.disahkan_oleh)),
         ('Tanggal pengesahan', _waktu(validasi.disahkan_at)),
     ])
+    isi.append(_tanda_tangan(validasi, gaya))
 
     buf = BytesIO()
     SimpleDocTemplate(

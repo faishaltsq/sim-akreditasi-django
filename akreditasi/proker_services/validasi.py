@@ -38,6 +38,9 @@ METODE_PEMICU = {
 AKURASI_MINIMAL = 90
 CATATAN_MINIMAL = 10
 _BILANGAN_MAKS = 2147483647
+BARIS_KASUS_MAKS = 100
+#: Kiriman yang persis sama dari validator yang sama dalam jendela ini dianggap kirim ulang.
+JENDELA_KIRIM_ULANG = dt.timedelta(minutes=10)
 PESAN_DATA_BERUBAH = 'Data berubah setelah divalidasi. Lakukan validasi ulang.'
 
 
@@ -56,7 +59,7 @@ def _awal_akhir(tahun, bulan):
     return dt.date(tahun, bulan, 1), berikut - dt.timedelta(days=1)
 
 
-def _peta_catatan(indikator_list, tahun):
+def peta_catatan(indikator_list, tahun):
     """{indikator_id: {urutan_bulan: CatatanIndikator}} sampai tahun ``tahun`` (satu kueri)."""
     indikator = {i.pk: i for i in indikator_list}
     peta = {pk: {} for pk in indikator}
@@ -107,7 +110,7 @@ def _pemicu(indikator, catatan, tahun, bulan, hari_ini):
 
 def pemicu_validasi(indikator, tahun, bulan, hari_ini=None):
     """Pemicu validasi wajib untuk periode itu; periode yang belum selesai tidak dinilai."""
-    catatan = _peta_catatan([indikator], tahun)[indikator.pk]
+    catatan = peta_catatan([indikator], tahun)[indikator.pk]
     return _pemicu(indikator, catatan, tahun, bulan, hari_ini or timezone.localdate())
 
 
@@ -128,10 +131,15 @@ def _nilai(catatan):
     return catatan.nilai_numerator, catatan.nilai_denominator
 
 
-def matriks_validasi(indikator_list, tahun):
-    """{(indikator_id, bulan): status} untuk 12 bulan; jumlah kueri tetap."""
+def catatan_periode(peta, indikator_id, tahun, bulan):
+    """Catatan satu periode dari hasil ``peta_catatan``; None bila belum ada."""
+    return peta[indikator_id].get(_urutan(tahun, bulan))
+
+
+def status_pemicu(indikator_list, tahun, peta=None):
+    """{(indikator_id, bulan): {pemicu: status}} untuk 12 bulan; None bila belum ada data."""
     indikator_list = list(indikator_list)
-    peta = _peta_catatan(indikator_list, tahun)
+    peta = peta_catatan(indikator_list, tahun) if peta is None else peta
     terbaru = {}  # (indikator_id, bulan) -> {pemicu: (status, nilai) validasi terbaru}
     for pk, bulan, pemicu, status, *nilai in ValidasiDataIndikator.objects.filter(
             indikator_id__in=peta, tahun=tahun,
@@ -147,7 +155,7 @@ def matriks_validasi(indikator_list, tahun):
             kunci = (indikator.pk, bulan)
             rekaman = catatan.get(_urutan(tahun, bulan))
             if rekaman is None:
-                hasil[kunci] = 'BELUM_ADA_DATA'
+                hasil[kunci] = None
                 continue
             per_pemicu = dict.fromkeys(
                 _pemicu(indikator, catatan, tahun, bulan, hari_ini), 'BELUM_DIVALIDASI')
@@ -155,9 +163,22 @@ def matriks_validasi(indikator_list, tahun):
                 if status != 'PERLU_KOREKSI' and nilai != _nilai(rekaman):
                     status = 'BELUM_DIVALIDASI'
                 per_pemicu[pemicu] = status
-            hasil[kunci] = min(
-                per_pemicu.values(), key=URUTAN_STATUS.index, default='TIDAK_PERLU')
+            hasil[kunci] = per_pemicu
     return hasil
+
+
+def status_periode(per_pemicu):
+    """Status satu periode: yang terburuk di antara semua pemicunya."""
+    if per_pemicu is None:
+        return 'BELUM_ADA_DATA'
+    return min(per_pemicu.values(), key=URUTAN_STATUS.index, default='TIDAK_PERLU')
+
+
+def matriks_validasi(indikator_list, tahun, peta=None):
+    """{(indikator_id, bulan): status} untuk 12 bulan; jumlah kueri tetap."""
+    return {
+        kunci: status_periode(per_pemicu)
+        for kunci, per_pemicu in status_pemicu(indikator_list, tahun, peta).items()}
 
 
 def status_validasi(indikator, tahun, bulan):
@@ -204,6 +225,10 @@ def _baca_kasus(daftar):
         baris.append(dict(rapi, jumlah=jumlah))
         if all(rapi.values()):
             lengkap.setdefault(rapi['kasus'].casefold(), jumlah)
+    if len(baris) > BARIS_KASUS_MAKS:
+        raise ValidasiDitolak(
+            f'Paling banyak {BARIS_KASUS_MAKS} baris kasus. Gabungkan kasus sejenis dalam satu '
+            'baris dan isi jumlahnya.')
     return baris, sum(lengkap.values())
 
 
@@ -230,7 +255,7 @@ def catat_validasi(indikator, tahun, bulan, *, pemicu, validator, pengumpul, pop
     if validator.pk == pengumpul.pk:
         raise ValidasiDitolak('Validator tidak boleh sama dengan pengumpul data.')
 
-    data = _peta_catatan([indikator], tahun)[indikator.pk]
+    data = peta_catatan([indikator], tahun)[indikator.pk]
     rekaman = data.get(_urutan(tahun, bulan))
     if rekaman is None:
         raise ValidasiDitolak('Belum ada data indikator pada periode ini.')
@@ -282,16 +307,26 @@ def catat_validasi(indikator, tahun, bulan, *, pemicu, validator, pengumpul, pop
                 f'Numerator 0: catatan penjelasan wajib diisi, minimal {CATATAN_MINIMAL} karakter.')
         status = 'MENUNGGU_PENGESAHAN'
 
+    isian = dict(
+        periode_mulai=periode_mulai, periode_selesai=periode_selesai, populasi=populasi,
+        nilai_numerator=rekaman.nilai_numerator,
+        nilai_denominator=rekaman.nilai_denominator, sesuai=sesuai, penjelasan_kasus=kasus,
+        pengumpul_id=pengumpul.pk, catatan=catatan, seed_acak=seed_acak)
     with transaction.atomic():
+        # Kunci indikator agar dua kiriman serentak tidak sama-sama mengambil nomor.
+        IndikatorMutu.objects.select_for_update().filter(pk=indikator.pk).first()
+        terakhir = ValidasiDataIndikator.objects.filter(
+            indikator=indikator, tahun=tahun, bulan=bulan, pemicu=pemicu,
+        ).order_by('-waktu', '-pk').first()
+        if terakhir is not None and terakhir.validator_id == validator.pk \
+                and timezone.now() - terakhir.waktu < JENDELA_KIRIM_ULANG \
+                and all(getattr(terakhir, k) == v for k, v in isian.items()):
+            return terakhir
         kode = unit.code.upper()
         nomor = f'BAV-{kode}-{tahun}-{naikkan("BAV", kode, tahun):03d}'
         validasi = ValidasiDataIndikator.objects.create(
             indikator=indikator, tahun=tahun, bulan=bulan, pemicu=pemicu, metode=metode,
-            periode_mulai=periode_mulai, periode_selesai=periode_selesai, populasi=populasi,
-            nilai_numerator=rekaman.nilai_numerator,
-            nilai_denominator=rekaman.nilai_denominator, sampel=sampel, sesuai=sesuai, penjelasan_kasus=kasus, status=status,
-            validator=validator, pengumpul=pengumpul, catatan=catatan,
-            nomor_berita_acara=nomor, seed_acak=seed_acak)
+            sampel=sampel, status=status, validator=validator, nomor_berita_acara=nomor, **isian)
         _audit(validator, 'CREATE', validasi,
                f'Validasi {pemicu} periode {bulan}/{tahun}: {sesuai} dari {sampel} sesuai, '
                f'status {status}.')
@@ -360,24 +395,14 @@ def indikator_program(program):
     ).select_related('unit').order_by('kode_indikator', 'pk')
 
 
-def pemicu_matriks(indikator_list, tahun):
-    """{(indikator_id, bulan): [pemicu]} untuk 12 bulan; satu kueri."""
-    indikator_list = list(indikator_list)
-    peta = _peta_catatan(indikator_list, tahun)
-    hari_ini = timezone.localdate()
-    return {
-        (i.pk, bulan): _pemicu(i, peta[i.pk], tahun, bulan, hari_ini)
-        for i in indikator_list for bulan in range(1, 13)}
-
-
-def riwayat_validasi(indikator_list, tahun):
+def riwayat_validasi(indikator_list, tahun, peta=None):
     """Validasi tahun itu, terbaru lebih dulu, ditandai ``data_berubah`` dan ``terbaru``.
 
     ``data_berubah`` memakai aturan matriks: PERLU_KOREKSI tidak gugur oleh perubahan data.
     ``terbaru`` = validasi terakhir untuk indikator, bulan, dan pemicu yang sama.
     """
     indikator_list = list(indikator_list)
-    peta = _peta_catatan(indikator_list, tahun)
+    peta = peta_catatan(indikator_list, tahun) if peta is None else peta
     baris = list(ValidasiDataIndikator.objects.filter(
         indikator_id__in=peta, tahun=tahun,
     ).select_related(
@@ -400,8 +425,9 @@ def _periode_berstatus(program, dicari):
     if program.jenis != 'RK_UNIT':
         return []
     tahun = tahun_data(program)
-    indikator = list(indikator_program(program))
-    matriks = matriks_validasi(indikator, tahun)
+    indikator, peta = getattr(program, 'validasi_terbaca', None) or (
+        list(indikator_program(program)), None)
+    matriks = matriks_validasi(indikator, tahun, peta)
     hasil = []
     for status in dicari:
         for i in indikator:
@@ -409,6 +435,16 @@ def _periode_berstatus(program, dicari):
             if bulan:
                 hasil.append((status, i.kode_indikator, ', '.join(bulan), tahun))
     return hasil
+
+
+def baca_data_program(program):
+    """(indikator, peta catatan) untuk layar Tahap 2.
+
+    Disimpan pada objek program agar peringatan pengajuan di layar yang sama tidak membacanya lagi.
+    """
+    indikator = list(indikator_program(program))
+    program.validasi_terbaca = (indikator, peta_catatan(indikator, tahun_data(program)))
+    return program.validasi_terbaca
 
 
 def pemeriksa_data_tervalidasi(program):

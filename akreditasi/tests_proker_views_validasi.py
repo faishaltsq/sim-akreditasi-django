@@ -10,12 +10,17 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import UnitKerja
-from akreditasi.proker_akses import bisa_jadi_pengumpul, calon_pengumpul
-from akreditasi.proker_models import (
-    BuktiProker, DataUnitTahunan, PenugasanPMKP, ValidasiDataIndikator,
+from akreditasi.proker_akses import (
+    bisa_jadi_pengumpul, bisa_setujui, bisa_validasi, calon_pengumpul, unit_disetujui,
+    unit_divalidasi,
 )
+from akreditasi.proker_models import (
+    BuktiProker, DataUnitTahunan, PenugasanPMKP, ProgramIndikator, ValidasiDataIndikator,
+)
+from akreditasi.proker_services import bav_pdf as modul_bav
 from akreditasi.proker_services import validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
+from akreditasi.proker_services.insiden import berwenang_grading, unit_berwenang_grading
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
 from akreditasi.tests_utils import make_unit, make_user
@@ -174,9 +179,9 @@ class CatatTests(ValidasiViewDasar):
         self.assertEqual(sorted(pilihan), sorted([self.pengumpul.pk, self.kepala.pk]))
 
     def test_calon_pengumpul_sama_dengan_aturan_akses(self):
-        calon = calon_pengumpul([self.l4.pk])
+        calon = {u.pk for u, _ in calon_pengumpul([self.l4.pk])}
         for user in (self.kepala, self.pengumpul, self.validator, self.kepala_irin):
-            self.assertEqual(user.pk in {u.pk for u in calon}, bisa_jadi_pengumpul(user, self.l4))
+            self.assertEqual(user.pk in calon, bisa_jadi_pengumpul(user, self.l4))
 
     def test_isian_tidak_terbaca_menjadi_pesan(self):
         self.client.force_login(self.validator)
@@ -316,18 +321,230 @@ class GradingTests(ValidasiViewDasar):
 
 
 class KueriTests(ValidasiViewDasar):
-    def test_jumlah_kueri_tidak_tumbuh_dengan_indikator_dan_insiden(self):
+    def unit_baru(self, n):
+        unit = make_unit(f'T44-U{n}', f'Bangsal {n}', level=4, jenjang_proker=4, induk_proker=self.l3)
+        ind = self.indikator(f'T44-U{n}', unit)
+        CatatanIndikator.objects.create(
+            indikator=ind, tahun=2027, bulan=2, nilai_numerator=1, nilai_denominator=2)
+        pengumpul = self.petugas(f't44_p{n}', 'PENGUMPUL_DATA', unit)
+        validasi.catat_validasi(
+            ind, 2027, 2, pemicu='RUTIN', validator=self.validator, pengumpul=pengumpul,
+            populasi=10, sesuai=10)
+        self.insiden(unit)
+
+    def hitung(self, program):
+        with CaptureQueriesContext(connection) as kueri:
+            self.assertEqual(self.layar(program).status_code, 200)
+        return kueri
+
+    def test_jumlah_kueri_tidak_tumbuh_dengan_unit_indikator_dan_insiden(self):
+        program = buat_program(self.l3, 2028, self.kepala_irin)
+        self.unit_baru(1)
+        for user in (self.kepala_irin, self.validator):
+            self.client.force_login(user)
+            self.layar(program)
+        awal = {}
+        for user in (self.kepala_irin, self.validator):
+            self.client.force_login(user)
+            self.layar(program)
+            awal[user] = len(self.hitung(program))
+        for n in range(2, 6):
+            self.unit_baru(n)
+        for user in (self.kepala_irin, self.validator):
+            self.client.force_login(user)
+            self.layar(program)
+            self.assertEqual(len(self.hitung(program)), awal[user], user.username)
+
+    def test_catatan_indikator_dibaca_sekali_per_layar(self):
         self.catat_lonjakan()
-        self.insiden()
-        self.client.force_login(self.kepala_irin)
-        self.layar()
-        with CaptureQueriesContext(connection) as awal:
+        for user in (self.kepala, self.validator):
+            self.client.force_login(user)
             self.layar()
-        for n in range(2, 7):
-            ind = self.indikator(f'T44-{n}', self.l4)
+            kueri = [q['sql'] for q in self.hitung(self.prog)
+                     if 'FROM "akreditasi_catatanindikator"' in q['sql']]
+            self.assertEqual(len(kueri), 1, (user.username, kueri))
+
+
+class KirimUlangTests(ValidasiViewDasar):  # H1
+    def kirim(self, **kw):
+        resp = self.client.post(self.url_catat(), self.isian(**kw))
+        self.assertEqual(resp.status_code, 302)
+        return self.pesan(resp)[-1]
+
+    def test_kirim_ulang_sama_tidak_membuat_validasi_kedua(self):
+        self.client.force_login(self.validator)
+        pertama = self.kirim()
+        self.assertEqual(self.kirim(), pertama)
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 1)
+        self.kirim(sesuai='29')
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 2)
+
+    def test_lebih_dari_sepuluh_menit_membuat_validasi_baru(self):
+        self.client.force_login(self.validator)
+        self.kirim()
+        ValidasiDataIndikator.objects.update(waktu=timezone.now() - dt.timedelta(minutes=11))
+        self.kirim()
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 2)
+        self.assertEqual(
+            len(set(ValidasiDataIndikator.objects.values_list('nomor_berita_acara', flat=True))), 2)
+
+    def test_data_berubah_atau_validator_lain_membuat_validasi_baru(self):
+        self.client.force_login(self.validator)
+        self.kirim()
+        CatatanIndikator.objects.filter(indikator=self.ind, bulan=4).update(nilai_numerator=81)
+        self.kirim()
+        lain = self.petugas('t44_validator2', 'VALIDATOR_DATA', self.l3)
+        self.client.force_login(lain)
+        self.kirim()
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 3)
+
+    def test_kasus_sama_tidak_digandakan(self):
+        self.client.force_login(self.validator)
+        kasus = dict(pemicu='LONJAKAN', kasus=['A'], jumlah=['80'], bukti=['B'], penyebab=['C'])
+        self.kirim(**kasus)
+        self.kirim(**kasus)
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 1)
+
+
+class IsianTests(ValidasiViewDasar):
+    def test_lebih_dari_100_baris_kasus_ditolak(self):  # H2
+        CatatanIndikator.objects.filter(indikator=self.ind, bulan=4).update(
+            nilai_numerator=101, nilai_denominator=125)
+        self.client.force_login(self.validator)
+        for jumlah, status in ((101, 200), (100, 302)):
+            resp = self.client.post(self.url_catat(), self.isian(
+                pemicu='LONJAKAN', kasus=[f'K{n}' for n in range(jumlah)], jumlah=['1'] * jumlah,
+                bukti=['B'] * jumlah, penyebab=['C'] * jumlah))
+            self.assertEqual(resp.status_code, status, jumlah)
+            if status == 200:
+                self.assertIn('Paling banyak 100 baris kasus', self.pesan(resp)[0])
+                self.assertIn('jumlah', self.pesan(resp)[0])
+                self.assertEqual(ValidasiDataIndikator.objects.count(), 0)
+
+    def test_karakter_nul_dibuang(self):  # H3
+        self.client.force_login(self.validator)
+        self.client.post(self.url_catat(), self.isian(
+            pemicu='LONJAKAN', catatan='ca\x00tatan', seed_acak='12\x0034', kasus=['K\x00', '\x00'],
+            jumlah=['8\x000', ''], bukti=['B\x00', ''], penyebab=['C\x00', '']))
+        v = ValidasiDataIndikator.objects.get()
+        self.assertEqual((v.catatan, v.seed_acak), ('catatan', '1234'))
+        self.assertEqual(v.penjelasan_kasus, [{'kasus': 'K', 'bukti': 'B', 'penyebab': 'C', 'jumlah': 80}])
+        with mock.patch.object(validasi, 'sampel_acak_rme',
+                               return_value={'seed': '1', 'kunjungan_ids': []}) as sampel:
+            self.layar(acak=1, indikator=self.ind.pk, bulan=4, seed='9\x009')
+        self.assertEqual(sampel.call_args.kwargs['seed'], '99')
+        insiden = self.insiden()
+        self.client.force_login(self.kepala)
+        self.client.post(reverse('akreditasi:proker_insiden_grading', args=[insiden.pk]),
+                         {'grading': 'BI\x00RU', 'program': self.prog.pk})
+        insiden.refresh_from_db()
+        self.assertEqual(insiden.grading, 'BIRU')
+
+    def test_pilihan_pengumpul_menyebut_unit_bila_lebih_dari_satu(self):  # H5
+        program = buat_program(self.l3, 2028, self.kepala_irin)
+        self.client.force_login(self.validator)
+        label = dict(self.layar(program).context['pengumpul_pilihan'])
+        self.assertEqual(label[self.pengumpul.pk], 't44_pengumpul (Bangsal A)')
+        self.assertEqual(dict(self.layar().context['pengumpul_pilihan'])[self.pengumpul.pk], 't44_pengumpul')
+
+    def test_pengumpul_nonaktif_ditolak(self):  # H5
+        type(self.pengumpul).objects.filter(pk=self.pengumpul.pk).update(is_active=False)
+        self.client.force_login(self.validator)
+        self.assertNotIn(self.pengumpul.pk, dict(self.layar().context['pengumpul_pilihan']))
+        resp = self.client.post(self.url_catat(), self.isian())
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 0)
+
+    def test_tautan_matriks_memilih_pemicu_pertama_yang_belum_lulus(self):  # H6
+        for bulan in (1, 2, 3):
             CatatanIndikator.objects.create(
-                indikator=ind, tahun=2027, bulan=2, nilai_numerator=1, nilai_denominator=2)
-            self.insiden()
-        with CaptureQueriesContext(connection) as akhir:
-            self.layar()
-        self.assertEqual(len(akhir), len(awal))
+                indikator=self.ind_lain, tahun=2027, bulan=bulan, nilai_numerator=50,
+                nilai_denominator=100)
+        # Indikator T44-1 Maret: BARU dan PERUBAHAN_DEFINISI (definisi diubah Februari).
+        waktu = timezone.make_aware(dt.datetime(2027, 2, 10, 12))
+        IndikatorMutu.objects.filter(pk=self.ind.pk).update(definisi_diubah_at=waktu)
+        self.client.force_login(self.validator)
+        self.assertEqual(self.layar(indikator=self.ind.pk, bulan=3).context['nilai']['pemicu'], 'BARU')
+        self.client.post(self.url_catat(), self.isian(bulan='3', pemicu='BARU'))
+        self.assertEqual(self.layar(indikator=self.ind.pk, bulan=3).context['nilai']['pemicu'],
+                         'PERUBAHAN_DEFINISI')
+
+    def test_bantuan_tanpa_identitas_pada_catatan(self):  # H7
+        self.client.force_login(self.validator)
+        html = self.layar().content.decode()
+        self.assertEqual(html.count('Jangan menulis nama atau nomor rekam medis pasien.'), 2)
+        self.assertIn('aria-describedby="bantuan-catatan"', html)
+
+    def test_unduh_bav_hanya_bila_boleh(self):  # H8
+        # Indikator unit lain yang dipakai program: tercatat di riwayat, tetapi di luar lingkup baca.
+        ProgramIndikator.objects.create(program=self.prog, indikator=self.ind_lain)
+        CatatanIndikator.objects.create(
+            indikator=self.ind_lain, tahun=2027, bulan=2, nilai_numerator=1, nilai_denominator=2)
+        v = validasi.catat_validasi(
+            self.ind_lain, 2027, 2, pemicu='RUTIN', validator=self.validator,
+            pengumpul=self.kepala_lain, populasi=10, sesuai=10)
+        url = reverse('akreditasi:proker_validasi_bav', args=[v.pk])
+        self.client.force_login(self.kepala)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertNotIn(url, self.layar().content.decode())
+        self.client.force_login(self.kepala_irin)
+        self.assertIn(url, self.layar().content.decode())
+
+    def test_unit_divalidasi_sama_dengan_bisa_validasi(self):  # H8
+        kedaluwarsa = make_user('t44_lama', 'STAF_NAKES', unit=self.l3)
+        PenugasanPMKP.objects.create(
+            user=kedaluwarsa, unit=self.l3, peran='VALIDATOR_DATA', mulai=dt.date(2027, 1, 1),
+            selesai=dt.date(2027, 12, 31))
+        unit = (self.l1, self.l2, self.l3, self.l4, self.lain)
+        for user in (self.validator, self.petugas('t44_v4', 'VALIDATOR_DATA', self.l4),
+                     kedaluwarsa, self.kepala):
+            harap = {u.pk for u in unit if bisa_validasi(user, u)}
+            self.assertEqual(unit_divalidasi(user, [u.pk for u in unit]), harap, user.username)
+        for user in (self.validator, self.kepala, self.kepala_irin,
+                     make_user('t44_kepala_dir', 'KEPALA_UNIT', unit=self.l1)):
+            self.assertEqual(
+                unit_disetujui(user, unit), {u.pk for u in unit if bisa_setujui(user, u)},
+                user.username)
+            self.assertEqual(
+                unit_berwenang_grading(user, unit),
+                {u.pk for u in unit if berwenang_grading(user, u)}, user.username)
+
+    def test_tautan_buka_laporan_hanya_bagi_penilai(self):  # H9
+        insiden = self.insiden()
+        url = reverse('akreditasi:insiden_detail', args=[insiden.pk])
+        self.client.force_login(self.validator)
+        self.assertNotIn(url, self.layar().content.decode())
+        self.client.force_login(self.kepala)
+        html = self.layar().content.decode()
+        self.assertIn(f'href="{url}"', html)
+        self.assertIn('Buka laporan', html)
+        self.assertNotIn('Rahasia', html)
+
+
+class BavIsiTests(ValidasiViewDasar):
+    def teks(self, v):
+        with mock.patch('reportlab.rl_config.pageCompression', 0):
+            return bav_pdf(v).decode('latin-1')
+
+    def test_tanda_tangan_menurut_pemicu(self):  # H10
+        lonjakan = self.catat_lonjakan(penjelasan_kasus=[
+            {'kasus': 'A', 'bukti': 'B', 'penyebab': 'C', 'jumlah': 80}])
+        rutin = validasi.catat_validasi(
+            self.ind, 2027, 2, pemicu='RUTIN', validator=self.validator, pengumpul=self.pengumpul,
+            populasi=10, sesuai=10)
+        for v, kolom in ((lonjakan, ['Validator', 'Pengumpul data', 'Pengesah']),
+                         (rutin, ['Validator', 'Pengumpul data'])):
+            blok = modul_bav._tanda_tangan(v, modul_bav._gaya())
+            tabel = blok._content[-1]
+            self.assertEqual([p.getPlainText() for p in tabel._cellvalues[0]], kolom)
+            self.assertIn('Tanda tangan', self.teks(v))
+
+    def test_karakter_di_luar_winansi_diganti(self):  # H11
+        v = self.catat_lonjakan(
+            catatan='Capaian \u2265 80 \u2192 naik \u2264 90 \u0101 \U0001F600 \x0b',
+            penjelasan_kasus=[{'kasus': 'x \u2192 y', 'bukti': '\u2265 1', 'penyebab': 'z', 'jumlah': 80}])
+        isi = self.teks(v).replace(') Tj (', '')  # reportlab memecah teks di sekitar < dan >
+        for teks in ('>= 80', '-> naik', '<= 90', 'x -> y', '>= 1'):
+            self.assertIn(teks, isi)
+        self.assertNotIn('ZapfDingbats', isi)
+        self.assertNotIn('/Symbol', isi)
