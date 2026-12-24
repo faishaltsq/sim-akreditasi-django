@@ -1,8 +1,95 @@
-"""Rekap insiden keselamatan dan K3 per unit (agregat, tanpa identitas)."""
+"""Insiden keselamatan: tenggat lapor dan investigasi, grading, serta rekap IKP dan K3 per unit.
+
+Semua tenggat dihitung saat dibaca. Rekap bersifat agregat, tanpa identitas.
+"""
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+
+from akreditasi.models import AuditLog
+from akreditasi.proker_akses import kepala_di
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import InsidenKeselamatan
 
 JENIS_BAKU = ('KPC', 'KNC', 'KTC', 'KTD', 'SENTINEL')
+BATAS_LAPOR = timedelta(hours=48)
+TENGGAT_INVESTIGASI = {
+    'BIRU': (7, 'Investigasi sederhana'),
+    'HIJAU': (14, 'Investigasi sederhana'),
+    'KUNING': (45, 'RCA'),
+    'MERAH': (45, 'RCA'),
+}
+GRADING_PEMICU_RTL = ('KUNING', 'MERAH')
+
+
+class GradingDitolak(Exception):
+    """Grading ditolak; pesan siap ditampilkan kepada pengguna."""
+
+
+class GradingTidakBerwenang(GradingDitolak, PermissionDenied):
+    """Penolakan karena wewenang: menjadi 403 bila tidak ditangkap."""
+
+
+def ketepatan_lapor(insiden):
+    """'TEPAT' bila dilaporkan paling lambat 48 jam sejak diketahui."""
+    if insiden.diketahui_at is None:
+        return 'TIDAK_DAPAT_DINILAI'
+    if insiden.dilaporkan_at - insiden.diketahui_at <= BATAS_LAPOR:
+        return 'TEPAT'
+    return 'TERLAMBAT'
+
+
+def status_investigasi_tenggat(insiden, sekarang=None):
+    """Batas, keterlambatan, dan jenis investigasi menurut grading."""
+    if not insiden.grading or insiden.grading_at is None:
+        return {'batas': None, 'terlambat': False, 'jenis': None}
+    hari, jenis = TENGGAT_INVESTIGASI[insiden.grading]
+    batas = insiden.grading_at + timedelta(days=hari)
+    selesai = insiden.investigasi_selesai_at
+    if selesai is None and insiden.status_investigasi == 'SELESAI':
+        terlambat = False  # data lama tanpa waktu selesai: tidak dapat dinilai
+    else:
+        terlambat = (selesai or sekarang or timezone.now()) > batas
+    return {'batas': batas, 'terlambat': terlambat, 'jenis': jenis}
+
+
+def _berwenang_grading(user, unit):
+    """Kepala unit insiden atau kepala unit induknya; tanpa unit tidak ada yang berwenang."""
+    return unit is not None and (kepala_di(user, unit) or kepala_di(user, unit.induk_proker))
+
+
+@transaction.atomic
+def beri_grading(insiden, grading, user):
+    """Tetapkan grading risiko insiden; grading yang sama tidak mengubah apa pun."""
+    terkunci = InsidenKeselamatan.objects.select_for_update().get(pk=insiden.pk)
+    if not _berwenang_grading(user, terkunci.unit):
+        raise GradingTidakBerwenang(
+            'Hanya kepala unit insiden atau kepala unit induknya yang dapat memberi grading.')
+    if grading not in TENGGAT_INVESTIGASI:
+        raise GradingDitolak('Pilih grading risiko: Biru, Hijau, Kuning, atau Merah.')
+    lama = terkunci.grading
+    if grading != lama:
+        terkunci.grading = grading
+        terkunci.grading_oleh = user
+        terkunci.grading_at = timezone.now()
+        terkunci.save(update_fields=['grading', 'grading_oleh', 'grading_at', 'updated_at'])
+        # Tanpa __str__ insiden: lokasinya teks bebas yang dapat memuat identitas.
+        AuditLog.objects.create(
+            user=user, aksi='UPDATE', model_name='InsidenKeselamatan',
+            object_repr=f'Insiden #{terkunci.pk} ({terkunci.jenis_insiden})'[:250],
+            detail=f'Grading risiko: {lama or "(belum ada)"} -> {grading}')
+    insiden.grading = terkunci.grading
+    insiden.grading_oleh = terkunci.grading_oleh
+    insiden.grading_at = terkunci.grading_at
+
+
+def insiden_pemicu_rtl(unit, tahun):
+    """Insiden berpita kuning atau merah dalam cakupan unit pada tahun kejadian."""
+    return InsidenKeselamatan.objects.filter(
+        unit_id__in=cakupan_ids(unit), tanggal_kejadian__year=tahun,
+        grading__in=GRADING_PEMICU_RTL)
 
 
 def rekap_insiden(unit, tahun):

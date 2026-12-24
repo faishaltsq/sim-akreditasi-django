@@ -52,19 +52,23 @@
                                 <select name="unit" class="form-select form-select-sm">
                                     <option value="">— Anonim / Tidak Diketahui —</option>
                                     {% for u in units %}
-                                    <option value="{{ u.id }}">{{ u }}</option>
+                                    <option value="{{ u.id }}"{% if isian.unit == u.id|stringformat:"s" %} selected{% endif %}>{{ u }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" style="font-size:.8rem; font-weight:600;">Lokasi Kejadian <span class="text-danger">*</span></label>
-                                <input type="text" name="lokasi_kejadian" class="form-control form-control-sm" required placeholder="cth: Ruang Rawat Inap A, Farmasi, IGD…">
+                                <input type="text" name="lokasi_kejadian" value="{{ isian.lokasi_kejadian }}" class="form-control form-control-sm" required placeholder="cth: Ruang Rawat Inap A, Farmasi, IGD…">
                             </div>
                         </div>
                         <div class="row g-3 mb-3">
                             <div class="col-md-6">
                                 <label class="form-label" style="font-size:.8rem; font-weight:600;">Tanggal Kejadian <span class="text-danger">*</span></label>
-                                <input type="date" name="tanggal_kejadian" class="form-control form-control-sm" required>
+                                <input type="date" name="tanggal_kejadian" value="{{ isian.tanggal_kejadian }}" class="form-control form-control-sm" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="diketahui_at" style="font-size:.8rem; font-weight:600;">Waktu insiden diketahui <small class="text-muted fw-normal">(opsional)</small></label>
+                                <input type="datetime-local" name="diketahui_at" id="diketahui_at" value="{{ isian.diketahui_at }}" class="form-control form-control-sm">
                             </div>
                         </div>
 
@@ -76,7 +80,7 @@
                                 <select name="jenis_insiden" class="form-select form-select-sm" required>
                                     <option value="">— Pilih Jenis —</option>
                                     {% for val, label in jenis_choices %}
-                                    <option value="{{ val }}">{{ label }}</option>
+                                    <option value="{{ val }}"{% if isian.jenis_insiden == val %} selected{% endif %}>{{ label }}</option>
                                     {% endfor %}
                                 </select>
                                 <div class="mt-2" style="font-size:.72rem; color:var(--text-secondary);">
@@ -88,7 +92,7 @@
                                 <select name="tingkat_keparahan" class="form-select form-select-sm" required>
                                     <option value="">— Pilih Level —</option>
                                     {% for val, label in keparahan_choices %}
-                                    <option value="{{ val }}">{{ label }}</option>
+                                    <option value="{{ val }}"{% if isian.tingkat_keparahan == val %} selected{% endif %}>{{ label }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -103,17 +107,17 @@
                                     <i class="bi bi-stars me-1"></i>Analisis Grading & RCA dengan AI
                                 </button>
                             </div>
-                            <textarea name="deskripsi_kejadian" class="form-control form-control-sm" rows="4" required placeholder="Ceritakan secara kronologis: apa yang terjadi, bagaimana terjadinya, faktor apa yang berkontribusi…"></textarea>
+                            <textarea name="deskripsi_kejadian" class="form-control form-control-sm" rows="4" required placeholder="Ceritakan secara kronologis: apa yang terjadi, bagaimana terjadinya, faktor apa yang berkontribusi…">{{ isian.deskripsi_kejadian }}</textarea>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" style="font-size:.8rem; font-weight:600;">Tindakan Segera yang Sudah Dilakukan</label>
-                            <textarea name="tindakan_segera" class="form-control form-control-sm" rows="2" placeholder="cth: Pasien segera dirujuk ke dokter jaga, penghentian pemberian obat…"></textarea>
+                            <textarea name="tindakan_segera" class="form-control form-control-sm" rows="2" placeholder="cth: Pasien segera dirujuk ke dokter jaga, penghentian pemberian obat…">{{ isian.tindakan_segera }}</textarea>
                         </div>
 
                         {# ── D. Pasien Terpapar ─────────────────────────── #}
                         <div class="mb-4 p-3 rounded" style="background:#fef2f2; border:1px solid #fecaca;">
                             <div class="form-check">
-                                <input type="checkbox" name="pasien_terpapar" id="pasien_terpapar" class="form-check-input" style="border-color:#dc2626;">
+                                <input type="checkbox" name="pasien_terpapar" id="pasien_terpapar" class="form-check-input" style="border-color:#dc2626;"{% if isian.pasien_terpapar %} checked{% endif %}>
                                 <label class="form-check-label fw-semibold" for="pasien_terpapar" style="font-size:.82rem; color:#991b1b;">
                                     <i class="bi bi-person-exclamation me-1"></i>Pasien terpapar / mengalami dampak dari kejadian ini
                                 </label>
