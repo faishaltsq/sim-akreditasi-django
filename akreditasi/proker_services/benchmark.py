@@ -7,28 +7,31 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
 from django.http import Http404
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_akses import bisa_sunting
-from akreditasi.proker_models import BenchmarkIndikator, ProgramKerja
+from akreditasi.proker_models import BenchmarkIndikator, PelaksanaanKegiatan, ProgramKerja
 from akreditasi.proker_services.evaluasi import (
-    DataEvaluasi, capaian_bulan, indikator_dinilai,
+    DataEvaluasi, capaian_bulan, evaluasi_periode, indikator_dinilai,
 )
-from akreditasi.proker_services.kegiatan import total_rab_kegiatan
-from akreditasi.proker_services.perubahan import periksa_sidik, repr_log, rincian_perubahan
+from akreditasi.proker_services.kegiatan import (
+    total_rab_kegiatan, total_rab_per_kegiatan,
+)
+from akreditasi.proker_services.perubahan import (
+    IsiDiubah, nama_pengubah, periksa_sidik, repr_log, rincian_perubahan, sidik_isi,
+)
+from akreditasi.proker_services.program import tahun_data
 from akreditasi.risiko_models import IndikatorMutu
 
 #: Kolom yang diisi unit; dipakai juga untuk sidik isi formulir.
 KOLOM_ISIAN = ('nilai', 'sumber', 'catatan')
 _SEN = Decimal('0.01')
 _NILAI_MAKS = Decimal('9999999999.99')
-_TAHUN_SAH = range(2000, 2101)
 
 
 class BenchmarkDitolak(Exception):
-    """Benchmark tidak dapat disimpan; pesan siap tampil."""
+    """Benchmark tidak dapat disimpan atau dihapus; pesan siap tampil."""
 
 
 def benchmark_indikator(indikator, tahun) -> dict:
@@ -44,16 +47,20 @@ def benchmark_indikator(indikator, tahun) -> dict:
         else:
             tersimpan[baris.metode] = baris
 
-    ini = indikator.agregat_capaian(tahun)['capaian']
-    lalu = indikator.agregat_capaian(tahun - 1)['capaian']
+    data = DataEvaluasi([indikator], (tahun - 1, tahun))
+    lalu, ini = (evaluasi_periode(indikator, t, 'tahunan', data=data)['capaian']
+                 for t in (tahun - 1, tahun))
     nasional = tersimpan.get('NASIONAL')
+    inm = indikator.jenis_standar == 'INM'
     standar = None
-    if nasional is not None:
-        standar = {'nilai': nasional.nilai, 'sumber': nasional.sumber, 'otomatis': False,
-                   'baris': nasional}
-    elif indikator.jenis_standar == 'INM':
-        standar = {'nilai': indikator.target_nilai, 'sumber': '', 'otomatis': True,
-                   'baris': None}
+    if nasional is not None or inm:
+        # Baris nasional tanpa nilai hanya menambah sumber dan catatan pada target INM.
+        nilai = None if nasional is None else nasional.nilai
+        otomatis = nilai is None and inm
+        standar = {'nilai': indikator.target_nilai if otomatis else nilai,
+                   'sumber': nasional.sumber if nasional else '',
+                   'catatan': nasional.catatan if nasional else '',
+                   'otomatis': otomatis, 'baris': nasional}
     return {
         'tren_internal': {
             'rerata_ini': ini, 'rerata_lalu': lalu,
@@ -97,6 +104,38 @@ def _indikator_milik(program, indikator_id):
     raise Http404('Indikator bukan bagian dari program kerja ini.')
 
 
+def _program_terkunci(program, user):
+    """Baris program terkunci yang boleh disunting ``user``; panggil di dalam transaksi."""
+    program = ProgramKerja.objects.select_for_update().get(pk=program.pk)
+    if not bisa_sunting(user, program.unit, program.status):
+        raise BenchmarkDitolak('Anda tidak berwenang mengubah benchmark program kerja ini.')
+    return program
+
+
+def _periksa_tahun(program, tahun):
+    """Program hanya menulis benchmark tahun datanya, agar tahun program lain tidak tersentuh."""
+    if str(tahun).strip() != str(tahun_data(program)):
+        raise BenchmarkDitolak(
+            f'Benchmark program kerja ini hanya untuk tahun data {tahun_data(program)}.')
+
+
+def _kunci_indikator(program, indikator_id):
+    """Indikator program ini, terkunci: baris benchmark dipakai bersama antarprogram."""
+    indikator = _indikator_milik(program, indikator_id)
+    IndikatorMutu.objects.select_for_update().get(pk=indikator.pk)
+    return indikator
+
+
+def _catat(program, obj, indikator, aksi, sebutan_aksi, user, lama):
+    sebutan = ' '.join(filter(None, [
+        indikator.kode_indikator, str(obj.tahun), obj.get_metode_display(), obj.label_anonim]))
+    AuditLog.objects.create(
+        user=user, aksi=aksi, model_name='BenchmarkIndikator',
+        object_repr=repr_log(sebutan, obj.pk),
+        detail=f'Benchmark {sebutan} {sebutan_aksi} dari program {program.nomor}. '
+               f'{rincian_perubahan(obj, lama)}')
+
+
 def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, sumber='',
                      catatan='', label_anonim='', sidik=None):
     """(baris, berubah): buat atau ganti satu benchmark; kirim ulang identik tidak menulis.
@@ -106,28 +145,30 @@ def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, 
     """
     if metode not in dict(BenchmarkIndikator.METODE_CHOICES):
         raise BenchmarkDitolak('Metode benchmarking tidak dikenal.')
-    try:
-        tahun = int(tahun)
-    except (TypeError, ValueError):
-        tahun = None
-    if tahun not in _TAHUN_SAH:
-        raise BenchmarkDitolak('Tahun tidak sah.')
 
     with transaction.atomic():
-        program = ProgramKerja.objects.select_for_update().get(pk=program.pk)
-        if not bisa_sunting(user, program.unit, program.status):
-            raise BenchmarkDitolak('Anda tidak berwenang mengubah benchmark program kerja ini.')
-        indikator = _indikator_milik(program, indikator_id)
-        # Baris dipakai bersama antarprogram, jadi penulisannya diurutkan per indikator.
-        IndikatorMutu.objects.select_for_update().get(pk=indikator.pk)
+        program = _program_terkunci(program, user)
+        _periksa_tahun(program, tahun)
+        tahun = tahun_data(program)
+        indikator = _kunci_indikator(program, indikator_id)
 
         isi = {'nilai': _nilai(indikator, nilai), 'sumber': (sumber or '').strip(),
                'catatan': (catatan or '').strip()}
         if all(v in (None, '') for v in isi.values()):
             raise BenchmarkDitolak('Isi minimal salah satu: nilai, sumber, atau catatan.')
+        if metode == 'INTERNAL' and isi['nilai'] is not None:
+            raise BenchmarkDitolak(
+                'Tren internal dihitung dari data; baris ini hanya catatan, kosongkan nilainya.')
         kunci = {'indikator': indikator, 'tahun': tahun, 'metode': metode,
                  'label_anonim': (label_anonim or '').strip()}
         obj = BenchmarkIndikator.objects.filter(**kunci).first()
+        # Sidik kosong: formulir tambah, padahal barisnya sudah dibuat orang lain.
+        if sidik == '' and obj is not None and any(getattr(obj, f) != v for f, v in isi.items()):
+            saran = (' Pakai huruf lain untuk rumah sakit pembanding yang berbeda.'
+                     if metode == 'RS_SETARA' else '')
+            raise IsiDiubah(
+                f'Benchmark ini sudah ditambahkan oleh {nama_pengubah(obj, "CREATE")}. Muat '
+                f'ulang untuk melihat isinya.{saran}')
         periksa_sidik(obj, isi, sidik, 'Benchmark')
         dibuat = obj is None
         if dibuat:
@@ -143,35 +184,75 @@ def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, 
             raise BenchmarkDitolak(' '.join(galat.messages)) from galat
         obj.save()
 
-        sebutan = ' '.join(filter(None, [
-            indikator.kode_indikator, str(tahun), obj.get_metode_display(), obj.label_anonim]))
-        AuditLog.objects.create(
-            user=user, aksi='CREATE' if dibuat else 'UPDATE', model_name='BenchmarkIndikator',
-            object_repr=repr_log(sebutan, obj.pk),
-            detail=f'Benchmark {sebutan} {"dibuat" if dibuat else "diubah"} dari program '
-                   f'{program.nomor}. {rincian_perubahan(obj, lama)}')
+        _catat(program, obj, indikator, 'CREATE' if dibuat else 'UPDATE',
+               'dibuat' if dibuat else 'diubah', user, lama)
     return obj, True
 
 
-def efisiensi_kegiatan(kegiatan) -> dict:
-    """RAB, realisasi, rasionya, dan capaian indikator tertaut sebelum dan sesudah kegiatan.
+def hapus_benchmark(program, benchmark, user, sidik=None):
+    """Hapus satu benchmark dengan syarat yang sama seperti menyimpannya (F7-R4)."""
+    with transaction.atomic():
+        program = _program_terkunci(program, user)
+        _periksa_tahun(program, benchmark.tahun)
+        _kunci_indikator(program, benchmark.indikator_id)
+        # Dibaca ulang di bawah kunci indikator: bisa sudah diubah atau dihapus.
+        obj = BenchmarkIndikator.objects.select_related('indikator').filter(
+            pk=benchmark.pk).first()
+        if obj is None:
+            raise BenchmarkDitolak('Benchmark ini sudah dihapus; muat ulang halaman.')
+        if sidik is not None and sidik != sidik_isi(obj, KOLOM_ISIAN):
+            raise IsiDiubah(
+                f'Benchmark ini baru saja diubah oleh {nama_pengubah(obj)}. Muat ulang dan '
+                'periksa isinya sebelum menghapus.')
+        lama = {f: getattr(obj, f) for f in KOLOM_ISIAN}
+        obj.nilai, obj.sumber, obj.catatan = None, '', ''
+        _catat(program, obj, obj.indikator, 'DELETE', 'dihapus', user, lama)
+        obj.delete()
 
-    "Sebelum" adalah bulan tahun program sebelum jadwal pertama, "sesudah" setelah jadwal
-    terakhir. Bulan yang dikunci validasi tidak dihitung, sama seperti lampu evaluasi.
+
+def _efisiensi(kegiatan_list, tahun, rab):
+    """Hasil efisiensi tiap kegiatan (urut sama) dengan jumlah kueri tetap.
+
+    ``rab`` {id kegiatan: total}. "Sebelum" adalah bulan tahun program sebelum jadwal pertama,
+    "sesudah" setelah jadwal terakhir; keduanya None selama belum ada bulan yang dilakukan.
+    Bulan yang dikunci validasi tidak dihitung, sama seperti lampu evaluasi.
     """
-    rab = total_rab_kegiatan(kegiatan)
-    realisasi = (kegiatan.pelaksanaan.aggregate(t=Sum('realisasi_biaya'))['t']
-                 or Decimal('0')).quantize(_SEN)
-    sebelum = sesudah = None
-    jadwal = kegiatan.jadwal_bulan
-    if kegiatan.program_indikator_id and jadwal:
-        indikator = kegiatan.program_indikator.indikator
-        tahun = kegiatan.program.tahun
-        data = DataEvaluasi([indikator], (tahun,))
-        sebelum = capaian_bulan(indikator, tahun, range(1, min(jadwal)), data)[0]
-        sesudah = capaian_bulan(indikator, tahun, range(max(jadwal) + 1, 13), data)[0]
-    return {
-        'rab': rab, 'realisasi': realisasi,
-        'rasio': round(float(realisasi / rab), 4) if rab else None,
-        'capaian_sebelum': sebelum, 'capaian_sesudah': sesudah,
-    }
+    realisasi, dilakukan = {}, {}
+    for pk, status, biaya in PelaksanaanKegiatan.objects.filter(
+            kegiatan__in=kegiatan_list).values_list('kegiatan_id', 'status', 'realisasi_biaya'):
+        realisasi[pk] = realisasi.get(pk, 0) + (biaya or 0)
+        dilakukan[pk] = dilakukan.get(pk, 0) + (status == 'DILAKUKAN')
+    indikator = {
+        k.program_indikator.indikator_id: k.program_indikator.indikator
+        for k in kegiatan_list if k.program_indikator_id}
+    data = DataEvaluasi(indikator.values(), (tahun,))
+
+    hasil = []
+    for k in kegiatan_list:
+        anggaran = rab.get(k.pk, Decimal('0')).quantize(_SEN)
+        terpakai = Decimal(realisasi.get(k.pk, 0)).quantize(_SEN)
+        sebelum = sesudah = None
+        if k.program_indikator_id and k.jadwal_bulan and dilakukan.get(k.pk):
+            i = k.program_indikator.indikator
+            sebelum = capaian_bulan(i, tahun, range(1, min(k.jadwal_bulan)), data)[0]
+            sesudah = capaian_bulan(i, tahun, range(max(k.jadwal_bulan) + 1, 13), data)[0]
+        hasil.append({
+            'rab': anggaran, 'realisasi': terpakai,
+            'rasio': round(float(terpakai / anggaran), 4) if anggaran else None,
+            'bulan_dilakukan': dilakukan.get(k.pk, 0),
+            'capaian_sebelum': sebelum, 'capaian_sesudah': sesudah,
+        })
+    return hasil
+
+
+def efisiensi_kegiatan(kegiatan) -> dict:
+    """RAB, realisasi, rasionya, dan capaian indikator tertaut satu kegiatan."""
+    rab = {kegiatan.pk: total_rab_kegiatan(kegiatan)}
+    return _efisiensi([kegiatan], kegiatan.program.tahun, rab)[0]
+
+
+def efisiensi_program(program) -> list:
+    """``[(kegiatan, hasil)]`` semua kegiatan program; hasil seperti ``efisiensi_kegiatan``."""
+    kegiatan = list(program.kegiatan.select_related('program_indikator__indikator'))
+    hasil = _efisiensi(kegiatan, program.tahun, total_rab_per_kegiatan(program))
+    return list(zip(kegiatan, hasil))
