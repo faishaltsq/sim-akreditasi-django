@@ -238,10 +238,10 @@ def _simpan_ringkasan(f, ringkas):
 
 
 def _nama_simpan(nama):
-    """Nama aman untuk penyimpanan, dipendekkan agar jalur berkas tidak terlalu panjang."""
-    aman = sanitize_filename(nama)
-    akar, ekstensi = os.path.splitext(aman)
-    return akar[:80] + ekstensi[:10]
+    """Kunci penyimpanan: ASCII saja (Storage menolak huruf lain) dan pendek; nama tampil tidak diubah."""
+    akar, ekstensi = os.path.splitext(sanitize_filename(nama))
+    akar = re.sub(r'[^A-Za-z0-9\-]+', '_', akar).strip('_') or 'berkas'
+    return akar[:80] + re.sub(r'[^A-Za-z0-9.]+', '', ekstensi)[:10]
 
 
 def _ukuran(byte):
@@ -250,17 +250,26 @@ def _ukuran(byte):
     return f"{byte / 1024:.0f} KB"
 
 
-def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
+def unggah_berkas(file_obj, kelompok, user, sumber_regulasi='', periksa_isi=False):
     """Simpan satu berkas sebagai dokumen Pusat Berkas.
 
     Metadata hanya usulan: status selalu PERLU_KONFIRMASI, nomor dan tanggal
     kosong bila tidak terbaca. Kegagalan membaca tidak menggagalkan penyimpanan.
+    ``periksa_isi`` mencocokkan byte awal dengan ekstensi (unggahan dari Program Kerja Unit).
     """
+    # impor malas: unggah_langsung mengimpor modul ini
+    from .unggah_langsung import PESAN_COBA_LAGI, BerkasTersimpan, UnggahDitolak, periksa_isi_berkas
+
     ok, pesan = validate_uploaded_file(file_obj)
     if not ok:
         raise BerkasDitolak(pesan)
 
     nama = nama_dari_berkas(file_obj.name)
+    if periksa_isi:
+        try:
+            periksa_isi_berkas(file_obj, nama)
+        except UnggahDitolak as exc:
+            raise BerkasDitolak(str(exc)) from None
     teks = teks_halaman_pertama_pdf(file_obj) if adalah_pdf(nama) else ''
     meta = baca_metadata(nama, teks)
 
@@ -269,9 +278,8 @@ def unggah_berkas(file_obj, kelompok, user, sumber_regulasi=''):
         file_obj, f"{uuid.uuid4().hex[:8]}_{_nama_simpan(nama)}",
         folder=FOLDER)
     if not simpan.get('success'):
-        raise BerkasDitolak(simpan.get('error') or 'Gagal menyimpan berkas.')
-
-    from .unggah_langsung import BerkasTersimpan  # impor malas: unggah_langsung mengimpor modul ini
+        logger.error('Gagal menyimpan berkas Pusat Berkas: %s', simpan.get('error'))
+        raise BerkasDitolak(PESAN_COBA_LAGI)
 
     tersimpan = BerkasTersimpan(
         path=simpan.get('path', ''), url=simpan.get('url', '') if simpan.get('is_cloud') else '',

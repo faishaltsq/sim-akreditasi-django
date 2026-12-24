@@ -934,7 +934,7 @@ def dokumen_unggah(request, pk):
 
     def simpan(berkas):
         program.regulasi_acuan.add(pusat_berkas.unggah_berkas(
-            berkas, kelompok, request.user, DOKUMEN_UNIT[kelompok][1]))
+            berkas, kelompok, request.user, DOKUMEN_UNIT[kelompok][1], periksa_isi=True))
 
     return _unggah_banyak(
         request, program, tahap, simpan, pusat_berkas.BerkasDitolak, 'dokumen')

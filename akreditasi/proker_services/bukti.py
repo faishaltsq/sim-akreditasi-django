@@ -1,4 +1,5 @@
 """Unggah dan akses bukti Program Kerja Unit (undangan, absensi, notulen, data sumber, dll.)."""
+import logging
 import uuid
 
 from django.db import transaction
@@ -11,7 +12,11 @@ from akreditasi.proker_models import (
 )
 from akreditasi.pusat_berkas import _nama_simpan, nama_dari_berkas
 from akreditasi.supabase_storage import upload_to_supabase_storage
-from akreditasi.unggah_langsung import BerkasTersimpan
+from akreditasi.unggah_langsung import (
+    PESAN_COBA_LAGI, BerkasTersimpan, UnggahDitolak, periksa_isi_berkas,
+)
+
+logger = logging.getLogger(__name__)
 
 FOLDER = 'proker-bukti'
 JENIS_VALID = {kode for kode, _ in BuktiProker.JENIS_CHOICES}
@@ -49,11 +54,15 @@ def unggah_bukti(file_obj, jenis, pemilik, user, ep=None, sumber_data=''):
         raise BuktiDitolak(pesan)
 
     nama = nama_dari_berkas(file_obj.name)
-    file_obj.seek(0)
+    try:
+        periksa_isi_berkas(file_obj, nama)
+    except UnggahDitolak as exc:
+        raise BuktiDitolak(str(exc)) from None
     simpan = upload_to_supabase_storage(
         file_obj, f'{uuid.uuid4().hex[:12]}_{_nama_simpan(nama)}', folder=FOLDER)
     if not simpan.get('success'):
-        raise BuktiDitolak(simpan.get('error') or 'Gagal menyimpan berkas.')
+        logger.error('Gagal menyimpan bukti Program Kerja Unit: %s', simpan.get('error'))
+        raise BuktiDitolak(PESAN_COBA_LAGI)
 
     tersimpan = BerkasTersimpan(
         path=simpan.get('path', ''), url=simpan.get('url', ''), nama=nama, ukuran=file_obj.size,

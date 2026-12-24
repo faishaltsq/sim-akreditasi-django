@@ -183,11 +183,13 @@ class LayarTests(EpDasar):
             self.tambah(kode_ep='XXX 1')
             self.assertEqual(aktif.call_count, 1)
         self.masalah(self.prog_a, judul='Satu').ep_terkait.add(self.ep_a)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as satu:
             self.layar(self.prog_a, 5)
         for i in range(3):
             self.masalah(self.prog_a, judul=f'M{i}').ep_terkait.add(self.ep_b)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as empat:
             self.layar(self.prog_a, 5)

@@ -246,11 +246,13 @@ class JadikanMasalahTests(KandidatDasar):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
         self.risiko('B0', 5, 5)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as sedikit:
             kandidat_masalah(self.program)
         for i in range(1, 4):
             self.risiko(f'B{i}', 5, 5)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as banyak:
             hasil = kandidat_masalah(self.program)

@@ -5,7 +5,6 @@ tersimpan (``selesaikan``). Bucket bersifat publik, jadi semua isian klien tidak
 dipercaya: path dipilih server, tanda tangan tanpa upsert, dan berkas yang gagal
 diperiksa ditimpa dengan isi pengganti sehingga path-nya tetap terisi.
 """
-import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -108,10 +107,7 @@ def _periksa_nama_ukuran(nama, ukuran):
 
 
 def _path_baru(folder, nama):
-    # Storage hanya menerima kunci ASCII; huruf lain diganti garis bawah.
-    akar, ekstensi = Path(_nama_simpan(nama)).stem, Path(nama).suffix.lower()
-    akar = re.sub(r'[^A-Za-z0-9\-]+', '_', akar).strip('_') or 'berkas'
-    return f'{folder}/{uuid.uuid4().hex[:12]}_{akar}{ekstensi}'
+    return f'{folder}/{uuid.uuid4().hex[:12]}_{_nama_simpan(nama)}'
 
 
 def buat_tiket(user, nama: str, ukuran: int, tujuan: str, folder: str, video=True) -> dict:
@@ -217,6 +213,20 @@ def _isi_cocok(ekstensi, awal):
     return False
 
 
+def _pesan_isi(ekstensi):
+    return f"Isi berkas tidak sesuai dengan tipe '{ekstensi}'."
+
+
+def periksa_isi_berkas(file_obj, nama):
+    """Pemeriksaan isi yang sama untuk berkas yang lewat formulir biasa; posisi kembali ke 0."""
+    ekstensi = Path(nama).suffix.lower()
+    file_obj.seek(0)
+    awal = file_obj.read(16)
+    file_obj.seek(0)
+    if not _isi_cocok(ekstensi, awal):
+        raise UnggahDitolak(_pesan_isi(ekstensi))
+
+
 def _tipe_cocok(ekstensi, tipe):
     tipe = tipe.lower()
     # Koma ditolak: peramban dapat memakai tipe terakhir dari daftar.
@@ -264,7 +274,7 @@ def selesaikan(tiket: str, user, tujuan: str) -> BerkasTersimpan:
         if ukuran != isi['ukuran']:
             raise UnggahDitolak('Ukuran berkas tidak sama dengan yang didaftarkan.')
         if not _isi_cocok(ekstensi, awal):
-            raise UnggahDitolak(f"Isi berkas tidak sesuai dengan tipe '{ekstensi}'.")
+            raise UnggahDitolak(_pesan_isi(ekstensi))
         if not _tipe_cocok(ekstensi, tipe):
             raise UnggahDitolak(f"Tipe konten berkas tidak sesuai dengan tipe '{ekstensi}'.")
     except UnggahDitolak as exc:

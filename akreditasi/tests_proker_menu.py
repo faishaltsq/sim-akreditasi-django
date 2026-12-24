@@ -79,11 +79,13 @@ class MenuDokumenTests(TestCase):
         self.client.force_login(self.staf)
         url = reverse('akreditasi:dashboard')
         self.client.get(url)  # pemanasan cache (ContentType, dll)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as kosong:
             self.client.get(url)
         for i in range(8):
             self.berkas(f'dok-banyak-{i}.pdf')
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as penuh:
             self.client.get(url)

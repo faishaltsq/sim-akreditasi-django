@@ -83,7 +83,7 @@ class BanyakBuktiTests(MultiDasar):
         self.simpan['bukti'].side_effect = sebagian
         resp = self.kirim_bukti([berkas('a.pdf'), berkas('b.pdf'), berkas('c.pdf')])
         self.assertEqual(BuktiProker.objects.count(), 2)
-        self.assertIn('b.pdf: Disk penuh.', self.pesan(resp)[1])
+        self.assertIn(f'b.pdf: {ul.PESAN_COBA_LAGI}', self.pesan(resp)[1])
 
     def test_semua_gagal_hanya_penolakan(self):
         resp = self.kirim_bukti([berkas('x.exe'), berkas('video.mp4')])
@@ -426,6 +426,69 @@ class NamaPanjangTests(MultiDasar):
         req = EvidenceReq.objects.create(standard_item=ep, category_type='D', title='t')
         pusat_berkas.tautkan_ke_requirement(dokumen, req, self.kepala_a)
         self.periksa_catatan(4)
+
+
+class RuteBiasaNamaDanIsiTests(MultiDasar):
+    """Kedua pemanggil penyimpanan lewat rute biasa: bukti dan dokumen unit."""
+
+    nama_asli = ('Luas m².pdf', 'Évaluasi.pdf', 'Отчёт.pdf')
+
+    def test_nama_penyimpanan_ascii_judul_tetap(self):
+        self.kirim_bukti([berkas(n) for n in self.nama_asli])
+        self.kirim_dokumen([berkas(n) for n in self.nama_asli])
+        for pemanggil in ('bukti', 'pusat_berkas'):
+            kunci = [c.args[1] for c in self.simpan[pemanggil].call_args_list]
+            self.assertEqual(len(kunci), 3)
+            for k in kunci:
+                self.assertRegex(k, r'^[0-9a-f]+_[A-Za-z0-9_\-]+\.pdf$')
+            self.assertEqual([k.split('_', 1)[1] for k in kunci],
+                             ['Luas_m.pdf', 'valuasi.pdf', 'berkas.pdf'])
+        for judul in (BuktiProker.objects.values_list('nama', flat=True),
+                      self.program.regulasi_acuan.values_list('file_name', flat=True)):
+            self.assertEqual(sorted(judul), sorted(self.nama_asli))
+
+    def test_gagal_simpan_pesan_biasa_teks_teknis_ke_log(self):
+        teknis = "[Errno 30] Read-only file system: '/var/task/media'"
+        for tiruan in self.simpan.values():
+            tiruan.side_effect = lambda *a, **k: {'success': False, 'error': teknis}
+        kepala = {'X-Requested-With': 'XMLHttpRequest'}
+        for kirim, logger in ((self.kirim_bukti, 'akreditasi.proker_services.bukti'),
+                              (self.kirim_dokumen, 'akreditasi.pusat_berkas')):
+            with self.subTest(logger=logger), self.assertLogs(logger, 'ERROR') as log:
+                resp = kirim([berkas('a.pdf')], header=kepala)
+                self.assertEqual(resp.json(), {'error': ul.PESAN_COBA_LAGI})
+            self.assertIn(teknis, log.output[0])
+
+    def test_pdf_palsu_1_kb_ditolak_tanpa_menyimpan(self):
+        palsu = b'MZ' + b'x' * 1022
+        for kirim in (self.kirim_bukti, self.kirim_dokumen):
+            resp = kirim([berkas('palsu.pdf', palsu)])
+            self.assertEqual(self.pesan(resp)[-1], (
+                "Berkas tidak diunggah. palsu.pdf: Isi berkas tidak sesuai dengan tipe '.pdf'."))
+        for tiruan in self.simpan.values():
+            tiruan.assert_not_called()
+        self.assertFalse(BuktiProker.objects.exists())
+        self.assertFalse(self.program.regulasi_acuan.exists())
+
+    def test_berkas_asli_lolos_dan_tersimpan_utuh(self):
+        diterima = []
+
+        def baca(file_obj, filename, folder='bukti'):
+            diterima.append(file_obj.tell())  # pemeriksaan isi mengembalikan posisi ke 0
+            return simpan_palsu(file_obj, filename, folder)
+
+        for tiruan in self.simpan.values():
+            tiruan.side_effect = baca
+        self.kirim_bukti([berkas('a.pdf'), berkas('b.docx', b'PK\x03\x04isi')])
+        self.kirim_dokumen([berkas('c.pdf')])
+        self.assertEqual(diterima, [0, 0, 0])
+        self.assertEqual(BuktiProker.objects.count(), 2)
+        self.assertEqual(self.program.regulasi_acuan.count(), 1)
+
+    def test_layar_pusat_berkas_tetap_tanpa_pemeriksaan_isi(self):
+        dokumen = pusat_berkas.unggah_berkas(
+            berkas('lama.pdf', b'bukan pdf'), 'SOP', self.kepala_a)
+        self.assertEqual(dokumen.file_name, 'lama.pdf')
 
 
 class BacaSajaTests(MultiDasar):

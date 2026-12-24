@@ -91,10 +91,12 @@ class TabelMasalahTests(TabelDasar):
                     self.target(ind, '90')
 
         isi(0, 1)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as satu:
             layanan_prioritas.tabel_masalah_indikator(self.prog_a)
         isi(1, 11)
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
         with CaptureQueriesContext(connection) as dua_belas:
             tabel = layanan_prioritas.tabel_masalah_indikator(self.prog_a)
