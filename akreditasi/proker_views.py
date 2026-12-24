@@ -28,6 +28,7 @@ from akreditasi.proker_services import kandidat as layanan_kandidat
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services.alur import AlurDitolak, aksi_tersedia, jalankan_aksi, peringatan_ajukan
 from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
+from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur
 from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
@@ -124,6 +125,7 @@ def struktur(request):
         konteks['semua_unit'] = UnitKerja.objects.filter(is_active=True).order_by('code')
         konteks['calon_induk'] = UnitKerja.objects.filter(
             is_active=True, jenjang_proker__isnull=False).order_by('code')
+        konteks['kesiapan'] = kesiapan_alur()
     return render(request, 'akreditasi/proker/struktur.html', konteks)
 
 
@@ -301,6 +303,7 @@ def program_layar(request, pk):
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         'peringatan': peringatan_ajukan(program) if 'AJUKAN' in aksi else [],
         'warisan': warisan(program),
+        'kekurangan': kekurangan_unit(program.unit),
         'berkas_terpilih': terpilih,
         'berkas_lain': lainnya,
         'filter_berkas': kode_filter,

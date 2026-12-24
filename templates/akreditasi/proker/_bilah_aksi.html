@@ -1,4 +1,4 @@
-{# Zona 3: bilah aksi alur. Konteks: program, aksi (kode, label), peringatan. #}
+{# Zona 3: bilah aksi alur. Konteks: program, aksi (kode, label), peringatan, kekurangan. #}
 <section class="pmkp-bilah-aksi mt-3" data-zona="3">
     <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="small">Status: <strong>{{ program.get_status_display }}</strong></span>
@@ -16,4 +16,5 @@
         {% endif %}
     </div>
     {% for p in peringatan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ p }}</div>{% endfor %}
+    {% for k in kekurangan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ k }}</div>{% endfor %}
 </section>
