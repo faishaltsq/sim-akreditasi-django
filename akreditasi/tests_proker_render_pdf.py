@@ -271,6 +271,14 @@ class BarisUtuhTest(SimpleTestCase):
             letak = {tuple(i for i, isi in enumerate(lembar) if k in isi) for k in kunci}
             self.assertEqual(len(letak), 1, f'{n}: {letak}')
 
+    def test_bab_xi_pendek_tetap_di_halaman_yang_masih_cukup(self):
+        tanda = [TandaTangan(f'Peran{i}', f'Nama{i}', f'{i} Maret 2027') for i in range(1, 5)]
+        for n in (1, 10, 20):
+            lembar = halaman(render_pdf(dokumen(
+                Bagian('Bab Awal', isian(n)),
+                Bagian(BAB_11[11], [Paragraf('Kalimat penutup.'), *tanda]))))
+            self.assertEqual(len(lembar), 1, n)
+
     def test_tanda_tangan_utuh_sesudah_penutup_banyak_baris(self):
         tanda = [TandaTangan(f'Peran{i}', f'Nama{i}', f'{i} Maret 2027') for i in range(1, 5)]
         penutup = Paragraf('\n'.join(f'butir {i}' for i in range(45)))

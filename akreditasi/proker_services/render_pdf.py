@@ -38,8 +38,6 @@ PANJANG_LABEL = 40
 KEPALA_MAKS = 1 / 3
 #: Penanda pada kolom pertama potongan baris yang lebih tinggi dari halaman.
 LANJUTAN = '(lanjutan)'
-#: Bab XI yang paragrafnya tidak melebihi ini dicetak utuh bersama tanda tangan.
-PANJANG_PENUTUP_UTUH = 1500
 
 
 def _tinggi(f, lebar):
@@ -274,7 +272,7 @@ def _tanda_tangan(blok, lebar_isi, gaya):
     ], colWidths=[lebar_isi / len(blok)] * len(blok), splitInRow=1, spaceBefore=6 * mm)
     tabel.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 1), (-1, 1), 18 * mm)]))
-    return KeepTogether([tabel])
+    return tabel
 
 
 def _paragraf(blok, berikut, gaya):
@@ -306,11 +304,13 @@ def _bab(bagian, lebar_isi, tinggi_isi, gaya):
     if not ttd:
         return isi
     # Tanda tangan berurutan menjadi satu blok berkolom yang tidak terpotong.
-    isi.append(_tanda_tangan(ttd, lebar_isi, gaya))
-    panjang = sum(len(b.teks) for b in blok if isinstance(b, Paragraf))
-    if panjang <= PANJANG_PENUTUP_UTUH and not any(isinstance(b, Tabel) for b in blok):
-        return [KeepTogether(isi)]
-    return isi
+    tabel = _tanda_tangan(ttd, lebar_isi, gaya)
+    utuh = [*isi, tabel]
+    # Bab yang muat satu halaman dicetak utuh. KeepTogether tidak boleh bersarang: ia melapor
+    # setinggi tak terhingga sehingga grup luarnya selalu pindah halaman.
+    if sum(_tinggi(f, lebar_isi) for f in utuh) <= tinggi_isi:
+        return [KeepTogether(utuh)]
+    return [*isi, KeepTogether([tabel])]
 
 
 def _kop(dok, gaya):
