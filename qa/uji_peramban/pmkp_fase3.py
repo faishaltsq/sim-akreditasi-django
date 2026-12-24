@@ -883,7 +883,7 @@ def isi(keluaran, laporan, base, browser):
         sesudah = hitung()
         kepala = [rapat(t).casefold() for t in page.locator('[data-tabel-indikator] thead th').all_inner_texts()]
         harap_kepala = f'capaian {seed["tahun_capaian"]}'
-        judul = [rapat(page.locator(f'tr[data-indikator="{pi.pk}"] td').first.inner_text())
+        judul = [rapat(page.locator(f'tr[data-indikator="{pi.pk}"] td').nth(2).inner_text())
                  for pi in ProgramIndikator.objects.filter(program=prog_seed).order_by('pk')]
         judul_seed = [i.nama_indikator for i in seed['indikator']]
         muncul = [any(j.startswith(nama) for j in judul) for nama in judul_seed]

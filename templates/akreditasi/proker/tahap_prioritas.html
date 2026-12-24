@@ -1,4 +1,4 @@
-{# Tahap 5: Masalah Prioritas (10 teratas) dan risk register. Konteks: baris_prioritas, rollup. #}
+{# Tahap 5: Masalah Prioritas (10 teratas), risk register, dan tabel dokumen. Konteks: baris_prioritas, risk_register, tabel_masalah, rollup. #}
 <div data-tahap-prioritas>
     <h3 class="h6">Masalah Prioritas</h3>
     {% if baris_prioritas %}
@@ -32,7 +32,7 @@
     <table class="table table-sm align-middle" data-tabel-risk-register>
         <thead><tr><th>No</th><th>Masalah</th><th>Dampak</th><th>Probabilitas</th><th>Skor</th><th>Tingkat</th><th>Risiko</th></tr></thead>
         <tbody>
-        {% for b in baris_prioritas %}
+        {% for b in risk_register %}
             <tr data-risk-row="{{ b.masalah.pk }}">
                 <td>{{ forloop.counter }}</td>
                 <td>{{ b.masalah.judul }}</td>
@@ -44,6 +44,33 @@
             </tr>
         {% endfor %}
         </tbody>
+    </table>
+    </div>
+
+    <h3 class="h6">Masalah, indikator mutu, dan target {{ program.tahun }}</h3>
+    <div class="table-responsive">
+    <table class="table table-sm table-bordered" data-tabel-masalah-indikator>
+        <thead>
+            <tr><th>No</th><th style="min-width: 12rem;">Masalah dan data</th>{% if rollup %}<th>Program asal</th>{% endif %}<th style="min-width: 12rem;">Indikator mutu</th><th>Target</th></tr>
+        </thead>
+        {% for b in tabel_masalah %}
+        <tbody data-masalah-baris="{{ b.masalah.pk }}">
+            <tr>
+                <td rowspan="{{ b.pasangan|length|default:1 }}">{{ b.no }}</td>
+                <td rowspan="{{ b.pasangan|length|default:1 }}" class="text-break">{{ b.masalah.judul }}{% if b.data %}<div class="small text-muted">{{ b.data|linebreaksbr }}</div>{% endif %}</td>
+                {% if rollup %}<td rowspan="{{ b.pasangan|length|default:1 }}">{{ b.program_asal.nomor }} - {{ b.program_asal.unit.name }}</td>{% endif %}
+        {% for indikator, target in b.pasangan %}
+            {% if not forloop.first %}<tr>{% endif %}
+                <td class="text-break">{{ indikator.nama_indikator }}{% if indikator.usulan %} <span class="badge text-bg-secondary">Usulan</span>{% endif %}</td>
+                <td>{% if target is not None %}{{ target|floatformat:"-2" }} {{ indikator.satuan }}{% else %}-{% endif %}</td>
+            </tr>
+        {% empty %}
+                <td class="text-muted">Belum ada indikator</td>
+                <td>-</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+        {% endfor %}
     </table>
     </div>
     {% else %}

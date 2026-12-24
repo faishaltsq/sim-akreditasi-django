@@ -169,6 +169,13 @@ class TargetForm(forms.Form):
     tw4 = forms.DecimalField(label='Target triwulan 4', required=False, max_digits=5, decimal_places=2)
 
 
+class CapaianForm(forms.Form):
+    """Capaian tahunan manual; angka diurai seperti TargetForm."""
+
+    nilai = forms.DecimalField(label='Nilai capaian', max_digits=6, decimal_places=2)
+    sumber = forms.CharField(label='Sumber', max_length=200)
+
+
 class _PilihanPengguna(forms.ModelChoiceField):
     def label_from_instance(self, user):
         return f'{nama_tampil(user)} ({user.username})'

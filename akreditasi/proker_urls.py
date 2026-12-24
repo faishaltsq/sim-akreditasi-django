@@ -38,6 +38,8 @@ urlpatterns = [
          name='proker_indikator_profil'),
     path('program/<int:pk>/indikator/<int:iid>/target/', proker_views.indikator_target,
          name='proker_indikator_target'),
+    path('program/<int:pk>/indikator/<int:iid>/capaian/', proker_views.indikator_capaian,
+         name='proker_indikator_capaian'),
     path('program/<int:pk>/indikator/<int:piid>/putus/', proker_views.indikator_putus,
          name='proker_indikator_putus'),
     path('bukti/<int:bid>/unduh/', proker_views.bukti_unduh, name='proker_bukti_unduh'),

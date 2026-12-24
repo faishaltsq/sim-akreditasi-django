@@ -17,11 +17,12 @@ from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas, unggah_langsung
 from akreditasi.models import AuditLog, EvidenceFile, StandardItem, UnitKerja
 from akreditasi.proker_forms import (
-    IndikatorBaruForm, KatalogEP, MasalahForm, PenugasanForm, ProfilIndikatorForm, TargetForm,
+    CapaianForm, IndikatorBaruForm, KatalogEP, MasalahForm, PenugasanForm, ProfilIndikatorForm,
+    TargetForm,
 )
 from akreditasi.proker_models import (
-    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP,
-    ProgramIndikator, ProgramKerja, TargetIndikator,
+    JENIS_PER_JENJANG, SUMBER_DATA_CHOICES, BuktiProker, CapaianTahunanManual, DataUnitTahunan,
+    MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja, TargetIndikator,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
@@ -35,7 +36,7 @@ from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
-from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, IndikatorMutu
+from akreditasi.risiko_models import _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu
 from akreditasi.proker_teks import KETERANGAN_KELOMPOK, LABEL_MANUAL, RUBRIK_USG
 
 JENJANG_SEMUA = tuple(JENJANG_NAMA)
@@ -567,10 +568,10 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
     kandidat = layanan_kandidat.kandidat_masalah(program, katalog)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
-    if program.jenis == 'RK_UNIT':
-        baris = layanan_prioritas.prioritas_teratas(program)
-    else:
-        baris = layanan_prioritas.rollup_masalah(program)[:10]
+    register = layanan_prioritas.semua_prioritas(program)
+    tabel = layanan_prioritas.tabel_masalah_indikator(program)
+    for b in tabel:
+        b['pasangan'] = list(zip(b['indikator'], b['target']))
     return {
         'tahun_data': _tahun_data(program),
         'daftar_masalah': [
@@ -582,7 +583,9 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         'form_masalah': form_tambah or MasalahForm(auto_id='baru_%s', katalog=katalog),
         'daftar_kode_ep': katalog.pilihan() if bisa_tulis else [],
         'kandidat': kandidat,
-        'baris_prioritas': _baris_usg(baris),
+        'baris_prioritas': _baris_usg(register[:10]),
+        'risk_register': register,
+        'tabel_masalah': tabel,
         'rollup': program.jenis != 'RK_UNIT',
         'rubrik_usg': RUBRIK_USG,
         'sumber_data_pilihan': SUMBER_DATA_CHOICES,
@@ -942,6 +945,11 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             indikator_id__in=[pi.indikator_id for pi in daftar], tahun=program.tahun):
         target.setdefault(t.indikator_id, {})[t.triwulan] = t.nilai
     bisa_putus = akses.bisa_setujui(user, program.unit)
+    ids = [pi.indikator_id for pi in daftar]
+    ada_bulanan = set(CatatanIndikator.objects.filter(
+        indikator_id__in=ids, tahun=tahun_capaian).values_list('indikator_id', flat=True))
+    manual = {c.indikator_id: c for c in CapaianTahunanManual.objects.filter(
+        indikator_id__in=ids, tahun=tahun_capaian)}
     baris = []
     for pi in daftar:
         nilai = target.get(pi.indikator_id, {})
@@ -951,10 +959,18 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'pi': pi, 'indikator': pi.indikator, 'terisi': terisi, 'total': total,
             'tahunan': nilai.get(0), 'tw': [(n, nilai.get(n)) for n in LABEL_TW],
             'capaian': capaian, 'sumber_capaian': sumber,
+            'jenis_label': _LABEL_JENIS_PROFIL.get(
+                pi.indikator.jenis_standar, pi.indikator.get_jenis_display()),
+            'manual': manual.get(pi.indikator_id),
+            'bisa_isi_capaian': bisa_tulis and pi.indikator_id not in ada_bulanan,
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
-               'bisa_putus_indikator': bisa_putus}
+               'bisa_putus_indikator': bisa_putus,
+               'imut_unit_dipilih': sum(
+                   pi.status_penetapan != 'DITOLAK' and pi.indikator.jenis_standar == 'IMU'
+                   for pi in daftar),
+               'jumlah_imut_unit': layanan_indikator.JUMLAH_IMUT_UNIT}
     if bisa_tulis:
         terpakai = set(program.indikator.exclude(status_penetapan='DITOLAK').values_list(
             'indikator_id', flat=True))
@@ -1076,6 +1092,29 @@ def indikator_target(request, pk, iid):
     except ValidationError as exc:
         for pesan in exc.messages:
             messages.error(request, pesan)
+    return _ke_tahap(program, 6)
+
+
+@login_required
+@require_POST
+def indikator_capaian(request, pk, iid):
+    program = _program_atau_403(request, pk, tulis=True)
+    indikator = _indikator_dalam_lingkup_atau_403(request, program, iid)
+    _baris_usulan_atau_404(program, indikator)
+    form = CapaianForm(request.POST)
+    if not form.is_valid():
+        _pesan_form(request, form)
+        return _ke_tahap(program, 6)
+    try:
+        # Tahun selalu dihitung di server; isian tahun dari klien diabaikan.
+        layanan_indikator.simpan_capaian_manual(
+            indikator, program.tahun - 1, form.cleaned_data['nilai'], form.cleaned_data['sumber'],
+            request.user)
+    except ValidationError as exc:
+        for pesan in exc.messages:
+            messages.error(request, pesan)
+    else:
+        messages.success(request, f'Capaian {program.tahun - 1} berhasil disimpan.')
     return _ke_tahap(program, 6)
 
 
