@@ -1,0 +1,116 @@
+{# Tahap 9: lampu capaian, kewajiban dan isian RTL, roll-up. Konteks: program, kolom_lampu, tabel_lampu, wajib_rtl, daftar_rtl, rollup, perlu_rapat, bisa_rtl, form_manual. #}
+<div data-tahap-monev{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    {% if perlu_rapat %}<div class="alert alert-warning small py-2" data-pengingat-rapat>Rapat bulanan belum dicatat. <a href="{{ url_program }}?tahap=8#rapat">Catat di Tahap 8</a></div>{% endif %}
+
+    <h2 class="h6" id="judul-lampu">Lampu capaian indikator tahun {{ program.tahun }}</h2>
+    <p class="small mb-1">Hijau 100% dari target atau lebih, Kuning 85% sampai di bawah 100%, Merah di bawah 85%.</p>
+    {% if tabel_lampu %}
+    <div class="table-responsive mb-3" tabindex="0" role="region" aria-labelledby="judul-lampu" data-wadah-lampu>
+        <table class="table table-sm table-bordered align-middle pmkp-tabel-lampu">
+            <thead><tr><th scope="col" class="pmkp-lampu-indikator">Indikator</th>{% for judul in kolom_lampu %}<th scope="col">{{ judul }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for baris in tabel_lampu %}
+                <tr data-lampu-indikator="{{ baris.indikator.pk }}">
+                    <th scope="row" class="pmkp-lampu-indikator">{{ baris.indikator.kode_indikator }} {{ baris.indikator.nama_indikator }}
+                        <span class="d-block fw-normal text-muted">Target tahunan: {{ baris.target|floatformat:"-2"|default:"belum ada" }}</span></th>
+                    {% for sel in baris.sel %}
+                    <td data-sel="{{ sel.kunci }}">{% include "akreditasi/proker/_lampu.html" %}</td>
+                    {% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="small text-muted">Belum ada indikator pada program ini.</p>
+    {% endif %}
+
+    <section class="mb-3" id="wajib-rtl" data-wajib-rtl aria-labelledby="judul-wajib">
+        <h2 class="h6" id="judul-wajib">Wajib RTL</h2>
+        {% for w in wajib_rtl %}
+        <div class="border rounded p-2 mb-2 pmkp-kegiatan" data-wajib="{{ w.pemicu }}">
+            <p class="small mb-1"><strong>{{ w.nama }}</strong> ({{ w.nama_bulan }} {{ w.tahun }})<br>{{ w.alasan }}</p>
+            <p class="small mb-1">Keadaan RTL: <strong>{{ w.status_teks }}</strong>{% if w.program_asal %}, dipenuhi RTL program {{ w.program_asal }}{% endif %}</p>
+            {% if w.rtl_id %}
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_program }}?tahap=9&amp;rtl={{ w.rtl_id }}#rtl-{{ w.rtl_id }}">{% if bisa_rtl %}Isi RTL{% else %}Lihat RTL{% endif %}</a>
+            {% elif bisa_rtl and w.status == 'BELUM_DIBUAT' %}
+                <form method="post" action="{% url 'akreditasi:proker_rtl_buat' program.pk %}" data-form-buat-rtl data-sekali>
+                    {% csrf_token %}
+                    <input type="hidden" name="pemicu" value="{{ w.pemicu }}">
+                    {% if w.indikator %}<input type="hidden" name="indikator" value="{{ w.indikator.pk }}">
+                    <input type="hidden" name="tahun" value="{{ w.tahun }}">
+                    <input type="hidden" name="bulan" value="{{ w.bulan }}">{% endif %}
+                    {% if w.insiden %}<input type="hidden" name="insiden" value="{{ w.insiden.pk }}">{% endif %}
+                    <button type="submit" class="btn btn-sm pmkp-btn-primer">Buat RTL</button>
+                </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="small text-muted">Tidak ada kewajiban RTL.</p>
+        {% endfor %}
+    </section>
+
+    <section class="mb-3" data-daftar-rtl aria-labelledby="judul-rtl">
+        <h2 class="h6" id="judul-rtl">Rencana tindak lanjut (RCA dan CAPA)</h2>
+        {% for item in daftar_rtl %}
+        {% with r=item.rtl %}
+        <div class="border rounded p-2 mb-2 pmkp-kegiatan" id="rtl-{{ r.pk }}" data-rtl="{{ r.pk }}">
+            <p class="small mb-1"><strong>{{ r.get_pemicu_display }}</strong>: {% if r.indikator %}{{ r.indikator.kode_indikator }} {{ r.indikator.nama_indikator }}, {% endif %}{% if item.insiden %}{{ item.insiden }}, {% endif %}{{ item.bulan }} {{ r.tahun }}</p>
+            {% if item.terbuka %}
+            <dl class="row small mb-1">
+                {% if r.capaian is not None %}<dt class="col-sm-3">Capaian dan target</dt><dd class="col-sm-9 mb-0">{{ r.capaian|floatformat:"-2" }} dari target {{ r.target|floatformat:"-2"|default:"-" }}</dd>{% endif %}
+                <dt class="col-sm-3">Akar masalah</dt><dd class="col-sm-9 mb-0">{% if item.akar %}<ol class="mb-0 ps-3">{% for a in item.akar %}<li>{{ a }}</li>{% endfor %}</ol>{% else %}Belum diisi{% endif %}</dd>
+                <dt class="col-sm-3">Rencana tindak lanjut</dt><dd class="col-sm-9 mb-0">{{ r.rtl_capa|linebreaksbr|default:"Belum diisi" }}</dd>
+                <dt class="col-sm-3">Penanggung jawab</dt><dd class="col-sm-9 mb-0">{{ r.pj|default:"-" }}</dd>
+                <dt class="col-sm-3">Waktu selesai</dt><dd class="col-sm-9 mb-0">{{ r.waktu_selesai|date:"j F Y"|default:"-" }}</dd>
+                <dt class="col-sm-3">Status</dt><dd class="col-sm-9 mb-0">{{ r.get_status_display }}</dd>
+            </dl>
+            {% if item.form %}
+            <details data-isi-rtl="{{ r.pk }}" open>
+                <summary class="small">Isi atau ubah RTL</summary>
+                <form method="post" action="{% url 'akreditasi:proker_rtl_ubah' program.pk r.pk %}" class="row g-2 mt-1" data-form-rtl data-sekali>
+                    {% csrf_token %}
+                    {% include "akreditasi/proker/_isian_rtl.html" with form=item.form %}
+                    <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan RTL</button></div>
+                </form>
+            </details>
+            {% endif %}
+            {% else %}
+            <p class="small mb-1">{% if r.capaian is not None %}Capaian {{ r.capaian|floatformat:"-2" }} dari target {{ r.target|floatformat:"-2"|default:"-" }}. {% endif %}Status {{ r.get_status_display }}. Penanggung jawab: {{ r.pj|default:"-" }}. Waktu selesai: {{ r.waktu_selesai|date:"j F Y"|default:"-" }}.<br>Rencana tindak lanjut: {{ r.rtl_capa|truncatechars:150|default:"Belum diisi" }}</p>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ url_program }}?tahap=9&amp;rtl={{ r.pk }}#rtl-{{ r.pk }}">{% if bisa_rtl %}Isi atau ubah RTL{% else %}Lihat RTL{% endif %}</a>
+            {% endif %}
+        </div>
+        {% endwith %}
+        {% empty %}
+        <p class="small text-muted">Belum ada RTL.</p>
+        {% endfor %}
+
+        {% if form_manual %}
+        <details data-rtl-manual{% if form_manual.is_bound %} open{% endif %}>
+            <summary class="small">Tambah RTL manual</summary>
+            <form method="post" action="{% url 'akreditasi:proker_rtl_buat' program.pk %}" class="row g-2 mt-1" data-form-rtl-manual data-sekali>
+                {% csrf_token %}
+                <input type="hidden" name="pemicu" value="MANUAL">
+                {% include "akreditasi/proker/_isian_rtl.html" with form=form_manual %}
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah RTL</button></div>
+            </form>
+        </details>
+        {% endif %}
+    </section>
+
+    {% if rollup %}
+    <section data-rollup aria-labelledby="judul-rollup">
+        <h2 class="h6" id="judul-rollup">Roll-up lampu indikator unit di bawah, tahun {{ program.tahun }}</h2>
+        <table class="table table-sm small w-auto">
+            <tbody>
+                <tr><th scope="row"><span class="pmkp-lampu-hijau" aria-hidden="true"></span> Hijau</th><td>{{ rollup.HIJAU }}</td></tr>
+                <tr><th scope="row"><span class="pmkp-lampu-kuning" aria-hidden="true"></span> Kuning</th><td>{{ rollup.KUNING }}</td></tr>
+                <tr><th scope="row"><span class="pmkp-lampu-merah" aria-hidden="true"></span> Merah</th><td>{{ rollup.MERAH }}</td></tr>
+                <tr><th scope="row">Tanpa data</th><td>{{ rollup.TANPA_DATA }}</td></tr>
+                <tr><th scope="row">Program tanpa data</th><td>{{ rollup.program_tanpa_data }}</td></tr>
+            </tbody>
+        </table>
+        <p class="small text-muted mb-0">Indikator disetujui seluruh program turunan; indikator yang dipakai beberapa program dihitung sekali.</p>
+    </section>
+    {% endif %}
+</div>

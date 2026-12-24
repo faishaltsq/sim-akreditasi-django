@@ -864,6 +864,16 @@ class IndikatorMutu(models.Model):
         """Rujukan regulasi sebagai field tambahan; bukan bagian 20 elemen."""
         return self.rujukan_regulasi or ''
 
+    def capaian_dari(self, num, den):
+        """Σnumerator / Σdenominator × faktor, 2 desimal; None bila den kosong atau 0."""
+        if den is None or den <= 0:
+            return None
+        if self.tipe_pengukuran == 'persen':
+            faktor = Decimal('100')
+        else:
+            faktor = Decimal(str(self.faktor_pengali or 100))
+        return round(float((num / den) * faktor), 2)
+
     def agregat_capaian(self, tahun):
         """Agregat capaian satu tahun dari CatatanIndikator.
 
@@ -885,17 +895,10 @@ class IndikatorMutu(models.Model):
             bulan_terisi=Count('id'),
         )
         num, den, bulan = agg['num'], agg['den'], agg['bulan_terisi'] or 0
-        capaian = None
-        if den is not None and den > 0:
-            if self.tipe_pengukuran == 'persen':
-                faktor = Decimal('100')
-            else:
-                faktor = Decimal(str(self.faktor_pengali or 100))
-            capaian = round(float((num / den) * faktor), 2)
 
         hasil = {
             'tahun': tahun, 'num': num, 'den': den,
-            'bulan_terisi': bulan, 'capaian': capaian,
+            'bulan_terisi': bulan, 'capaian': self.capaian_dari(num, den),
         }
         cache[tahun] = hasil
         return hasil

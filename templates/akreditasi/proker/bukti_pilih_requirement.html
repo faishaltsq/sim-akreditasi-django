@@ -1,0 +1,27 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block extra_js %}<script src="{% static 'js/proker_stepper.js' %}" defer></script>{% endblock %}
+
+{% block title %}Pilih kebutuhan bukti | ARIMA{% endblock %}
+{% block page_title %}Pilih kebutuhan bukti{% endblock %}
+{% block page_subtitle %}{{ program.nomor }} - {{ program.unit.name }}{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3" data-pilih-requirement>
+    <p class="mb-1">EP {{ ep.code }} memiliki lebih dari satu kebutuhan bukti. Pilih tempat bukti <strong>{{ bukti.nama }}</strong> ditampilkan.</p>
+    <p class="small text-muted">{{ ep.description }}</p>
+    <form method="post" action="{% url 'akreditasi:proker_bukti_ep' bukti.pk %}" data-sekali>
+        {% csrf_token %}
+        <input type="hidden" name="ep" value="{{ ep.pk }}">
+        <fieldset class="mb-2">
+            <legend class="h6">Kebutuhan bukti</legend>
+            {% for req in pilihan %}
+            <div><label class="gap-2"><input type="radio" name="requirement" value="{{ req.pk }}" required> <span>{{ req.category_type }} - {{ req.title }}</span></label></div>
+            {% endfor %}
+        </fieldset>
+        <button type="submit" class="btn btn-sm pmkp-btn-primer">Tampilkan di halaman EP</button>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_asal }}">Batal</a>
+    </form>
+</div>
+{% endblock %}

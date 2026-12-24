@@ -11,6 +11,14 @@ from django.conf import settings
 VAR_KUNCI_SERVICE = ('SUPABASE_STORAGE_SERVICE_KEY', 'HC_PRIVATE_STORAGE_SERVICE_KEY')
 
 
+def ada_kunci_layanan():
+    """Apakah kunci service Storage tersedia di lingkungan.
+
+    Tanpa kunci ini balasan "tidak ada" dari Storage tidak membuktikan objeknya hilang.
+    """
+    return any(os.environ.get(nama, '').strip() for nama in VAR_KUNCI_SERVICE)
+
+
 def kunci_tulis_storage(kunci_settings=''):
     """Kembalikan kunci untuk header Storage, atau teks kosong bila tidak ada.
 

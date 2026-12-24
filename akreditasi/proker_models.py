@@ -252,6 +252,14 @@ class MasalahUnit(models.Model):
         return self.judul
 
 
+def _tepat_satu_terisi(*kolom):
+    """Syarat CheckConstraint: tepat satu dari kolom ini yang tidak NULL."""
+    syarat = models.Q()
+    for terisi in kolom:
+        syarat |= models.Q(**{f'{k}__isnull': k != terisi for k in kolom})
+    return syarat
+
+
 class BuktiProker(models.Model):
     JENIS_CHOICES = [
         ('UNDANGAN', 'Undangan'),
@@ -292,6 +300,19 @@ class BuktiProker(models.Model):
         'TorKegiatan', null=True, blank=True, on_delete=models.CASCADE,
         related_name='bukti', verbose_name='TOR',
     )
+    pelaksanaan = models.ForeignKey(
+        'PelaksanaanKegiatan', null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='Pelaksanaan',
+    )
+    rapat = models.ForeignKey(
+        'RapatMonev', null=True, blank=True, on_delete=models.CASCADE,
+        related_name='bukti', verbose_name='Rapat Monev',
+    )
+    # Salinan bukti ini pada EP (EvidenceFile), tanpa unggah ulang.
+    salinan_ep = models.ForeignKey(
+        'akreditasi.EvidenceFile', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='sumber_proker', verbose_name='Salinan pada EP',
+    )
     diunggah_oleh = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name='bukti_proker',
         verbose_name='Diunggah Oleh',
@@ -304,16 +325,8 @@ class BuktiProker(models.Model):
         ordering = ['waktu', 'pk']
         constraints = [
             models.CheckConstraint(
-                condition=(
-                    models.Q(program__isnull=False, masalah__isnull=True,
-                             data_unit__isnull=True, tor__isnull=True)
-                    | models.Q(program__isnull=True, masalah__isnull=False,
-                               data_unit__isnull=True, tor__isnull=True)
-                    | models.Q(program__isnull=True, masalah__isnull=True,
-                               data_unit__isnull=False, tor__isnull=True)
-                    | models.Q(program__isnull=True, masalah__isnull=True,
-                               data_unit__isnull=True, tor__isnull=False)
-                ),
+                condition=_tepat_satu_terisi(
+                    'program', 'masalah', 'data_unit', 'tor', 'pelaksanaan', 'rapat'),
                 name='proker_bukti_satu_pemilik',
             ),
         ]
@@ -684,3 +697,237 @@ class ValidasiDataIndikator(models.Model):
 
     def __str__(self):
         return f'{self.indikator_id} {self.tahun}-{self.bulan:02d} {self.pemicu}'
+
+
+class PelaksanaanKegiatan(models.Model):
+    """Realisasi satu kegiatan pada satu bulan tahun program."""
+
+    STATUS_CHOICES = [
+        ('DILAKUKAN', 'Dilakukan'),
+        ('TIDAK_DILAKUKAN', 'Tidak Dilakukan'),
+    ]
+
+    # PROTECT: kegiatan yang sudah punya realisasi tidak boleh ikut terhapus.
+    kegiatan = models.ForeignKey(
+        KegiatanProker, on_delete=models.PROTECT, related_name='pelaksanaan',
+        verbose_name='Kegiatan',
+    )
+    bulan = models.PositiveSmallIntegerField(
+        'Bulan', validators=[MinValueValidator(1), MaxValueValidator(12)])
+    status = models.CharField('Status', max_length=15, choices=STATUS_CHOICES)
+    alasan = models.TextField('Alasan', blank=True)
+    tanggal = models.DateField('Tanggal Pelaksanaan', null=True, blank=True)
+    realisasi_biaya = models.DecimalField(
+        'Realisasi Biaya', max_digits=14, decimal_places=2, null=True, blank=True)
+    catatan = models.TextField('Catatan', blank=True)
+    dicatat_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='pelaksanaan_proker_dicatat', verbose_name='Dicatat Oleh',
+    )
+    waktu = models.DateTimeField('Waktu Dicatat', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Pelaksanaan Kegiatan'
+        verbose_name_plural = 'Pelaksanaan Kegiatan'
+        ordering = ['kegiatan_id', 'bulan']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['kegiatan', 'bulan'], name='uniq_pelaksanaan_per_bulan',
+                violation_error_message='Pelaksanaan kegiatan pada bulan ini sudah dicatat.',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(bulan__gte=1, bulan__lte=12),
+                name='proker_pelaksanaan_bulan_1_12',
+                violation_error_message='Bulan harus 1 sampai 12.',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Kegiatan {self.kegiatan_id} bulan {self.bulan}: {self.status}'
+
+    def clean(self):
+        super().clean()
+        salah = {}
+        if self.status == 'TIDAK_DILAKUKAN' and not (self.alasan or '').strip():
+            salah['alasan'] = 'Alasan wajib diisi bila kegiatan tidak dilakukan.'
+        # Nilai yang gagal diurai tetap berupa teks di sini; galatnya sudah dari validasi field.
+        if isinstance(self.realisasi_biaya, Decimal) and self.realisasi_biaya < 0:
+            salah['realisasi_biaya'] = 'Realisasi biaya tidak boleh negatif.'
+        if salah:
+            raise ValidationError(salah)
+
+
+class RapatMonev(models.Model):
+    """Rapat monitoring dan evaluasi: bulanan unit atau RTM triwulanan."""
+
+    JENIS_CHOICES = [
+        ('BULANAN', 'Rapat Bulanan'),
+        ('RTM_TRIWULAN', 'RTM Triwulanan'),
+    ]
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='rapat_monev',
+        verbose_name='Program',
+    )
+    jenis = models.CharField('Jenis Rapat', max_length=12, choices=JENIS_CHOICES)
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    bulan = models.PositiveSmallIntegerField('Bulan', null=True, blank=True)
+    triwulan = models.PositiveSmallIntegerField('Triwulan', null=True, blank=True)
+    tanggal = models.DateField('Tanggal Rapat')
+    ringkasan = models.TextField('Ringkasan', blank=True)
+    keputusan = models.TextField('Keputusan', blank=True)
+
+    class Meta:
+        verbose_name = 'Rapat Monev'
+        verbose_name_plural = 'Rapat Monev'
+        ordering = ['program_id', 'tahun', 'jenis', 'bulan', 'triwulan']
+        # Dua constraint bersyarat: kolom periode lain NULL, dan NULL dianggap selalu berbeda.
+        constraints = [
+            models.UniqueConstraint(
+                fields=['program', 'tahun', 'bulan'], condition=models.Q(jenis='BULANAN'),
+                name='uniq_rapat_bulanan',
+                violation_error_message='Rapat bulanan untuk bulan ini sudah dicatat.',
+            ),
+            models.UniqueConstraint(
+                fields=['program', 'tahun', 'triwulan'],
+                condition=models.Q(jenis='RTM_TRIWULAN'), name='uniq_rapat_rtm_triwulan',
+                violation_error_message='RTM untuk triwulan ini sudah dicatat.',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(jenis='BULANAN', triwulan__isnull=True, bulan__isnull=False,
+                             bulan__gte=1, bulan__lte=12)
+                    | models.Q(jenis='RTM_TRIWULAN', bulan__isnull=True, triwulan__isnull=False,
+                               triwulan__gte=1, triwulan__lte=4)
+                ),
+                name='proker_rapat_periode',
+                violation_error_message='Periode rapat tidak sesuai dengan jenis rapat.',
+            ),
+        ]
+
+    def __str__(self):
+        periode = f'bulan {self.bulan}' if self.jenis == 'BULANAN' else f'TW{self.triwulan}'
+        return f'{self.program_id} {self.jenis} {self.tahun} {periode}'
+
+    def clean(self):
+        super().clean()
+        # Teks kosong lolos validasi field; tanpa ini validasi constraint dan save() gagal.
+        for kolom in ('bulan', 'triwulan'):
+            if getattr(self, kolom) == '':
+                setattr(self, kolom, None)
+        aturan = {
+            'BULANAN': ('bulan', 12, 'triwulan'),
+            'RTM_TRIWULAN': ('triwulan', 4, 'bulan'),
+        }.get(self.jenis)
+        if aturan is None:
+            return
+        wajib, batas, kosong = aturan
+        salah = {}
+        nilai = getattr(self, wajib)
+        if nilai is None or (isinstance(nilai, int) and not 1 <= nilai <= batas):
+            label = self._meta.get_field(wajib).verbose_name
+            salah[wajib] = f'{label} wajib diisi 1 sampai {batas}.'
+        if getattr(self, kosong) is not None:
+            label = self._meta.get_field(kosong).verbose_name
+            salah[kosong] = f'{label} harus dikosongkan untuk {self.get_jenis_display()}.'
+        if salah:
+            raise ValidationError(salah)
+
+
+class RencanaTindakLanjut(models.Model):
+    """RTL atau CAPA atas capaian merah, insiden, atau temuan yang dicatat manual."""
+
+    PEMICU_CHOICES = [
+        ('MERAH_2_BULAN', 'Merah 2 bulan berturut-turut'),
+        ('INSIDEN_KUNING_MERAH', 'Insiden grading kuning atau merah'),
+        ('MANUAL', 'Manual'),
+    ]
+    STATUS_CHOICES = [
+        ('TERBUKA', 'Terbuka'),
+        ('PROSES', 'Proses'),
+        ('SELESAI', 'Selesai'),
+    ]
+
+    program = models.ForeignKey(
+        ProgramKerja, on_delete=models.CASCADE, related_name='rtl', verbose_name='Program',
+    )
+    # SET_NULL: rencana perbaikan tetap ada walau indikator atau insidennya dihapus.
+    indikator = models.ForeignKey(
+        'akreditasi.IndikatorMutu', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='rtl_proker', verbose_name='Indikator',
+    )
+    insiden = models.ForeignKey(
+        'akreditasi.InsidenKeselamatan', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='rtl_proker', verbose_name='Insiden',
+    )
+    tahun = models.PositiveSmallIntegerField('Tahun')
+    bulan = models.PositiveSmallIntegerField(
+        'Bulan', null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(12)])
+    capaian = models.DecimalField(
+        'Capaian', max_digits=20, decimal_places=2, null=True, blank=True)
+    target = models.DecimalField(
+        'Target', max_digits=20, decimal_places=2, null=True, blank=True)
+    pemicu = models.CharField('Pemicu', max_length=20, choices=PEMICU_CHOICES)
+    akar_masalah = models.JSONField('Akar Masalah (5-Why)', default=list, blank=True)
+    rtl_capa = models.TextField('Rencana Tindak Lanjut (CAPA)', blank=True)
+    waktu_selesai = models.DateField('Waktu Selesai', null=True, blank=True)
+    pj = models.CharField('Penanggung Jawab', max_length=200, blank=True)
+    status = models.CharField('Status', max_length=8, choices=STATUS_CHOICES, default='TERBUKA')
+    risiko = models.ForeignKey(
+        'akreditasi.RisikoUnit', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='rtl_proker', verbose_name='Risiko',
+    )
+
+    class Meta:
+        verbose_name = 'Rencana Tindak Lanjut'
+        verbose_name_plural = 'Rencana Tindak Lanjut'
+        ordering = ['program_id', 'tahun', 'bulan', 'pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['program', 'indikator', 'tahun', 'bulan', 'pemicu'],
+                condition=models.Q(pemicu='MERAH_2_BULAN', indikator__isnull=False),
+                name='uniq_rtl_merah_2_bulan',
+                violation_error_message='RTL untuk indikator pada bulan ini sudah ada.',
+            ),
+            models.UniqueConstraint(
+                fields=['program', 'insiden', 'pemicu'],
+                condition=models.Q(pemicu='INSIDEN_KUNING_MERAH', insiden__isnull=False),
+                name='uniq_rtl_insiden',
+                violation_error_message='RTL untuk insiden ini sudah ada.',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(bulan__isnull=True) | models.Q(bulan__gte=1, bulan__lte=12),
+                name='proker_rtl_bulan_1_12',
+                violation_error_message='Bulan harus 1 sampai 12.',
+            ),
+            # Bulan NULL akan meloloskan RTL Merah ganda.
+            models.CheckConstraint(
+                condition=~models.Q(pemicu='MERAH_2_BULAN') | models.Q(bulan__isnull=False),
+                name='proker_rtl_merah_berbulan',
+                violation_error_message='RTL Merah 2 bulan wajib mencatat bulannya.',
+            ),
+        ]
+
+    def __str__(self):
+        return f'RTL {self.program_id} {self.tahun} {self.pemicu}'
+
+    def clean(self):
+        super().clean()
+        if self.bulan == '':
+            self.bulan = None
+        salah = {}
+        if self.pemicu == 'MERAH_2_BULAN':
+            if self.bulan is None:
+                salah['bulan'] = 'Bulan wajib diisi untuk RTL Merah 2 bulan.'
+            # Hanya saat dibuat: rujukan yang terhapus kemudian tidak mengunci RTL lama.
+            if self._state.adding and not self.indikator_id:
+                salah['indikator'] = 'Indikator wajib dipilih untuk RTL Merah 2 bulan.'
+        if (self.pemicu == 'INSIDEN_KUNING_MERAH' and self._state.adding
+                and not self.insiden_id):
+            salah['insiden'] = 'Insiden wajib dipilih untuk RTL insiden.'
+        akar = self.akar_masalah
+        if not isinstance(akar, list) or any(not isinstance(a, str) for a in akar):
+            salah['akar_masalah'] = 'Akar masalah harus berupa daftar kalimat.'
+        if salah:
+            raise ValidationError(salah)

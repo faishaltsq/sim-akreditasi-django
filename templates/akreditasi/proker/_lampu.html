@@ -1,0 +1,4 @@
+{# Satu lampu capaian: selalu berteks, titik warna hanya pelengkap. Konteks: sel (lampu, teks, capaian, catatan). #}
+<span class="pmkp-lencana">{% if sel.lampu %}<span class="pmkp-lampu-{{ sel.lampu }}" aria-hidden="true"></span> {% endif %}{{ sel.teks }}</span>
+{% if sel.capaian is not None %}<span class="d-block text-muted">capaian {{ sel.capaian|floatformat:"-2" }}</span>{% endif %}
+{% for c in sel.catatan %}<span class="d-block fst-italic">{{ c }}</span>{% endfor %}

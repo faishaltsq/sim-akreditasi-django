@@ -167,6 +167,7 @@
                             <div class="min-w-0">
                                 <div class="fw-semibold text-dark text-truncate" style="max-width: 160px;" title="{{ f.file_name }}">{{ f.file_name }}</div>
                                 <span class="text-muted">{{ f.file_size }}</span>
+                                {% if f.sumber_dihapus %}<span class="badge bg-secondary" title="Bukti sumbernya di Program Kerja sudah dihapus">sumber dihapus</span>{% endif %}
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-1 flex-shrink-0 ms-2">

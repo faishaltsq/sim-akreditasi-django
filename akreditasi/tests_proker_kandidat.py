@@ -3,9 +3,12 @@ import datetime as dt
 from unittest import mock
 
 from django.test import TestCase
+from django.urls import reverse
 
 from akreditasi.models import AuditLog, Category, Framework, QualityRecord, StandardItem
-from akreditasi.proker_models import BuktiProker, DataUnitTahunan, MasalahUnit
+from akreditasi.proker_models import (
+    BuktiProker, DataUnitTahunan, MasalahUnit, TargetIndikator, ValidasiDataIndikator,
+)
 from akreditasi.proker_services import kandidat, kapasitas
 from akreditasi.proker_services.kandidat import (
     jadikan_masalah, kandidat_masalah, rancang_indikator, tautkan_analisis,
@@ -65,6 +68,47 @@ class KandidatTests(KandidatDasar):
         self.assertIn('Ind K-MERAH', hasil[0]['judul'])
         for kunci in ('jenis', 'judul', 'uraian', 'sumber_data', 'data_pendukung'):
             self.assertIn(kunci, hasil[0])
+
+    def test_bulan_dikunci_koreksi_tidak_ikut_angka_tahunan(self):  # F6-R12
+        ind = self.indikator('K-KUNCI', num=10)  # bulan 3, merah
+        CatatanIndikator.objects.create(
+            indikator=ind, bulan=4, tahun=TAHUN, nilai_numerator=90, nilai_denominator=100)
+        semua = self.indikator('K-SEMUA', num=10)
+        for i in (ind, semua):
+            ValidasiDataIndikator.objects.create(
+                indikator=i, tahun=TAHUN, bulan=3, pemicu='RUTIN', metode='REABSTRAKSI',
+                populasi=10, sampel=10, sesuai=1, status='PERLU_KOREKSI')
+        tidak_dinilai = []
+        hasil = [k for k in kandidat_masalah(self.program, tidak_dinilai=tidak_dinilai)
+                 if k['jenis'] == 'INDIKATOR_MERAH_KUNING']
+        self.assertEqual(tidak_dinilai, ['K-SEMUA - Ind K-SEMUA'])
+        self.assertEqual(len(hasil), 1)  # K-SEMUA tidak punya bulan yang boleh dihitung
+        self.assertIn('berstatus KUNING', hasil[0]['uraian'])
+        self.assertIn('Capaian 90,0 %', hasil[0]['data_pendukung'])
+        self.assertIn('Bulan Maret dikeluarkan karena dikunci untuk koreksi.',
+                      hasil[0]['data_pendukung'])
+
+    def test_target_kandidat_memakai_target_tahun_data(self):
+        naik = self.indikator('K-NAIK', target=50, num=80)
+        turun = self.indikator('K-TURUN', target=100, num=80)
+        TargetIndikator.objects.create(indikator=naik, tahun=TAHUN, triwulan=0, nilai=100)
+        TargetIndikator.objects.create(indikator=turun, tahun=TAHUN, triwulan=0, nilai=50)
+        hasil = [k for k in kandidat_masalah(self.program) if k['jenis'] == 'INDIKATOR_MERAH_KUNING']
+        self.assertEqual(len(hasil), 1)
+        self.assertIn('K-NAIK', hasil[0]['uraian'])
+        self.assertIn('dari target 100', hasil[0]['data_pendukung'])
+
+    def test_tahap_5_menampilkan_indikator_tidak_dinilai(self):
+        ind = self.indikator('K-SEMUA', num=10)
+        url = reverse('akreditasi:proker_program_layar', args=[self.program.pk])
+        self.client.force_login(self.admin)
+        self.assertNotContains(self.client.get(url, {'tahap': 5}), 'Tidak dinilai karena')
+        ValidasiDataIndikator.objects.create(
+            indikator=ind, tahun=TAHUN, bulan=3, pemicu='RUTIN', metode='REABSTRAKSI',
+            populasi=10, sampel=10, sesuai=1, status='PERLU_KOREKSI')
+        self.assertContains(
+            self.client.get(url, {'tahap': 5}),
+            'Tidak dinilai karena datanya perlu koreksi: K-SEMUA - Ind K-SEMUA.')
 
     def test_indikator_arah_max_dan_cakupan_anak(self):
         self.indikator('K-MAXBAIK', unit=self.anak, target=10, arah='MAX', num=5, den=100)

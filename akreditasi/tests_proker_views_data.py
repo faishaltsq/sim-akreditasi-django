@@ -571,17 +571,26 @@ class MasalahHapusTests(DataViewDasar):
     def hapus(self, program, mid, metode='post'):
         return getattr(self.client, metode)(self.url('proker_masalah_hapus', program, mid))
 
-    def test_penulis_menghapus_dengan_audit_dan_bukti_ikut_hilang(self):
+    def test_penulis_menghapus_dengan_audit(self):
         m = self.masalah(self.prog_a, judul='Hapus saya')
-        b = self.bukti(masalah=m)
         self.client.force_login(self.kepala_a)
         resp = self.hapus(self.prog_a, m.pk)
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(MasalahUnit.objects.filter(pk=m.pk).exists())
-        self.assertFalse(BuktiProker.objects.filter(pk=b.pk).exists())
         log = AuditLog.objects.get(aksi='DELETE', model_name='MasalahUnit')
         self.assertEqual(log.object_repr, 'Hapus saya')
         self.assertIn('Masalah dihapus.', self.pesan(resp))
+
+    def test_masalah_berbukti_tidak_dapat_dihapus(self):  # V5
+        m = self.masalah(self.prog_a)
+        b = self.bukti(masalah=m)
+        self.client.force_login(self.kepala_a)
+        resp = self.hapus(self.prog_a, m.pk)
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(MasalahUnit.objects.filter(pk=m.pk).exists())
+        self.assertTrue(BuktiProker.objects.filter(pk=b.pk).exists())
+        self.assertIn('Hapus buktinya terlebih dahulu', ' '.join(self.pesan(resp)))
+        self.assertFalse(AuditLog.objects.filter(aksi='DELETE', model_name='MasalahUnit').exists())
 
     def test_kepala_unit_lain_403(self):
         m = self.masalah(self.prog_a)

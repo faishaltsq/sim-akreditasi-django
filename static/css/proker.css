@@ -209,3 +209,67 @@
   .modul-pmkp .pmkp-bulan .form-check { display: flex; align-items: center; gap: 0.25rem; }
   .modul-pmkp [data-tahap-kegiatan] .form-check-label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
+
+/* Tahap 9: tabel lampu menggulir di dalam wadahnya; kolom indikator tetap */
+.modul-pmkp .pmkp-tabel-lampu { font-size: 0.75rem; }
+.modul-pmkp .pmkp-tabel-lampu td { min-width: 6.5rem; }
+.modul-pmkp .pmkp-tabel-lampu tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-tabel-lampu .pmkp-lampu-indikator {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  white-space: normal;
+  min-width: 9rem;
+  max-width: 12rem;
+}
+.modul-pmkp .pmkp-lencana { font-weight: 600; white-space: nowrap; }
+.modul-pmkp [data-rollup] th { text-transform: none; letter-spacing: normal; }
+
+/* Tahap 8: matriks kegiatan x bulan menggulir di dalam wadahnya; kolom kegiatan tetap */
+.modul-pmkp .pmkp-matriks-pelaksanaan { font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-matriks-pelaksanaan th,
+.modul-pmkp .pmkp-matriks-pelaksanaan td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan td { min-width: 5rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-matriks-pelaksanaan .pmkp-kolom-kegiatan {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  text-align: left;
+  white-space: normal;
+  min-width: 8rem;
+  max-width: 11rem;
+}
+.modul-pmkp .pmkp-matriks-pelaksanaan a { display: block; }
+.modul-pmkp .pmkp-matriks-pelaksanaan a[aria-current] { background: var(--pmkp-kuning); color: var(--pmkp-navy); font-weight: 700; }
+.modul-pmkp #catat { scroll-margin-top: 6rem; }
+
+/* Sasaran sentuh Tahap 8 dan 9 pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-pelaksanaan] .btn,
+  .modul-pmkp [data-tahap-monev] .btn,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-control,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-select,
+  .modul-pmkp [data-tahap-monev] .form-control,
+  .modul-pmkp [data-tahap-monev] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-pelaksanaan] summary,
+  .modul-pmkp [data-tahap-monev] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-tahap-pelaksanaan] [data-daftar-bukti] a,
+  .modul-pmkp [data-tahap-monev] .alert a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .modul-pmkp .pmkp-matriks-pelaksanaan a { display: flex; flex-direction: column; justify-content: center; min-height: 44px; min-width: 44px; }
+}
+
+/* Daftar bukti, isian EP, dan pilihan kebutuhan bukti: sasaran sentuh pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-daftar-bukti] .btn,
+  .modul-pmkp [data-daftar-bukti] .form-control,
+  .modul-pmkp [data-form-unggah] .btn,
+  .modul-pmkp [data-form-unggah] .form-control,
+  .modul-pmkp [data-form-unggah] .form-select,
+  .modul-pmkp [data-pilih-requirement] .btn { min-height: 44px; }
+  .modul-pmkp [data-daftar-bukti] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-daftar-bukti] a,
+  .modul-pmkp [data-pilih-requirement] label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
