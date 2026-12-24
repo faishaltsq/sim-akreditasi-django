@@ -16,7 +16,11 @@
         });
     }
 
+    var maks = Number(daftar.getAttribute('data-maks'));
+    var kirim = form.querySelector('button[type="submit"]');
+
     function baris() { return daftar.querySelectorAll('[data-baris-kasus]'); }
+    function batasi() { tambah.disabled = baris().length >= maks; }
 
     tambah.hidden = hapus.hidden = false;
     tambah.addEventListener('click', function () {
@@ -28,6 +32,7 @@
         });
         daftar.appendChild(baru);
         baru.querySelector('input').focus();
+        batasi();
     });
     hapus.addEventListener('click', function () {
         var semua = baris();
@@ -36,7 +41,12 @@
         } else {
             semua[0].querySelectorAll('input, textarea').forEach(function (el) { el.value = ''; });
         }
+        batasi();
     });
     pemicu.addEventListener('change', tampilkan);
+    // Cegah kirim ganda; aktif lagi bila halaman dipulihkan lewat tombol kembali.
+    form.addEventListener('submit', function () { kirim.disabled = true; });
+    window.addEventListener('pageshow', function () { kirim.disabled = false; });
     tampilkan();
+    batasi();
 })();
