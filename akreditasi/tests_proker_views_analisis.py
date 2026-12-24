@@ -16,6 +16,7 @@ from akreditasi.proker_models import (
     ProgramKerja, RencanaTindakLanjut, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.program import buat_program
+from akreditasi.proker_views import _konteks_insiden
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
 from akreditasi.tests_utils import make_unit, make_user
 
@@ -199,7 +200,7 @@ class StatistikLayarTests(Dasar):
         self.assertEqual(data['pbar'], 80.0)
         self.assertIsNone(data['baris'][0]['p'])
         self.assertEqual(data['baris'][1]['p'], 80.0)
-        self.assertIn('Semua bulan berada di dalam batas', self.isi())
+        self.assertIn('Baru 1 bulan berdata', self.isi())
 
     def test_p_chart_hanya_untuk_proporsi(self):
         rate = self.indikator(
@@ -338,6 +339,149 @@ class BenchmarkLayarTests(Dasar):
         self.assertFalse(BenchmarkIndikator.objects.exists())
 
 
+class PutaranSatuTests(Dasar):
+    def ruangan(self):
+        """Ruangan di bawah Bangsal A tanpa induk perencanaan: di luar lingkup baca turunan."""
+        return make_unit('A74-RGN', 'Ruang A1', level=5, parent=self.unit_a)
+
+    def insiden(self, unit, jenis='KTD'):
+        InsidenKeselamatan.objects.create(
+            unit=unit, tanggal_kejadian=dt.date(2026, 2, 1), jenis_insiden=jenis,
+            tingkat_keparahan='MINOR', lokasi_kejadian='x', deskripsi_kejadian='x')
+
+    def test_pareto_insiden_sama_dengan_rekap_tahap_2(self):
+        ruang = self.ruangan()
+        for unit in (self.unit_a, ruang, ruang, self.unit_b):
+            self.insiden(unit)
+        rekap = _konteks_insiden(self.prog_a, self.kepala_a, 2026)
+        data = self.api('pareto').json()['insiden']
+        self.assertEqual(len(rekap), 3)
+        self.assertEqual(sum(b['jumlah'] for b in data['baris']), 3)
+
+    def test_sebaran_memuat_ruangan_unit_sendiri(self):
+        ind_ruang = self.indikator(
+            'A74-RI', unit=self.ruangan(), nama=self.ind.nama_indikator)
+        self.catat(1, 70, ind=ind_ruang)
+        self.catat(1, 90)
+        data = self.api('hist').json()
+        self.assertEqual(sum(b['jumlah'] for b in data['baris']), 2)
+        self.assertEqual(data['jumlah_unit'], 2)
+        self.assertIn('gabungan 2 unit', self.isi())
+
+    def test_sebaran_satu_unit_tidak_menyebut_antar_unit(self):
+        self.catat(1, 90)
+        html = self.isi()
+        self.assertIn('Sebaran capaian 2026', html)
+        self.assertNotIn('Sebaran antar unit', html)
+        self.assertNotIn('gabungan', html.lower())
+
+    def test_p_chart_satu_bulan_tidak_menyimpulkan(self):
+        self.catat(1, 80)
+        teks = ' '.join(self.api('p').json()['kalimat'])
+        self.assertEqual(
+            teks, 'Baru 1 bulan berdata; batas kendali belum cukup kuat untuk disimpulkan.')
+
+    def test_p_chart_tujuh_bulan_menandai_titik_tanpa_kesimpulan(self):
+        for bulan in range(1, 7):
+            self.catat(bulan, 80)
+        self.catat(7, 20)
+        data = self.api('p').json()
+        teks = ' '.join(data['kalimat'])
+        self.assertIn('Baru 7 bulan berdata', teks)
+        self.assertNotIn('penyebab khusus', teks)
+        self.assertEqual(data['baris'][6]['status'], 'Di luar batas')
+        self.catat(8, 80)
+        teks = ' '.join(self.api('p').json()['kalimat'])
+        self.assertIn('penyebab khusus', teks)
+
+    def test_p_chart_menyebut_bulan_yang_numeratornya_lebih_besar(self):
+        self.catat(1, 80)
+        self.catat(3, 120)
+        self.assertIn('pada bulan Maret numerator lebih besar', self.api('p').json()['pesan'])
+
+    def test_kalimat_histogram(self):
+        def kalimat():
+            return ' '.join(self.api('hist').json()['kalimat'])
+
+        self.catat(1, 90)
+        self.assertEqual(kalimat(), 'Baru satu capaian bulanan: 90%.')
+        self.catat(2, 90)
+        self.assertEqual(kalimat(), 'Semua 2 capaian bulanan bernilai 90%.')
+        self.catat(3, 50)
+        self.catat(4, 50)
+        self.assertIn('Tidak ada rentang yang paling sering', kalimat())
+        self.catat(5, 70)
+        self.assertIn('paling sering berada pada 50 sampai <54 dan 86 sampai 90', kalimat())
+
+    def test_label_kelas_histogram(self):
+        self.catat(1, 62)
+        self.catat(2, 98)
+        label = [b['label'] for b in self.api('hist').json()['baris']]
+        self.assertEqual((label[0], label[-1]), ('62 sampai <65,6', '94,4 sampai 98'))
+
+    def test_kalimat_pareto(self):
+        def kalimat():
+            return ' '.join(self.api('pareto').json()['insiden']['kalimat'])
+
+        self.insiden(self.unit_a)
+        self.insiden(self.unit_a)
+        self.assertEqual(kalimat(), 'Semua 2 insiden berjenis KTD (tidak diharapkan).')
+        self.insiden(self.unit_a, 'KNC')
+        self.insiden(self.unit_a, 'KNC')
+        self.assertIn('Tidak ada yang paling banyak', kalimat())
+        self.insiden(self.unit_a, 'KTC')
+        self.assertIn(
+            'Terbanyak: KNC (nyaris cedera) dan KTD (tidak diharapkan), masing-masing 2 dari 5',
+            kalimat())
+
+    def test_pengantar_istilah_dan_arah(self):
+        for bulan in range(1, 9):
+            self.catat(bulan, 40 + bulan * 5)
+        html = self.isi()
+        for teks in ('Median adalah', 'Batas kendali adalah', 'Pareto mengurutkan',
+                     'ada tren membaik'):
+            self.assertIn(teks, html)
+        IndikatorMutu.objects.filter(pk=self.ind.pk).update(arah_target='MAX')
+        self.assertIn('ada tren memburuk', self.isi())
+
+    def test_pergeseran_menyebut_membaik_atau_memburuk(self):
+        for bulan, n in enumerate((50, 51, 50, 51, 50, 51, 90, 91, 90, 91, 90, 91), 1):
+            self.catat(bulan, n)
+        self.assertIn('Dibandingkan sebelumnya, capaian membaik', self.isi())
+        IndikatorMutu.objects.filter(pk=self.ind.pk).update(arah_target='MAX')
+        self.assertIn('Dibandingkan sebelumnya, capaian memburuk', self.isi())
+
+    def test_shift_tampil_tanpa_indikator(self):
+        ProgramIndikator.objects.filter(program=self.prog_a).delete()
+        self.assertIn('data-shift', self.isi())
+
+    def test_angka_bertitik_ribuan_ditolak_bukan_ditebak(self):
+        rate = self.indikator(
+            'A74-3', self.prog_a, tipe_pengukuran='rate_absolut', faktor_pengali=1000)
+        for nilai in ('1.250', '1.250.000'):
+            resp = self.kirim(indikator=rate.pk, nilai=nilai)
+            self.assertContains(resp, 'rancu')
+            self.assertContains(resp, f'value="{nilai}"')
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+        self.assertEqual(self.kirim(indikator=rate.pk, nilai='1.250,5').status_code, 302)
+        self.assertEqual(BenchmarkIndikator.objects.get().nilai, Decimal('1250.50'))
+
+    def test_hapus_oleh_pembaca_dan_pada_program_disetujui_ditolak(self):
+        baris = self.pembanding(nilai=90)
+        url = self.url('proker_benchmark_hapus', None, baris.pk)
+        self.client.force_login(self.staf_a)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(self.kepala_a)
+        self.setujui(self.prog_a)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(BenchmarkIndikator.objects.exists())
+
+    def test_simpan_pada_program_diajukan_ditolak(self):
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DIAJUKAN')
+        self.assertEqual(self.kirim(nilai='50').status_code, 403)
+        self.assertFalse(BenchmarkIndikator.objects.exists())
+
+
 class KinerjaLayarTests(Dasar):
     def test_kinerja_menampilkan_kategori_dan_bobot_terpakai(self):
         self.setujui(self.prog_a)
@@ -451,7 +595,6 @@ class UkuranTests(Dasar):
         kecil = semua()
         self.isi_besar(2, 30, 95)
         besar = semua()
-        print('UKURAN', kecil, besar)
         self.assertEqual([k for k, _ in kecil], [k for k, _ in besar])
         for _, ukuran in besar:
             self.assertLess(ukuran, 1_000_000)

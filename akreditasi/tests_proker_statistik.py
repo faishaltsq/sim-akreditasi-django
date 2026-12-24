@@ -193,7 +193,7 @@ class DataStatistikTest(TestCase):
         self.catat(ib, 1, 5)
         self.catat(lain, 1, 2)
         ambil = lambda **kw: data_indikator_komparasi_histogram('Kepatuhan Uji', 2026, **kw)
-        self.assertEqual(ambil(unit_ids={self.a.pk}), {'nilai': [90.0], 'jumlah_dikunci': 0, 'jumlah_dikeluarkan': 0})
+        self.assertEqual(ambil(unit_ids={self.a.pk}), {'nilai': [90.0], 'jumlah_unit': 1, 'jumlah_dikunci': 0, 'jumlah_dikeluarkan': 0})
         self.assertEqual(sorted(ambil(unit_ids={self.a.pk, self.b.pk})['nilai']), [50.0, 90.0])
         # Tanpa lingkup tidak membaca seluruh rumah sakit.
         self.assertEqual(ambil()['nilai'], [])
@@ -210,7 +210,7 @@ class DataStatistikTest(TestCase):
             nomor_berita_acara='BAV-ST-2026-001')
         self.assertEqual(
             data_indikator_komparasi_histogram('Kepatuhan Uji', 2026, unit_ids={self.a.pk}),
-            {'nilai': [80.0], 'jumlah_dikunci': 1, 'jumlah_dikeluarkan': 0})
+            {'nilai': [80.0], 'jumlah_unit': 1, 'jumlah_dikunci': 1, 'jumlah_dikeluarkan': 0})
 
     def test_komparasi_tidak_mencampur_skala(self):
         persen = self.indikator('ST-1', self.a)
@@ -221,9 +221,9 @@ class DataStatistikTest(TestCase):
         ambil = lambda **kw: data_indikator_komparasi_histogram(
             'Kepatuhan Uji', 2026, unit_ids={self.a.pk, self.b.pk}, **kw)
         # Tanpa acuan: skala dengan indikator terbanyak.
-        self.assertEqual(ambil(), {'nilai': [50.0, 50.0], 'jumlah_dikunci': 0,
+        self.assertEqual(ambil(), {'nilai': [50.0, 50.0], 'jumlah_unit': 2, 'jumlah_dikunci': 0,
                                    'jumlah_dikeluarkan': 1})
-        self.assertEqual(ambil(acuan=mil), {'nilai': [500.0], 'jumlah_dikunci': 0,
+        self.assertEqual(ambil(acuan=mil), {'nilai': [500.0], 'jumlah_unit': 1, 'jumlah_dikunci': 0,
                                             'jumlah_dikeluarkan': 2})
 
     def test_jumlah_kueri_tetap(self):

@@ -20,6 +20,7 @@
 
     <section class="mb-4" data-run-chart aria-labelledby="judul-run">
         <h3 class="h6" id="judul-run">Run chart capaian bulanan {{ tahun_data }}</h3>
+        <p class="small text-muted mb-1">Median adalah nilai tengah: separuh bulan di atasnya, separuh di bawahnya. Pergeseran atau tren menandakan perubahan yang bukan sekadar naik turun biasa.</p>
         {% if run.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="run" role="img" aria-label="Run chart capaian bulanan; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
         {% for k in run.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
         <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-run">
@@ -36,6 +37,7 @@
 
     <section class="mb-4" data-p-chart aria-labelledby="judul-p">
         <h3 class="h6" id="judul-p">p-chart (batas kendali) {{ tahun_data }}</h3>
+        <p class="small text-muted mb-1">Batas kendali adalah rentang naik turun yang masih wajar menurut jumlah data tiap bulan.</p>
         {% if p_chart.pesan %}
         <p class="small text-muted" data-pesan-p>{{ p_chart.pesan }}.</p>
         {% else %}
@@ -59,26 +61,29 @@
     </section>
 
     <section class="mb-4" data-histogram aria-labelledby="judul-hist">
-        <h3 class="h6" id="judul-hist">Sebaran antar unit (histogram) {{ tahun_data }}</h3>
-        {% if hist.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="hist" role="img" aria-label="Histogram capaian bulanan antar unit; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
+        <h3 class="h6" id="judul-hist">Sebaran capaian {{ tahun_data }}{% if hist.jumlah_unit > 1 %}: gabungan {{ hist.jumlah_unit }} unit{% endif %}</h3>
+        <p class="small text-muted mb-1">Histogram menghitung berapa kali capaian bulanan jatuh pada tiap rentang.</p>
+        {% if hist.grafik %}<div class="pmkp-grafik" hidden><canvas data-grafik="hist" role="img" aria-label="Histogram capaian bulanan; angkanya ada pada tabel di bawah"></canvas></div>{% endif %}
         {% for k in hist.kalimat %}<p class="small mb-1" data-kalimat>{{ k }}</p>{% endfor %}
-        <p class="small text-muted mb-1">Gabungan unit yang boleh Anda baca dengan indikator bernama sama.{% if hist.jumlah_dikeluarkan %} <span data-dikeluarkan>{{ hist.jumlah_dikeluarkan }} indikator tidak digabung karena tipe atau faktor pengalinya berbeda.</span>{% endif %}{% if hist.jumlah_dikunci %} {{ hist.jumlah_dikunci }} bulan yang dikunci tidak dihitung.{% endif %}</p>
+        <p class="small text-muted mb-1">{% if hist.jumlah_unit > 1 %}Unit yang boleh Anda baca, beserta ruangannya, dengan indikator bernama sama.{% endif %}{% if hist.jumlah_dikeluarkan %} <span data-dikeluarkan>{{ hist.jumlah_dikeluarkan }} indikator tidak digabung karena tipe atau faktor pengalinya berbeda.</span>{% endif %}{% if hist.jumlah_dikunci %} {{ hist.jumlah_dikunci }} bulan yang dikunci tidak dihitung.{% endif %}</p>
         {% if hist.baris %}
         <div class="table-responsive" tabindex="0" role="region" aria-labelledby="judul-hist">
             <table class="table table-sm small align-middle w-auto">
-                <thead><tr><th scope="col">Rentang capaian{% if hist.satuan %} ({{ hist.satuan }}){% endif %}</th><th scope="col">Jumlah bulan-unit</th></tr></thead>
+                <thead><tr><th scope="col">Rentang capaian{% if hist.satuan %} ({{ hist.satuan }}){% endif %}</th><th scope="col">Jumlah {{ hist.hitungan }}</th></tr></thead>
                 <tbody>{% for b in hist.baris %}<tr><th scope="row">{{ b.label }}</th><td>{{ b.jumlah }}</td></tr>{% endfor %}</tbody>
             </table>
         </div>
         {% endif %}
-        <p class="small mb-0" data-shift>Perbedaan antar shift: {% if shift_pasien.tersedia %}isian pasien per shift pada Tahap 1: {{ shift_pasien.pasien_per_shift }}{% else %}{{ shift_pasien.pesan }}{% endif %}.</p>
     </section>
     {% else %}
     <p class="small text-muted" data-tanpa-indikator>Belum ada indikator pada program ini. <a href="{{ url_program }}?tahap=6">Tetapkan indikator di Tahap 6</a>.</p>
     {% endif %}
 
+    <p class="small mb-3" data-shift>Perbedaan antar shift: {% if shift_pasien.tersedia %}isian pasien per shift pada Tahap 1: {{ shift_pasien.pasien_per_shift }}{% else %}{{ shift_pasien.pesan }}{% endif %}.</p>
+
     <section class="mb-4" data-pareto aria-labelledby="judul-pareto">
         <h3 class="h6" id="judul-pareto">Pareto: yang paling banyak menyumbang</h3>
+        <p class="small text-muted mb-2">Pareto mengurutkan dari yang terbanyak; garis kumulatif menunjukkan persen yang sudah tercakup bila dijumlah berurutan.</p>
         {% include "akreditasi/proker/_pareto.html" with blok=pareto.insiden kunci="pareto-insiden" id_judul="judul-pareto-insiden" judul="Insiden per jenis" tahun=tahun_data kolom="Jenis insiden" %}
         {% include "akreditasi/proker/_pareto.html" with blok=pareto.masalah kunci="pareto-masalah" id_judul="judul-pareto-masalah" judul="Masalah program per sumber data" tahun=None kolom="Sumber data" %}
     </section>

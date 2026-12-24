@@ -173,12 +173,13 @@ def _skala(indikator):
 
 
 def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None, acuan=None):
-    """{'nilai', 'jumlah_dikunci', 'jumlah_dikeluarkan'} capaian bulanan indikator bernama sama.
+    """{'nilai', 'jumlah_unit', 'jumlah_dikunci', 'jumlah_dikeluarkan'} capaian bulanan senama.
 
     ``unit_ids`` adalah unit yang boleh dibaca; tanpa itu tidak ada yang dibaca. Hanya satu
     skala (tipe pengukuran dan faktor pengali) yang digabung: skala indikator ``acuan``, atau
     skala dengan indikator terbanyak. ``jumlah_dikeluarkan`` = indikator berskala lain. Bulan
-    yang dikunci validasi dan bulan tanpa denominator tidak ikut.
+    yang dikunci validasi dan bulan tanpa denominator tidak ikut. ``jumlah_unit`` = unit yang
+    angkanya ikut.
     """
     senama = list(IndikatorMutu.objects.filter(
         nama_indikator__iexact=indikator_nama, unit_id__in=unit_ids or ()).order_by('pk'))
@@ -187,7 +188,7 @@ def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None, 
     indikator = [i for i in senama if _skala(i) == pakai]
     peta = peta_catatan(indikator, tahun)
     kunci = matriks_validasi(indikator, tahun, peta)
-    nilai, dikunci = [], 0
+    nilai, unit, dikunci = [], set(), 0
     for i in indikator:
         for bulan in range(1, 13):
             if kunci[(i.pk, bulan)] == 'PERLU_KOREKSI':
@@ -199,7 +200,8 @@ def data_indikator_komparasi_histogram(indikator_nama, tahun, *, unit_ids=None, 
             capaian = i.capaian_dari(catatan.nilai_numerator, catatan.nilai_denominator)
             if capaian is not None:
                 nilai.append(capaian)
-    return {'nilai': nilai, 'jumlah_dikunci': dikunci,
+                unit.add(i.unit_id)
+    return {'nilai': nilai, 'jumlah_unit': len(unit), 'jumlah_dikunci': dikunci,
             'jumlah_dikeluarkan': len(senama) - len(indikator)}
 
 

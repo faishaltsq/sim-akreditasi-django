@@ -3,6 +3,8 @@
 Kedua tahap tampil lewat ``proker_views.program_layar``; di sini konteksnya, rute POST
 benchmark, dan API JSON grafik. GET hanya membaca.
 """
+import re
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count
@@ -22,11 +24,12 @@ from akreditasi.proker_services.evaluasi import DataEvaluasi, indikator_dinilai
 from akreditasi.proker_services.insiden import JENIS_BAKU
 from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi
 from akreditasi.proker_services.program import tahun_data
-from akreditasi.proker_services.struktur import cakupan_ids
+from akreditasi.proker_services.struktur import cakupan_ids, peta_cakupan
 from akreditasi.proker_services.validasi import catatan_periode
 from akreditasi.risiko_models import InsidenKeselamatan
 
 JENIS_GRAFIK = ('run', 'p', 'hist', 'pareto')
+MIN_BULAN_P = 8  # kurang dari ini batas kendali belum layak disimpulkan
 NAMA_INSIDEN = {
     'KNC': 'KNC (nyaris cedera)', 'KTD': 'KTD (tidak diharapkan)', 'KTC': 'KTC (tidak cedera)',
     'KPC': 'KPC (potensi cedera)', 'SENTINEL': 'Sentinel',
@@ -58,6 +61,66 @@ def _dengan_satuan(nilai, satuan):
 
 def _daftar_bulan(indeks):
     return ', '.join(inti.BULAN_PENDEK[i] for i in indeks)
+
+
+def _gabungkan(isi):
+    """'a', 'a dan b', atau 'a, b, dan c'."""
+    if len(isi) < 3:
+        return ' dan '.join(isi)
+    return f'{", ".join(isi[:-1])}, dan {isi[-1]}'
+
+
+def _membaik(indikator, naik):
+    return naik != (indikator.arah_target == 'MAX')
+
+
+def _arah(baik):
+    return 'membaik' if baik else 'memburuk'
+
+
+def _deret_tren(nilai, indeks):
+    """[(indeks, naik)] tiap deret searah di dalam indeks tren (lihat ``statistik.run_chart``)."""
+    hasil, deret, arah = [], [], 0
+
+    def tutup():
+        if arah and len({nilai[i] for i in deret}) >= statistik.PANJANG_TREND:
+            hasil.append((deret, arah > 0))
+
+    for i in indeks:
+        if not deret or i != deret[-1] + 1:
+            tutup()
+            deret, arah = [i], 0
+            continue
+        selisih = nilai[i] - nilai[deret[-1]]
+        baru = (selisih > 0) - (selisih < 0)
+        if arah and baru and baru != arah:
+            tutup()
+            deret = [deret[-1], i]
+        else:
+            deret = deret + [i]
+        arah = baru or arah
+    tutup()
+    return hasil
+
+
+def _kalimat_pergeseran(indikator, nilai, median, shift):
+    kalimat, sisi_ada = [], []
+    for sisi, atas in (('di atas', True), ('di bawah', False)):
+        isi = [i for i in shift if nilai[i] != median and (nilai[i] > median) == atas]
+        if isi:
+            baik = _membaik(indikator, atas)
+            sisi_ada.append((isi[-1], isi[0], baik))
+            kalimat.append(
+                f'{_daftar_bulan(isi)}: 6 bulan atau lebih berturut-turut {sisi} median, ada '
+                f'pergeseran: bulan-bulan itu lebih {"baik" if baik else "buruk"} daripada nilai '
+                'tengahnya.')
+    if sisi_ada:
+        _, awal, baik = max(sisi_ada)
+        # Deret yang sudah ada sejak bulan pertama ditinggalkan: arah perubahannya kebalikan.
+        if awal == next(i for i, v in enumerate(nilai) if v is not None):
+            baik = not baik
+        kalimat.append(f'Dibandingkan sebelumnya, capaian {_arah(baik)}.')
+    return kalimat
 
 
 # ------------------------------------------------------------------ Tahap 3: data grafik
@@ -99,16 +162,12 @@ def _run_chart(indikator, bulan):
     if not ada:
         kalimat.append('Belum ada data bulanan yang dapat digambar.')
     else:
-        for sisi, cocok in (('di atas', lambda v: v > median), ('di bawah', lambda v: v < median)):
-            isi = [i for i in hasil['shift'] if cocok(bulan[i]['capaian'])]
-            if isi:
-                kalimat.append(
-                    f'{_daftar_bulan(isi)}: 6 bulan atau lebih berturut-turut {sisi} median, '
-                    'ada pergeseran.')
-        if hasil['trend']:
-            kalimat.append(
-                f'{_daftar_bulan(hasil["trend"])}: 5 titik atau lebih terus naik atau terus '
-                'turun, ada tren.')
+        nilai = [b['capaian'] for b in bulan]
+        kalimat = _kalimat_pergeseran(indikator, nilai, median, hasil['shift'])
+        kalimat += [
+            f'{_daftar_bulan(deret)}: 5 titik atau lebih terus {"naik" if naik else "turun"}, '
+            f'ada tren {_arah(_membaik(indikator, naik))}.'
+            for deret, naik in _deret_tren(nilai, hasil['trend'])]
         if not kalimat:
             kalimat.append(
                 'Belum terlihat pergeseran maupun tren; naik turunnya masih wajar.'
@@ -140,7 +199,13 @@ def _p_chart(indikator, bulan):
         return {**kosong, 'pesan': statistik.PESAN_BUKAN_PROPORSI}
     hasil = statistik.p_chart([b['n'] for b in bulan], [b['d'] for b in bulan])
     if hasil['pesan']:
-        return {**kosong, 'pesan': hasil['pesan']}
+        berdata = [i for i, b in enumerate(bulan) if b['n'] is not None and b['d'] > 0]
+        lebih = [i for i in berdata if not 0 <= bulan[i]['n'] <= bulan[i]['d']]
+        pesan = hasil['pesan']
+        if len(lebih) < len(berdata):  # hanya sebagian bulan: kemungkinan salah catat
+            pesan += (f'; pada bulan {_gabungkan([BULAN_NAMA[i] for i in lebih])} numerator '
+                      'lebih besar daripada denominator, periksa datanya')
+        return {**kosong, 'pesan': pesan}
 
     def persen(nilai):
         return None if nilai is None else round(nilai * 100, 2)
@@ -157,8 +222,12 @@ def _p_chart(indikator, bulan):
         })
 
     pbar = persen(hasil['pbar'])
+    berdata = sum(b['p'] is not None for b in baris)
     if pbar is None:
         kalimat = ['Belum ada bulan dengan denominator, sehingga batas kendali belum dihitung.']
+    elif berdata < MIN_BULAN_P:
+        kalimat = [f'Baru {berdata} bulan berdata; batas kendali belum cukup kuat untuk '
+                   'disimpulkan.']
     elif hasil['di_luar']:
         kalimat = [f'{_daftar_bulan(hasil["di_luar"])} di luar batas kendali: cari penyebab '
                    'khusus pada bulan itu.']
@@ -181,41 +250,69 @@ def _p_chart(indikator, bulan):
     return {'pesan': None, 'baris': baris, 'pbar': pbar, 'kalimat': kalimat, 'grafik': grafik}
 
 
-def _unit_terbaca(user):
+def _unit_sebaran(user):
+    """Lingkup baca, ditambah ruangan tanpa induk perencanaan di bawahnya (seperti run chart)."""
     lingkup = akses.unit_lingkup_baca(user)
-    return set(UnitKerja.objects.values_list('pk', flat=True)) if lingkup is None else lingkup
+    if lingkup is None:
+        return set(UnitKerja.objects.values_list('pk', flat=True))
+    return set().union(*peta_cakupan(lingkup).values())
+
+
+def _label_kelas(batas):
+    """Tiap kelas memuat tepi bawahnya; hanya kelas terakhir memuat tepi atasnya."""
+    if len(batas) == 2 and batas[0] == batas[1]:
+        return [_teks_angka(batas[0])]
+    akhir = len(batas) - 2
+    return [f'{_teks_angka(a)} sampai {"" if i == akhir else "<"}{_teks_angka(b)}'
+            for i, (a, b) in enumerate(zip(batas, batas[1:]))]
+
+
+def _kalimat_histogram(nilai, baris, satuan, hitungan):
+    total = len(nilai)
+    if total == 1:
+        return f'Baru satu capaian bulanan: {_dengan_satuan(_teks_angka(nilai[0]), satuan)}.'
+    if len(set(nilai)) == 1:
+        sama = _dengan_satuan(_teks_angka(nilai[0]), satuan)
+        return f'Semua {total} capaian bulanan bernilai {sama}.'
+    puncak = max(b['jumlah'] for b in baris)
+    terisi = [b['jumlah'] for b in baris if b['jumlah']]
+    if len(terisi) > 1 and len(set(terisi)) == 1:
+        return (f'Tidak ada rentang yang paling sering: {total} capaian bulanan tersebar merata '
+                f'pada {len(terisi)} rentang, masing-masing {puncak}.')
+    teratas = [b['label'] for b in baris if b['jumlah'] == puncak]
+    rentang = _dengan_satuan(_gabungkan(teratas), satuan)
+    masing = 'masing-masing ' if len(teratas) > 1 else ''
+    return (f'Capaian bulanan paling sering berada pada {rentang} '
+            f'({masing}{puncak} dari {total} {hitungan}).')
 
 
 def _histogram(user, indikator, tahun):
     data = statistik.data_indikator_komparasi_histogram(
-        indikator.nama_indikator, tahun, unit_ids=_unit_terbaca(user), acuan=indikator)
+        indikator.nama_indikator, tahun, unit_ids=_unit_sebaran(user), acuan=indikator)
     hasil = statistik.histogram(data['nilai'])
-    batas, satuan = hasil['batas'], _satuan(indikator)
-    baris = [
-        {'label': f'{_teks_angka(batas[i])} sampai {_teks_angka(batas[i + 1])}', 'jumlah': n}
-        for i, n in enumerate(hasil['jumlah'])]
-    total = len(data['nilai'])
+    satuan = _satuan(indikator)
+    baris = [{'label': label, 'jumlah': n}
+             for label, n in zip(_label_kelas(hasil['batas']) if hasil['batas'] else [],
+                                 hasil['jumlah'])]
+    hitungan = 'bulan-unit' if data['jumlah_unit'] > 1 else 'bulan'
     grafik = None
     if baris:
-        terbanyak = max(baris, key=lambda b: b['jumlah'])
-        kalimat = [
-            f'Capaian bulanan paling sering berada pada '
-            f'{_dengan_satuan(terbanyak["label"], satuan)} '
-            f'({terbanyak["jumlah"]} dari {total} bulan-unit).']
+        kalimat = [_kalimat_histogram(data['nilai'], baris, satuan, hitungan)]
         grafik = {
             'kunci': 'hist', 'jenis': 'batang', 'label': [b['label'] for b in baris], 'satuan': '',
-            'seri': [{'nama': 'Jumlah bulan-unit', 'data': hasil['jumlah']}],
+            'seri': [{'nama': f'Jumlah {hitungan}', 'data': hasil['jumlah']}],
         }
     else:
         kalimat = ['Belum ada capaian bulanan yang dapat dibandingkan.']
     return {
         'baris': baris, 'satuan': satuan, 'kalimat': kalimat, 'grafik': grafik,
+        'jumlah_unit': data['jumlah_unit'], 'hitungan': hitungan,
         'jumlah_dikunci': data['jumlah_dikunci'],
         'jumlah_dikeluarkan': data['jumlah_dikeluarkan'],
     }
 
 
-def _blok_pareto(kunci, pasangan, apa, kosong):
+def _blok_pareto(kunci, pasangan, apa, kelompok, berkelompok, kosong):
     baris = statistik.pareto(pasangan)
     if not baris:
         return {'baris': [], 'kalimat': [kosong], 'grafik': None}
@@ -226,10 +323,18 @@ def _blok_pareto(kunci, pasangan, apa, kosong):
         kumulatif.append(berjalan)
         b['persen'] = round(b['jumlah'] * 100 / total, 1)
         b['kumulatif_persen'] = round(b['kumulatif_persen'], 1)
-    pertama = baris[0]
-    kalimat = [
-        f'Terbanyak: {pertama["label"]}, {pertama["jumlah"]} dari {total} {apa} '
-        f'({_teks_angka(pertama["persen"])}%).']
+    puncak, persen = baris[0]['jumlah'], _teks_angka(baris[0]['persen'])
+    teratas = [b['label'] for b in baris if b['jumlah'] == puncak]
+    if len(baris) == 1:
+        kalimat = [f'Semua {total} {apa} {berkelompok} {teratas[0]}.']
+    elif len(teratas) == len(baris):
+        kalimat = [f'Tidak ada yang paling banyak: {len(baris)} {kelompok} masing-masing '
+                   f'{puncak} {apa}.']
+    elif len(teratas) > 1:
+        kalimat = [f'Terbanyak: {_gabungkan(teratas)}, masing-masing {puncak} dari {total} {apa} '
+                   f'({persen}%).']
+    else:
+        kalimat = [f'Terbanyak: {teratas[0]}, {puncak} dari {total} {apa} ({persen}%).']
     grafik = {
         'kunci': kunci, 'jenis': 'pareto', 'label': [b['label'] for b in baris], 'satuan': '',
         'total': total,
@@ -241,32 +346,33 @@ def _blok_pareto(kunci, pasangan, apa, kosong):
     return {'baris': baris, 'kalimat': kalimat, 'grafik': grafik}
 
 
-def _pareto(program, user, tahun):
-    """Insiden unit dan turunannya per jenis (hanya jumlah) dan masalah program per sumber data."""
-    unit_ids = cakupan_ids(program.unit)
-    lingkup = akses.unit_lingkup_baca(user)
-    if lingkup is not None:
-        unit_ids &= lingkup
+def _pareto(program, tahun):
+    """Insiden unit dan turunannya per jenis (hanya jumlah) dan masalah program per sumber data.
+
+    Cakupannya sama dengan rekap insiden Tahap 2, yang tampil bagi setiap pembaca program.
+    """
     insiden = InsidenKeselamatan.objects.filter(
-        unit_id__in=unit_ids, tanggal_kejadian__year=tahun, jenis_insiden__in=JENIS_BAKU,
+        unit_id__in=cakupan_ids(program.unit), tanggal_kejadian__year=tahun, jenis_insiden__in=JENIS_BAKU,
     ).order_by().values_list('jenis_insiden').annotate(n=Count('pk'))
     masalah = program.masalah.order_by().values_list('sumber_data').annotate(n=Count('pk'))
     nama_sumber = dict(program.masalah.model._meta.get_field('sumber_data').choices)
     return {
         'insiden': _blok_pareto(
             'pareto-insiden', [(NAMA_INSIDEN[jenis], n) for jenis, n in insiden], 'insiden',
+            'jenis', 'berjenis',
             f'Tidak ada insiden tercatat pada tahun {tahun}.'),
         'masalah': _blok_pareto(
             'pareto-masalah',
             [(nama_sumber.get(sumber, 'Sumber belum diisi'), n) for sumber, n in masalah],
-            'masalah', 'Belum ada masalah yang dicatat pada program ini.'),
+            'masalah', 'sumber data', 'dari sumber data',
+            'Belum ada masalah yang dicatat pada program ini.'),
     }
 
 
 def _data_grafik(jenis, program, user, indikator):
     tahun = tahun_data(program)
     if jenis == 'pareto':
-        return _pareto(program, user, tahun)
+        return _pareto(program, tahun)
     if jenis == 'hist':
         return _histogram(user, indikator, tahun)
     return (_run_chart if jenis == 'run' else _p_chart)(indikator, _bulanan(indikator, tahun))
@@ -400,7 +506,7 @@ def konteks_tahap_3(program, user, bisa_tulis, dipilih=None, isian_benchmark=Non
     daftar = indikator_dinilai(program)
     indikator = next(
         (i for i in daftar if str(i.pk) == str(dipilih)), daftar[0] if daftar else None)
-    pareto = _pareto(program, user, tahun)
+    pareto = _pareto(program, tahun)
     konteks = {
         'tahun_data': tahun,
         'daftar_indikator': daftar,
@@ -500,6 +606,13 @@ def benchmark_simpan(request, pk):
         raise Http404
     metode = isian.get('metode', '')
     nilai = isian.get('nilai', '').strip()
+    if ',' not in nilai and re.search(r'\.\d{3}$', nilai):
+        if indikator_id not in {i.pk for i in indikator_dinilai(program)}:
+            raise Http404
+        return _tolak_benchmark(
+            request, program, indikator_id, isian,
+            f'Angka "{nilai}" rancu: titik diikuti tiga angka bisa berarti ribuan atau desimal. '
+            'Tulis ribuan tanpa titik (contoh 1250) dan desimal dengan koma (contoh 1,25).')
     if ',' in nilai:  # "1.250,5" dan "90,5"
         nilai = nilai.replace('.', '').replace(',', '.')
     try:
