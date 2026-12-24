@@ -1,6 +1,8 @@
 """Tes layar Tahap 3 (analisis, benchmarking) dan Tahap 10 (penilaian kinerja)."""
 import datetime as dt
+import os
 import re
+import time
 from decimal import Decimal
 from unittest import mock
 
@@ -12,9 +14,10 @@ from django.utils import timezone
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_models import (
-    BenchmarkIndikator, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, ProgramIndikator,
+    BenchmarkIndikator, CapaianTahunanManual, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, ProgramIndikator,
     ProgramKerja, RencanaTindakLanjut, ValidasiDataIndikator,
 )
+from akreditasi.proker_services.data_unit import segarkan_data_unit
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_views import _konteks_insiden
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
@@ -482,6 +485,185 @@ class PutaranSatuTests(Dasar):
         self.assertFalse(BenchmarkIndikator.objects.exists())
 
 
+class CapaianSeragamTests(Dasar):  # 7.F E2
+    def kunci(self, bulan, ind=None):
+        ValidasiDataIndikator.objects.create(
+            indikator=ind or self.ind, tahun=2026, bulan=bulan, pemicu='INDIKATOR_BARU',
+            populasi=10, sampel=10, sesuai=1, status='PERLU_KOREKSI')
+
+    def sel_tahap_6(self):
+        return ' '.join(re.sub(r'<[^>]+>', ' ', re.search(
+            r'<td data-capaian="[A-Z]*">(.*?)(<details|</td>)', self.isi(6), re.S).group(1)).split())
+
+    def baseline(self):
+        data = segarkan_data_unit(self.unit_a, 2026).otomatis['baseline_indikator']
+        return {b['kode']: b['capaian'] for b in data}
+
+    def test_satu_bulan_terkunci_sama_di_semua_tahap(self):
+        self.catat(1, 10)  # dikunci; bila ikut dihitung capaiannya 30, bukan 50
+        self.catat(2, 50)
+        self.kunci(1)
+        self.assertEqual(self.baseline()['A74-1'], 50.0)
+        self.assertIn('A74-1 Indikator A74-1: 50,0', self.isi(1))
+        self.assertIn('Rata-rata unit tahun 2026: 50%.', self.isi(3))
+        self.assertIn('Capaian 50,0', self.isi(5))
+        self.assertEqual(self.sel_tahap_6(), '50 tanpa bulan Januari: perlu koreksi')
+        lalu = buat_program(self.unit_a, 2026, self.admin)
+        ProgramIndikator.objects.create(
+            program=lalu, indikator=self.ind, status_penetapan='DISETUJUI')
+        tahunan = re.search(
+            rf'data-sel="{self.ind.pk}-TAHUN"(.*?)</td>', self.isi(9, lalu), re.S).group(1)
+        self.assertIn('50', tahunan)
+
+    def test_angka_manual_bila_tidak_ada_bulan_yang_dapat_dinilai(self):
+        CapaianTahunanManual.objects.create(
+            indikator=self.ind, tahun=2026, nilai=Decimal('79'), sumber='Laporan lama',
+            dicatat_oleh=self.admin)
+        self.catat(1, 10)
+        self.kunci(1)
+        self.assertEqual(self.baseline()['A74-1'], 79.0)
+        sel = self.sel_tahap_6()
+        self.assertIn('79', sel)
+        self.assertIn('(manual)', sel)
+        self.assertIn('tanpa bulan Januari: perlu koreksi', sel)
+
+    def test_kueri_tahap_1_dan_6_tidak_bertambah_per_indikator(self):
+        def hitung():
+            self.isi(6)
+            with CaptureQueriesContext(connection) as layar:
+                self.isi(6)
+            with CaptureQueriesContext(connection) as segarkan:
+                self.baseline()
+            return len(layar), len(segarkan)
+
+        self.catat(1, 50)
+        segarkan_data_unit(self.unit_a, 2026)
+        satu = hitung()
+        for n in range(6):
+            ind = self.indikator(f'A74-Q{n}', self.prog_a)
+            self.catat(1, 50, ind=ind)
+        self.assertEqual(hitung(), satu)
+
+
+class PenutupTests(Dasar):  # 7.F E3-E6
+    def seri(self, nilai, tahun=2026):
+        for bulan, n in enumerate(nilai, 1):
+            if n is not None:
+                self.catat(bulan, n, tahun=tahun)
+
+    def test_naik_lalu_turun_kembali_tanpa_kalimat_penutup(self):
+        self.seri([50, 51, 50, 90, 91, 90, 91, 90, 91, 50, 51, 50])
+        html = self.isi()
+        self.assertIn('ada pergeseran', html)
+        self.assertNotIn('Dibandingkan sebelumnya', html)
+
+    def test_turun_lalu_naik_kembali_tanpa_kalimat_penutup(self):
+        self.seri([90, 91, 90, 50, 51, 50, 51, 50, 51, 90, 91, 90])
+        html = self.isi()
+        self.assertIn('ada pergeseran', html)
+        self.assertNotIn('Dibandingkan sebelumnya', html)
+
+    def test_pergeseran_yang_masih_berlangsung(self):
+        self.seri([90, 91, 92, 93, 94, 95, 50, 51, 52, 53, 54, 55])
+        self.assertIn('Dibandingkan sebelumnya, capaian memburuk', self.isi())
+
+    def test_tahap_10_menyebut_unit_aktif_dan_indikator_dapat_dinilai(self):
+        self.setujui(self.prog_a)
+        self.catat(1, 40, tahun=2027)
+        html = self.isi(10)
+        self.assertIn('Tidak ada insiden tercatat pada unit aktif tahun 2027.', html)
+        self.assertIn('1 dari 1 indikator dapat dinilai', html)
+        self.assertNotIn('berdata', html)
+        self.assertNotIn('data-revisi', html)
+
+    def test_tahap_10_menjelaskan_revisi(self):
+        kalimat = ('Program sedang direvisi: pencatatan pelaksanaan berhenti, dan bulan yang '
+                   'jatuh tempo dihitung belum dilakukan sampai disetujui kembali.')
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF', revisi=1)
+        self.assertIn(kalimat, self.isi(10))
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
+        self.assertNotIn(kalimat, self.isi(10))
+
+    def test_tahap_3_tanpa_capaian_yang_dapat_dinilai(self):
+        html = self.isi()
+        self.assertIn('Belum ada capaian bulanan yang dapat dinilai pada tahun 2026.', html)
+        self.assertNotIn('yang dapat digambar', html)
+        self.assertNotIn('yang dapat dibandingkan', html)
+
+    def test_pembaca_melihat_bahwa_pembanding_dipakai_bersama(self):
+        self.client.force_login(self.staf_a)
+        self.assertIn('Pembanding dipakai bersama', self.isi())
+
+    def test_satu_insiden(self):
+        InsidenKeselamatan.objects.create(
+            unit=self.unit_a, tanggal_kejadian=dt.date(2026, 2, 1), jenis_insiden='KTD',
+            tingkat_keparahan='MINOR', lokasi_kejadian='x', deskripsi_kejadian='x')
+        self.assertEqual(
+            self.api('pareto').json()['insiden']['kalimat'],
+            ['Baru satu insiden: KTD (tidak diharapkan).'])
+
+    def test_satu_bulan_berdata_dengan_numerator_lebih_besar_disebut(self):
+        self.catat(3, 120)
+        self.assertIn('pada bulan Maret numerator lebih besar', self.api('p').json()['pesan'])
+
+    def test_sumber_dan_catatan_terlalu_panjang_ditolak(self):
+        for kolom, batas in (('sumber', 1000), ('catatan', 2000)):
+            resp = self.kirim(**{kolom: 'x' * (batas + 1)})
+            self.assertContains(resp, f'paling banyak {batas} karakter')
+            self.assertFalse(BenchmarkIndikator.objects.exists())
+            self.assertIn(f'name="{kolom}" rows="2" maxlength="{batas}"', self.isi())
+        self.assertEqual(
+            self.kirim(sumber='x' * 1000, catatan='y' * 2000).status_code, 302)
+
+
+class UkuranRumahSakitTests(Dasar):  # 7.F E7
+    def bangun(self, dari, sampai, rs, instalasi):
+        units = [make_unit(f'A74-R{n}', f'Ruang uji {n}', level=4, jenjang_proker=4,
+                           induk_proker=instalasi) for n in range(dari, sampai)]
+        programs = [buat_program(u, 2027, self.admin) for u in units]
+        self.setujui(*programs)
+        indikator = IndikatorMutu.objects.bulk_create([
+            IndikatorMutu(
+                kode_indikator=f'R{u.pk}-{n}', nama_indikator=f'Kepatuhan uji {n}', jenis='IMU',
+                target_nilai=80, unit=u)
+            for u in units for n in range(30)])
+        per_unit = {u.pk: p for u, p in zip(units, programs)}
+        ProgramIndikator.objects.bulk_create([
+            ProgramIndikator(
+                program=per_unit[i.unit_id], indikator=i, status_penetapan='DISETUJUI')
+            for i in indikator])
+        CatatanIndikator.objects.bulk_create([
+            CatatanIndikator(
+                indikator=i, tahun=2027, bulan=b, nilai_numerator=70, nilai_denominator=100)
+            for i in indikator for b in range(1, 13)])
+
+    def ukur(self, program):
+        self.html(10, program)
+        with CaptureQueriesContext(connection) as kueri:
+            mulai = time.perf_counter()
+            html = self.html(10, program)
+            lama = time.perf_counter() - mulai
+        return len(kueri), len(html.encode()), lama, html
+
+    def test_tahap_10_tingkat_rumah_sakit(self):
+        rs = make_unit('A74-RS', 'RS Uji', level=1, jenjang_proker=1)
+        bidang = make_unit('A74-BID', 'Bidang Uji', level=2, jenjang_proker=2, induk_proker=rs)
+        instalasi = make_unit(
+            'A74-INS', 'Instalasi Besar', level=3, jenjang_proker=3, induk_proker=bidang)
+        program = buat_program(rs, 2027, self.admin)
+        self.client.force_login(self.admin)
+        self.bangun(0, 3, rs, instalasi)
+        kecil = self.ukur(program)
+        self.bangun(3, 93, rs, instalasi)  # 93 ruang, instalasi, dan bidang = 95 unit di bawah RS
+        besar = self.ukur(program)
+        self.assertIn('95 unit:', besar[3])
+        self.assertLessEqual(besar[0], kecil[0])
+        self.assertLess(besar[1], 1_000_000)
+        # Waktu hanya dicatat, tidak diasersikan.
+        with open(os.environ.get('UKURAN_LOG') or os.devnull, 'w', encoding='utf-8') as berkas:
+            berkas.write(f'kueri {kecil[0]} -> {besar[0]}, {besar[1]} byte, {besar[2]:.2f} s\n')
+
+
 class KinerjaLayarTests(Dasar):
     def test_kinerja_menampilkan_kategori_dan_bobot_terpakai(self):
         self.setujui(self.prog_a)
@@ -493,7 +675,7 @@ class KinerjaLayarTests(Dasar):
         baris = re.search(r'data-komponen="indikator">(.*?)</tr>', html, re.S).group(1)
         self.assertIn('<td>40%</td>', baris)
         self.assertIn('<td>100%</td>', baris)
-        self.assertIn('1 dari 1 indikator berdata', baris)
+        self.assertIn('1 dari 1 indikator dapat dinilai', baris)
         kegiatan = re.search(r'data-komponen="kegiatan">(.*?)</tr>', html, re.S).group(1)
         self.assertIn('Tidak dipakai', kegiatan)
         self.assertIn('Belum ada data', kegiatan)
@@ -503,7 +685,7 @@ class KinerjaLayarTests(Dasar):
         html = self.isi(10)
         self.assertIn('data-alasan-skor', html)
         self.assertNotIn('data-angka-skor', html)
-        self.assertIn('0 dari 1 indikator berdata', html)
+        self.assertIn('0 dari 1 indikator dapat dinilai', html)
 
     def test_alasan_dari_layanan_tampil_di_tempat_skor(self):
         hasil = {
@@ -521,7 +703,7 @@ class KinerjaLayarTests(Dasar):
         with mock.patch('akreditasi.proker_services.kinerja.skor_kinerja', return_value=hasil):
             html = self.isi(10)
         self.assertIn('data-alasan-skor>Program belum disetujui, jadi kinerja', html)
-        self.assertIn('3 dari 10 indikator berdata', html)
+        self.assertIn('3 dari 10 indikator dapat dinilai', html)
         self.assertNotIn('<td>100%</td>', html)
 
     def test_rollup_hanya_pada_unit_induk(self):

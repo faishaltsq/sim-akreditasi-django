@@ -1601,15 +1601,18 @@ def _konteks_tahap_6(program, user, bisa_tulis):
         indikator_id__in=ids, tahun=tahun_capaian).values_list('indikator_id', flat=True))
     manual = {c.indikator_id: c for c in CapaianTahunanManual.objects.filter(
         indikator_id__in=ids, tahun=tahun_capaian)}
+    capaian_semua = layanan_evaluasi.capaian_tahunan_massal(
+        [pi.indikator for pi in daftar], tahun_capaian)
     baris = []
     for pi in daftar:
         nilai = target.get(pi.indikator_id, {})
-        capaian, sumber = layanan_indikator.capaian_tahun(pi.indikator, tahun_capaian)
+        capaian, sumber, dikunci = capaian_semua[pi.indikator_id]
         terisi, total = pi.indikator.kelengkapan_profil()
         baris.append({
             'pi': pi, 'indikator': pi.indikator, 'terisi': terisi, 'total': total,
             'tahunan': nilai.get(0), 'tw': [(n, nilai.get(n)) for n in LABEL_TW],
             'capaian': capaian, 'sumber_capaian': sumber,
+            'tanpa_bulan': ', '.join(BULAN_NAMA[b - 1] for b in dikunci),
             'jenis_label': _LABEL_JENIS_PROFIL.get(
                 pi.indikator.jenis_standar, pi.indikator.get_jenis_display()),
             'manual': manual.get(pi.indikator_id),

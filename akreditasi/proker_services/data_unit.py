@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from akreditasi.proker_models import DataUnitTahunan
+from akreditasi.proker_services.evaluasi import capaian_tahunan_massal
 from akreditasi.proker_services.insiden import rekap_insiden
 from akreditasi.proker_services.kapasitas import (
     kapasitas_bulanan, kapasitas_unit, kunjungan_milik,
@@ -92,10 +93,11 @@ def _sdm(unit):
 
 
 def _baseline_indikator(S, tahun):
+    daftar = list(IndikatorMutu.objects.filter(unit_id__in=S).order_by('kode_indikator'))
+    capaian = capaian_tahunan_massal(daftar, tahun)
     return [
-        {'kode': i.kode_indikator, 'nama': i.nama_indikator,
-         'capaian': i.agregat_capaian(tahun)['capaian']}
-        for i in IndikatorMutu.objects.filter(unit_id__in=S).order_by('kode_indikator')
+        {'kode': i.kode_indikator, 'nama': i.nama_indikator, 'capaian': capaian[i.pk][0]}
+        for i in daftar
     ]
 
 

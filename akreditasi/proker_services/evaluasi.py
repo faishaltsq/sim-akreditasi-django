@@ -3,6 +3,8 @@
 Semua lampu dihitung saat dibaca. Bulan yang dikunci validasi (PERLU_KOREKSI) tidak dinilai
 dan dikeluarkan dari jumlah numerator serta denominator periode yang lebih panjang.
 """
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -12,7 +14,7 @@ from akreditasi.models import AuditLog
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_akses import bisa_catat
 from akreditasi.proker_models import (
-    ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator,
+    CapaianTahunanManual, ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator,
 )
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import target_efektif
@@ -90,6 +92,28 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
         'capaian': capaian, 'target': target, 'persen': persen, 'lampu': lampu(persen),
         'dikunci': capaian is None and bool(bulan_dikunci), 'bulan_dikunci': bulan_dikunci,
     }
+
+
+def capaian_tahunan_massal(indikator_list, tahun):
+    """{pk: (nilai, sumber, bulan_dikunci)}; jumlah kueri tetap.
+
+    Angkanya sama dengan lampu tahunan (tanpa bulan PERLU_KOREKSI); angka manual hanya dipakai
+    bila tidak ada data bulanan yang dapat dinilai. ``sumber``: 'DATA', 'MANUAL', atau None.
+    """
+    daftar = list(indikator_list)
+    data = DataEvaluasi(daftar, (tahun,))
+    manual = dict(CapaianTahunanManual.objects.filter(
+        indikator_id__in=data.peta, tahun=tahun).values_list('indikator_id', 'nilai'))
+    hasil = {}
+    for i in daftar:
+        tahunan = evaluasi_periode(i, tahun, 'tahunan', data=data)
+        if tahunan['capaian'] is not None:
+            nilai, sumber = Decimal(str(tahunan['capaian'])), 'DATA'
+        else:
+            nilai = manual.get(i.pk)
+            sumber = None if nilai is None else 'MANUAL'
+        hasil[i.pk] = (nilai, sumber, tahunan['bulan_dikunci'])
+    return hasil
 
 
 def _pasangan_merah(indikator, tahun, data):

@@ -603,3 +603,46 @@ class PerubahanIndikatorDisetujuiTests(IndikatorViewDasar):
         pi.refresh_from_db()
         self.assertEqual(pi.status_penetapan, 'USULAN')
         self.assertIn(self.INFO_KEMBALI, self.pesan(resp))
+
+
+class IndikatorTertautTests(IndikatorViewDasar):  # 7.F E1
+    """Indikator yang sudah tertaut tetap dapat diurus walau unitnya keluar dari cakupan."""
+
+    def setUp(self):
+        poli = make_unit('T33-POLI', 'Poli Y', level=5, parent=self.unit_a, jenjang_proker=4)
+        self.tertaut = self.ind(poli, 'T33-Y1')
+        self.belum = self.ind(poli, 'T33-Y2')
+        self.pi = self.usulan(self.prog_a, self.tertaut)
+        UnitKerja.objects.filter(pk=poli.pk).update(induk_proker=self.irin)
+
+    def profil(self, program, indikator):
+        return self.client.get(
+            self.url('proker_indikator_profil', program, indikator.pk)).status_code
+
+    def test_atasan_membuka_dan_menolak(self):
+        self.client.force_login(self.kepala_irin)
+        self.assertEqual(self.profil(self.prog_a, self.tertaut), 200)
+        resp = self.client.post(
+            self.url('proker_indikator_putus', self.prog_a, self.pi.pk),
+            {'keputusan': 'TOLAK', 'catatan': 'Indikator ini kini milik instalasi.'})
+        self.assertEqual(resp.status_code, 302)
+        self.pi.refresh_from_db()
+        self.assertEqual(self.pi.status_penetapan, 'DITOLAK')
+
+    def test_penyusun_tetap_dapat_mengubah(self):
+        self.client.force_login(self.kepala_a)
+        resp = self.client.post(
+            self.url('proker_indikator_target', self.prog_a, self.tertaut.pk), {'tahunan': '90'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(TargetIndikator.objects.get().nilai, 90)
+
+    def test_usulan_baru_dan_unit_lain_tetap_ditolak(self):
+        self.client.force_login(self.kepala_a)
+        self.assertEqual(self.profil(self.prog_a, self.belum), 403)
+        self.assertEqual(self.client.post(
+            self.url('proker_indikator_usul', self.prog_a),
+            {'indikator': self.belum.pk}).status_code, 403)
+        self.client.force_login(self.kepala_b)
+        self.assertEqual(self.profil(self.prog_a, self.tertaut), 403)
+        self.assertEqual(self.profil(self.prog_b, self.tertaut), 403)
+        self.assertFalse(ProgramIndikator.objects.filter(indikator=self.belum).exists())

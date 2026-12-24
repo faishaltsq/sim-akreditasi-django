@@ -137,7 +137,7 @@ def _insiden(pasangan, hari_ini):
         hasil[(unit_id, tahun)] = _komponen(
             _rerata(sisi),
             'Belum ada insiden yang ketepatannya dapat dinilai.' if isi
-            else 'Tidak ada insiden tercatat pada tahun ini.',
+            else f'Tidak ada insiden tercatat pada unit aktif tahun {tahun}.',
             **angka)
     return hasil
 

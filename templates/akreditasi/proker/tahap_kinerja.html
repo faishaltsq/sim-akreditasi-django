@@ -2,6 +2,7 @@
 <div data-tahap-kinerja>
     <h2 class="h6" id="judul-kinerja">Penilaian kinerja {{ program.unit.name }} tahun {{ program.tahun }}</h2>
     <p class="small">Skor 0 sampai 100 dari data tahun {{ program.tahun }}. Sampai 50 Buruk, di atas 50 sampai 85 Baik, di atas 85 Sangat Baik.</p>
+    {% if sedang_direvisi %}<p class="small mb-2" data-revisi>Program sedang direvisi: pencatatan pelaksanaan berhenti, dan bulan yang jatuh tempo dihitung belum dilakukan sampai disetujui kembali.</p>{% endif %}
     <div class="border rounded p-2 mb-3" data-skor>
         {% if kinerja.skor is None %}
         <p class="mb-0" data-alasan-skor>{{ kinerja.alasan|default:"Skor belum dapat dihitung dari data yang ada." }}</p>

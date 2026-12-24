@@ -293,7 +293,7 @@ def isi(keluaran, laporan, base, browser):
             tabel = rapat(page.locator('[data-tahap-kinerja] table').first.inner_text())
             g = geser(page)
             ada_skor = page.locator('[data-angka-skor]').count() == 1
-            ok = ok and ada_skor and g <= 0 and '1 dari 1 indikator berdata' in tabel
+            ok = ok and ada_skor and g <= 0 and '1 dari 1 indikator dapat dinilai' in tabel
             obs.append(f'{lebar}px: "{skor}"; geser={g}')
             d.screenshot(page, keluaran, f'b8_kinerja_{lebar}')
         page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})

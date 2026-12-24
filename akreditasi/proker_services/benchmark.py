@@ -154,6 +154,9 @@ def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, 
 
         isi = {'nilai': _nilai(indikator, nilai), 'sumber': (sumber or '').strip(),
                'catatan': (catatan or '').strip()}
+        for kolom, batas in (('sumber', 1000), ('catatan', 2000)):  # sama dengan maxlength formulir
+            if len(isi[kolom]) > batas:
+                raise BenchmarkDitolak(f'{kolom.capitalize()} paling banyak {batas} karakter.')
         if all(v in (None, '') for v in isi.values()):
             raise BenchmarkDitolak('Isi minimal salah satu: nilai, sumber, atau catatan.')
         if metode == 'INTERNAL' and isi['nilai'] is not None:

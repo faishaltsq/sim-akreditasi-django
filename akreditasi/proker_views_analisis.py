@@ -22,6 +22,7 @@ from akreditasi.proker_services import kinerja as layanan_kinerja
 from akreditasi.proker_services import statistik
 from akreditasi.proker_services.evaluasi import DataEvaluasi, indikator_dinilai
 from akreditasi.proker_services.insiden import JENIS_BAKU
+from akreditasi.proker_services.pelaksanaan import STATUS_BISA_DICATAT
 from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi
 from akreditasi.proker_services.program import tahun_data
 from akreditasi.proker_services.struktur import cakupan_ids, peta_cakupan
@@ -115,11 +116,11 @@ def _kalimat_pergeseran(indikator, nilai, median, shift):
                 f'pergeseran: bulan-bulan itu lebih {"baik" if baik else "buruk"} daripada nilai '
                 'tengahnya.')
     if sisi_ada:
-        _, awal, baik = max(sisi_ada)
-        # Deret yang sudah ada sejak bulan pertama ditinggalkan: arah perubahannya kebalikan.
-        if awal == next(i for i, v in enumerate(nilai) if v is not None):
-            baik = not baik
-        kalimat.append(f'Dibandingkan sebelumnya, capaian {_arah(baik)}.')
+        akhir, awal, baik = max(sisi_ada)
+        # "Dibandingkan sebelumnya" hanya bila pergeserannya masih berlangsung dan ada sebelumnya.
+        berdata = [i for i, v in enumerate(nilai) if v is not None]
+        if akhir == berdata[-1] and awal != berdata[0]:
+            kalimat.append(f'Dibandingkan sebelumnya, capaian {_arah(baik)}.')
     return kalimat
 
 
@@ -148,7 +149,11 @@ def _catatan_grafik(bulan, kunci):
     return [f'({b["kosong"]})' if b[kunci] is None else '' for b in bulan]
 
 
-def _run_chart(indikator, bulan):
+def _tanpa_capaian(tahun):
+    return f'Belum ada capaian bulanan yang dapat dinilai pada tahun {tahun}.'
+
+
+def _run_chart(indikator, bulan, tahun):
     hasil = statistik.run_chart([b['capaian'] for b in bulan])
     median = hasil['median']
     baris = []
@@ -160,7 +165,7 @@ def _run_chart(indikator, bulan):
     ada = sum(b['capaian'] is not None for b in bulan)
     kalimat = []
     if not ada:
-        kalimat.append('Belum ada data bulanan yang dapat digambar.')
+        kalimat.append(_tanpa_capaian(tahun))
     else:
         nilai = [b['capaian'] for b in bulan]
         kalimat = _kalimat_pergeseran(indikator, nilai, median, hasil['shift'])
@@ -193,7 +198,7 @@ def _run_chart(indikator, bulan):
     }
 
 
-def _p_chart(indikator, bulan):
+def _p_chart(indikator, bulan, tahun):
     kosong = {'baris': [], 'pbar': None, 'grafik': None, 'kalimat': []}
     if indikator.tipe_pengukuran != 'persen':
         return {**kosong, 'pesan': statistik.PESAN_BUKAN_PROPORSI}
@@ -202,7 +207,8 @@ def _p_chart(indikator, bulan):
         berdata = [i for i, b in enumerate(bulan) if b['n'] is not None and b['d'] > 0]
         lebih = [i for i in berdata if not 0 <= bulan[i]['n'] <= bulan[i]['d']]
         pesan = hasil['pesan']
-        if len(lebih) < len(berdata):  # hanya sebagian bulan: kemungkinan salah catat
+        # Sebagian bulan saja, atau satu-satunya bulan: kemungkinan salah catat.
+        if len(lebih) < len(berdata) or len(berdata) == 1:
             pesan += (f'; pada bulan {_gabungkan([BULAN_NAMA[i] for i in lebih])} numerator '
                       'lebih besar daripada denominator, periksa datanya')
         return {**kosong, 'pesan': pesan}
@@ -224,7 +230,7 @@ def _p_chart(indikator, bulan):
     pbar = persen(hasil['pbar'])
     berdata = sum(b['p'] is not None for b in baris)
     if pbar is None:
-        kalimat = ['Belum ada bulan dengan denominator, sehingga batas kendali belum dihitung.']
+        kalimat = [_tanpa_capaian(tahun)]
     elif berdata < MIN_BULAN_P:
         kalimat = [f'Baru {berdata} bulan berdata; batas kendali belum cukup kuat untuk '
                    'disimpulkan.']
@@ -303,7 +309,7 @@ def _histogram(user, indikator, tahun):
             'seri': [{'nama': f'Jumlah {hitungan}', 'data': hasil['jumlah']}],
         }
     else:
-        kalimat = ['Belum ada capaian bulanan yang dapat dibandingkan.']
+        kalimat = [_tanpa_capaian(tahun)]
     return {
         'baris': baris, 'satuan': satuan, 'kalimat': kalimat, 'grafik': grafik,
         'jumlah_unit': data['jumlah_unit'], 'hitungan': hitungan,
@@ -325,7 +331,9 @@ def _blok_pareto(kunci, pasangan, apa, kelompok, berkelompok, kosong):
         b['kumulatif_persen'] = round(b['kumulatif_persen'], 1)
     puncak, persen = baris[0]['jumlah'], _teks_angka(baris[0]['persen'])
     teratas = [b['label'] for b in baris if b['jumlah'] == puncak]
-    if len(baris) == 1:
+    if total == 1 and apa == 'insiden':
+        kalimat = [f'Baru satu insiden: {teratas[0]}.']
+    elif len(baris) == 1:
         kalimat = [f'Semua {total} {apa} {berkelompok} {teratas[0]}.']
     elif len(teratas) == len(baris):
         kalimat = [f'Tidak ada yang paling banyak: {len(baris)} {kelompok} masing-masing '
@@ -375,7 +383,8 @@ def _data_grafik(jenis, program, user, indikator):
         return _pareto(program, tahun)
     if jenis == 'hist':
         return _histogram(user, indikator, tahun)
-    return (_run_chart if jenis == 'run' else _p_chart)(indikator, _bulanan(indikator, tahun))
+    return (_run_chart if jenis == 'run' else _p_chart)(
+        indikator, _bulanan(indikator, tahun), tahun)
 
 
 # ------------------------------------------------------------------ Tahap 3: benchmarking
@@ -518,7 +527,7 @@ def konteks_tahap_3(program, user, bisa_tulis, dipilih=None, isian_benchmark=Non
     grafik = [pareto['insiden']['grafik'], pareto['masalah']['grafik']]
     if indikator is not None:
         bulan = _bulanan(indikator, tahun)
-        run, p = _run_chart(indikator, bulan), _p_chart(indikator, bulan)
+        run, p = _run_chart(indikator, bulan, tahun), _p_chart(indikator, bulan, tahun)
         hist = _histogram(user, indikator, tahun)
         grafik += [run['grafik'], p['grafik'], hist['grafik']]
         konteks.update({
@@ -535,8 +544,8 @@ def konteks_tahap_3(program, user, bisa_tulis, dipilih=None, isian_benchmark=Non
 
 def _keterangan_komponen(kunci, angka):
     if kunci == 'indikator':
-        return (f'{angka["dinilai"]} dari {angka["total"]} indikator berdata; nilainya rata-rata '
-                'pencapaian target indikator berdata, tiap indikator paling tinggi 100.')
+        return (f'{angka["dinilai"]} dari {angka["total"]} indikator dapat dinilai; nilainya rata-rata '
+                'pencapaian target indikator itu, tiap indikator paling tinggi 100.')
     if kunci == 'kegiatan':
         return (f'{angka["dilakukan"]} dari {angka["terjadwal"]} jadwal kegiatan pada bulan yang '
                 'sudah lewat dilakukan.')
@@ -568,6 +577,7 @@ def konteks_tahap_10(program):
         'kinerja': {**hasil, **_kategori(hasil['kategori'])},
         'komponen': komponen,
         'jumlah_tanpa_data': sum(k['nilai'] is None for k in komponen),
+        'sedang_direvisi': program.revisi > 0 and program.status not in STATUS_BISA_DICATAT,
     }
     if program.unit.jenjang_proker in (1, 2, 3):
         rollup = layanan_kinerja.skor_rollup(program)

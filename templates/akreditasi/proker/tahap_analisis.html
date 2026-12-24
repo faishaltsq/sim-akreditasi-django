@@ -107,8 +107,8 @@
                 </tbody>
             </table>
         </div>
-        {% if bisa_tulis %}
         <p class="small text-muted mb-2">Pembanding dipakai bersama oleh semua program kerja yang menilai indikator ini.</p>
+        {% if bisa_tulis %}
         {% for u in benchmark.ubah %}
         <details class="mb-2" data-ubah-benchmark="{{ u.obj.pk }}"{% if u.terbuka %} open{% endif %}>
             <summary class="small">Ubah atau hapus: {{ u.nama }}</summary>
