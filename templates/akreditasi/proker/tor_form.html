@@ -1,0 +1,53 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block extra_js %}<script src="{% static 'js/proker_stepper.js' %}" defer></script><script src="{% static 'js/proker_unggah.js' %}" defer></script>{% endblock %}
+
+{% block title %}TOR kegiatan {{ kegiatan.urutan }} | ARIMA{% endblock %}
+{% block page_title %}Kerangka acuan (TOR){% endblock %}
+{% block page_subtitle %}{{ program.nomor }} - {{ program.unit.name }}, tahun {{ program.tahun }}{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li><a href="{{ url_tahap }}">{{ program.nomor }}</a></li>
+<li class="current" aria-current="page">TOR kegiatan {{ kegiatan.urutan }}</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3" data-tor{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
+    <div class="pmkp-bar mb-3">
+        <h2 class="h5 mb-0">TOR kegiatan {{ kegiatan.urutan }}</h2>
+        <span>{{ program.nomor }} &middot; {{ program.get_status_display }}</span>
+    </div>
+    <p class="pmkp-kegiatan mb-1"><strong>{{ kegiatan.rincian|linebreaksbr }}</strong></p>
+    <p class="small text-muted">{{ kegiatan.get_metode_display }}; jadwal: {{ jadwal|default:"belum ditentukan" }}; penanggung jawab: {{ kegiatan.pj_teks|default:"-" }}</p>
+    <p><a class="btn btn-sm btn-outline-secondary" href="{{ url_tahap }}">Kembali ke Tahap 7</a></p>
+
+    <div class="card card-body">
+        {% if bisa_tulis %}
+        <form method="post" action="{{ url_tor }}" data-form-tor data-sekali>
+            {% csrf_token %}
+            {% for field in form %}
+            <div class="mb-2">
+                <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+            <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan TOR</button>
+        </form>
+        {% else %}
+        <dl class="mb-0">
+            {% for label, teks in isian %}
+            <dt class="small">{{ label }}</dt><dd class="pmkp-tor-teks">{{ teks|default:"-" }}</dd>
+            {% endfor %}
+        </dl>
+        {% endif %}
+    </div>
+
+    <h3 class="h6 mt-3">Bukti TOR</h3>
+    {% include "akreditasi/proker/_daftar_bukti.html" %}
+    {% if bisa_tulis %}
+        {% url 'akreditasi:proker_tor_unggah' program.pk kegiatan.pk as url_unggah_tor %}
+        {% include "akreditasi/proker/_unggah_bukti.html" with pemilik="tor" pemilik_id=kegiatan.pk url_unggah=url_unggah_tor jenis_bawaan="TOR" %}
+    {% endif %}
+</div>
+{% endblock %}

@@ -158,7 +158,7 @@ class TautanRegulasiEksternalAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
 
-from .proker_models import PenugasanPMKP  # noqa: E402
+from .proker_models import PenugasanPMKP, SasaranBSC  # noqa: E402
 
 
 @admin.register(PenugasanPMKP)
@@ -168,3 +168,10 @@ class PenugasanPMKPAdmin(admin.ModelAdmin):
     search_fields = ['user__username', 'unit__code']
     raw_id_fields = ['user', 'unit']
     list_select_related = ['user', 'unit']
+
+
+@admin.register(SasaranBSC)
+class SasaranBSCAdmin(admin.ModelAdmin):
+    list_display = ['kode', 'perspektif', 'sasaran', 'aktif']
+    list_filter = ['aktif', 'perspektif']
+    search_fields = ['kode', 'sasaran']

@@ -1,0 +1,25 @@
+{# Isian satu formulir kegiatan beserta galatnya. Konteks: form. #}
+{% for galat in form.non_field_errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}
+<div class="row g-2">
+    {% for field in form %}
+        {% if field.name == 'jadwal_bulan' %}
+        <fieldset class="col-12">
+            <legend class="form-label small mb-0">{{ field.label }}</legend>
+            <div class="pmkp-bulan small">
+                {% for pilihan in field %}
+                <div class="form-check">{{ pilihan.tag }} <label class="form-check-label" for="{{ pilihan.id_for_label }}">{{ pilihan.choice_label }}</label></div>
+                {% endfor %}
+            </div>
+            {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+        </fieldset>
+        {% elif field.name == 'tanpa_biaya' %}
+        <div class="col-12"><div class="form-check small">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div></div>
+        {% else %}
+        <div class="{% if field.name == 'rincian' or field.name == 'mitigasi' %}col-12{% else %}col-12 col-xl-6{% endif %}">
+            <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+            {% if field.help_text %}<div class="form-text small mt-0">{{ field.help_text }}</div>{% endif %}
+            {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+        </div>
+        {% endif %}
+    {% endfor %}
+</div>

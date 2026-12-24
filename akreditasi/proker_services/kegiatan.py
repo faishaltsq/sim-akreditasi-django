@@ -5,11 +5,13 @@ Data ditolak dengan ``ValidationError``; wewenang dan keadaan dengan ``KegiatanD
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import DecimalField, ExpressionWrapper, F, Sum
+from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_akses import bisa_sunting
-from akreditasi.proker_models import ItemRAB, KegiatanProker, ProgramIndikator, ProgramKerja
+from akreditasi.proker_models import (
+    BuktiProker, ItemRAB, KegiatanProker, ProgramIndikator, ProgramKerja, TorKegiatan,
+)
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import indikator_disetujui
 from akreditasi.proker_services.struktur import cakupan_ids
@@ -30,14 +32,14 @@ _SEN = Decimal('0.01')
 
 
 class KegiatanDitolak(Exception):
-    """Kegiatan tidak dapat dibuat; pesan siap tampil."""
+    """Kegiatan, RAB, atau TOR tidak dapat diubah; pesan siap tampil."""
 
 
-def _jumlah_rab(awalan=''):
+def _jumlah_rab(awalan='', **kwargs):
     """Sum(volume x harga satuan) di basis data; ``awalan`` adalah jalur relasi ke ItemRAB."""
     return Sum(ExpressionWrapper(
         F(f'{awalan}volume') * F(f'{awalan}harga_satuan'),
-        output_field=DecimalField(max_digits=30, decimal_places=4)))
+        output_field=DecimalField(max_digits=30, decimal_places=4)), **kwargs)
 
 
 def _rupiah_bulat_sen(nilai):
@@ -65,6 +67,23 @@ def rab_konsolidasi(program):
         .annotate(total_rab=_jumlah_rab('kegiatan__rab__'))
         .order_by('unit__code', 'pk'))
     return [{'unit': p.unit, 'program': p, 'total': _rupiah_bulat_sen(p.total_rab)} for p in turunan]
+
+
+def total_rab_per_kegiatan(program):
+    """``{id kegiatan: total}`` dalam satu kueri; kegiatan tanpa item tidak muncul."""
+    baris = (ItemRAB.objects.filter(kegiatan__program=program).order_by()
+             .values('kegiatan_id').annotate(t=_jumlah_rab()))
+    return {b['kegiatan_id']: _rupiah_bulat_sen(b['t']) for b in baris}
+
+
+def jumlah_konsolidasi(baris):
+    """Jumlah RAB baris ``rab_konsolidasi``: semua program dan yang sudah ditetapkan."""
+    hasil = ItemRAB.objects.filter(
+        kegiatan__program_id__in=[b['program'].pk for b in baris],
+    ).aggregate(
+        semua=_jumlah_rab(),
+        ditetapkan=_jumlah_rab(filter=Q(kegiatan__program__status='DITETAPKAN')))
+    return {k: _rupiah_bulat_sen(v) for k, v in hasil.items()}
 
 
 def _sebutan(kegiatan):
@@ -105,7 +124,8 @@ def matriks_gantt(program):
         pj = k.pj_teks
         if not pj and k.pj_user:
             pj = k.pj_user.get_full_name() or k.pj_user.username
-        jadwal = k.jadwal_bulan or []
+        # Data rusak (bukan daftar) diperlakukan kosong, agar layar tetap terbuka.
+        jadwal = k.jadwal_bulan if isinstance(k.jadwal_bulan, list) else []
         hasil.append({'kegiatan': k, 'bulan': [b in jadwal for b in range(1, 13)], 'pj': pj})
     return hasil
 
@@ -148,6 +168,99 @@ def buat_kegiatan(program, data, user):
     """Tambah kegiatan di urutan terakhir; ``data`` memakai nama field model."""
     with transaction.atomic():
         return _simpan(_kunci_program(program, user), data, user)
+
+
+def _ambil_kegiatan(program, kegiatan_id):
+    try:
+        return program.kegiatan.get(pk=kegiatan_id)
+    except KegiatanProker.DoesNotExist:
+        raise KegiatanDitolak('Kegiatan sudah tidak ada; muat ulang halaman.')
+
+
+def _catat(program, user, aksi, model, sebutan, detail):
+    AuditLog.objects.create(
+        user=user, aksi=aksi, model_name=model,
+        object_repr=f'{program.nomor} - {sebutan}'[:250], detail=detail)
+
+
+def ubah_kegiatan(program, kegiatan_id, data, user):
+    """Simpan suntingan; kegiatan dari usulan tidak lagi ditandai usulan setelah disunting."""
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        for f in FIELD_ISIAN:
+            if f in data:
+                setattr(kegiatan, f, data[f])
+        kegiatan.sumber_isian = {
+            k: v for k, v in (kegiatan.sumber_isian or {}).items() if v != 'USULAN'}
+        kegiatan.full_clean()
+        kegiatan.save()
+        if 'ep_terkait' in data:
+            kegiatan.ep_terkait.set(data['ep_terkait'])
+        _catat(terkini, user, 'UPDATE', 'KegiatanProker', f'Kegiatan {kegiatan.urutan}',
+               f'Kegiatan {kegiatan.urutan} diubah pada program {terkini.nomor}.')
+    return kegiatan
+
+
+def hapus_kegiatan(program, kegiatan_id, user):
+    """Hapus kegiatan beserta RAB dan TOR-nya; TOR yang sudah berbukti menghalangi.
+
+    Objek bukti di penyimpanan tidak pernah dihapus otomatis, jadi barisnya juga dipertahankan.
+    """
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        if BuktiProker.objects.filter(tor__kegiatan=kegiatan).exists():
+            raise KegiatanDitolak(
+                'Kegiatan tidak dapat dihapus karena TOR-nya sudah memiliki bukti.')
+        urutan = kegiatan.urutan
+        kegiatan.delete()
+        _catat(terkini, user, 'DELETE', 'KegiatanProker', f'Kegiatan {urutan}',
+               f'Kegiatan {urutan} dihapus dari program {terkini.nomor}.')
+
+
+def tambah_item_rab(program, kegiatan_id, data, user):
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        item = ItemRAB(kegiatan=_ambil_kegiatan(terkini, kegiatan_id), **data)
+        item.full_clean()
+        item.save()
+        _catat(terkini, user, 'CREATE', 'ItemRAB', item.uraian,
+               f'Item RAB ditambahkan pada program {terkini.nomor}.')
+    return item
+
+
+def hapus_item_rab(program, item_id, user):
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        item = ItemRAB.objects.filter(pk=item_id, kegiatan__program=terkini).first()
+        if item is None:
+            raise KegiatanDitolak('Item RAB sudah tidak ada; muat ulang halaman.')
+        uraian = item.uraian
+        item.delete()
+        _catat(terkini, user, 'DELETE', 'ItemRAB', uraian,
+               f'Item RAB dihapus dari program {terkini.nomor}.')
+
+
+def atur_mode_anggaran(program, mode, user):
+    if mode not in dict(ProgramKerja.MODE_ANGGARAN_CHOICES):
+        raise KegiatanDitolak('Mode anggaran tidak dikenal.')
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        terkini.mode_anggaran = mode
+        terkini.save(update_fields=['mode_anggaran', 'diubah_at'])
+        _catat(terkini, user, 'UPDATE', 'ProgramKerja', 'Mode anggaran',
+               f'Mode anggaran diubah menjadi {terkini.get_mode_anggaran_display()}.')
+
+
+def simpan_tor(program, kegiatan_id, data, user):
+    with transaction.atomic():
+        terkini = _kunci_program(program, user)
+        kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
+        tor, _ = TorKegiatan.objects.update_or_create(kegiatan=kegiatan, defaults=data)
+        _catat(terkini, user, 'UPDATE', 'TorKegiatan', f'TOR kegiatan {kegiatan.urutan}',
+               f'TOR kegiatan {kegiatan.urutan} disimpan pada program {terkini.nomor}.')
+    return tor
 
 
 def _mitigasi(masalah):
@@ -211,6 +324,7 @@ def pakai_usulan(program, program_indikator_id, user):
             raise KegiatanDitolak('Usulan kegiatan hanya untuk indikator yang sudah disetujui.')
         usulan = _usulan(pi)
         data = {f: usulan[f] for f in ('rincian', 'mitigasi', 'kelompok', 'metode', 'jadwal_bulan')}
+        data['sumber_isian'] = {f: 'USULAN' for f in data}
         data['program_indikator'] = pi
         data['masalah'] = pi.masalah if usulan['masalah_id'] else None
         return _simpan(terkini, data, user)

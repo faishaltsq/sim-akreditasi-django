@@ -1,0 +1,20 @@
+{# Gantt 12 bulan tanpa skrip. Konteks: gantt (kegiatan, bulan, pj), bulan_pendek. #}
+<h3 class="h6" id="judul-gantt">Jadwal kegiatan (Gantt)</h3>
+{% if gantt %}
+<div class="table-responsive mb-3" tabindex="0" role="region" aria-labelledby="judul-gantt">
+    <table class="table table-sm table-bordered align-middle pmkp-gantt" data-gantt>
+        <thead><tr><th scope="col" class="pmkp-gantt-kegiatan">Kegiatan</th><th scope="col">PJ</th>{% for b in bulan_pendek %}<th scope="col">{{ b }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for baris in gantt %}
+            <tr data-gantt-baris="{{ baris.kegiatan.pk }}">
+                <th scope="row" class="pmkp-gantt-kegiatan">{{ baris.kegiatan.urutan }}. {{ baris.kegiatan.rincian|truncatechars:80 }}</th>
+                <td>{{ baris.pj|default:"-" }}</td>
+                {% for jadwal in baris.bulan %}<td{% if jadwal %} class="pmkp-gantt-on"{% endif %} data-bulan="{{ forloop.counter }}">{% if jadwal %}Ya{% endif %}</td>{% endfor %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="small text-muted">Belum ada kegiatan untuk dijadwalkan.</p>
+{% endif %}

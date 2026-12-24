@@ -1,12 +1,19 @@
 """Form modul Program Kerja Unit."""
+import re
+from decimal import Decimal
+
 from django import forms
 from django.contrib.auth.models import User
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.db.models import Q
 from django.utils.text import Truncator
 
 from akreditasi.models import Framework, StandardItem, UnitKerja
-from akreditasi.proker_models import MasalahUnit, PenugasanPMKP
+from akreditasi.mutu_laporan import BULAN_NAMA
+from akreditasi.proker_models import (
+    KegiatanProker, MasalahUnit, PenugasanPMKP, SasaranBSC, TorKegiatan,
+)
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.risiko_models import IndikatorMutu
 
@@ -32,30 +39,17 @@ class KatalogEP:
         return [(kode, Truncator(deskripsi).chars(80)) for kode, deskripsi in baris]
 
 
-class MasalahForm(forms.ModelForm):
-    """Tambah atau ubah masalah Tahap 5; U, S, G, dampak, dan probabilitas bernilai 1 sampai 5."""
+class _IsianKodeEP(forms.Form):
+    """Isian ``kode_ep`` (kode EP dipisah koma) menjadi M2M ``ep_terkait``."""
 
     kode_ep = forms.CharField(
         label='Elemen penilaian terkait (kode EP)', required=False,
         help_text='Pisahkan beberapa kode dengan koma.',
         widget=forms.TextInput(attrs={'list': 'daftar-kode-ep', 'autocomplete': 'off'}))
-    field_order = ['judul', 'uraian', 'sumber_data', 'data_pendukung', 'kode_ep']
 
-    class Meta:
-        model = MasalahUnit
-        fields = ['judul', 'uraian', 'sumber_data', 'data_pendukung',
-                  'u', 's', 'g', 'dampak', 'probabilitas']
-        widgets = {
-            'uraian': forms.Textarea(attrs={'rows': 2}),
-            'data_pendukung': forms.Textarea(attrs={'rows': 2}),
-        }
-
-    def __init__(self, *args, katalog=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        _gaya(self)
-        _pilihan_kosong(self.fields['sumber_data'], 'Pilih sumber data')
+    def _siapkan_ep(self, katalog):
         self.katalog = katalog or KatalogEP()
-        # EP yang sudah tertaut pada masalah ini, walau berasal dari katalog lama.
+        # EP yang sudah tertaut pada objek ini, walau berasal dari katalog lama.
         self._tertaut = list(self.instance.ep_terkait.all()) if self.instance.pk else []
         self.initial['kode_ep'] = ', '.join(ep.code for ep in self._tertaut)
 
@@ -105,6 +99,167 @@ class MasalahForm(forms.ModelForm):
     def _save_m2m(self):
         super()._save_m2m()
         self.instance.ep_terkait.set(self.cleaned_data['kode_ep'])
+
+
+class MasalahForm(_IsianKodeEP, forms.ModelForm):
+    """Tambah atau ubah masalah Tahap 5; U, S, G, dampak, dan probabilitas bernilai 1 sampai 5."""
+
+    field_order = ['judul', 'uraian', 'sumber_data', 'data_pendukung', 'kode_ep']
+
+    class Meta:
+        model = MasalahUnit
+        fields = ['judul', 'uraian', 'sumber_data', 'data_pendukung',
+                  'u', 's', 'g', 'dampak', 'probabilitas']
+        widgets = {
+            'uraian': forms.Textarea(attrs={'rows': 2}),
+            'data_pendukung': forms.Textarea(attrs={'rows': 2}),
+        }
+
+    def __init__(self, *args, katalog=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+        _pilihan_kosong(self.fields['sumber_data'], 'Pilih sumber data')
+        self._siapkan_ep(katalog)
+
+
+class PilihanKegiatan:
+    """Daftar pilihan formulir kegiatan; dibaca sekali untuk seluruh formulir satu layar."""
+
+    def __init__(self, program):
+        self.program = program
+
+    @cached_property
+    def sasaran(self):
+        return list(SasaranBSC.objects.all())
+
+    @cached_property
+    def indikator(self):
+        return list(self.program.indikator.select_related('indikator').order_by('pk'))
+
+    @cached_property
+    def masalah(self):
+        return list(self.program.masalah.order_by('pk'))
+
+
+class KegiatanForm(_IsianKodeEP, forms.ModelForm):
+    """Tambah atau ubah kegiatan Tahap 7; instance harus sudah berisi ``program``."""
+
+    jadwal_bulan = forms.TypedMultipleChoiceField(
+        label='Jadwal (bulan pelaksanaan)', required=False, coerce=int,
+        choices=list(enumerate(BULAN_NAMA, 1)), widget=forms.CheckboxSelectMultiple)
+
+    field_order = ['sasaran_bsc', 'perspektif', 'program_indikator', 'masalah', 'rincian',
+                   'mitigasi', 'kelompok', 'metode', 'jadwal_bulan', 'pj_teks', 'kode_ep',
+                   'tanpa_biaya']
+
+    class Meta:
+        model = KegiatanProker
+        fields = ['perspektif', 'sasaran_bsc', 'program_indikator', 'masalah', 'rincian',
+                  'mitigasi', 'kelompok', 'metode', 'jadwal_bulan', 'pj_teks', 'tanpa_biaya']
+        widgets = {
+            'rincian': forms.Textarea(attrs={'rows': 2}),
+            'mitigasi': forms.Textarea(attrs={'rows': 2}),
+        }
+
+    def __init__(self, *args, pilihan, katalog=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        program, k = pilihan.program, self.instance
+        _gaya(self)
+        self.fields['jadwal_bulan'].widget.attrs.pop('class', None)
+        self.fields['tanpa_biaya'].widget.attrs['class'] = 'form-check-input'
+        self.fields['rincian'].required = True
+        _pilihan_kosong(self.fields['perspektif'], 'Mengikuti sasaran BSC, atau pilih')
+        if not isinstance(self.initial.get('jadwal_bulan', []), list):
+            self.initial['jadwal_bulan'] = []
+
+        def batasi(nama, queryset, daftar, kosong, pesan):
+            field = self.fields[nama]
+            field.queryset = queryset
+            field.choices = [('', kosong), *daftar]
+            field.error_messages['invalid_choice'] = pesan
+
+        # Master nonaktif dan indikator yang tidak lagi disetujui hanya dipertahankan
+        # pada kegiatan yang sudah memakainya.
+        batasi('sasaran_bsc',
+               SasaranBSC.objects.filter(Q(aktif=True) | Q(pk=k.sasaran_bsc_id)),
+               [(s.pk, str(s)) for s in pilihan.sasaran if s.aktif or s.pk == k.sasaran_bsc_id],
+               'Tanpa sasaran BSC (isi manual)', 'Sasaran BSC tidak tersedia.')
+        batasi('program_indikator',
+               program.indikator.filter(
+                   Q(status_penetapan='DISETUJUI') | Q(pk=k.program_indikator_id)),
+               [(p.pk, f'{p.indikator.kode_indikator} - {p.indikator.nama_indikator}'
+                 + ('' if p.status_penetapan == 'DISETUJUI' else ' (tidak lagi disetujui)'))
+                for p in pilihan.indikator
+                if p.status_penetapan == 'DISETUJUI' or p.pk == k.program_indikator_id],
+               'Tanpa indikator', 'Hanya indikator program ini yang sudah disetujui.')
+        batasi('masalah', program.masalah.all(), [(m.pk, m.judul) for m in pilihan.masalah],
+               'Tanpa masalah', 'Masalah tidak tersedia pada program ini.')
+        self._siapkan_ep(katalog)
+
+    def clean_jadwal_bulan(self):
+        return sorted(set(self.cleaned_data['jadwal_bulan']))
+
+    def data_layanan(self):
+        """``data`` untuk ``buat_kegiatan`` dan ``ubah_kegiatan``."""
+        data = {f: self.cleaned_data[f] for f in self._meta.fields}
+        data['ep_terkait'] = self.cleaned_data['kode_ep']
+        return data
+
+
+#: Titik pemisah ribuan, koma desimal. "2.5" dan "1,500,000" sengaja tidak diterima.
+_ANGKA_ID = re.compile(r'(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]{1,2})?')
+
+
+def _angka_id(teks, digit_bulat):
+    if teks.startswith('-'):
+        raise forms.ValidationError('Angka tidak boleh negatif.')
+    if not _ANGKA_ID.fullmatch(teks):
+        raise forms.ValidationError(
+            'Angka tidak terbaca. Pakai titik untuk ribuan dan koma untuk desimal (paling banyak '
+            '2 angka), misalnya 1.500.000 atau 2,5.')
+    nilai = Decimal(teks.replace('.', '').replace(',', '.'))
+    if nilai >= 10 ** digit_bulat:
+        raise forms.ValidationError(
+            f'Angka terlalu besar; paling banyak {digit_bulat} angka sebelum koma.')
+    return nilai
+
+
+class ItemRABForm(forms.Form):
+    """Satu item RAB; volume dan harga dibaca sebagai angka berformat Indonesia."""
+
+    uraian = forms.CharField(label='Uraian', max_length=250)
+    volume = forms.CharField(
+        label='Volume', widget=forms.TextInput(attrs={'inputmode': 'decimal'}))
+    satuan = forms.CharField(label='Satuan', max_length=50)
+    harga_satuan = forms.CharField(
+        label='Harga satuan (Rp)', widget=forms.TextInput(attrs={'inputmode': 'decimal'}))
+    kode_coa = forms.CharField(label='Kode COA (opsional)', max_length=30, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+
+    def clean_volume(self):
+        return _angka_id(self.cleaned_data['volume'], 8)
+
+    def clean_harga_satuan(self):
+        return _angka_id(self.cleaned_data['harga_satuan'], 12)
+
+
+class TorForm(forms.ModelForm):
+    class Meta:
+        model = TorKegiatan
+        fields = ['latar_belakang', 'tujuan', 'sasaran', 'metode', 'jadwal_teks', 'pj']
+        widgets = {nama: forms.Textarea(attrs={'rows': 3}) for nama in fields[:-1]}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _gaya(self)
+
+    def clean(self):
+        data = super().clean()
+        return {k: v.replace('\r\n', '\n').replace('\r', '\n') if isinstance(v, str) else v
+                for k, v in data.items()}
 
 
 def _pilihan_kosong(field, teks):
