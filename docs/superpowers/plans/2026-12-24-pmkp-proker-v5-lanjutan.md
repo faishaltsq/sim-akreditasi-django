@@ -304,6 +304,27 @@ Memindahkan bagian kapasitas dari Task 7.4 plan induk.
 - [ ] **Step 2-4:** gagal -> implementasi -> hijau: `PYTHONUTF8=1 python manage.py test akreditasi.tests_proker_kapasitas_dasbor akreditasi.tests_proker_menu -v 2`.
 - [ ] **Step 5: Commit** kode, lalu `collectstatic` terpisah: `feat(proker): dasbor kapasitas TT BOR AvLOS TOI BTO dan menunya`.
 
+### Task 3C.7: Perapihan layar program (temuan uji peramban Fase 3B)
+
+**Files:**
+- Modify: `akreditasi/proker_views.py` (`konteks_cascading`, `_konteks_zona1`, `program_layar`), `akreditasi/proker_services/alur.py` (peringatan), `akreditasi/proker_forms.py`, `templates/akreditasi/proker/{_zona1,_cascading,_bilah_aksi,tahap_indikator}.html`, `static/js/proker_stepper.js` bila perlu
+- Create: `akreditasi/tests_proker_perapihan.py`
+
+**Interfaces:**
+- `konteks_cascading(user, unit=None)`: bila `unit` diisi, jalur L1-L4 terpilih berasal dari `jalur_unit(unit)`, bukan dari unit profil pengguna.
+- `_konteks_zona1(user, program=None)`: pada layar program, unit dan tahun terpilih milik program itu; tahun program selalu ada di pilihan walaupun bukan tahun berjalan atau berikutnya.
+- Leluhur (`induk_proker`) dari unit penugasan aktif pengguna ikut tampil di pilihan berantai sebagai jalur, tanpa menambah hak baca (`unit_lingkup_baca` tidak berubah).
+- Di layar daftar, tahun tidak punya bawaan: pilihan pertama `Pilih tahun` dan wajib diisi.
+- Tombol keputusan indikator di Tahap 6 berlabel `Setujui indikator` dan `Tolak indikator`; tombol bilah aksi berlabel `Setujui program`, `Ajukan program`, `Teruskan program`, `Tetapkan program`, `Kembalikan program` (kode aksi POST tidak berubah).
+- Peringatan baru pada RK-UNIT dan PRG-INST (tidak menghalangi, tampil bagi penyetuju dan pengaju): `'{n} indikator masih berstatus Usulan; indikator yang belum disetujui tidak masuk ke perencanaan Tahap 7.'`
+- Aksi `TETAPKAN` meminta konfirmasi di peramban yang menyebut nomor program; tanpa JavaScript tetap berfungsi.
+- Pilihan kosong berbahasa Indonesia: `Pilih pengguna`, `Pilih unit`, `Pilih sumber data` (sumber "- Select an option -" dicari dulu; bila berasal dari skrip global, perbaiki hanya untuk modul ini).
+
+- [ ] **Step 1: Tes gagal:** `test_zona1_memakai_unit_dan_tahun_program`; `test_tahun_program_lama_tetap_tersedia`; `test_pj_lintas_unit_dapat_memilih_unit_tugas`; `test_leluhur_unit_tugas_tidak_menambah_hak_baca` (GET program leluhur tetap 403); `test_daftar_mewajibkan_tahun`; `test_label_tombol_membedakan_indikator_dan_program`; `test_peringatan_indikator_usulan`; `test_pilihan_kosong_berbahasa_indonesia`.
+- [ ] **Step 2-4:** gagal -> implementasi -> hijau, ditambah `tests_proker_views_program tests_proker_views_indikator tests_proker_views_struktur tests_proker_menu`.
+- [ ] **Step 5:** Sesuaikan `qa/uji_peramban/pmkp_fase1.py` sampai `pmkp_fase3b.py` bila bergantung pada label atau tahun bawaan lama, lalu jalankan semuanya di CI.
+- [ ] **Step 6: Commit** `fix(proker): layar program memakai unit dan tahun program serta label aksi yang jelas`.
+
 **Penutup Fase 3C:** uji peramban `qa/uji_peramban/pmkp_fase3c.py` (multi-unggah, panel dokumen, EP, tabel, enam grafik; 1366 dan 768 px); gerbang merge. Setelah deploy, unggah PDF 6 MB dan MP4 20 MB di produksi, pastikan bisa dibuka, lalu hapus kedua berkas uji itu.
 
 ---
