@@ -189,15 +189,20 @@ def buat_fixture(data):
         deskripsi_risiko='Deskripsi risiko uji pmkp2', dampak=5, probabilitas=4, strategi_mitigasi='KURANGI',
         rencana_aksi='Rencana uji', pj_mitigasi='Penanggung jawab uji')
 
-    # Kandidat EP_SKOR_0: QualityRecord unit A, skor 0, sudah dinilai.
-    kerangka = Framework.objects.create(
-        name='Kerangka uji pmkp2', version='1', edition='1', lifecycle='ACTIVE', is_active=True,
-        source_hash='p2' * 32)
-    kategori = Category.objects.create(framework=kerangka, code='UJI2', name='Pokja uji pmkp2', order=1)
-    butir_ep = StandardItem.objects.create(
-        category=kategori, sub_standard='UJI2 1', sub_title='Sub standar uji pmkp2', code='UJI2 1 EP a',
-        description='Deskripsi EP uji pmkp2', order=1)
-    QualityRecord.objects.create(standard_item=butir_ep, unit=a, score=0, assessment_state='ASSESSED')
+    # Kandidat EP_SKOR_0: QualityRecord unit A, skor 0, sudah dinilai, pada EP katalog aktif. Kerangka
+    # sendiri hanya dibuat bila belum ada yang aktif (kerangka bersaing kalah dari katalog hasil migrasi).
+    kerangka = Framework.active()
+    if kerangka is None:
+        kerangka = Framework.objects.create(
+            name='Kerangka uji pmkp2', version='1', edition='1', lifecycle='ACTIVE', is_active=True,
+            source_hash='p2' * 32)
+        kategori = Category.objects.create(framework=kerangka, code='UJI2', name='Pokja uji pmkp2', order=1)
+        StandardItem.objects.create(
+            category=kategori, sub_standard='UJI2 1', sub_title='Sub standar uji pmkp2', code='UJI2 1 EP a',
+            description='Deskripsi EP uji pmkp2', order=1)
+    butir_ep = StandardItem.objects.filter(category__framework=kerangka).order_by('code', 'pk').first()
+    QualityRecord.objects.update_or_create(
+        standard_item=butir_ep, defaults={'unit': a, 'score': 0, 'assessment_state': 'ASSESSED'})
 
     # Unit B: satu masalah dan satu bukti milik program B (untuk uji 403/404).
     data['masalah_b'] = MasalahUnit.objects.create(program=data['rk_b'], judul=JUDUL_MASALAH_B)
@@ -297,6 +302,12 @@ def isi(keluaran, laporan, base, browser):
 
     def pesan(page):
         return rapat(' '.join(page.locator('main .alert[role="alert"]').all_inner_texts()))
+
+    def ringkasan_unggah(page):
+        """Ringkasan sesudah muat ulang otomatis; teksnya disisipkan skrip, jadi ditunggu."""
+        page.wait_for_function(
+            "() => { const e = document.querySelector('[data-ringkasan-unggah]'); return e && e.textContent; }")
+        return rapat(' | '.join(page.locator('[data-ringkasan-unggah][role="status"]').all_inner_texts()))
 
     def rute(nama, *args):
         return reverse(f'akreditasi:{nama}', args=list(args))
@@ -494,7 +505,7 @@ def isi(keluaran, laporan, base, browser):
         with page.expect_navigation():
             form.locator('button[type="submit"]').click()
         page.wait_for_load_state('networkidle')
-        pesan_ok = pesan(page)
+        pesan_ok = ringkasan_unggah(page)
         bukti = BuktiProker.objects.filter(data_unit__unit=data['a'], data_unit__tahun=n_data).first()
         if bukti is None:
             return False, f'bukti tidak terbuat; pesan="{pesan_ok}"'
@@ -507,7 +518,7 @@ def isi(keluaran, laporan, base, browser):
         r_unduh = ambil('l4a', url_unduh)
         lokasi = r_unduh.headers.get('location')
         r_hilang = ambil('l4a', rute('proker_bukti_unduh', 99999999))
-        ok = (jenis_awal == 'DATA_SUMBER' and tampil and opsi == harap_opsi and 'Bukti berhasil diunggah.' in pesan_ok
+        ok = (jenis_awal == 'DATA_SUMBER' and tampil and opsi == harap_opsi and pesan_ok == '1 berkas berhasil diunggah.'
               and bukti.jenis == 'DATA_SUMBER' and bukti.sumber_data == '1' and tautan.count() == 1
               and href == url_unduh and bool(bukti.file_url) and bukti.file_url not in html
               and 300 <= r_unduh.status < 400 and lokasi == bukti.file_url and r_hilang.status == 404)
@@ -700,12 +711,12 @@ def isi(keluaran, laporan, base, browser):
         with page.expect_navigation():
             form.locator('button[type="submit"]').click()
         page.wait_for_load_state('networkidle')
-        pesan_ok = pesan(page)
+        pesan_ok = ringkasan_unggah(page)
         bukti = BuktiProker.objects.filter(masalah_id=pk).first()
         tautan = page.locator(f'[data-masalah="{pk}"] a[data-bukti-unduh]')
         href = tautan.first.get_attribute('href') if tautan.count() else None
         d.screenshot(page, keluaran, 'm6_bukti_masalah')
-        ok = ('Bukti berhasil diunggah.' in pesan_ok and bukti is not None and tautan.count() == 1
+        ok = (pesan_ok == '1 berkas berhasil diunggah.' and bukti is not None and tautan.count() == 1
               and href == rute('proker_bukti_unduh', bukti.pk))
         return ok, (f'pesan="{pesan_ok}"; bukti milik masalah terbuat={bukti is not None}; tercantum di Tahap 5='
                     f'{tautan.count()}; href={href}')

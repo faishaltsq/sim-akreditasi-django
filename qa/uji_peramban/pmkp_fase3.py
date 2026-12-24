@@ -386,8 +386,9 @@ def isi(keluaran, laporan, base, browser):
         page.wait_for_load_state('networkidle')
 
     def buka_target(page, pi_pk):
-        page.evaluate("pk => { document.querySelector('tr[data-indikator=\"' + pk + '\"] details').open = true; }",
-                      str(pi_pk))
+        # Baris memiliki lebih dari satu rincian: buka yang memuat formulir target.
+        page.evaluate("pk => { document.querySelector('tr[data-indikator=\"' + pk + '\"] form[data-form-target]')"
+                      ".closest('details').open = true; }", str(pi_pk))
 
     def tahap6_a():
         return url_layar(data['rk_a'].pk, tahap=6)
