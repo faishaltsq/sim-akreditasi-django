@@ -3,6 +3,7 @@
 <form method="post" action="{% url 'akreditasi:proker_program_isian' program.pk %}">
     {% csrf_token %}
     <input type="hidden" name="tahap" value="{{ tahap }}">
+    {% include "akreditasi/proker/_peringatan_cetak.html" %}
     {% for field, label, nilai in bab %}
         <div class="mb-3">
             <label class="form-label fw-semibold" for="bab-{{ field }}">{{ label }}</label>

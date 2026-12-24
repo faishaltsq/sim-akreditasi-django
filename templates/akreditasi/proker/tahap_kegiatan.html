@@ -103,6 +103,7 @@
                     {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
                 </div>
                 {% endfor %}
+                <div class="col-12">{% include "akreditasi/proker/_peringatan_cetak.html" %}</div>
                 <p class="col-12 form-text small mb-0">Angka: titik untuk ribuan, koma untuk desimal volume (contoh 2,5). Harga satuan dalam rupiah utuh (contoh 1.500.000).</p>
                 <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah item</button></div>
             </form>

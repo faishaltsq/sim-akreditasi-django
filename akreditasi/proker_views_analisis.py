@@ -294,7 +294,9 @@ def _kalimat_histogram(nilai, baris, satuan, hitungan):
 
 def _histogram(user, indikator, tahun):
     data = statistik.data_indikator_komparasi_histogram(
-        indikator.nama_indikator, tahun, unit_ids=_unit_sebaran(user), acuan=indikator)
+        # Unit indikator terpilih selalu ikut, agar tidak bertentangan dengan run chart.
+        indikator.nama_indikator, tahun,
+        unit_ids=_unit_sebaran(user) | {indikator.unit_id}, acuan=indikator)
     hasil = statistik.histogram(data['nilai'])
     satuan = _satuan(indikator)
     baris = [{'label': label, 'jumlah': n}
@@ -454,7 +456,7 @@ def _benchmark(indikator, tahun, bisa_tulis, isian):
 
     angka = [b for b in baris[1:] if b['banding'].startswith('Unit')]
     if capaian is None:
-        kalimat = f'Belum ada capaian unit pada tahun {tahun} untuk dibandingkan.'
+        kalimat = _tanpa_capaian(tahun)
     else:
         rerata = _dengan_satuan(_teks_angka(capaian), _satuan(indikator))
         kalimat = f'Rata-rata unit tahun {tahun}: {rerata}. '

@@ -780,3 +780,20 @@ class UkuranTests(Dasar):
         self.assertEqual([k for k, _ in kecil], [k for k, _ in besar])
         for _, ukuran in besar:
             self.assertLess(ukuran, 1_000_000)
+
+
+class SisaKecilTahap3Tests(Dasar):
+    def test_benchmark_tanpa_capaian_memakai_kalimat_yang_sama(self):  # F8-R11a
+        html = self.html()
+        self.assertNotIn('untuk dibandingkan', html)
+        blok = html[html.index('data-benchmark'):]
+        self.assertIn('Belum ada capaian bulanan yang dapat dinilai pada tahun 2026.', blok)
+
+    def test_histogram_memuat_unit_indikator_terpilih_di_luar_lingkup(self):  # F8-R11b
+        # Indikator tertaut ke program A tetapi unitnya kini di luar lingkup baca kepala A.
+        pindah = self.indikator('A74-P', self.prog_a, unit=self.unit_b)
+        self.catat(1, 40, ind=pindah)
+        run = self.api('run', pindah).json()['baris']
+        self.assertEqual([b['capaian'] for b in run if b['capaian'] is not None], [40.0])
+        hist = self.api('hist', pindah).json()
+        self.assertEqual(sum(b['jumlah'] for b in hist['baris']), 1)

@@ -62,7 +62,7 @@
             {% elif kel.kunci == 'mutu_keselamatan' %}
                 <h4 class="h6">Baseline indikator mutu</h4>
                 {% if otomatis.baseline_indikator %}
-                    <ul class="small">{% for i in otomatis.baseline_indikator %}<li>{{ i.kode }} {{ i.nama }}: {% if i.capaian is None %}Tidak tersedia{% else %}{{ i.capaian }}{% endif %}</li>{% endfor %}</ul>
+                    <ul class="small">{% for i in otomatis.baseline_indikator %}<li>{{ i.kode }} {{ i.nama }}: {% if i.capaian is None %}Tidak tersedia{% else %}{{ i.capaian }}{% if i.manual %} (manual){% endif %}{% endif %}</li>{% endfor %}</ul>
                 {% else %}<p class="small text-muted">Belum ada indikator mutu unit.</p>{% endif %}
                 <h4 class="h6">Rekap insiden</h4>
                 <p class="small">{% for k, v in insiden_rekap %}{{ k }} {% if v is None %}tidak tersedia{% else %}{{ v }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>

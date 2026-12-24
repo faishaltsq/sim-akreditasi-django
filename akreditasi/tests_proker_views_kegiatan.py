@@ -799,3 +799,32 @@ class AdminTests(TestCase):
     def test_sasaran_bsc_terdaftar(self):  # F5-R12
         model_admin = admin.site._registry[SasaranBSC]
         self.assertIn('aktif', model_admin.list_filter)
+
+
+class PeringatanCetakTests(Dasar):
+    """F8-R15: isian bebas yang ikut tercetak diberi peringatan nama pasien."""
+
+    KALIMAT = ('Isian ini ikut tercetak di dokumen program. '
+               'Jangan tulis nama pasien atau nomor rekam medis.')
+
+    def formulir(self, url, penanda):
+        html = self.client.get(url).content.decode()
+        ditemukan = [f for f in re.findall(r'<form\b.*?</form>', html, re.S) if penanda in f]
+        self.assertTrue(ditemukan, f'{penanda} tidak ada di {url}')
+        return ditemukan
+
+    def test_setiap_formulir_isian_tercetak_memuat_peringatan(self):
+        kegiatan = self.keg()
+        layar = self.url('proker_program_layar')
+        daftar = [
+            (f'{layar}?tahap=4', 'name="pendahuluan"'),
+            (f'{layar}?tahap=5', 'data-form-masalah'),
+            (f'{layar}?tahap=7', 'name="mitigasi"'),
+            (f'{layar}?tahap=7', 'data-form-rab'),
+            (f'{layar}?tahap=9', 'data-form-rtl-manual'),
+            (self.url('proker_tor', None, kegiatan.pk), 'data-form-tor'),
+        ]
+        for url, penanda in daftar:
+            with self.subTest(url=url, penanda=penanda):
+                for form in self.formulir(url, penanda):
+                    self.assertEqual(form.count(self.KALIMAT), 1)
