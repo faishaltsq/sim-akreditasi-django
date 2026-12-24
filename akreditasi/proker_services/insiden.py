@@ -11,6 +11,7 @@ from django.utils.formats import date_format
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_akses import kepala_di, unit_dikepalai
+from akreditasi.proker_models import RencanaTindakLanjut
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.risiko_models import InsidenKeselamatan
 
@@ -134,23 +135,36 @@ def rekap_insiden(unit, tahun):
     return hasil
 
 
+def id_sudah_rca(pasangan):
+    """Id insiden yang RCA-nya dilakukan: ditandai pada insiden, atau punya RTL lengkap.
+
+    ``pasangan`` = [(id insiden, ``rca_dilakukan``)]; satu kueri.
+    """
+    from akreditasi.proker_services.evaluasi import rtl_lengkap  # impor melingkar
+    ditandai = {pk for pk, rca in pasangan if rca}
+    rtl = RencanaTindakLanjut.objects.filter(
+        insiden_id__in=[pk for pk, rca in pasangan if not rca],
+    ).values_list('insiden_id', 'akar_masalah', 'rtl_capa')
+    return ditandai | {pk for pk, akar, capa in rtl if rtl_lengkap(akar, capa)}
+
+
 def rincian_insiden(unit, tahun):
     """Tren bulanan, grading, dan status RCA insiden ``JENIS_BAKU``; cakupan sama dengan rekap.
 
     ``bulanan`` 12 angka Januari sampai Desember; ``grading`` per pita dengan kunci '' untuk yang
-    belum di-grading; RCA wajib menurut ``TENGGAT_INVESTIGASI``. Satu kueri selain cakupan.
+    belum di-grading; RCA wajib menurut ``TENGGAT_INVESTIGASI``, sudah dilakukan menurut
+    ``id_sudah_rca``. Dua kueri selain cakupan.
     """
     bulanan = [0] * 12
     grading = dict.fromkeys([*TENGGAT_INVESTIGASI, ''], 0)
-    rca_wajib = rca_dilakukan = 0
-    for tanggal, pita, rca in InsidenKeselamatan.objects.filter(
+    wajib = []
+    for pk, tanggal, pita, rca in InsidenKeselamatan.objects.filter(
             unit_id__in=cakupan_ids(unit), tanggal_kejadian__year=tahun,
             jenis_insiden__in=JENIS_BAKU,
-    ).values_list('tanggal_kejadian', 'grading', 'rca_dilakukan'):
+    ).values_list('pk', 'tanggal_kejadian', 'grading', 'rca_dilakukan'):
         bulanan[tanggal.month - 1] += 1
         grading[pita] += 1
         if pita and TENGGAT_INVESTIGASI[pita][1] == 'RCA':
-            rca_wajib += 1
-            rca_dilakukan += rca
-    return {'bulanan': bulanan, 'grading': grading, 'rca_wajib': rca_wajib,
-            'rca_dilakukan': rca_dilakukan}
+            wajib.append((pk, rca))
+    return {'bulanan': bulanan, 'grading': grading, 'rca_wajib': len(wajib),
+            'rca_dilakukan': len(id_sudah_rca(wajib))}

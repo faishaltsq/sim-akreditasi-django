@@ -1,6 +1,7 @@
 """Tes struktur dokumen netral Program Kerja 11 Bab (``susun_dokumen``)."""
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.db import connection
 from django.test import TestCase
@@ -10,15 +11,19 @@ from django.utils.formats import date_format
 
 from akreditasi.models import Category, Framework, IndikatorMutu, RumahSakitProfile, StandardItem
 from akreditasi.proker_models import (
-    CapaianTahunanManual, ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator, TargetIndikator,
+    CapaianTahunanManual, ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, PersetujuanProker,
+    ProgramIndikator, ProgramKerja, RencanaTindakLanjut, TargetIndikator, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.alur import jalankan_aksi
 from akreditasi.proker_services.dokumen import (
     BAB_11, Paragraf, Tabel, TandaTangan, susun_dokumen,
 )
 from akreditasi.proker_services.program import buat_program
-from akreditasi.risiko_models import InsidenKeselamatan, RenstraFokusItem, RenstraRoadmap
+from akreditasi.risiko_models import (
+    CatatanIndikator, InsidenKeselamatan, RenstraFokusItem, RenstraRoadmap,
+)
 from akreditasi.tests_utils import make_unit, make_user
+from pasien.models import Ruangan
 
 BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
@@ -149,8 +154,8 @@ class TandaTanganTests(Dasar):
         hari = date_format(timezone.localdate(), 'j F Y')
         jalankan_aksi(self.program, 'AJUKAN', self.k3)
         jalankan_aksi(self.program, 'TERUSKAN', self.k2)
-        self.assertEqual([(t.nama, t.tanggal) for t in self.tanda()[1:]],
-                         [('k81_k3', hari), ('Siti Aminah', hari), ('', '')])
+        self.assertEqual([(t.nama, t.tanggal) for t in self.tanda()],
+                         [('k81_k3', hari), ('k81_k3', hari), ('Siti Aminah', hari), ('', '')])
 
     def test_langkah_sebelum_pengembalian_dan_revisi_tidak_berlaku(self):
         jalankan_aksi(self.program, 'AJUKAN', self.k3)
@@ -166,18 +171,60 @@ class TandaTanganTests(Dasar):
         self.assertEqual([t.nama for t in self.tanda()[1:]], ['', '', ''])
 
     def test_pengaju_bukan_kepala_tidak_dicetak_sebagai_reviewer_instalasi(self):
-        from akreditasi.proker_models import PenugasanPMKP
         pj = make_user('k81_pj', 'STAF', unit=self.l3)
         PenugasanPMKP.objects.create(user=pj, unit=self.l3, peran='PJ_PMKP_UNIT')
         jalankan_aksi(self.program, 'AJUKAN', pj)
+        hari = date_format(timezone.localdate(), 'j F Y')
+        self.assertEqual([(t.nama, t.tanggal) for t in self.tanda()[:2]],
+                         [('k81_pj', hari), ('', '')])
+        # Menjadi kepala sesudahnya tidak menjadikannya reviewer.
+        self.k3.profile.delete()
+        pj.profile.role = 'KEPALA_UNIT'
+        pj.profile.save()
         self.assertEqual(self.tanda()[1].nama, '')
+
+    def test_jejak_menyimpan_nama_dan_peran_saat_langkah_terjadi(self):
+        self.k3.first_name = 'Budi'
+        self.k3.save()
+        jalankan_aksi(self.program, 'AJUKAN', self.k3)
+        jalankan_aksi(self.program, 'TERUSKAN', self.k2)
+        jalankan_aksi(self.program, 'TETAPKAN', self.k1)
+        self.assertEqual(
+            list(PersetujuanProker.objects.order_by('pk').values_list(
+                'aksi', 'nama_pelaku', 'peran_pelaku')),
+            [('AJUKAN', 'Budi', 'KEPALA_UNIT'), ('TERUSKAN', 'k81_k2', 'KEPALA_UNIT'),
+             ('TETAPKAN', 'k81_k1', 'KEPALA_UNIT')])
+        pj = make_user('k81_pj2', 'STAF_NAKES', unit=self.l2)
+        PenugasanPMKP.objects.create(user=pj, unit=self.l2, peran='PJ_PMKP_UNIT')
+        jalankan_aksi(buat_program(self.l2, 2027, self.admin), 'AJUKAN', pj)
+        self.assertEqual(PersetujuanProker.objects.order_by('pk').last().peran_pelaku, 'PJ_PMKP')
+
+    def test_ganti_jabatan_nama_dan_hapus_akun_tidak_mengubah_tanda_tangan(self):
+        for aksi, user in (('AJUKAN', self.k3), ('TERUSKAN', self.k2), ('TETAPKAN', self.k1)):
+            jalankan_aksi(self.program, aksi, user)
+        sebelum = self.tanda()
+        self.assertEqual([t.nama for t in sebelum], ['k81_k3', 'k81_k3', 'k81_k2', 'k81_k1'])
+        self.k3.profile.role = 'STAF_NAKES'
+        self.k3.profile.unit_kerja = self.l2
+        self.k3.profile.save()
+        self.k2.first_name = 'Nama Baru'
+        self.k2.save()
+        self.assertEqual(self.tanda(), sebelum)
+        self.k1.delete()
+        self.k3.delete()
+        self.assertEqual(self.tanda(), sebelum)
+
+    def test_baris_lama_tanpa_peran_tidak_mengisi_reviewer(self):
+        for aksi, user in (('AJUKAN', self.k3), ('TERUSKAN', self.k2), ('TETAPKAN', self.k1)):
+            PersetujuanProker.objects.create(program=self.program, aksi=aksi, oleh=user)
+        self.assertEqual([t.nama for t in self.tanda()], ['k81_k3', '', 'k81_k2', 'k81_k1'])
 
     def test_jenjang_yang_tidak_ada_ditandai_tidak_berlaku(self):
         bidang = buat_program(self.l2, 2027, self.admin)
         jalankan_aksi(bidang, 'AJUKAN', self.k2)
         jalankan_aksi(bidang, 'TETAPKAN', self.k1)
         self.assertEqual([t.nama for t in self.tanda(susun_dokumen(bidang))],
-                         ['k81_adm', 'Tidak berlaku', 'k81_k2', 'k81_k1'])
+                         ['k81_k2', 'Tidak berlaku', 'k81_k2', 'k81_k1'])
         rs = buat_program(self.l1, 2027, self.admin)
         jalankan_aksi(rs, 'TETAPKAN', self.k1)
         self.assertEqual([t.nama for t in self.tanda(susun_dokumen(rs))],
@@ -291,8 +338,9 @@ class IsiBabTests(Dasar):
 
     def test_anggaran_rutin_dan_usulan_rab(self):
         k = KegiatanProker.objects.create(program=self.program, urutan=1, rincian='Latih')
-        self.assertEqual(self.bab('Bab VIII.').blok,
-                         [Paragraf('Tanpa Biaya Tambahan (Rutin)')])
+        self.assertEqual(self.bab('Bab VIII.').blok, [
+            Paragraf('Rencana Anggaran Biaya program ini tahun 2027:'),
+            Paragraf('Kegiatan program ini: Tanpa Biaya Tambahan (Rutin).')])
         self.program.mode_anggaran = 'USULAN_RAB'
         self.program.save()
         self.assertEqual(self.bab('Bab VIII.').blok[-1], Paragraf('Belum diisi'))
@@ -301,7 +349,7 @@ class IsiBabTests(Dasar):
         rab = self.tabel(self.bab('Bab VIII.'), 'Uraian')
         self.assertEqual(rab.baris, [
             ['1', 'Tablet', '2', 'unit', 'Rp 4.500.000', 'Rp 9.000.000', '5.1'],
-            ['', 'Total', '', '', '', 'Rp 9.000.000', '']])
+            ['', 'Total program ini', '', '', '', 'Rp 9.000.000', '']])
 
     def test_evaluasi_memuat_jadwal_baku(self):
         teks = self.teks(self.bab('Bab IX.'))
@@ -317,6 +365,87 @@ class IsiBabTests(Dasar):
         for kode in ('DRAF\n', 'PRG_INST', 'AUDIT_PPK_CP', 'PROSES_BISNIS', 'RUTIN', 'MERAH',
                      'DISETUJUI'):
             self.assertNotIn(kode, teks)
+
+
+class KejujuranTests(Dasar):
+    def test_indikator_nonaktif_tidak_tampil_sebagai_kesenjangan(self):
+        for kode, aktif in (('IMU-AKTIF', True), ('IMU-MATI', False)):
+            CapaianTahunanManual.objects.create(
+                indikator=self.imut(kode, aktif=aktif).indikator, tahun=2026, nilai=10,
+                sumber='Arsip')
+        rendah = self.tabel(self.bab('Bab II.'), 'Indikator', 'Capaian 2026')
+        self.assertEqual([b[0] for b in rendah.baris], ['IMU-AKTIF - Indikator IMU-AKTIF'])
+
+    def test_rca_dari_tanda_atau_rtl_lengkap(self):
+        lengkap, kosong = (self.insiden(grading='MERAH') for _ in range(2))
+        self.insiden(grading='KUNING', rca_dilakukan=True)
+        for insiden, capa in ((lengkap, 'Pasang pengaman'), (kosong, '')):
+            RencanaTindakLanjut.objects.create(
+                program=self.program, insiden=insiden, pemicu='INSIDEN_KUNING_MERAH',
+                tahun=2026, bulan=3, akar_masalah=['Lantai licin'], rtl_capa=capa)
+        rca = dict(self.tabel(self.bab('Bab II.'), 'Status RCA').baris)
+        self.assertEqual(
+            (rca['Wajib RCA'], rca['Sudah dilakukan'], rca['Belum dilakukan']), ('3', '2', '1'))
+
+    def test_konsolidasi_rab_unit_di_bawahnya(self):
+        l4 = make_unit('K81-A', 'Bangsal A', level=4, jenjang_proker=4, induk_proker=self.l3)
+        anak = buat_program(l4, 2027, self.admin)
+        k = KegiatanProker.objects.create(program=anak, urutan=1, rincian='Beli')
+        ItemRAB.objects.create(kegiatan=k, uraian='B', volume=2, satuan='x', harga_satuan=1500)
+        KegiatanProker.objects.create(program=self.program, urutan=1, rincian='Rapat')
+        blok = self.bab('Bab VIII.').blok
+        judul = Paragraf('Konsolidasi RAB unit di bawahnya tahun 2027:')
+        self.assertLess(
+            blok.index(Paragraf('Kegiatan program ini: Tanpa Biaya Tambahan (Rutin).')),
+            blok.index(judul))
+        self.assertEqual(blok[blok.index(judul) + 1].baris, [
+            ['Bangsal A', anak.nomor, 'Draf', 'Rp 3.000'],
+            ['Total', '', '', 'Rp 3.000'],
+            ['Total yang sudah ditetapkan', '', '', 'Rp 0']])
+        ProgramKerja.objects.filter(pk=anak.pk).update(status='DITETAPKAN')
+        tabel = self.tabel(self.bab('Bab VIII.'), 'Nomor Program')
+        self.assertEqual(tabel.baris[-1][-1], 'Rp 3.000')
+        # Program bidang dan rumah sakit juga memuatnya.
+        rs = buat_program(self.l1, 2027, self.admin)
+        tabel = self.tabel(self.bab('Bab VIII.', susun_dokumen(rs)), 'Nomor Program')
+        self.assertEqual(tabel.baris[-2][-1], 'Rp 3.000')
+
+    def test_indikator_belum_dinilai_dan_bulan_dikunci_disebut(self):
+        pi = self.imut('IMU-KOSONG')
+        CatatanIndikator.objects.create(
+            indikator=pi.indikator, tahun=2026, bulan=2, nilai_numerator=1, nilai_denominator=10)
+        ValidasiDataIndikator.objects.create(
+            indikator=pi.indikator, tahun=2026, bulan=2, pemicu='RUTIN', metode='REABSTRAKSI',
+            populasi=10, sampel=10, sesuai=1, status='PERLU_KOREKSI')
+        teks = self.teks(self.bab('Bab II.'))
+        self.assertIn('1 indikator belum dapat dinilai pada tahun 2026.', teks)
+        self.assertIn('1 indikator memiliki bulan yang dikunci untuk koreksi', teks)
+
+    def test_tahun_data_berjalan_dan_belum_mulai(self):
+        self.insiden()
+        with mock.patch('django.utils.timezone.localdate', return_value=date(2026, 6, 30)):
+            dok = susun_dokumen(self.program)
+        for judul in ('Profil kapasitas', 'Rekapitulasi insiden', 'Capaian indikator mutu'):
+            baris = next(b.teks for bagian in dok.bagian[1:3] for b in bagian.blok
+                         if isinstance(b, Paragraf) and b.teks.startswith(judul))
+            self.assertIn('(data sampai 30 Juni 2026)', baris)
+        self.assertIn('Tempat tidur aktif saat dokumen dibuat', self.teks(self.bab('Bab I.', dok)))
+
+        with mock.patch('django.utils.timezone.localdate', return_value=date(2025, 6, 30)):
+            dok = susun_dokumen(self.program)
+        for awalan in ('Bab I.', 'Bab II.'):
+            bab = self.bab(awalan, dok)
+            self.assertIn(Paragraf('Belum ada data'), bab.blok)
+            self.assertFalse([b for b in bab.blok if isinstance(b, Tabel)
+                              and ({'Ukuran', 'Jenis insiden'} & set(b.kepala))])
+
+    def test_peringatan_kapasitas_dan_tahun_di_judul(self):
+        Ruangan.objects.create(kode='K81-R', nama='Ruang', jenis='RANAP')
+        KegiatanProker.objects.create(program=self.program, urutan=1, rincian='A')
+        dok = susun_dokumen(self.program)
+        self.assertIn('Ruangan belum dipetakan: K81-R', self.teks(self.bab('Bab I.', dok)))
+        self.assertIn('tahun 2027', self.bab('Bab VIII.', dok).blok[0].teks)
+        self.assertIn('Masalah prioritas program tahun 2027', self.teks(self.bab('Bab II.', dok)))
 
 
 class KueriTests(Dasar):
@@ -344,3 +473,31 @@ class KueriTests(Dasar):
         with CaptureQueriesContext(connection) as banyak:
             susun_dokumen(self.program)
         self.assertEqual(len(banyak), len(sedikit))
+
+    def test_program_besar_jumlah_kueri_tetap(self):
+        self._besar(0, kegiatan=1, item=1, indikator=1, unit=1)
+        susun_dokumen(self.program)
+        with CaptureQueriesContext(connection) as sedikit:
+            susun_dokumen(self.program)
+        self._besar(1, kegiatan=59, item=199, indikator=29, unit=94)
+        with CaptureQueriesContext(connection) as banyak:
+            dok = susun_dokumen(self.program)
+        self.assertEqual(len(banyak), len(sedikit))
+        self.assertEqual(len(self.tabel(self.bab('Bab VII.', dok), 'No').baris), 60)
+        self.assertEqual(len(self.tabel(self.bab('Bab VIII.', dok), 'Uraian').baris), 201)
+        self.assertEqual(
+            len(self.tabel(self.bab('Bab VIII.', dok), 'Nomor Program').baris), 95 + 2)
+
+    def _besar(self, awal, *, kegiatan, item, indikator, unit):
+        imut = [self.imut(f'IMU-B{awal}-{n}') for n in range(indikator)]
+        daftar = [KegiatanProker.objects.create(
+            program=self.program, urutan=awal * 100 + n, rincian=f'K{n}', jadwal_bulan=[1],
+            program_indikator=imut[n % len(imut)]) for n in range(kegiatan)]
+        ItemRAB.objects.bulk_create([ItemRAB(
+            kegiatan=daftar[n % len(daftar)], uraian=f'I{n}', volume=1, satuan='x',
+            harga_satuan=10) for n in range(item)])
+        for n in range(unit):
+            l4 = make_unit(f'K81-U{awal}-{n}', f'Unit {awal}-{n}', level=4, jenjang_proker=4,
+                           induk_proker=self.l3)
+            ProgramKerja.objects.create(
+                jenis='RK_UNIT', unit=l4, tahun=2027, nomor=f'RK-{awal}-{n}', induk=self.program)

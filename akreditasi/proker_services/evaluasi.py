@@ -170,6 +170,11 @@ def _ada_akar(akar):
     return isinstance(akar, list) and any(isinstance(a, str) and a.strip() for a in akar)
 
 
+def rtl_lengkap(akar, capa):
+    """Akar masalah dan rencana tindak lanjut sudah terisi."""
+    return _ada_akar(akar) and bool(capa.strip())
+
+
 def _keadaan_rtl(program):
     """{kunci pemicu: (status, nomor program lain asalnya, id RTL program ini)} dari RTL unit ini.
 
@@ -181,7 +186,7 @@ def _keadaan_rtl(program):
             .values_list('pk', 'program_id', 'program__nomor', 'pemicu', 'indikator_id',
                          'insiden_id',
                          'tahun', 'bulan', 'akar_masalah', 'rtl_capa')):
-        lengkap = _ada_akar(akar) and bool(capa.strip())
+        lengkap = rtl_lengkap(akar, capa)
         sendiri = pk == program.pk
         if not (sendiri or lengkap):
             continue

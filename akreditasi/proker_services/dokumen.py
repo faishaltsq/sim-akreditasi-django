@@ -7,7 +7,6 @@ layanan proker yang juga dipakai layar. Tidak ada uraian insiden atau identitas 
 Judul bab dan kalimat baku disalin dari Bab 5 berkas kutipan v5 (baris 196-207).
 """
 from dataclasses import dataclass
-from datetime import date
 
 from django.db.models import prefetch_related_objects
 from django.utils import timezone
@@ -15,7 +14,6 @@ from django.utils.formats import date_format
 
 from akreditasi.models import RumahSakitProfile
 from akreditasi.mutu_laporan import BULAN_NAMA
-from akreditasi.proker_akses import kepala_di
 from akreditasi.proker_models import ItemRAB, KegiatanProker
 from akreditasi.proker_services.evaluasi import (
     DataEvaluasi, capaian_tahunan_massal, indikator_dinilai,
@@ -25,7 +23,9 @@ from akreditasi.proker_services.insiden import (
     BATAS_LAPOR, JENIS_BAKU, TENGGAT_INVESTIGASI, rekap_insiden, rincian_insiden,
 )
 from akreditasi.proker_services.kapasitas import kapasitas_unit
-from akreditasi.proker_services.kegiatan import matriks_gantt, total_rab_program
+from akreditasi.proker_services.kegiatan import (
+    jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
+)
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
 from akreditasi.proker_services.pelaksanaan import UANG
 from akreditasi.proker_services.prioritas import semua_prioritas
@@ -49,6 +49,7 @@ BAB_11 = (
     'Bab XI. Penutup & Pengesahan',
 )
 BELUM_DIISI = 'Belum diisi'
+BELUM_ADA_DATA = 'Belum ada data'
 TANDA_DRAF = 'DRAF - belum ditetapkan'
 TIDAK_BERLAKU = 'Tidak berlaku'
 #: Kepala 12 kolom bulan pada tabel Gantt; sel terjadwal berisi TANDA_JADWAL.
@@ -164,6 +165,16 @@ class _Bahan:
         return _sebutan_indikator(pi.indikator)
 
 
+def _sampai(tahun):
+    """Keterangan judul untuk angka tahun ``tahun``; None bila tahun itu belum mulai."""
+    hari_ini = timezone.localdate()
+    if tahun > hari_ini.year:
+        return None
+    if tahun < hari_ini.year:
+        return ''
+    return f' (data sampai {date_format(hari_ini, "j F Y")})'
+
+
 def _identitas(bahan):
     program = bahan.program
     baris = [
@@ -194,6 +205,10 @@ def _renstra(tahun):
 
 
 def _kapasitas(unit, tahun):
+    sampai = _sampai(tahun)
+    judul = Paragraf(f'Profil kapasitas {unit.name} tahun {tahun}{sampai or ""}:')
+    if sampai is None:
+        return [judul, Paragraf(BELUM_ADA_DATA)]
     data = kapasitas_unit(unit, tahun)
 
     def metrik(kunci, satuan):
@@ -203,18 +218,20 @@ def _kapasitas(unit, tahun):
         return f'{_angka(isi["nilai"])}{satuan}'
 
     baris = [
-        ['Tempat tidur aktif', str(data['tt'])],
+        ['Tempat tidur aktif saat dokumen dibuat', str(data['tt'])],
         ['BOR', metrik('bor', '%')],
         ['AvLOS', metrik('avlos', ' hari')],
         ['TOI', metrik('toi', ' hari')],
         ['BTO', metrik('bto', ' kali')],
         ['Volume kunjungan', str(data['volume_kunjungan'])],
     ]
-    judul = f'Profil kapasitas {unit.name} tahun {tahun}:'
-    if data['sampai'] and data['sampai'] < f'{tahun}-12-31':
-        sampai = date_format(date.fromisoformat(data['sampai']), 'j F Y')
-        judul = f'Profil kapasitas {unit.name} tahun {tahun} (data sampai {sampai}):'
-    return [Paragraf(judul), _tabel(('Ukuran', 'Nilai'), baris, (1, 2))]
+    catatan = []
+    if data['tanpa_tanggal_keluar']:
+        catatan.append(f'{data["tanpa_tanggal_keluar"]} kunjungan selesai tanpa tanggal keluar '
+                       'tidak dihitung dalam hari perawatan.')
+    catatan += data['ruangan_belum_dipetakan']
+    return [judul, _tabel(('Ukuran', 'Nilai'), baris, (1, 2)),
+            *[Paragraf(f'Catatan: {c}') for c in catatan]]
 
 
 def _pendahuluan(bahan):
@@ -233,8 +250,12 @@ def _pendahuluan(bahan):
 
 
 def _insiden(unit, tahun):
+    sampai = _sampai(tahun)
+    blok = [Paragraf(f'Rekapitulasi insiden keselamatan pasien dan K3 {unit.name} tahun '
+                     f'{tahun}{sampai or ""}:')]
+    if sampai is None:
+        return [*blok, Paragraf(BELUM_ADA_DATA)]
     rekap = rekap_insiden(unit, tahun)
-    blok = [Paragraf(f'Rekapitulasi insiden keselamatan pasien dan K3 {unit.name} tahun {tahun}:')]
     if not any(rekap.values()):
         return [*blok, Paragraf(f'Tidak ada insiden tercatat pada tahun {tahun}.')]
     nama = dict(InsidenKeselamatan._meta.get_field('grading').choices)
@@ -260,15 +281,21 @@ def _insiden(unit, tahun):
 
 
 def _di_bawah_target(program, tahun):
-    """Indikator unit (beserta turunannya) dan indikator program yang di bawah target."""
-    daftar = {i.pk: i for i in IndikatorMutu.objects.filter(unit_id__in=cakupan_ids(program.unit))}
-    daftar.update((i.pk, i) for i in indikator_dinilai(program))
+    """Indikator aktif milik unit (beserta turunannya) dan program yang di bawah target."""
+    sampai = _sampai(tahun)
+    judul = Paragraf(f'Capaian indikator mutu di bawah target tahun {tahun}{sampai or ""}:')
+    if sampai is None:
+        return [judul, Paragraf(BELUM_ADA_DATA)]
+    daftar = {i.pk: i for i in IndikatorMutu.objects.filter(
+        unit_id__in=cakupan_ids(program.unit), aktif=True)}
+    daftar.update((i.pk, i) for i in indikator_dinilai(program) if i.aktif)
     daftar = sorted(daftar.values(), key=lambda i: i.kode_indikator)
     capaian = capaian_tahunan_massal(daftar, tahun)
     peta = DataEvaluasi(daftar, (tahun,)).target[tahun]
-    baris, dinilai = [], 0
+    baris, dinilai, dikunci = [], 0, 0
     for i in daftar:
-        nilai, sumber = capaian[i.pk][:2]
+        nilai, sumber, bulan_dikunci = capaian[i.pk]
+        dikunci += bool(bulan_dikunci)
         target = target_efektif(i, tahun, 'tahunan', peta=peta)
         persen = persen_pencapaian(
             None if nilai is None else float(nilai),
@@ -281,14 +308,22 @@ def _di_bawah_target(program, tahun):
             baris.append([
                 _sebutan_indikator(i), _nilai_indikator(i, nilai) + manual, _target(i, target),
                 f'{_angka(persen)}%'])
-    blok = [Paragraf(f'Capaian indikator mutu di bawah target tahun {tahun}:')]
     if baris:
-        return [*blok, _tabel(
+        blok = [judul, _tabel(
             ('Indikator', f'Capaian {tahun}', f'Target {tahun}', 'Pencapaian'), baris,
             (5, 2, 2, 2))]
-    if dinilai:
-        return [*blok, Paragraf(f'Tidak ada indikator di bawah target pada tahun {tahun}.')]
-    return [*blok, Paragraf(f'Belum ada capaian indikator tahun {tahun} yang dapat dinilai.')]
+    elif dinilai:
+        blok = [judul, Paragraf(f'Tidak ada indikator di bawah target pada tahun {tahun}.')]
+    else:
+        blok = [judul, Paragraf(f'Belum ada capaian indikator tahun {tahun} yang dapat dinilai.')]
+    if len(daftar) > dinilai:
+        blok.append(Paragraf(
+            f'{len(daftar) - dinilai} indikator belum dapat dinilai pada tahun {tahun}.'))
+    if dikunci:
+        blok.append(Paragraf(
+            f'{dikunci} indikator memiliki bulan yang dikunci untuk koreksi pada tahun {tahun}; '
+            'bulan itu tidak ikut dihitung.'))
+    return blok
 
 
 def _masalah_ber_ep(program):
@@ -301,7 +336,8 @@ def _masalah_ber_ep(program):
             asal = b.get('program_asal', program)
             baris.append([str(len(baris) + 1), masalah.judul, asal.unit.name, _kode_ep(masalah),
                           str(b['usg'])])
-    blok = [Paragraf('Masalah prioritas yang bertaut Elemen Penilaian (EP):')]
+    blok = [Paragraf(f'Masalah prioritas program tahun {program.tahun} yang bertaut Elemen '
+                     'Penilaian (EP):')]
     if not baris:
         return [*blok, Paragraf(BELUM_DIISI)]
     return [*blok, _tabel(
@@ -397,27 +433,51 @@ def _jadwal(bahan):
         ('No', 'Kegiatan', *BULAN_GANTT, 'Penanggung Jawab'), baris, (3, 20, *[3] * 12, 11))]
 
 
-def _anggaran(bahan):
+def _rab_program(bahan):
     program = bahan.program
     if not bahan.kegiatan:
         return [Paragraf(BELUM_DIISI)]
     item = list(ItemRAB.objects.filter(kegiatan__program=program).select_related(
         'kegiatan').order_by('kegiatan__urutan', 'kegiatan_id', 'pk'))
-    mode = Paragraf('Tanpa Biaya Tambahan (Rutin)' if program.mode_anggaran == 'RUTIN'
-                    else f'Mode anggaran: {program.get_mode_anggaran_display()}')
+    judul = Paragraf(f'Rencana Anggaran Biaya program ini tahun {program.tahun}:')
+    mode = Paragraf(f'Mode anggaran: {program.get_mode_anggaran_display()}')
     if not item:
-        return [mode] if program.mode_anggaran == 'RUTIN' else [mode, Paragraf(BELUM_DIISI)]
-    if program.mode_anggaran == 'RUTIN':
-        # Ada rincian biaya: jangan menyatakan "tanpa biaya".
-        mode = Paragraf(f'Mode anggaran: {program.get_mode_anggaran_display()}')
+        if program.mode_anggaran == 'RUTIN':
+            return [judul, Paragraf('Kegiatan program ini: Tanpa Biaya Tambahan (Rutin).')]
+        return [judul, mode, Paragraf(BELUM_DIISI)]
+    # Ada rincian biaya: tidak menyatakan "tanpa biaya", apa pun modenya.
     baris = [
         [str(i.kegiatan.urutan), i.uraian, _angka(i.volume), i.satuan, rupiah(i.harga_satuan),
          rupiah(i.total), i.kode_coa or '-']
         for i in item]
-    baris.append(['', 'Total', '', '', '', rupiah(total_rab_program(program)), ''])
-    return [mode, _tabel(
+    baris.append(
+        ['', 'Total program ini', '', '', '', rupiah(total_rab_program(program)), ''])
+    return [judul, mode, _tabel(
         ('No Kegiatan', 'Uraian', 'Volume', 'Satuan', 'Harga Satuan', 'Jumlah', 'Kode COA'),
         baris, (2, 7, 2, 2, 4, 4, 2))]
+
+
+def _konsolidasi(program):
+    """RAB program unit turunan pada tahun yang sama; kosong bila belum ada programnya."""
+    konsolidasi = rab_konsolidasi(program)
+    if not konsolidasi:
+        return []
+    jumlah = jumlah_konsolidasi(konsolidasi)
+    baris = [
+        [b['unit'].name, b['program'].nomor, b['program'].get_status_display(),
+         rupiah(b['total'])]
+        for b in konsolidasi]
+    baris += [
+        ['Total', '', '', rupiah(jumlah['semua'])],
+        ['Total yang sudah ditetapkan', '', '', rupiah(jumlah['ditetapkan'])],
+    ]
+    return [
+        Paragraf(f'Konsolidasi RAB unit di bawahnya tahun {program.tahun}:'),
+        _tabel(('Unit', 'Nomor Program', 'Status', 'Jumlah'), baris, (5, 4, 2, 3))]
+
+
+def _anggaran(bahan):
+    return _rab_program(bahan) + _konsolidasi(bahan.program)
 
 
 def _evaluasi(bahan):
@@ -450,8 +510,16 @@ def _pencatatan(bahan):
     return blok
 
 
+def _nama_jejak(jejak):
+    """Nama saat langkah terjadi; baris lama tanpa salinan memakai akunnya."""
+    return jejak.nama_pelaku or _nama_orang(jejak.oleh)
+
+
 def _tanda_tangan(program):
-    """Blok pengesahan dari jejak yang masih berlaku: sesudah pengembalian atau revisi terakhir."""
+    """Blok pengesahan dari jejak yang masih berlaku: sesudah pengembalian atau revisi terakhir.
+
+    Hanya jejak yang dibaca, tidak pernah profil pengguna hari ini.
+    """
     berlaku = {}
     for jejak in program.jejak.select_related('oleh').order_by('waktu', 'pk'):
         if jejak.aksi in ('KEMBALIKAN', 'BUKA_REVISI'):
@@ -462,28 +530,25 @@ def _tanda_tangan(program):
     def langkah(peran, jejak):
         if jejak is None:
             return TandaTangan(peran, '')
-        return TandaTangan(peran, _nama_orang(jejak.oleh),
+        return TandaTangan(peran, _nama_jejak(jejak),
                            date_format(timezone.localtime(jejak.waktu), 'j F Y'))
 
     def tanpa(peran):
         return TandaTangan(peran, TIDAK_BERLAKU)
 
     ajukan = berlaku.get('AJUKAN')
+    penyusun = (langkah('Penyusun', ajukan) if ajukan
+                else TandaTangan('Penyusun', _nama_orang(program.dibuat_oleh)))
     instalasi, bidang = 'Reviewer Instalasi', 'Reviewer Bidang'
-    # Pengaju mewakili unitnya hanya bila ia kepala unit itu (penanggung jawab PMKP juga
-    # boleh mengajukan).
-    kepala = ajukan if ajukan and kepala_di(ajukan.oleh, program.unit) else None
+    # Pengaju mewakili unitnya sebagai reviewer hanya bila saat itu ia kepala unit.
+    kepala = ajukan if ajukan and ajukan.peran_pelaku == 'KEPALA_UNIT' else None
     if program.jenis == 'PRG_INST':
         tengah = [langkah(instalasi, kepala), langkah(bidang, berlaku.get('TERUSKAN'))]
     elif program.jenis == 'PRG_BID':
         tengah = [tanpa(instalasi), langkah(bidang, kepala)]
     else:
         tengah = [tanpa(instalasi), tanpa(bidang)]
-    return [
-        TandaTangan('Penyusun', _nama_orang(program.dibuat_oleh)),
-        *tengah,
-        langkah('Direktur Utama', berlaku.get('TETAPKAN')),
-    ]
+    return [penyusun, *tengah, langkah('Direktur Utama', berlaku.get('TETAPKAN'))]
 
 
 def _penutup(bahan):

@@ -128,6 +128,12 @@ class PersetujuanProker(models.Model):
         verbose_name='Oleh',
     )
     jenjang_pelaku = models.PositiveSmallIntegerField('Jenjang Pelaku', null=True, blank=True)
+    # Keadaan saat langkah terjadi, agar tanda tangan tidak ikut berubah bersama profil.
+    # Kosong pada baris lama (tanpa pengisian mundur).
+    nama_pelaku = models.CharField(
+        'Nama Pelaku', max_length=200, blank=True, default='', db_default='')
+    peran_pelaku = models.CharField(
+        'Peran Pelaku', max_length=30, blank=True, default='', db_default='')
     catatan = models.TextField('Catatan', blank=True)
     waktu = models.DateTimeField('Waktu', auto_now_add=True)
 

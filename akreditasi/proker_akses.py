@@ -103,6 +103,16 @@ def _penyunting(user, unit):
     return _penugasan_aktif(user, 'PJ_PMKP_UNIT', [unit.pk])
 
 
+def peran_penyunting(user, unit):
+    """Peran yang membuat ``user`` boleh menyunting ``unit``, untuk disimpan pada jejak."""
+    if kepala_di(user, unit):
+        return 'KEPALA_UNIT'
+    profil = _profil(user)
+    if profil is not None and profil.role == 'ADMIN_RS' and unit.jenjang_proker == 1:
+        return 'ADMIN_RS'
+    return 'PJ_PMKP'
+
+
 def bisa_catat(user, unit):
     if _penyunting(user, unit):
         return True
