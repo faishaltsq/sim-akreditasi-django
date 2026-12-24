@@ -252,6 +252,7 @@ class PenugasanViewsTests(TestCase):
             return len(ctx)
 
         self.buat()
+        self.layar()  # panaskan cache: di Postgres DatabaseCache menambah kueri pada permintaan pertama
         sebelum = hitung()
         for i in range(5):
             self.buat(user=make_user(f't3b3_q{i}', 'STAF_NAKES'))
