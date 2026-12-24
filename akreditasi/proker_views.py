@@ -55,7 +55,7 @@ from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
-    BAB_FIELD, BAB_TAHAP_4, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
+    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
     tahun_data as _tahun_data,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
@@ -438,6 +438,12 @@ def _konteks_bukti_ep(user, program, katalog):
             'pilihan_ep_bukti': [(ep.code, ep.description[:80]) for ep in daftar]}
 
 
+def _isian_bab(program, daftar):
+    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan)."""
+    return [(f, program._meta.get_field(f).verbose_name, getattr(program, f), bantuan)
+            for f, bantuan in daftar]
+
+
 @login_required
 @require_GET
 def program_layar(request, pk):
@@ -476,8 +482,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'templat_tahap': TAHAP_TEMPLATE.get(tahap),
         # Tahun selain bawaan (hanya Tahap 2) ikut di tautan dan formulir panel kiri.
         'tahun_bawa': tahun_tahap_2 if tahap == 2 and tahun_tahap_2 != _tahun_data(program) else None,
-        'bab': [(f, program._meta.get_field(f).verbose_name, getattr(program, f))
-                for f in BAB_TAHAP_4],
+        'bab': _isian_bab(program, [(f, '') for f in BAB_TAHAP_4]),
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
@@ -518,6 +523,8 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
     elif tahap == 6:
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     elif tahap == 7:
+        if program.jenis != 'RK_UNIT':  # lembar RK-UNIT tidak memuat bab-bab ini
+            konteks['bab_dokumen'] = _isian_bab(program, BAB_TAHAP_7)
         konteks.update(_konteks_tahap_7(
             program, request.user, bisa_tulis, katalog, **isian_tahap_5))
     elif tahap == 8:

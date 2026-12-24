@@ -55,6 +55,18 @@ BAB_FIELD = (
 )
 #: Bab yang diisi pada Tahap 4.
 BAB_TAHAP_4 = ('pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus')
+#: Bab yang diisi pada Tahap 7, hanya untuk dokumen 11 Bab: (field, apa yang sudah tercetak).
+BAB_TAHAP_7 = (
+    ('cara_melaksanakan',
+     'Bab V sudah mencetak tabel metode dan frekuensi tiap kegiatan; tulis tambahannya saja.'),
+    ('evaluasi_pelaporan',
+     'Bab IX sudah mencetak evaluasi bulanan tiap tanggal 5 dan evaluasi triwulanan lewat RTM; '
+     'tulis tambahannya saja.'),
+    ('pencatatan_pelaporan',
+     'Bab X sudah mencetak formulir pelaksanaan kegiatan beserta bukti UANG; tulis tambahannya '
+     'saja.'),
+    ('penutup', 'Bab XI sudah mencetak blok tanda tangan; tulis kalimat penutupnya saja.'),
+)
 
 
 def perbarui_sumber(program, field, nilai_baru):

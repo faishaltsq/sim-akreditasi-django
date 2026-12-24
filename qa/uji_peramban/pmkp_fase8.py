@@ -15,6 +15,7 @@ from qa.uji_peramban import _dasar as d
 from qa.uji_peramban.pmkp_fase3 import Uji
 
 PREFIKS = 'uji.pmkp8.'
+PENUTUP = 'Penutup uji peramban Tahap 7.'
 LEBAR_UTAMA, LEBAR_PONSEL, TINGGI = 1366, 390, 900
 
 
@@ -165,6 +166,20 @@ def isi(keluaran, laporan, base, browser):
 
     def b1():
         page = pg('l3')
+        buka(page, layar(prog, 7))
+        page.fill('#bab-penutup', PENUTUP)
+        with page.expect_navigation():
+            page.locator('[data-teks-dokumen] button[type="submit"]').click()
+        kembali = 'tahap=7' in page.url
+        for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+            page.set_viewport_size({'width': lebar, 'height': TINGGI})
+            buka(page, layar(prog, 7))
+            geser = page.evaluate(
+                'document.documentElement.scrollWidth - document.documentElement.clientWidth')
+            kembali = kembali and geser <= 0
+            page.locator('[data-teks-dokumen]').screenshot(
+                path=str(keluaran / f'b1_teks_dokumen_{lebar}.png'))
+        page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
         buka(page, layar(prog, 1))
         path, nama = unduh(page, 'Dokumen program (PDF)')
         teks = '\n'.join(buka_pdf(path))
@@ -172,8 +187,10 @@ def isi(keluaran, laporan, base, browser):
         bulan = all(b in teks for b in ('Jan', 'Feb', 'Mei', 'Agu', 'Des'))
         tanda = tanda_jadwal_pdf(path)
         ok = (nama.endswith('.pdf') and '/' not in nama and 'Bab XI.' in teks
-              and 'Belum diisi' in teks and bulan and gantt and tanda == 14 and 'DRAF' in teks)
-        return ok, (f'{nama}; {path.stat().st_size} byte; bulan={bulan}; halaman jadwal={gantt}; '
+              and 'Belum diisi' in teks and bulan and gantt and tanda == 14 and 'DRAF' in teks
+              and kembali and PENUTUP in ' '.join(teks.split()))
+        return ok, (f'isian Tahap 7={kembali and PENUTUP in " ".join(teks.split())}; '
+                    f'{nama}; {path.stat().st_size} byte; bulan={bulan}; halaman jadwal={gantt}; '
                     f'tanda jadwal={tanda}')
     uji('1 PDF 11 Bab terunduh dan terbaca', None, b1)
 

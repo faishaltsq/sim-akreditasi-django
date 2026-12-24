@@ -1,5 +1,5 @@
 {% load akreditasi_tags %}
-{# Tahap 7: kegiatan, jadwal, dan RAB. Konteks: program, daftar_kegiatan, gantt, total_rab, konsolidasi, usulan, form_tambah, bisa_tulis. #}
+{# Tahap 7: kegiatan, jadwal, dan RAB. Konteks: program, daftar_kegiatan, gantt, total_rab, konsolidasi, usulan, form_tambah, bisa_tulis, bab_dokumen. #}
 {# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
 <div data-tahap-kegiatan{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
     {% if bisa_tulis %}
@@ -168,6 +168,13 @@
         {% else %}
         <p class="small text-muted">Belum ada program unit di bawah pada tahun {{ program.tahun }}.</p>
         {% endif %}
+    </section>
+    {% endif %}
+
+    {% if bab_dokumen %}
+    <section class="mt-3" data-teks-dokumen aria-labelledby="judul-teks-dokumen">
+        <h2 class="h6" id="judul-teks-dokumen">Teks dokumen: cara melaksanakan, evaluasi, pencatatan, dan penutup</h2>
+        {% include "akreditasi/proker/_isian_bab.html" with bab=bab_dokumen %}
     </section>
     {% endif %}
 </div>

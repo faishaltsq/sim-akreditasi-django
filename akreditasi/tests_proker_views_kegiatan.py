@@ -22,6 +22,7 @@ from akreditasi.proker_models import (
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import kegiatan as layanan
+from akreditasi.proker_services.dokumen import Paragraf, susun_dokumen
 from akreditasi.proker_services.program import buat_program
 from akreditasi.tests_unggah_langsung import (
     BASIS, BUCKET, KUNCI, PDF as PDF_GUDANG, balasan_tanda_tangan, objek,
@@ -860,3 +861,71 @@ class PeringatanCetakTests(Dasar):
             with self.subTest(url=url, penanda=penanda):
                 for form in self.formulir(url, penanda):
                     self.assertEqual(form.count(self.KALIMAT), 1)
+
+
+class TeksDokumenTests(Dasar):
+    """F8-R39: Bab V, IX, X, dan XI diisi di Tahap 7."""
+
+    JUDUL = 'Teks dokumen: cara melaksanakan, evaluasi, pencatatan, dan penutup'
+    ISIAN = {
+        'cara_melaksanakan': ('Bab V.', 'Pendampingan di ruangan tiap pekan.'),
+        'evaluasi_pelaporan': ('Bab IX.', 'Temuan dibahas saat serah terima.'),
+        'pencatatan_pelaporan': ('Bab X.', 'Rekap disimpan kepala ruang.'),
+        'penutup': ('Bab XI.', 'Demikian program ini disusun.'),
+    }
+
+    def kirim(self, **data):
+        return self.client.post(self.url('proker_program_isian', self.prog_irin), data)
+
+    def test_diisi_di_tahap_7_lalu_tercetak_di_bab_yang_benar(self):
+        self.client.force_login(self.kepala_irin)
+        html = self.html(self.prog_irin)
+        self.assertIn(self.JUDUL, html)
+        for nama in self.ISIAN:
+            self.assertIn(f'name="{nama}"', html)
+        form = next(f for f in re.findall(r'<form\b.*?</form>', html, re.S) if 'name="penutup"' in f)
+        self.assertEqual(form.count(PeringatanCetakTests.KALIMAT), 1)
+        for bantuan in ('metode dan frekuensi', 'tanggal 5', 'bukti UANG', 'tanda tangan'):
+            self.assertIn(bantuan, html)
+
+        resp = self.kirim(tahap='7', **{n: teks for n, (_, teks) in self.ISIAN.items()})
+
+        self.assertRedirects(resp, self.ke_tahap_7(self.prog_irin), fetch_redirect_response=False)
+        html = self.html(self.prog_irin)
+        self.prog_irin.refresh_from_db()
+        dok = susun_dokumen(self.prog_irin)
+        for nama, (bab, teks) in self.ISIAN.items():
+            with self.subTest(nama=nama):
+                self.assertIn(f'>{teks}</textarea>', html)
+                bagian = next(b for b in dok.bagian if b.judul.startswith(bab))
+                self.assertIn(Paragraf(teks), bagian.blok)
+
+    def test_tahap_4_dan_tahap_7_tidak_saling_mengosongkan(self):
+        self.client.force_login(self.kepala_irin)
+        self.kirim(tahap='7', penutup='Penutup saya')
+        self.kirim(tahap='4', pendahuluan='Pendahuluan saya', latar_belakang='', tujuan_umum='',
+                   tujuan_khusus='')
+        self.prog_irin.refresh_from_db()
+        self.assertEqual(self.prog_irin.penutup, 'Penutup saya')
+        self.kirim(tahap='7', penutup='Penutup baru')
+        self.prog_irin.refresh_from_db()
+        self.assertEqual(self.prog_irin.pendahuluan, 'Pendahuluan saya')
+
+    def test_pembaca_dan_program_diajukan_hanya_membaca(self):
+        ProgramKerja.objects.filter(pk=self.prog_irin.pk).update(penutup='Sudah ditulis')
+        for user, status in ((make_user('t53_baca', 'STAF', unit=self.irin), 'DRAF'),
+                             (self.kepala_irin, 'DIAJUKAN')):
+            with self.subTest(status=status):
+                ProgramKerja.objects.filter(pk=self.prog_irin.pk).update(status=status)
+                self.client.force_login(user)
+                html = self.html(self.prog_irin)
+                self.assertIn(self.JUDUL, html)
+                self.assertIn('Sudah ditulis', html)
+                self.assertNotIn('name="penutup"', html)
+                self.assertEqual(self.kirim(tahap='7', penutup='Ubah').status_code, 403)
+
+    def test_rk_unit_tidak_menampilkan_blok_teks_dokumen(self):
+        html = self.html()
+        self.assertIn('data-tahap-kegiatan', html)
+        self.assertNotIn(self.JUDUL, html)
+        self.assertNotIn('name="penutup"', html)
