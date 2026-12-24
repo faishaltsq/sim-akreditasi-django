@@ -124,6 +124,12 @@
   padding-top: 0.75rem;
 }
 
+/* Tombol unduh dokumen: sasaran sentuh pada tablet dan ponsel */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-unduhan] .btn,
+  .modul-pmkp [data-unduh-konsolidasi] { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
 /* Panel isian warisan dari tahun atau tingkat sebelumnya */
 .modul-pmkp .pmkp-panel-warisan {
   background: var(--pmkp-kuning-muda);

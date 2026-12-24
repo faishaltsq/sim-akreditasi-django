@@ -1,0 +1,274 @@
+"""Uji peramban Fase 8 Program Kerja: unduhan dokumen (PDF, Word, Excel).
+
+Unit, akun, program, dan isinya dibuat sendiri (kode UJI8-), karena database CI juga berisi data
+demo. Sandi acak hanya hidup di memori. Butir: 1 (PDF 11 Bab), 2 (Word 11 Bab), 3 (Lembar
+RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembaca dan unit lain),
+8 (1366 dan 390 px), 9 (galat). Berkas hasil unduhan disimpan di folder keluaran.
+"""
+import io
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from qa.uji_peramban import _dasar as d
+from qa.uji_peramban.pmkp_fase3 import Uji
+
+PREFIKS = 'uji.pmkp8.'
+LEBAR_UTAMA, LEBAR_PONSEL, TINGGI = 1366, 390, 900
+
+
+# --------------------------------------------------------------------------- data
+def siapkan_data(sandi):
+    from django.contrib.auth.models import User
+    from django.core.management import call_command
+    from django.utils import timezone
+
+    from accounts.models import UserProfile
+    from akreditasi.models import UnitKerja
+    from akreditasi.proker_models import ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator
+    from akreditasi.proker_services.program import buat_program
+    from akreditasi.risiko_models import IndikatorMutu
+
+    call_command('petakan_jenjang_proker', stdout=io.StringIO())
+    induk = UnitKerja.objects.filter(is_active=True, jenjang_proker=2).order_by('code').first()
+    cap = f'{int(time.time()) % 100000}'
+
+    def unit(kode, nama, jenjang, atasan):
+        return UnitKerja.objects.create(
+            code=f'UJI8-{kode}{cap}', name=nama, level=jenjang, jenjang_proker=jenjang,
+            induk_proker=atasan)
+
+    irin = unit('I', f'Instalasi Uji Delapan {cap}', 3, induk)
+    ruang = unit('R', f'Ruang Uji Delapan {cap}', 4, irin)
+    lain = unit('L', f'Instalasi Uji Lain {cap}', 3, induk)
+
+    def akun(nama, role, unit_kerja, nama_lengkap):
+        user = User.objects.create_user(f'{PREFIKS}{nama}{cap}', password=sandi)
+        UserProfile.objects.update_or_create(
+            user=user, defaults={'role': role, 'unit_kerja': unit_kerja,
+                                 'full_name': nama_lengkap})
+        return user
+
+    u = {'l3': akun('l3', 'KEPALA_UNIT', irin, 'Kepala Instalasi Uji'),
+         'l4': akun('l4', 'KEPALA_UNIT', ruang, 'Kepala Ruang Uji'),
+         'lain': akun('lain', 'KEPALA_UNIT', lain, 'Kepala Instalasi Lain'),
+         'baca': akun('baca', 'STAF', irin, 'Staf Pembaca Uji')}
+    tahun = timezone.localdate().year
+    prog = buat_program(irin, tahun, u['l3'])
+    rk = buat_program(ruang, tahun, u['l4'])
+    indikator = IndikatorMutu.objects.create(
+        nama_indikator=f'Kepatuhan identifikasi pasien {cap}', kode_indikator=f'UJI8-A{cap}',
+        unit=irin, jenis='IMU', dimensi_mutu='AMAN', numerator='Patuh', denominator='Pasien',
+        target_nilai=90)
+    ProgramIndikator.objects.create(program=prog, indikator=indikator, status_penetapan='DISETUJUI')
+    MasalahUnit.objects.create(program=prog, judul='Identifikasi pasien belum konsisten')
+    for program in (prog, rk):
+        for n, (rincian, jadwal) in enumerate((
+                ('Pelatihan identifikasi pasien', [2, 3]),
+                ('Supervisi kepatuhan identifikasi di ruang rawat', list(range(1, 13)))), 1):
+            keg = KegiatanProker.objects.create(
+                program=program, urutan=n, rincian=rincian, jadwal_bulan=jadwal,
+                pj_teks='Kepala Ruang')
+            ItemRAB.objects.create(
+                kegiatan=keg, uraian=f'Konsumsi kegiatan {n}', volume=2, satuan='paket',
+                harga_satuan=150000)
+    return {'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
+            'ruang': ruang, 'irin': irin}
+
+
+# --------------------------------------------------------------------------- pembuka berkas
+def buka_pdf(path):
+    import pdfplumber
+    with pdfplumber.open(path) as pdf:
+        return [h.extract_text() or '' for h in pdf.pages]
+
+
+def gambar_halaman(path, penanda, tujuan):
+    """Simpan PNG halaman pertama yang memuat ``penanda``."""
+    import pdfplumber
+    with pdfplumber.open(path) as pdf:
+        for halaman in pdf.pages:
+            if penanda in (halaman.extract_text() or ''):
+                halaman.to_image(resolution=80).save(str(tujuan))
+                return True
+    return False
+
+
+def buka_docx(path):
+    """(paragraf, tabel[baris[sel]]) dari berkas Word."""
+    from docx import Document
+    doc = Document(str(path))
+    return ([p.text for p in doc.paragraphs],
+            [[[c.text for c in r.cells] for r in t.rows] for t in doc.tables])
+
+
+def buka_xlsx(path):
+    from openpyxl import load_workbook
+    buku = load_workbook(path)
+    return {ws.title: [[c for c in r] for r in ws.iter_rows(values_only=True)] for ws in buku}
+
+
+# --------------------------------------------------------------------------- skenario
+def isi(keluaran, laporan, base, browser):
+    from django.urls import reverse
+
+    keluaran = Path(keluaran)
+    uji = Uji(laporan, keluaran)
+    sandi = d.sandi_acak()
+    data = siapkan_data(sandi)
+    prog, rk, keg = data['prog'], data['rk'], data['keg']
+
+    def layar(program, tahap):
+        return reverse('akreditasi:proker_program_layar', args=[program.pk]) + f'?tahap={tahap}'
+
+    url_tor = reverse('akreditasi:proker_tor', args=[prog.pk, keg.pk])
+    konteks, pengumpul, galat_5xx = {}, {}, []
+
+    def pg(peran):
+        if peran not in konteks:
+            ctx = browser.new_context(
+                viewport={'width': LEBAR_UTAMA, 'height': TINGGI}, accept_downloads=True)
+            ctx.set_default_timeout(30000)
+            page = ctx.new_page()
+            pengumpul[peran] = d.PengumpulGalat(page)
+            page.on('response', lambda r: galat_5xx.append(f'{r.status} {r.url}')
+                    if r.status >= 500 else None)
+            if '/accounts/login' in d.login(page, data['u'][peran].username, sandi, base):
+                raise RuntimeError(f'login {peran} gagal; url akhir {page.url}')
+            konteks[peran] = page
+        return konteks[peran]
+
+    def buka(page, url):
+        page.goto(base + url)
+        page.wait_for_load_state('load')
+
+    def unduh(page, nama_tombol):
+        """Klik tautan unduh; kembalikan (path tersimpan, nama berkas dari server)."""
+        with page.expect_download() as info:
+            page.get_by_role('link', name=nama_tombol, exact=True).click()
+        nama = info.value.suggested_filename
+        path = keluaran / nama
+        info.value.save_as(str(path))
+        return path, nama
+
+    def b1():
+        page = pg('l3')
+        buka(page, layar(prog, 1))
+        path, nama = unduh(page, 'Dokumen program (PDF)')
+        teks = '\n'.join(buka_pdf(path))
+        gantt = gambar_halaman(path, 'Bab VII.', keluaran / 'b1_pdf_gantt.png')
+        bulan = all(b in teks for b in ('Jan', 'Feb', 'Mei', 'Agu', 'Des'))
+        ok = (nama.endswith('.pdf') and '/' not in nama and 'Bab XI.' in teks
+              and 'Belum diisi' in teks and bulan and gantt and 'DRAF' in teks)
+        return ok, f'{nama}; {path.stat().st_size} byte; bulan={bulan}; halaman jadwal={gantt}'
+    uji('1 PDF 11 Bab terunduh dan terbaca', None, b1)
+
+    def b2():
+        page = pg('l3')
+        buka(page, layar(prog, 1))
+        path, nama = unduh(page, 'Dokumen program (Word)')
+        paragraf, tabel = buka_docx(path)
+        gantt = [t for t in tabel if 'Jan' in t[0] and 'Des' in t[0]]
+        arsir = gantt and sum(sel == 'X' for baris in gantt[0][1:] for sel in baris)
+        teks = '\n'.join(paragraf)
+        ok = (nama.endswith('.docx') and 'Bab XI. Penutup & Pengesahan' in paragraf
+              and 'Belum diisi' in teks and arsir == 14)
+        return ok, f'{nama}; {path.stat().st_size} byte; sel jadwal={arsir}'
+    uji('2 Word 11 Bab terunduh dan terbaca', None, b2)
+
+    def b3():
+        page = pg('l4')
+        buka(page, layar(rk, 1))
+        pdf, nama_pdf = unduh(page, 'Lembar rencana kerja (PDF)')
+        teks = '\n'.join(buka_pdf(pdf))
+        gambar_halaman(pdf, 'BLOK C', keluaran / 'b3_lembar_blok_c.png')
+        docx, nama_docx = unduh(page, 'Lembar rencana kerja (Word)')
+        paragraf, _ = buka_docx(docx)
+        blok = [p[:6] for p in paragraf if p.startswith('BLOK')]
+        ok = ('BLOK A' in teks and 'BLOK C' in teks and 'Bab XI.' not in teks
+              and blok == ['BLOK A', 'BLOK B', 'BLOK C'])
+        return ok, f'{nama_pdf}; {nama_docx}; blok Word={blok}'
+    uji('3 Lembar RK-UNIT PDF dan Word', None, b3)
+
+    def b4():
+        page = pg('l3')
+        buka(page, layar(prog, 7))
+        rab, nama_rab = unduh(page, 'RAB program ini (Excel)')
+        renop, nama_renop = unduh(page, 'Jadwal kegiatan 12 bulan (Excel)')
+        kons, nama_kons = unduh(page, 'RAB beserta unit di bawah (Excel)')
+        sheet_rab, sheet_renop, sheet_kons = buka_xlsx(rab), buka_xlsx(renop), buka_xlsx(kons)
+        total = sheet_rab['RAB'][-1]
+        tanda = sum(sel == 'X' for baris in sheet_renop['Renop'] for sel in baris)
+        ok = (600000 in total and tanda == 14 and list(sheet_kons)[0] == 'Ringkasan'
+              and data['ruang'].name[:31] in sheet_kons)
+        buka(pg('l4'), layar(rk, 7))
+        tanpa = pg('l4').locator('[data-unduh-konsolidasi]').count() == 0
+        return ok and tanpa, (f'{nama_rab}; {nama_renop}; {nama_kons}; total={total}; '
+                              f'sheet={list(sheet_kons)}; ruang tanpa konsolidasi={tanpa}')
+    uji('4 RAB, konsolidasi, dan jadwal Excel', None, b4)
+
+    def b5():
+        page = pg('l3')
+        buka(page, layar(prog, 9))
+        path, nama = unduh(page, 'Triwulan I')
+        teks = '\n'.join(buka_pdf(path))
+        gambar_halaman(path, 'Triwulan I', keluaran / 'b5_triwulan.png')
+        ok = 'Laporan Triwulan I' in teks and 'Capaian Indikator Mutu' in teks
+        return ok, f'{nama}; {path.stat().st_size} byte'
+    uji('5 laporan triwulan PDF', None, b5)
+
+    def b6():
+        page = pg('l3')
+        buka(page, url_tor)
+        path, nama = unduh(page, 'TOR (Word)')
+        paragraf, _ = buka_docx(path)
+        teks = '\n'.join(paragraf)
+        ok = nama.endswith('-keg1.docx') and 'Kerangka Acuan' in teks and 'Latar' in teks
+        return ok, f'{nama}; {path.stat().st_size} byte'
+    uji('6 TOR Word', None, b6)
+
+    def b7():
+        page = pg('baca')
+        buka(page, layar(prog, 1))
+        path, nama = unduh(page, 'Dokumen program (PDF)')
+        lain = pg('lain')
+        rute = [('proker_unduh_pdf', [prog.pk]), ('proker_unduh_docx', [prog.pk]),
+                ('proker_unduh_rab', [prog.pk]), ('proker_unduh_renop', [prog.pk]),
+                ('proker_unduh_triwulan', [prog.pk, 1]), ('proker_unduh_tor', [keg.pk])]
+        status = [lain.request.get(base + reverse(f'akreditasi:{n}', args=a)).status
+                  for n, a in rute]
+        return path.stat().st_size > 0 and status == [403] * 6, f'pembaca={nama}; unit lain={status}'
+    uji('7 pembaca boleh mengunduh, unit lain 403', None, b7)
+
+    def b8():
+        page = pg('l3')
+        obs, ok = [], True
+        for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+            page.set_viewport_size({'width': lebar, 'height': TINGGI})
+            for kunci, url, blok in (
+                    ('bilah', layar(prog, 1), '[data-zona="3"]'),
+                    ('tahap7', layar(prog, 7), '[data-tahap-kegiatan] [data-unduhan]'),
+                    ('konsolidasi', layar(prog, 7), '[data-konsolidasi]'),
+                    ('tahap9', layar(prog, 9), '[data-tahap-monev] [data-unduhan]'),
+                    ('tor', url_tor, '[data-tor] [data-unduhan]')):
+                buka(page, url)
+                geser = page.evaluate(
+                    'document.documentElement.scrollWidth - document.documentElement.clientWidth')
+                tombol = page.locator(f'{blok} a.btn')
+                tinggi = [round(t.bounding_box()['height']) for t in tombol.all()]
+                pas = bool(tinggi) and geser <= 0 and (lebar > 991 or min(tinggi) >= 44)
+                ok = ok and pas
+                obs.append(f'{kunci} {lebar}px: geser={geser}, tinggi={tinggi}')
+                page.locator(blok).screenshot(path=str(keluaran / f'b8_{kunci}_{lebar}.png'))
+        page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        return ok, '; '.join(obs)
+    uji('8 tombol unduh di 1366 dan 390 px (44 px, tanpa geser)', None, b8)
+
+    galat = [g for k in pengumpul.values() for g in k.galat]
+    laporan.butir('9 tanpa galat konsol dan tanpa 5xx', bool(konteks) and not galat and not galat_5xx,
+                  f'{len(konteks)} akun; galat={galat[:10]}; 5xx={galat_5xx[:10]}')
+
+
+if __name__ == '__main__':
+    sys.exit(d.jalankan('Uji peramban PMKP Fase 8: unduhan dokumen', isi))

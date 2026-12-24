@@ -25,6 +25,16 @@
     <p class="small text-muted">Belum ada indikator pada program ini.</p>
     {% endif %}
 
+    <section class="mb-3" data-unduhan aria-labelledby="judul-triwulan">
+        <h2 class="h6" id="judul-triwulan">Laporan triwulan (PDF)</h2>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_triwulan' program.pk 1 %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Triwulan I</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_triwulan' program.pk 2 %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Triwulan II</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_triwulan' program.pk 3 %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Triwulan III</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_triwulan' program.pk 4 %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Triwulan IV</a>
+        </div>
+    </section>
+
     <section class="mb-3" id="wajib-rtl" data-wajib-rtl aria-labelledby="judul-wajib">
         <h2 class="h6" id="judul-wajib">Wajib RTL</h2>
         {% for w in wajib_rtl %}

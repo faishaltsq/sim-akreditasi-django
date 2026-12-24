@@ -21,7 +21,10 @@
     </div>
     <p class="pmkp-kegiatan mb-1"><strong>{{ kegiatan.rincian|linebreaksbr }}</strong></p>
     <p class="small text-muted">{{ kegiatan.get_metode_display }}; jadwal: {{ jadwal|default:"belum ditentukan" }}; penanggung jawab: {{ kegiatan.pj_teks|default:"-" }}</p>
-    <p><a class="btn btn-sm btn-outline-secondary" href="{{ url_tahap }}">Kembali ke Tahap 7</a></p>
+    <p class="d-flex flex-wrap gap-2" data-unduhan>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_tahap }}">Kembali ke Tahap 7</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_tor' kegiatan.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>TOR (Word)</a>
+    </p>
 
     <div class="card card-body">
         {% if bisa_tulis %}

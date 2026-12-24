@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import proker_views, proker_views_analisis
+from . import proker_views, proker_views_analisis, proker_views_unduh
 
 urlpatterns = [
     path('', proker_views.program_daftar, name='proker_program_daftar'),
@@ -69,6 +69,15 @@ urlpatterns = [
          name='proker_benchmark_simpan'),
     path('program/<int:pk>/analisis/benchmark/<int:bid>/hapus/',
          proker_views_analisis.benchmark_hapus, name='proker_benchmark_hapus'),
+    path('program/<int:pk>/dokumen.pdf', proker_views_unduh.unduh_pdf, name='proker_unduh_pdf'),
+    path('program/<int:pk>/dokumen.docx', proker_views_unduh.unduh_docx,
+         name='proker_unduh_docx'),
+    path('program/<int:pk>/rab.xlsx', proker_views_unduh.unduh_rab, name='proker_unduh_rab'),
+    path('program/<int:pk>/renop.xlsx', proker_views_unduh.unduh_renop,
+         name='proker_unduh_renop'),
+    path('program/<int:pk>/triwulan/<int:tw>.pdf', proker_views_unduh.unduh_triwulan,
+         name='proker_unduh_triwulan'),
+    path('kegiatan/<int:kid>/tor.docx', proker_views_unduh.unduh_tor, name='proker_unduh_tor'),
     path('program/<int:pk>/api/grafik/', proker_views_analisis.api_grafik,
          name='proker_api_grafik'),
     path('program/<int:pk>/monev/', proker_views.monev, name='proker_monev'),
