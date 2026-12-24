@@ -1,4 +1,6 @@
 {# Isian RTL. Konteks: form (RtlForm atau RtlManualForm). #}
+{{ form.sidik }}
+{% for galat in form.non_field_errors %}<div class="col-12 small text-danger">{{ galat }}</div>{% endfor %}
 {% if form.indikator %}
 <div class="col-12 col-xl-8"><label class="form-label small mb-0" for="{{ form.indikator.id_for_label }}">{{ form.indikator.label }}</label>{{ form.indikator }}{% for galat in form.indikator.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>
 <div class="col-12 col-xl-4"><label class="form-label small mb-0" for="{{ form.bulan.id_for_label }}">{{ form.bulan.label }}</label>{{ form.bulan }}{% for galat in form.bulan.errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}</div>

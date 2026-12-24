@@ -12,11 +12,15 @@ from django.utils import timezone
 from akreditasi.models import AuditLog
 from akreditasi.proker_akses import bisa_catat
 from akreditasi.proker_models import PelaksanaanKegiatan, ProgramKerja, RapatMonev
+from akreditasi.proker_services.perubahan import periksa_sidik, repr_log, rincian_perubahan
 
 #: Status program yang realisasi, buktinya, dan rapatnya boleh dicatat (F6-R3).
 STATUS_BISA_DICATAT = ('DISETUJUI', 'DITETAPKAN')
 PESAN_TIDAK_BERWENANG = (
     'Anda tidak berwenang mencatat pelaksanaan program kerja ini, atau program belum disetujui.')
+#: Kolom yang diisi unit; sidiknya dibawa formulir koreksi.
+KOLOM_PELAKSANAAN = ('status', 'alasan', 'tanggal', 'realisasi_biaya', 'catatan')
+KOLOM_RAPAT = ('tanggal', 'ringkasan', 'keputusan')
 #: Jenis bukti UANG dan sebutannya di layar.
 UANG = {'UNDANGAN': 'Undangan', 'ABSENSI': 'Absensi', 'MATERI': 'Materi', 'NOTULEN': 'Notulensi'}
 
@@ -90,24 +94,23 @@ def _simpan(obj, lama, user, sebutan):
     if lama is None:
         aksi, detail = 'CREATE', f'{sebutan} dicatat.'
     else:
-        berubah = [
-            f'{obj._meta.get_field(f).verbose_name}: '
-            f'{"-" if v in (None, "") else v} -> '
-            f'{"-" if getattr(obj, f) in (None, "") else getattr(obj, f)}'
-            for f, v in lama.items() if getattr(obj, f) != v]
+        berubah = rincian_perubahan(obj, lama)
         if not berubah:
             return obj
-        aksi, detail = 'UPDATE', f'{sebutan} diperbaiki. ' + '; '.join(berubah)
+        aksi, detail = 'UPDATE', f'{sebutan} diperbaiki. {berubah}'
     obj.save()
     AuditLog.objects.create(
-        user=user, aksi=aksi, model_name=type(obj).__name__, object_repr=sebutan[:250],
-        detail=detail)
+        user=user, aksi=aksi, model_name=type(obj).__name__,
+        object_repr=repr_log(sebutan, obj.pk), detail=detail)
     return obj
 
 
 def catat_pelaksanaan(kegiatan, bulan, status, user, *, alasan='', tanggal=None,
-                      realisasi_biaya=None, catatan=''):
-    """Catat atau perbaiki realisasi satu bulan terjadwal; isian menggantikan seluruh baris."""
+                      realisasi_biaya=None, catatan='', sidik=None):
+    """Catat atau perbaiki realisasi satu bulan terjadwal; isian menggantikan seluruh baris.
+
+    ``sidik`` adalah sidik baris yang dimuat formulir; lihat ``perubahan.periksa_sidik``.
+    """
     if status not in dict(PelaksanaanKegiatan.STATUS_CHOICES):
         raise ValidationError({'status': 'Status pelaksanaan tidak dikenal.'})
     bulan = _bulat(bulan, 'bulan', 'Bulan tidak valid.')
@@ -137,6 +140,7 @@ def catat_pelaksanaan(kegiatan, bulan, status, user, *, alasan='', tanggal=None,
             raise ValidationError({'bulan': 'Bulan ini belum dimulai.'})
 
         obj = PelaksanaanKegiatan.objects.filter(kegiatan=kegiatan, bulan=bulan).first()
+        periksa_sidik(obj, isi, sidik, 'Catatan pelaksanaan')
         lama = None
         if obj is None:
             obj = PelaksanaanKegiatan(kegiatan=kegiatan, bulan=bulan, dicatat_oleh=user)
@@ -192,7 +196,8 @@ def perlu_rapat_bulanan(program, hari_ini) -> bool:
         jenis='BULANAN', tahun=tahun, bulan=bulan).exists()
 
 
-def catat_rapat(program, jenis, tahun, periode, tanggal, ringkasan, keputusan, user):
+def catat_rapat(program, jenis, tahun, periode, tanggal, ringkasan, keputusan, user, *,
+                sidik=None):
     """Catat atau perbaiki satu rapat; ``periode`` adalah bulan atau triwulan sesuai jenisnya."""
     if jenis not in dict(RapatMonev.JENIS_CHOICES):
         raise ValidationError({'jenis': 'Jenis rapat tidak dikenal.'})
@@ -215,6 +220,7 @@ def catat_rapat(program, jenis, tahun, periode, tanggal, ringkasan, keputusan, u
             raise ValidationError({'periode': 'Periode rapat ini belum dimulai.'})
         kunci = {'program': terkini, 'jenis': jenis, 'tahun': tahun, kolom: periode}
         obj = RapatMonev.objects.filter(**kunci).first()
+        periksa_sidik(obj, isi, sidik, 'Catatan rapat')
         lama = None if obj is None else _nilai(obj, isi)
         obj = obj or RapatMonev(**kunci)
         for f, nilai in isi.items():

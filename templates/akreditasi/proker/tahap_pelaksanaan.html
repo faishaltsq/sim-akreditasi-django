@@ -11,12 +11,25 @@
     {% if perlu_rapat %}<div class="alert alert-warning small py-2" data-pengingat-rapat>Rapat bulanan belum dicatat.</div>{% endif %}
     {% if boleh_catat %}<p class="small mb-2">Catat tiap bulan paling lambat tanggal 5 bulan berikutnya. Bukti UANG: Undangan, Absensi, Materi, dan Notulensi. Video MP4 sampai 50 MB diizinkan untuk bukti pelaksanaan.</p>{% endif %}
 
-    {% for item in daftar_pelaksanaan %}
-    {% with k=item.kegiatan %}
-    <section class="border rounded p-2 mb-3 pmkp-kegiatan" id="kegiatan-{{ k.pk }}" data-pelaksanaan-kegiatan="{{ k.pk }}">
-        <h3 class="h6 mb-2">{{ k.urutan }}. {{ k.rincian|linebreaksbr }}</h3>
-        {% for b in item.bulan %}
-        <div class="border-top pt-2 mt-2" data-bulan="{{ k.pk }}-{{ b.bulan }}">
+    {% if matriks_pelaksanaan %}
+    <p class="small mb-1" id="judul-matriks">Pilih satu sel untuk mencatat, memperbaiki, atau melihat buktinya.</p>
+    <div class="table-responsive mb-3" tabindex="0" role="region" aria-labelledby="judul-matriks" data-wadah-matriks>
+        <table class="table table-sm table-bordered align-middle pmkp-matriks-pelaksanaan">
+            <thead><tr><th scope="col" class="pmkp-kolom-kegiatan">Kegiatan</th>{% for nama in bulan_pendek %}<th scope="col">{{ nama }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for b in matriks_pelaksanaan %}
+                <tr><th scope="row" class="pmkp-kolom-kegiatan">{{ b.kegiatan.urutan }}. {{ b.kegiatan.rincian|truncatechars:80 }}</th>
+                {% for s in b.sel %}<td data-sel="{{ b.kegiatan.pk }}-{{ s.bulan }}">{% if s.tautan %}<a href="{{ url_program }}?tahap=8&amp;kegiatan={{ b.kegiatan.pk }}&amp;bulan={{ s.bulan }}#catat"{% if s.terpilih %} aria-current="true"{% endif %}>{{ s.teks }}{% if s.uang %} <span class="d-block">{{ s.uang }}</span>{% endif %}</a>{% else %}{{ s.teks }}{% endif %}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <section class="border rounded p-2 mb-3 pmkp-kegiatan" id="catat" aria-live="off">
+        {% if rinci %}
+        {% with k=rinci.kegiatan b=rinci %}
+        <div data-catat="{{ k.pk }}-{{ b.bulan }}">
+            <h3 class="h6 mb-2">{{ k.urutan }}. {{ k.rincian|linebreaksbr }}</h3>
             <p class="small mb-1"><strong>{{ b.nama }} {{ program.tahun }}</strong>:
                 {% if b.p %}{{ b.p.get_status_display }}{% if b.terlambat %} &middot; Dicatat terlambat{% else %} &middot; Dicatat tepat waktu{% endif %}
                 {% elif not b.dimulai %}Belum dimulai
@@ -45,31 +58,31 @@
             {% endif %}
 
             {% if b.form %}
-            <details class="mt-1" data-catat="{{ k.pk }}-{{ b.bulan }}"{% if b.terbuka %} open{% endif %}>
-                <summary class="small">{% if b.p %}Perbaiki catatan {{ b.nama }}{% else %}Catat pelaksanaan {{ b.nama }}{% endif %}</summary>
-                <form method="post" action="{% url 'akreditasi:proker_pelaksanaan_catat' program.pk %}" class="row g-2 mt-1" data-form-pelaksanaan data-sekali>
-                    {% csrf_token %}
-                    <input type="hidden" name="kegiatan" value="{{ k.pk }}">
-                    <input type="hidden" name="bulan" value="{{ b.bulan }}">
-                    {% for field in b.form %}
-                    <div class="{% if field.name == 'alasan' or field.name == 'catatan' %}col-12{% else %}col-12 col-xl-4{% endif %}">
-                        <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
-                        {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
-                    </div>
-                    {% endfor %}
-                    <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan pelaksanaan</button></div>
-                </form>
-            </details>
+            <h4 class="h6 small mt-2 mb-0">{% if b.p %}Perbaiki catatan {{ b.nama }}{% else %}Catat pelaksanaan {{ b.nama }}{% endif %}</h4>
+            <form method="post" action="{% url 'akreditasi:proker_pelaksanaan_catat' program.pk %}" class="row g-2 mt-1" data-form-pelaksanaan data-sekali>
+                {% csrf_token %}
+                <input type="hidden" name="kegiatan" value="{{ k.pk }}">
+                <input type="hidden" name="bulan" value="{{ b.bulan }}">
+                {% for field in b.form.hidden_fields %}{{ field }}{% endfor %}
+                {% for field in b.form.visible_fields %}
+                <div class="{% if field.name == 'alasan' or field.name == 'catatan' %}col-12{% else %}col-12 col-xl-4{% endif %}">
+                    <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                    {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+                {% for galat in b.form.non_field_errors %}<div class="col-12 small text-danger">{{ galat }}</div>{% endfor %}
+                <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan pelaksanaan</button></div>
+            </form>
             {% endif %}
         </div>
-        {% empty %}
-        <p class="small text-muted mb-0">Kegiatan ini belum dijadwalkan.</p>
-        {% endfor %}
+        {% endwith %}
+        {% else %}
+        <p class="small text-muted mb-0">Tidak ada bulan terlewat yang belum dicatat.{% if matriks_pelaksanaan %} Pilih sel pada tabel untuk melihat catatannya.{% endif %}</p>
+        {% endif %}
     </section>
-    {% endwith %}
-    {% empty %}
+    {% else %}
     <p class="small text-muted">Belum ada kegiatan. Susun kegiatan pada Tahap 7.</p>
-    {% endfor %}
+    {% endif %}
 
     <div id="rapat" data-rapat-daftar>
         {% for bagian in bagian_rapat %}

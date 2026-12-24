@@ -18,6 +18,7 @@ from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import target_efektif
 from akreditasi.proker_services.insiden import insiden_pemicu_rtl
 from akreditasi.proker_services.lampu import lampu, persen_pencapaian
+from akreditasi.proker_services.perubahan import repr_log
 from akreditasi.proker_services.program import tahun_data
 from akreditasi.proker_services.struktur import cakupan_ids
 from akreditasi.proker_services.validasi import catatan_periode, matriks_validasi, peta_catatan
@@ -128,14 +129,15 @@ def _ada_akar(akar):
 
 
 def _keadaan_rtl(program):
-    """{kunci pemicu: (status, nomor program lain asalnya)} dari RTL seluruh program unit ini.
+    """{kunci pemicu: (status, nomor program lain asalnya, id RTL program ini)} dari RTL unit ini.
 
     RTL program lain hanya dihitung bila sudah lengkap; yang belum lengkap tidak memenuhi apa pun.
     """
-    peringkat = {}  # kunci -> (nilai, status, asal); nilai terbesar menang
-    for pk, nomor, pemicu, indikator, insiden, tahun, bulan, akar, capa in (
+    peringkat = {}  # kunci -> (nilai, status, asal, id); nilai terbesar menang
+    for rtl_id, pk, nomor, pemicu, indikator, insiden, tahun, bulan, akar, capa in (
             RencanaTindakLanjut.objects.filter(program__unit_id=program.unit_id).order_by('pk')
-            .values_list('program_id', 'program__nomor', 'pemicu', 'indikator_id', 'insiden_id',
+            .values_list('pk', 'program_id', 'program__nomor', 'pemicu', 'indikator_id',
+                         'insiden_id',
                          'tahun', 'bulan', 'akar_masalah', 'rtl_capa')):
         lengkap = _ada_akar(akar) and bool(capa.strip())
         sendiri = pk == program.pk
@@ -147,13 +149,15 @@ def _keadaan_rtl(program):
         nilai = (lengkap, sendiri)
         if kunci not in peringkat or nilai > peringkat[kunci][0]:
             peringkat[kunci] = (
-                nilai, 'LENGKAP' if lengkap else 'BELUM_LENGKAP', None if sendiri else nomor)
-    return {kunci: (status, asal) for kunci, (_, status, asal) in peringkat.items()}
+                nilai, 'LENGKAP' if lengkap else 'BELUM_LENGKAP', None if sendiri else nomor,
+                rtl_id if sendiri else None)
+    return {kunci: tuple(isi) for kunci, (_, *isi) in peringkat.items()}
 
 
 def _wajib(keadaan, kunci, **isi):
-    status, asal = keadaan.get(kunci, ('BELUM_DIBUAT', None))
-    return {**isi, 'status': status, 'sudah_ada': status != 'BELUM_DIBUAT', 'program_asal': asal}
+    status, asal, rtl_id = keadaan.get(kunci, ('BELUM_DIBUAT', None, None))
+    return {**isi, 'status': status, 'sudah_ada': status != 'BELUM_DIBUAT', 'program_asal': asal,
+            'rtl_id': rtl_id}
 
 
 def _wajib_merah(program, keadaan):
@@ -180,7 +184,8 @@ def daftar_wajib_rtl(program):
     """Pasangan Merah dan insiden pemicu pada tahun data dan tahun program. Hanya membaca.
 
     ``status``: BELUM_DIBUAT, BELUM_LENGKAP, atau LENGKAP; ``program_asal`` terisi bila
-    kewajiban dipenuhi RTL program lain dari unit yang sama.
+    kewajiban dipenuhi RTL program lain dari unit yang sama, ``rtl_id`` bila RTL-nya milik
+    program ini.
     """
     keadaan = _keadaan_rtl(program)
     hasil = _wajib_merah(program, keadaan)
@@ -195,6 +200,15 @@ def daftar_wajib_rtl(program):
                 alasan=f'Insiden grading {insiden.get_grading_display()} pada '
                        f'{date_format(tanggal, "j F Y")}.'))
     return hasil
+
+
+def catat_log_rtl(program, rtl, aksi, user, sebutan, rincian=''):
+    """Satu pintu jejak audit RTL: pembuatan dari pemicu, manual, dan pengisian."""
+    AuditLog.objects.create(
+        user=user, aksi=aksi, model_name='RencanaTindakLanjut',
+        object_repr=repr_log(f'{program.nomor} - {rtl.get_pemicu_display()}', rtl.pk),
+        detail=f'RTL {rtl.get_pemicu_display()} tahun {rtl.tahun} bulan {rtl.bulan or "-"} '
+               f'{sebutan} pada program {program.nomor}.' + (f' {rincian}' if rincian else ''))
 
 
 def _isian_rtl(program, pemicu, indikator, insiden, tahun, bulan):
@@ -259,11 +273,7 @@ def buat_rtl(program, pemicu, *, indikator=None, insiden=None, bulan=None, tahun
             return ada[0], False
         lain.update(_isian_rtl(program, pemicu, indikator, insiden, kunci.get('tahun'), bulan))
         rtl = RencanaTindakLanjut.objects.create(program=program, pemicu=pemicu, **kunci, **lain)
-        AuditLog.objects.create(
-            user=user, aksi='CREATE', model_name='RencanaTindakLanjut',
-            object_repr=f'{program.nomor} - {rtl.get_pemicu_display()}'[:250],
-            detail=f'RTL {rtl.get_pemicu_display()} tahun {rtl.tahun} bulan {rtl.bulan or "-"} '
-                   f'dibuat pada program {program.nomor}.')
+        catat_log_rtl(program, rtl, 'CREATE', user, 'dibuat')
     return rtl, True
 
 

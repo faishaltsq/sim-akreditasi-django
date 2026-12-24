@@ -5,10 +5,10 @@ pelaksanaan dan rapat, RTL boleh dicatat pada semua status program (F6-R3).
 """
 from django.db import transaction
 
-from akreditasi.models import AuditLog
 from akreditasi.proker_akses import bisa_catat
 from akreditasi.proker_models import ProgramKerja, RencanaTindakLanjut
-from akreditasi.proker_services.evaluasi import RtlDitolak
+from akreditasi.proker_services.evaluasi import RtlDitolak, catat_log_rtl
+from akreditasi.proker_services.perubahan import periksa_sidik, rincian_perubahan
 
 #: Kolom yang diisi unit.
 KOLOM_ISIAN = ('akar_masalah', 'rtl_capa', 'waktu_selesai', 'pj', 'status')
@@ -22,28 +22,22 @@ def _kunci_program(program, user):
     ProgramKerja.objects.select_for_update().get(pk=program.pk)
 
 
-def _catat_log(program, rtl, aksi, user, sebutan):
-    AuditLog.objects.create(
-        user=user, aksi=aksi, model_name='RencanaTindakLanjut',
-        object_repr=f'{program.nomor} - {rtl.get_pemicu_display()}'[:250],
-        detail=f'RTL {rtl.get_pemicu_display()} tahun {rtl.tahun} bulan {rtl.bulan or "-"} '
-               f'{sebutan} pada program {program.nomor}.')
-
-
-def ubah_rtl(program, rtl_id, isian, user):
+def ubah_rtl(program, rtl_id, isian, user, *, sidik=None):
     """Ganti isian satu RTL program ini; kirim ulang identik tidak menulis apa pun."""
     with transaction.atomic():
         _kunci_program(program, user)
         rtl = RencanaTindakLanjut.objects.filter(pk=rtl_id, program=program).first()
         if rtl is None:
             raise RtlDitolak('RTL sudah tidak ada; muat ulang halaman.')
-        berubah = [f for f in KOLOM_ISIAN if getattr(rtl, f) != isian[f]]
-        if berubah:
-            for f in berubah:
-                setattr(rtl, f, isian[f])
+        isi = {f: isian[f] for f in KOLOM_ISIAN}
+        periksa_sidik(rtl, isi, sidik, 'RTL')
+        lama = {f: getattr(rtl, f) for f in KOLOM_ISIAN if getattr(rtl, f) != isi[f]}
+        if lama:
+            for f in lama:
+                setattr(rtl, f, isi[f])
             rtl.full_clean()
-            rtl.save(update_fields=berubah)
-            _catat_log(program, rtl, 'UPDATE', user, 'diisi')
+            rtl.save(update_fields=list(lama))
+            catat_log_rtl(program, rtl, 'UPDATE', user, 'diisi', rincian_perubahan(rtl, lama))
     return rtl
 
 
@@ -60,5 +54,5 @@ def buat_rtl_manual(program, isian, user, *, indikator=None, bulan=None):
         rtl = RencanaTindakLanjut(program=program, pemicu='MANUAL', **kunci, **isi)
         rtl.full_clean()
         rtl.save()
-        _catat_log(program, rtl, 'CREATE', user, 'dibuat')
+        catat_log_rtl(program, rtl, 'CREATE', user, 'dibuat')
     return rtl, True

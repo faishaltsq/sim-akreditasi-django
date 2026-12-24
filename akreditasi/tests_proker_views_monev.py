@@ -11,10 +11,13 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from akreditasi.models import AuditLog
 from akreditasi.proker_models import (
-    BuktiProker, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, ProgramIndikator, ProgramKerja,
-    RapatMonev, RencanaTindakLanjut, ValidasiDataIndikator,
+    BuktiProker, ItemRAB, KegiatanProker, MasalahUnit, PelaksanaanKegiatan, PenugasanPMKP,
+    ProgramIndikator, ProgramKerja, RapatMonev, RencanaTindakLanjut, ValidasiDataIndikator,
 )
+from akreditasi.proker_services import evaluasi, pelaksanaan as layanan
+from akreditasi.proker_services import rtl as layanan_rtl
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
 from akreditasi.tests_unggah_langsung import PDF
@@ -59,11 +62,26 @@ class Dasar(TestCase):
         self.assertEqual(resp.status_code, 200)
         return resp.content.decode()
 
-    def isi_tahap(self, tahap, program=None):
+    def isi_tahap(self, tahap, program=None, **params):
         """HTML isi tahap saja: tanpa panel kiri, Zona 1, dan bilah aksi."""
-        html = self.html(tahap, program)
+        html = self.html(tahap, program, **params)
         awal = html.index('pmkp-isi-tahap')
         return html[awal:html.index('data-zona="3"')]
+
+    def sel(self, bulan, keg=None):
+        """Alamat satu sel matriks Tahap 8."""
+        keg = keg or self.keg_a
+        return (self.url('proker_program_layar', keg.program)
+                + f'?tahap=8&kegiatan={keg.pk}&bulan={bulan}#catat')
+
+    def buka_sel(self, bulan, keg=None):
+        keg = keg or self.keg_a
+        return self.isi_tahap(8, keg.program, kegiatan=keg.pk, bulan=bulan)
+
+    def sidik(self, html, penanda):
+        """Isian tersembunyi ``sidik`` pada formulir sesudah ``penanda``."""
+        cocok = re.search(r'name="sidik"(?: value="([^"]*)")?', html.split(penanda)[1])
+        return cocok.group(1) or ''
 
     def teks(self, html):
         return ' '.join(re.sub(r'<[^>]+>', ' ', html).split())
@@ -106,12 +124,10 @@ class Tahap8Tests(Dasar):
     def test_catat_pelaksanaan_dan_uang(self):
         resp = self.client.post(self.url('proker_pelaksanaan_catat'),
                                 self.data_catat(realisasi_biaya='1.500.000', catatan='Lan\x00car'))
-        self.assertRedirects(
-            resp, self.url('proker_program_layar') + f'?tahap=8#kegiatan-{self.keg_a.pk}',
-            fetch_redirect_response=False)
+        self.assertRedirects(resp, self.sel(2), fetch_redirect_response=False)
         p = PelaksanaanKegiatan.objects.get()
         self.assertEqual((int(p.realisasi_biaya), p.catatan), (1500000, 'Lancar'))
-        isi = self.isi_tahap(8)
+        isi = self.buka_sel(2)
         for teks in ('Undangan: Belum', 'Absensi: Belum', 'Materi: Belum', 'Notulensi: Belum',
                      'Dicatat terlambat', 'MP4', 'data-form-unggah="pelaksanaan"'):
             self.assertIn(teks, self.teks(isi) if ':' in teks else isi)
@@ -123,9 +139,9 @@ class Tahap8Tests(Dasar):
                 self.url('proker_pelaksanaan_bukti', None, p.pk),
                 {'jenis': 'UNDANGAN',
                  'berkas': SimpleUploadedFile('undangan.pdf', PDF, 'application/pdf')})
-        self.assertEqual(resp.status_code, 302)
+        self.assertRedirects(resp, self.sel(2), fetch_redirect_response=False)
         bukti = BuktiProker.objects.get(pelaksanaan=p)
-        isi = self.isi_tahap(8)
+        isi = self.buka_sel(2)
         self.assertIn('Undangan: Ada', self.teks(isi))
         self.assertIn(reverse('akreditasi:proker_bukti_unduh', args=[bukti.pk]), isi)
         self.assertIn('UANG lengkap: 0 dari 1', self.html(8))
@@ -146,17 +162,77 @@ class Tahap8Tests(Dasar):
                 self.assertIn('data-url-layar=', html)
         self.assertFalse(PelaksanaanKegiatan.objects.exists())
 
-    def test_bulan_belum_dimulai_tanpa_formulir(self):
+    def test_matriks_status_berteks_dan_satu_formulir(self):
+        lain = KegiatanProker.objects.create(
+            program=self.prog_a, rincian='Kegiatan kedua', jadwal_bulan=[1, 3], urutan=2)
+        p = self.pelaksanaan(bulan=2)  # dicatat 10 Mei: terlambat
+        for jenis in ('UNDANGAN', 'ABSENSI', 'MATERI', 'NOTULEN'):
+            BuktiProker.objects.create(jenis=jenis, nama=f'{jenis}.pdf', pelaksanaan=p)
+        tepat = self.pelaksanaan(bulan=4)
+        PelaksanaanKegiatan.objects.filter(pk=tepat.pk).update(
+            waktu=timezone.make_aware(dt.datetime(2027, 5, 1, 8)))
+        self.pelaksanaan(lain, 1, status='TIDAK_DILAKUKAN', alasan='Libur')
         isi = self.isi_tahap(8)
-        self.assertIn('Belum dimulai', isi)
-        self.assertIn(f'data-catat="{self.keg_a.pk}-2"', isi)
-        self.assertNotIn(f'data-catat="{self.keg_a.pk}-12"', isi)
-        self.assertIn('Lewat tenggat', isi)  # Februari dan April belum dicatat
+
+        def sel(keg, bulan):
+            cocok = re.search(rf'<td data-sel="{keg.pk}-{bulan}">(.*?)</td>', isi, re.S)
+            return self.teks(cocok.group(1))
+
+        self.assertEqual(sel(self.keg_a, 2), 'Terlambat UANG lengkap')
+        self.assertEqual(sel(self.keg_a, 4), 'Dilakukan UANG belum lengkap')
+        self.assertEqual(sel(self.keg_a, 12), 'Belum waktunya')
+        self.assertEqual(sel(self.keg_a, 1), '')
+        self.assertEqual(sel(lain, 1), 'Tidak dilakukan')
+        self.assertEqual(sel(lain, 3), 'Belum dicatat')
+        self.assertIn(f'href="{self.sel(2).replace("&", "&amp;")}"', isi)
+        # Pilihan bawaan: bulan terlewat paling awal yang belum dicatat.
+        self.assertEqual(re.findall(r'data-catat="([^"]+)"', isi), [f'{lain.pk}-3'])
+        self.assertEqual(isi.count('data-form-pelaksanaan'), 1)
+        self.assertNotIn('data-form-unggah="pelaksanaan"', isi)
+
+    def test_pilihan_tidak_sah_kembali_ke_bawaan(self):
+        bawaan = [f'{self.keg_a.pk}-2']
+        for kegiatan, bulan in ((self.keg_b.pk, 2), ('x', 2), (self.keg_a.pk, 13),
+                                (self.keg_a.pk, 3), (self.keg_a.pk, 'y'), ('9' * 30, 2)):
+            with self.subTest(kegiatan=kegiatan, bulan=bulan):
+                isi = self.isi_tahap(8, kegiatan=kegiatan, bulan=bulan)
+                self.assertEqual(re.findall(r'data-catat="([^"]+)"', isi), bawaan)
+                self.assertNotIn('Kegiatan unit B', isi)
+
+    def test_tanpa_bulan_terlewat_berpesan(self):
+        for bulan in (2, 4):
+            self.pelaksanaan(bulan=bulan)
+        isi = self.isi_tahap(8)
+        self.assertIn('Tidak ada bulan terlewat yang belum dicatat', isi)
+        self.assertNotIn('data-form-pelaksanaan', isi)
+
+    def test_bulan_ditolak_berpesan_dan_isian_bertahan(self):
+        url = self.url('proker_pelaksanaan_catat')
+        resp = self.client.post(url, self.data_catat(bulan=12, catatan='Jangan hilang'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn('Bulan ini belum dimulai.', self.pesan(resp))
+        self.assertIn('Jangan hilang', html)
+        self.assertIn(f'data-catat="{self.keg_a.pk}-12"', html)
+        resp = self.client.post(url, self.data_catat(bulan=3))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('Bulan ini tidak ada dalam jadwal kegiatan.', self.pesan(resp))
+        self.assertFalse(PelaksanaanKegiatan.objects.exists())
+
+    def test_formulir_unggah_video_hanya_pelaksanaan(self):
+        self.pelaksanaan()
+        RapatMonev.objects.create(
+            program=self.prog_a, jenis='BULANAN', tahun=2027, bulan=3, tanggal=dt.date(2027, 4, 2))
+        isi = self.buka_sel(2)
+        form = {p: re.search(rf'<form[^>]*data-form-unggah="{p}"[^>]*>', isi).group(0)
+                for p in ('pelaksanaan', 'rapat')}
+        self.assertIn('data-batas-video="52428800"', form['pelaksanaan'])
+        self.assertNotIn('data-batas-video', form['rapat'])
 
     def test_tidak_dilakukan_tanpa_unggah_bukti_lama_tetap(self):
         p = self.pelaksanaan(status='TIDAK_DILAKUKAN', alasan='Libur bersama')
         bukti = BuktiProker.objects.create(jenis='UNDANGAN', nama='lama.pdf', pelaksanaan=p)
-        isi = self.isi_tahap(8)
+        isi = self.buka_sel(2)
         self.assertIn('Libur bersama', isi)
         self.assertIn('Tidak dihitung karena kegiatan tidak dilakukan', isi)
         self.assertIn(reverse('akreditasi:proker_bukti_unduh', args=[bukti.pk]), isi)
@@ -197,8 +273,37 @@ class Tahap8Tests(Dasar):
         isi = self.isi_tahap(8)
         self.assertIn('setelah program disetujui atau ditetapkan', isi)
         self.assertNotIn('<form', isi)
-        resp = self.client.post(self.url('proker_pelaksanaan_catat'), self.data_catat())
-        self.assertEqual(resp.status_code, 403)
+
+    def test_revisi_dibuka_saat_formulir_terbuka_dijelaskan(self):
+        p = self.pelaksanaan()
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF', revisi=1)
+        for url, data, tujuan in (
+                (self.url('proker_pelaksanaan_catat'), self.data_catat(), self.sel(2)),
+                (self.url('proker_rapat_catat'),
+                 {'jenis': 'BULANAN', 'periode': 3, 'tanggal': '2027-04-02'},
+                 self.url('proker_program_layar') + '?tahap=8#rapat'),
+                (self.url('proker_pelaksanaan_bukti', None, p.pk), {'jenis': 'UNDANGAN'},
+                 self.sel(2)),
+                (self.url('proker_bukti_unggah'),
+                 {'pemilik': 'pelaksanaan', 'pemilik_id': p.pk, 'jenis': 'UNDANGAN'},
+                 self.url('proker_program_layar') + '?tahap=8')):
+            with self.subTest(url=url):
+                resp = self.client.post(url, data)
+                self.assertRedirects(resp, tujuan, fetch_redirect_response=False)
+                self.assertIn('dibuka untuk revisi', self.pesan(resp))
+        # Unggah langsung dari skrip menampilkan penjelasan yang sama.
+        for nama in ('proker_unggah_tiket', 'proker_unggah_selesai'):
+            resp = self.client.post(self.url(nama), {
+                'pemilik': 'pelaksanaan', 'pemilik_id': p.pk, 'jenis': 'UNDANGAN',
+                'nama': 'a.pdf', 'ukuran': 9})
+            self.assertEqual(resp.status_code, 403)
+            self.assertIn('dibuka untuk revisi', resp.json()['error'])
+        self.assertFalse(BuktiProker.objects.exists())
+        self.assertFalse(RapatMonev.objects.exists())
+        for user in (self.kepala_b, self.staf_a):
+            self.client.force_login(user)
+            resp = self.client.post(self.url('proker_pelaksanaan_catat'), self.data_catat())
+            self.assertEqual(resp.status_code, 403)
 
 
 class AksesTests(Dasar):
@@ -268,7 +373,7 @@ class AksesTests(Dasar):
                 self.assertEqual(self.client.post(url, data).status_code, 403)
         self.tak_berubah()
         BuktiProker.objects.create(jenis='UNDANGAN', nama='u.pdf', pelaksanaan=self.p)
-        isi8, isi9 = self.isi_tahap(8), self.isi_tahap(9)
+        isi8, isi9 = self.buka_sel(2), self.isi_tahap(9)
         for isi in (isi8, isi9):
             for tag in ('<form', '<input', '<select', '<textarea', '<button'):
                 self.assertNotIn(tag, isi)
@@ -336,8 +441,9 @@ class Tahap9Tests(Dasar):
             'pemicu': 'MERAH_2_BULAN', 'indikator': ind.pk, 'tahun': 2027, 'bulan': 2})
         rtl = RencanaTindakLanjut.objects.get()
 
+        sidik = self.sidik(self.isi_tahap(9), f'data-isi-rtl="{rtl.pk}"')
         resp = self.client.post(self.url('proker_rtl_ubah', None, rtl.pk), self.data_rtl(
-            waktu_selesai='31/31/2027', rtl_capa='Ketikan bertahan'))
+            waktu_selesai='31/31/2027', rtl_capa='Ketikan bertahan', sidik=sidik))
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode()
         for teks in ('Ketikan bertahan', 'Jadwal tidak disepakati', 'data-url-layar='):
@@ -346,7 +452,7 @@ class Tahap9Tests(Dasar):
         self.assertEqual((rtl.rtl_capa, rtl.akar_masalah), ('', []))
 
         resp = self.client.post(self.url('proker_rtl_ubah', None, rtl.pk), self.data_rtl(
-            waktu_selesai='2027-06-30', pj='Ns.\x00 Uji'))
+            waktu_selesai='2027-06-30', pj='Ns.\x00 Uji', sidik=sidik))
         self.assertEqual(resp.status_code, 302)
         rtl.refresh_from_db()
         self.assertEqual(rtl.akar_masalah, ['Belum ada pengingat', 'Jadwal tidak disepakati'])
@@ -450,3 +556,194 @@ class KueriTests(Dasar):
         tambah('Q2', 'V64-C2')
         tambah('Q3', 'V64-C3')
         self.assertEqual(self.jumlah(9), sebelum)
+
+
+class TimpaTests(Dasar):
+    """Dua orang mengubah isi yang sama: simpan kedua ditolak, isiannya bertahan."""
+
+    PESAN = 'baru saja diubah oleh v64_irin'
+
+    def orang_kedua(self):
+        """Penulis kedua yang berhak pada unit A."""
+        PenugasanPMKP.objects.get_or_create(
+            user=self.kepala_irin, unit=self.unit_a, peran='PJ_PMKP_UNIT',
+            defaults={'mulai': dt.date(2027, 1, 1)})
+        return self.kepala_irin
+
+    def test_rtl_yang_sudah_berubah_ditolak(self):
+        rtl = RencanaTindakLanjut.objects.create(
+            program=self.prog_a, pemicu='MANUAL', tahun=2027, rtl_capa='Awal')
+        url = self.url('proker_rtl_ubah', None, rtl.pk)
+        penanda = f'data-isi-rtl="{rtl.pk}"'
+        sidik = self.sidik(self.isi_tahap(9), penanda)
+        layanan_rtl.ubah_rtl(
+            self.prog_a, rtl.pk,
+            {'akar_masalah': [], 'rtl_capa': 'Milik orang lain', 'waktu_selesai': None,
+             'pj': '', 'status': 'TERBUKA'},
+            self.orang_kedua())
+        data = self.data_rtl(rtl_capa='Isian saya', sidik=sidik)
+        resp = self.client.post(url, data)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(self.PESAN, self.pesan(resp))
+        self.assertIn('isian Anda masih ada di bawah', self.pesan(resp))
+        self.assertIn('Isian saya', resp.content.decode())
+        # Kirim ulang tanpa memuat ulang tetap ditolak.
+        self.assertEqual(self.sidik(resp.content.decode(), penanda), sidik)
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        rtl.refresh_from_db()
+        self.assertEqual(rtl.rtl_capa, 'Milik orang lain')
+        log = AuditLog.objects.filter(model_name='RencanaTindakLanjut').latest('pk')
+        self.assertIn('Awal -> Milik orang lain', log.detail)
+        baru = self.sidik(self.isi_tahap(9), penanda)
+        for _ in range(2):  # klik ganda dengan isi sama diterima
+            self.assertEqual(self.client.post(url, {**data, 'sidik': baru}).status_code, 302)
+        rtl.refresh_from_db()
+        self.assertEqual(rtl.rtl_capa, 'Isian saya')
+
+    def test_koreksi_dengan_sidik_terbaru_diterima(self):
+        url = self.url('proker_pelaksanaan_catat')
+        self.client.post(url, self.data_catat(sidik='', realisasi_biaya='1.500.000'))
+        sidik = self.sidik(self.buka_sel(2), 'data-form-pelaksanaan')
+        resp = self.client.post(url, self.data_catat(catatan='Koreksi', sidik=sidik))
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(PelaksanaanKegiatan.objects.get().catatan, 'Koreksi')
+        url = self.url('proker_rapat_catat')
+        data = {'jenis': 'BULANAN', 'periode': 3, 'tanggal': '2027-04-02',
+                'ringkasan': 'Awal', 'keputusan': 'Lanjut'}
+        self.client.post(url, {**data, 'sidik': ''})
+        rapat = RapatMonev.objects.get()
+        sidik = self.sidik(self.isi_tahap(8), f'data-ubah-rapat="{rapat.pk}"')
+        resp = self.client.post(
+            url, {**data, 'ringkasan': 'Koreksi', 'asal': rapat.pk, 'sidik': sidik})
+        self.assertEqual(resp.status_code, 302)
+        rapat.refresh_from_db()
+        self.assertEqual(rapat.ringkasan, 'Koreksi')
+
+    def test_pelaksanaan_yang_sudah_berubah_ditolak(self):
+        url = self.url('proker_pelaksanaan_catat')
+        for keterangan in ('belum ada saat dimuat', 'koreksi'):
+            with self.subTest(keterangan):
+                sidik = self.sidik(self.buka_sel(2), 'data-form-pelaksanaan')
+                layanan.catat_pelaksanaan(
+                    self.keg_a, 2, 'DILAKUKAN', self.orang_kedua(),
+                    tanggal=dt.date(2027, 2, 1), catatan=f'Orang lain ({keterangan})')
+                resp = self.client.post(url, self.data_catat(catatan='Isian saya', sidik=sidik))
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn(self.PESAN, self.pesan(resp))
+                self.assertIn('Isian saya', resp.content.decode())
+                self.assertEqual(PelaksanaanKegiatan.objects.get().catatan,
+                                 f'Orang lain ({keterangan})')
+
+    def test_rapat_yang_sudah_berubah_ditolak(self):
+        def orang_lain(ringkasan):
+            layanan.catat_rapat(
+                self.prog_a, 'BULANAN', 2027, 3, dt.date(2027, 4, 2), ringkasan, '',
+                self.orang_kedua())
+
+        url = self.url('proker_rapat_catat')
+        data = {'jenis': 'BULANAN', 'periode': 3, 'tanggal': '2027-04-02',
+                'ringkasan': 'Isian saya', 'keputusan': ''}
+        orang_lain('Rapat baru orang lain')
+        resp = self.client.post(url, {**data, 'sidik': ''})  # formulir rapat baru
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(self.PESAN, self.pesan(resp))
+        rapat = RapatMonev.objects.get()
+        sidik = self.sidik(self.isi_tahap(8), f'data-ubah-rapat="{rapat.pk}"')
+        orang_lain('Koreksi orang lain')
+        resp = self.client.post(url, {**data, 'asal': rapat.pk, 'sidik': sidik})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(self.PESAN, self.pesan(resp))
+        self.assertIn('Isian saya', resp.content.decode())
+        rapat.refresh_from_db()
+        self.assertEqual(rapat.ringkasan, 'Koreksi orang lain')
+
+
+class WajibDanRevisiTests(Dasar):
+    def test_daftar_wajib_menyebut_rtl_id(self):
+        ind = self.indikator('V64-W')
+        self.merah(ind)
+        self.assertEqual([w['rtl_id'] for w in evaluasi.daftar_wajib_rtl(self.prog_a)], [None])
+        rtl, _ = evaluasi.buat_rtl(
+            self.prog_a, 'MERAH_2_BULAN', indikator=ind, tahun=2027, bulan=2,
+            user=self.kepala_a)
+        self.assertEqual([w['rtl_id'] for w in evaluasi.daftar_wajib_rtl(self.prog_a)], [rtl.pk])
+
+    def test_program_direvisi_diajukan_ulang_setelah_rtl_diisi(self):
+        rs = make_unit('V64-RS', 'RS Uji', level=1, jenjang_proker=1)
+        direktur = make_user('v64_dir', 'KEPALA_UNIT', unit=rs)
+        MasalahUnit.objects.create(program=self.prog_a, judul='Masalah uji')
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DITETAPKAN')
+        self.client.force_login(direktur)
+        aksi = self.url('proker_program_aksi')
+        self.client.post(aksi, {'aksi': 'BUKA_REVISI', 'catatan': 'Revisi tengah tahun uji'})
+        self.client.force_login(self.kepala_a)
+        ind = self.indikator('V64-V')
+        self.merah(ind)
+        resp = self.client.post(aksi, {'aksi': 'AJUKAN'})
+        self.assertIn('RTL belum dibuat', self.pesan(resp))
+        self.client.post(self.url('proker_rtl_buat'), {
+            'pemicu': 'MERAH_2_BULAN', 'indikator': ind.pk, 'tahun': 2027, 'bulan': 2})
+        rtl = RencanaTindakLanjut.objects.get()
+        sidik = self.sidik(self.isi_tahap(9), f'data-isi-rtl="{rtl.pk}"')
+        self.client.post(self.url('proker_rtl_ubah', None, rtl.pk), self.data_rtl(sidik=sidik))
+        self.client.post(aksi, {'aksi': 'AJUKAN'})
+        self.prog_a.refresh_from_db()
+        self.assertEqual((self.prog_a.revisi, self.prog_a.status), (1, 'DIAJUKAN'))
+
+
+class UkuranTests(Dasar):
+    """Satu respons lewat Vercel paling besar 4,5 MB."""
+
+    def buka(self, tahap):
+        self.html(tahap)  # pemanasan cache
+        with CaptureQueriesContext(connection) as konteks:
+            html = self.html(tahap)
+        return len(html.encode()), len(konteks)
+
+    def kegiatan(self, dari, sampai):
+        return [KegiatanProker.objects.create(
+            program=self.prog_a, urutan=n, jadwal_bulan=list(range(1, 13)),
+            rincian=f'Kegiatan peningkatan mutu dan keselamatan pasien nomor {n}')
+            for n in range(dari, sampai + 1)]
+
+    def terisi(self, kegiatan):
+        PelaksanaanKegiatan.objects.bulk_create([
+            PelaksanaanKegiatan(kegiatan=k, bulan=b, status='DILAKUKAN',
+                                tanggal=dt.date(2027, b, 15))
+            for k in kegiatan for b in range(1, 13)])
+        BuktiProker.objects.bulk_create([
+            BuktiProker(jenis=j, nama=f'{j.lower()} kegiatan mutu.pdf', pelaksanaan=p)
+            for p in PelaksanaanKegiatan.objects.filter(kegiatan__in=kegiatan)
+            for j in ('UNDANGAN', 'ABSENSI', 'MATERI', 'NOTULEN')])
+
+    def test_tahap_8_penuh_di_bawah_1_mb_dan_kueri_tetap(self):
+        KegiatanProker.objects.filter(pk=self.keg_a.pk).delete()
+        self.terisi(self.kegiatan(1, 5))
+        _, kueri_lima = self.buka(8)
+        self.terisi(self.kegiatan(6, 60))
+        ukuran, kueri = self.buka(8)
+        self.assertEqual(PelaksanaanKegiatan.objects.count(), 720)
+        self.assertLess(ukuran, 1_000_000)
+        self.assertEqual(kueri, kueri_lima)
+
+    def test_tahap_7_penuh_di_bawah_2_mb(self):
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DRAF')
+        kegiatan = self.kegiatan(2, 60)
+        ItemRAB.objects.bulk_create([
+            ItemRAB(kegiatan=kegiatan[n % 59], uraian=f'Konsumsi peserta {n}', satuan='kotak',
+                    volume=10, harga_satuan=25000) for n in range(200)])
+        for n in range(30):
+            self.indikator(f'V64-U{n:02d}')
+        self.assertLess(self.buka(7)[0], 2_000_000)
+
+    def test_tahap_9_penuh_di_bawah_2_mb(self):
+        indikator = [self.indikator(f'V64-U{n:02d}') for n in range(30)]
+        CatatanIndikator.objects.bulk_create([
+            CatatanIndikator(indikator=i, tahun=2027, bulan=b, nilai_numerator=90,
+                             nilai_denominator=100) for i in indikator for b in range(1, 13)])
+        RencanaTindakLanjut.objects.bulk_create([
+            RencanaTindakLanjut(
+                program=self.prog_a, pemicu='MANUAL', tahun=2027, indikator=indikator[n % 30],
+                akar_masalah=['Pengingat belum ada'] * 3, rtl_capa='Pasang pengingat harian')
+            for n in range(60)])
+        self.assertLess(self.buka(9)[0], 2_000_000)

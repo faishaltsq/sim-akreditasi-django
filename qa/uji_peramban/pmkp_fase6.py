@@ -90,6 +90,12 @@ def siapkan_data(sandi):
     MasalahUnit.objects.create(program=prog_b, judul='Kebersihan tangan belum patuh')
     kegiatan = KegiatanProker.objects.create(
         program=prog_a, rincian='Rapat koordinasi mutu', jadwal_bulan=[1, 12], urutan=1)
+    for n, rincian in enumerate((
+            'Pelatihan identifikasi pasien bagi seluruh perawat dan bidan ruangan',
+            'Supervisi kepatuhan kebersihan tangan', 'Audit kelengkapan rekam medis',
+            'Sosialisasi alur pelaporan insiden keselamatan pasien'), start=2):
+        KegiatanProker.objects.create(
+            program=prog_a, rincian=rincian, jadwal_bulan=[n, n + 3, n + 6], urutan=n)
     return {'u': u, 'prog_a': prog_a, 'prog_b': prog_b, 'prog_irin': prog_irin, 'ind_a': ind_a,
             'ind_b': ind_b, 'kegiatan': kegiatan, 'tahun': tahun, 'hari_ini': timezone.localdate()}
 
@@ -148,6 +154,9 @@ def isi(keluaran, laporan, base, browser):
         if lokator.get_attribute('open') is None:
             lokator.locator('summary').click()
 
+    sel_1 = layar(prog_a, 8) + f'&kegiatan={keg.pk}&bulan=1#catat'
+    rincian_1 = f'[data-catat="{keg.pk}-1"]'
+
     def butir(nama, fungsi):
         uji(nama, None, fungsi)
 
@@ -156,8 +165,8 @@ def isi(keluaran, laporan, base, browser):
     def b1():
         page = pg('a')
         buka(page, layar(prog_a, 8))
-        rincian = page.locator(f'[data-catat="{keg.pk}-1"]')
-        buka_rincian(rincian)
+        kirim(page, page.locator(f'[data-sel="{keg.pk}-1"] a'))
+        rincian = page.locator(rincian_1)
         rincian.locator('[name="tanggal"]').fill(f'{tahun}-01-01')
         rincian.locator('[name="realisasi_biaya"]').fill('1.500.000')
         rincian.locator('[name="catatan"]').fill('Dihadiri seluruh penanggung jawab')
@@ -167,17 +176,19 @@ def isi(keluaran, laporan, base, browser):
         kirim(page, rincian.locator('button[type="submit"]'), ganda=True)
         page.remove_listener('request', catat)
         jumlah = PelaksanaanKegiatan.objects.filter(kegiatan=keg).count()
-        blok = rapat(page.locator(f'[data-bulan="{keg.pk}-1"]').inner_text())
-        belum = page.locator(f'[data-catat="{keg.pk}-12"]').count()
+        blok = rapat(page.locator(rincian_1).inner_text())
+        belum = page.locator(f'[data-sel="{keg.pk}-12"] a').count()
+        formulir = page.locator('[data-form-pelaksanaan]').count()
         ok = (jumlah == 1 and len(kiriman) == 1 and 'Dilakukan' in blok and 'Rp 1.500.000' in blok
-              and 'Undangan: Belum' in blok and (data['hari_ini'].month == 12 or belum == 0))
+              and 'Undangan: Belum' in blok and (data['hari_ini'].month == 12 or belum == 0)
+              and formulir == 1 and f'bulan=1' in page.url)
         return ok, f'baris={jumlah}; POST={len(kiriman)}; "{blok[:220]}"; "{pesan(page)}"'
     butir('1 pelaksanaan tercatat sekali walau tombol diklik ganda', b1)
 
     def b2():
         page = pg('a')
-        buka(page, layar(prog_a, 8))
-        form = f'[data-bulan="{keg.pk}-1"] form[data-form-unggah="pelaksanaan"]'
+        buka(page, sel_1)
+        form = f'{rincian_1} form[data-form-unggah="pelaksanaan"]'
         jenis_bawaan = []
         for nama in ('undangan', 'absensi', 'materi', 'notulensi'):
             jenis_bawaan.append(page.input_value(f'{form} [name="jenis"]'))
@@ -186,12 +197,14 @@ def isi(keluaran, laporan, base, browser):
             with page.expect_navigation():
                 page.locator(f'{form} button[type="submit"]').click()
             page.wait_for_load_state('load')
-        blok = rapat(page.locator(f'[data-bulan="{keg.pk}-1"]').inner_text())
+        blok = rapat(page.locator(rincian_1).inner_text())
+        sel = rapat(page.locator(f'[data-sel="{keg.pk}-1"]').inner_text())
         panel = rapat(page.locator('[data-zona="2a"]').inner_text())
-        unduh = page.locator(f'[data-bulan="{keg.pk}-1"] a[aria-label^="Unduh"]').count()
+        unduh = page.locator(f'{rincian_1} a[aria-label^="Unduh"]').count()
         jumlah = BuktiProker.objects.filter(pelaksanaan__kegiatan=keg).count()
         d.screenshot(page, keluaran, 'b2_tahap8_1366')
         ok = (jumlah == 4 and unduh == 4 and 'UANG lengkap: 1 dari 1' in panel
+              and 'UANG lengkap' in sel and f'bulan=1' in page.url
               and all(f'{s}: Ada' in blok for s in ('Undangan', 'Absensi', 'Materi', 'Notulensi')))
         return ok, f'bukti={jumlah}; jenis bawaan={jenis_bawaan}; tombol unduh={unduh}; panel lengkap={"UANG lengkap: 1 dari 1" in panel}'
     butir('2 empat bukti UANG terunggah dan panel kiri menyebut lengkap', b2)
@@ -303,14 +316,20 @@ def isi(keluaran, laporan, base, browser):
 
     def b9():
         page = pg('a')
-        page.set_viewport_size({'width': LEBAR_SEMPIT, 'height': TINGGI})
         obs, ok = [], True
+        for lebar in (LEBAR_UTAMA, LEBAR_SEMPIT):
+            page.set_viewport_size({'width': lebar, 'height': TINGGI})
+            buka(page, sel_1.split('#')[0])  # dari atas, agar tangkapan penuh tidak tertimpa kepala
+            g = geser(page)
+            ok = ok and g <= 0
+            obs.append(f'matriks {lebar}px: geser={g}')
+            d.screenshot(page, keluaran, f'b9_tahap8_{lebar}')
         for tahap, akar in ((8, '[data-tahap-pelaksanaan]'), (9, '[data-tahap-monev]')):
-            buka(page, layar(prog_a, tahap))
+            buka(page, sel_1 if tahap == 8 else layar(prog_a, tahap))
             for el in page.locator(f'{akar} details > summary').all():
                 el.click()
             kecil = page.evaluate('''(akar) => Array.from(document.querySelectorAll(
-                ['.btn', 'summary', '.form-select', '.form-control', '[data-daftar-bukti] a', '.alert a']
+                ['.pmkp-matriks-pelaksanaan a', '.btn', 'summary', '.form-select', '.form-control', '[data-daftar-bukti] a', '.alert a']
                 .map(s => akar + ' ' + s).join(',')))
                 .filter(e => e.offsetParent !== null)
                 .map(e => [e.tagName, (e.textContent || e.name || '').trim().slice(0, 30),
@@ -331,7 +350,7 @@ def isi(keluaran, laporan, base, browser):
             page.set_viewport_size({'width': lebar, 'height': TINGGI})
             for tahap, akar, teks_wajib in ((8, '[data-tahap-pelaksanaan]', 'undangan.pdf'),
                                             (9, '[data-tahap-monev]', 'Hijau 100%')):
-                buka(page, layar(prog_a, tahap))
+                buka(page, sel_1 if tahap == 8 else layar(prog_a, tahap))
                 blok = page.locator(akar)
                 kendali = blok.locator('form, button, input, select, textarea').count()
                 g = geser(page)

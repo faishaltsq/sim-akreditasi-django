@@ -1,5 +1,6 @@
 {# Isian satu rapat monev. Konteks: form (RapatForm). #}
-{% for field in form %}
+{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+{% for field in form.visible_fields %}
 <div class="{% if field.name == 'ringkasan' or field.name == 'keputusan' %}col-12{% else %}col-12 col-xl-6{% endif %}">
     <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
     {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}

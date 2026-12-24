@@ -420,6 +420,11 @@ def _baris_lf(data):
             for k, v in data.items()}
 
 
+def _sidik_field():
+    """Sidik isi yang dimuat; formulir yang ditolak mempertahankan sidik lamanya."""
+    return forms.CharField(required=False, widget=forms.HiddenInput)
+
+
 class PelaksanaanForm(forms.Form):
     """Realisasi satu bulan; kewajiban per status diperiksa layanan."""
 
@@ -430,6 +435,7 @@ class PelaksanaanForm(forms.Form):
         widget=forms.TextInput(attrs={'inputmode': 'decimal'}))
     alasan = _teks_field('Alasan (wajib bila tidak dilakukan)')
     catatan = _teks_field('Catatan (opsional)')
+    sidik = _sidik_field()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -450,6 +456,7 @@ class RapatForm(forms.Form):
     tanggal = _tanggal_field('Tanggal rapat')
     ringkasan = _teks_field('Ringkasan')
     keputusan = _teks_field('Keputusan')
+    sidik = _sidik_field()
 
     def __init__(self, *args, pilihan=(), **kwargs):
         super().__init__(*args, **kwargs)
@@ -470,6 +477,7 @@ class RtlForm(forms.Form):
     waktu_selesai = _tanggal_field('Waktu selesai', required=False)
     pj = forms.CharField(label='Penanggung jawab', required=False, max_length=200)
     status = forms.ChoiceField(label='Status', choices=RencanaTindakLanjut.STATUS_CHOICES)
+    sidik = _sidik_field()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
