@@ -6,8 +6,9 @@ Data awal dibuat lewat ORM dan ``petakan_jenjang_proker``; langkah pengguna lewa
 (tanpa superuser). Tiket, PUT, dan selesai pada butir 2 ditiru ``page.route``: tidak ada penyimpanan atau layanan
 luar yang dihubungi selain CDN yang memang dipakai halaman. Sandi acak hanya hidup di memori.
 
-Butir: s1, 1-11 (urutan brief), v (tata letak 1366, 768, 390 px), 12 (galat konsol, 5xx, host luar).
-Aksi dijalankan pada 1366 px, kecuali butir 3 dan 7 pada 768 px; butir v memeriksa semua layar di tiga lebar.
+Butir: s1, 1-11 (urutan brief), f1 (isian belum disimpan), f3 (berkas kecil lewat rute biasa), f8 (Tahap 1 dan
+baris dokumen), v (tata letak 1366, 992, 991, 768, 390 px), 12 (galat konsol, 5xx, host luar).
+Aksi dijalankan pada 1366 px, kecuali butir 3 dan 7 pada 768 px; butir v memeriksa semua layar di lima lebar.
 """
 import datetime as dt
 import io
@@ -23,6 +24,30 @@ from qa.uji_peramban.pmkp_fase3 import Uji, rapat
 
 PREFIKS = 'uji.pmkp3c.'
 LEBAR_UTAMA, LEBAR_SEMPIT, LEBAR_PONSEL = 1366, 768, 390
+LEBAR_DUA_LAJUR, LEBAR_SATU_LAJUR = 992, 991  # batas Zona 2 dua lajur
+BELUM_DISIMPAN = 'Ada isian yang belum disimpan; muat ulang akan membuangnya.'
+
+# Kontrol yang keluar dari kartu atau kolomnya, dan lebar isian berkas serta cari (tabel bergulir dilewati).
+JS_TATA_LETAK = '''() => {
+    const luar = [], sempit = [];
+    const zona = document.querySelector('.pmkp-zona2');
+    if (!zona) { return {luar, sempit, rasio: null}; }
+    for (const el of zona.querySelectorAll('input:not([type=hidden]), select, textarea, button')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || el.closest('.table-responsive')) { continue; }
+        const nama = el.tagName + '[' + (el.name || el.textContent.trim()) + ']';
+        for (const wadah of [el.closest('.card, .pmkp-panel-warisan'), el.closest('[class*="col-"]')]) {
+            if (!wadah) { continue; }
+            const w = wadah.getBoundingClientRect();
+            if (r.left < w.left - 1 || r.right > w.right + 1) { luar.push(nama); break; }
+        }
+        if ((el.type === 'file' && r.width < 145) || (el.type === 'search' && r.width < 145)) {
+            sempit.push(nama + '=' + Math.round(r.width));
+        }
+    }
+    const a = document.querySelector('[data-zona="2a"]').getBoundingClientRect();
+    return {luar, sempit, rasio: a.width / zona.getBoundingClientRect().width};
+}'''
 TINGGI = 900
 PDF = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'
 DOCX = b'PK\x03\x04' + b'uji pmkp3c ' * 40
@@ -741,6 +766,116 @@ def isi(keluaran, laporan, base, browser):
         return ok, f'kepala {data["b"].code} -> {status}; kontrol pemilik tiket={kontrol.status}; dasbor sendiri={sendiri}'
     butir('11 kepala unit lain: 403 pada layar program, rute tiket, dan dasbor', b11)
 
+    # ------------------------------------------------------------------ f1
+    def unggah_tanpa_muat_ulang(page, form):
+        """Kirim formulir unggah dan tunggu tombol muat ulang; navigasi berarti isian terbuang."""
+        page.locator(f'{form} button[type="submit"]').click()
+        page.wait_for_selector(f'{form} [data-muat-ulang] button', timeout=8000)
+        return rapat(page.inner_text(f'{form} [data-muat-ulang]'))
+
+    def f1():
+        page = pg('a')
+        dialog = []
+        catat = lambda dg: (dialog.append(dg.type), dg.accept())  # noqa: E731
+        page.on('dialog', catat)
+        try:
+            buka(page, layar(rk_a, tahap=1))
+            isian = page.locator('[data-form-manual] textarea').first
+            tersimpan = isian.input_value()
+            isian.fill('Ketikan yang belum disimpan')
+            page.locator(f'{FORM_DATA} select[name="jenis"]').select_option('LAINNYA')
+            page.locator(f'{FORM_DATA} input[type="file"]').set_input_files([berkas('uji3c-f1.pdf')])
+            teks = unggah_tanpa_muat_ulang(page, FORM_DATA)
+            bertahan = isian.input_value()
+            foto(page, 'f1_isian_bertahan_1366')
+            with page.expect_navigation():
+                page.click(f'{FORM_DATA} [data-muat-ulang] button')
+            sesudah = ringkasan(page)
+            kembali = page.locator('[data-form-manual] textarea').first.input_value() == tersimpan
+
+            # Pemilih Zona 1 dan isian cari bukan isian: muat ulang tetap otomatis.
+            page.fill('#cari-berkas', 'belum dicari')
+            page.select_option('#proker-tahun', index=1)
+            with page.expect_navigation():
+                unggah_data(page, [berkas('uji3c-f1-zona.pdf')])
+            otomatis = ringkasan(page)
+
+            # Halaman hasil isian yang ditolak: nilainya sama dengan bawaan, tetap tidak boleh hilang.
+            buka(page, layar(rk_a, tahap=5))
+            page.fill(f'{FORM_MASALAH} [name="judul"]', 'Masalah ditolak f1')
+            page.fill(f'{FORM_MASALAH} [name="kode_ep"]', 'ZZZ 9 EP z')
+            kirim(page, f'{FORM_MASALAH} button[type="submit"]')
+            form_dokumen = f'{PANEL} form[data-unggah-langsung]'
+            page.set_input_files('#unggah-dokumen', [berkas('uji3c-f1-dokumen.pdf')])
+            teks_tolak = unggah_tanpa_muat_ulang(page, form_dokumen)
+            judul = page.input_value(f'{FORM_MASALAH} [name="judul"]')
+        finally:
+            page.remove_listener('dialog', catat)
+        ok = (teks.startswith(BELUM_DISIMPAN) and bertahan == 'Ketikan yang belum disimpan'
+              and sesudah == '1 berkas berhasil diunggah.' and kembali and otomatis == sesudah
+              and teks_tolak.startswith(BELUM_DISIMPAN) and judul == 'Masalah ditolak f1' and not dialog)
+        return ok, (f'pesan="{teks}"; ketikan="{bertahan}"; sesudah tombol="{sesudah}", isian kembali={kembali}; '
+                    f'Zona 1 dan cari tetap otomatis="{otomatis}"; isian ditolak: pesan="{teks_tolak}", '
+                    f'judul="{judul}"; dialog={dialog}')
+    butir('f1 ketikan yang belum disimpan bertahan sesudah unggah; muat ulang hanya atas tombol', f1)
+
+    # ------------------------------------------------------------------ f3
+    def f3():
+        page = pg('a')
+        buka(page, layar(rk_a, tahap=1))
+        minta_ = []
+        catat = lambda r: minta_.append((r.method, r.url))  # noqa: E731
+        page.on('request', catat)
+        try:
+            with page.expect_response('**/unggah/tiket/') as tiket, page.expect_navigation():
+                unggah_data(page, [berkas('uji3c-f3.pdf')])
+            jawab = tiket.value.status
+            teks = ringkasan(page)
+        finally:
+            page.remove_listener('request', catat)
+        kirim_ = [urlsplit(u).path for m, u in minta_ if m != 'GET']
+        langsung = [u for m, u in minta_ if m == 'PUT' or 'supabase' in u or '/unggah/selesai/' in u]
+        ok = (jawab == 200 and not langsung and teks == '1 berkas berhasil diunggah.'
+              and kirim_ == [rute('proker_unggah_tiket', rk_a.pk), rute('proker_bukti_unggah', rk_a.pk)])
+        return ok, f'kiriman={kirim_}; ke alamat unggah langsung={langsung}; ringkasan="{teks}"'
+    butir('f3 PDF kecil tidak membuat permintaan ke alamat unggah langsung', f3)
+
+    # ------------------------------------------------------------------ f8
+    PANJANG = 'SK_Direktur_Pemberlakuan_Pedoman_Pelayanan_Instalasi_Rawat_Inap_uji3c_f8_{}.pdf'
+
+    def f8():
+        for i, dipakai in enumerate((True, False)):
+            f = EvidenceFile.objects.create(
+                file_name=PANJANG.format(i), kelompok='SOP', status='DRAFT',
+                file_url=f'https://contoh.invalid/{i}')
+            if dipakai:
+                rk_a.regulasi_acuan.add(f)
+        page = pg('a')
+        buka(page, layar(rk_a, tahap=1))
+        kirim(page, '[data-form-segarkan] button')
+        teks = rapat(page.inner_text('[data-tahap-data]'))
+        ok = (bool(re.search(r'Periode kapasitas s\.d\. \d\d/\d\d/\d{4};', teks))
+              and re.search(r'Risiko menurut tingkat: Sangat tinggi \d+; Tinggi \d+; Sedang \d+; Rendah \d+; '
+                            r'Sangat rendah \d+\.', teks) is not None
+              and re.search(r'KPC \S+; KNC \S+; KTC \S+; KTD \S+; Sentinel \S+; K3', teks) is not None)
+        obs = [f'urutan dan tanggal Tahap 1 sesuai={ok}']
+        try:
+            for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+                page.set_viewport_size({'width': lebar, 'height': TINGGI})
+                buka(page, layar(rk_a, tahap=1, cari='uji3c_f8'))
+                for i in range(2):
+                    baris = page.locator(f'{PANEL} li').filter(has_text=PANJANG.format(i))
+                    c = baris.locator('input[name="dokumen"]').bounding_box()
+                    n = baris.locator('label').bounding_box()
+                    samping = c['x'] + c['width'] <= n['x'] + 1 and abs(c['y'] - n['y']) < 10
+                    ok = ok and samping
+                    obs.append(f'@{lebar} dokumen {i}: centang di samping nama={samping}')
+                foto(page, f'f8_{lebar}')
+        finally:
+            page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        return ok, '; '.join(obs)
+    butir('f8 Tahap 1: urutan dan label tetap, tanggal dd/mm/yyyy; centang di samping nama dokumen panjang', f8)
+
     # ------------------------------------------------------------------ v
     def v():
         daftar = (
@@ -751,12 +886,13 @@ def isi(keluaran, laporan, base, browser):
             ('a', 'dasbor', url_kapasitas(data['a'])),
             ('b', 'dasbor_tanpa_tt', url_kapasitas(data['b'])),
             ('l3', 'instalasi_tahap5', layar(prg, tahap=5)),
+            ('pj', 'program_pj_tahap1', layar(data['rk_tugas'], tahap=1)),
             ('pj', 'program_pj', layar(data['rk_tugas'], tahap=4)),
         )
         obs, ok = [], True
         for peran, nama, url in daftar:
             page = pg(peran)
-            for lebar in (LEBAR_UTAMA, LEBAR_SEMPIT, LEBAR_PONSEL):
+            for lebar in (LEBAR_UTAMA, LEBAR_DUA_LAJUR, LEBAR_SATU_LAJUR, LEBAR_SEMPIT, LEBAR_PONSEL):
                 page.set_viewport_size({'width': lebar, 'height': TINGGI})
                 buka(page, url)
                 if nama.startswith('dasbor'):
@@ -769,11 +905,18 @@ def isi(keluaran, laporan, base, browser):
                 if gulir > isi_:
                     ok = False
                     obs.append(f'{nama}@{lebar}: scrollWidth={gulir} > {isi_}')
+                t = page.evaluate(JS_TATA_LETAK)
+                if t['rasio'] is not None:
+                    lajur = 0.28 if lebar >= LEBAR_DUA_LAJUR else 1
+                    if t['luar'] or t['sempit'] or abs(t['rasio'] - lajur) > 0.02:
+                        ok = False
+                        obs.append(f'{nama}@{lebar}: di luar kartu={t["luar"]}; terlalu sempit={t["sempit"]}; '
+                                   f'lebar 2A/kontainer={t["rasio"]:.3f} (harap {lajur})')
             page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
-        return ok and len(layar_diperiksa) == 3 * len(daftar), (
-            f'{len(layar_diperiksa)} pemeriksaan ({len(daftar)} layar pada 1366, 768, 390); geser mendatar: '
+        return ok and len(layar_diperiksa) == 5 * len(daftar), (
+            f'{len(layar_diperiksa)} pemeriksaan ({len(daftar)} layar pada 1366, 992, 991, 768, 390); temuan: '
             f'{obs or "tidak ada"}')
-    butir('v tanpa geser mendatar halaman pada 1366, 768, dan 390 px', v)
+    butir('v tanpa geser mendatar; kontrol di dalam kartu; Zona 2 dua lajur 28% mulai 992 px', v)
 
     # ------------------------------------------------------------------ 12
     galat = [f'[{peran}] {g}' for peran, daftar in pengumpul.items() for p in daftar for g in p.galat]
