@@ -260,10 +260,17 @@ def catat_validasi(indikator, tahun, bulan, *, pemicu, validator, pengumpul, pop
     if rekaman is None:
         raise ValidasiDitolak('Belum ada data indikator pada periode ini.')
     hari_ini = timezone.localdate()
+    if _awal_akhir(tahun, bulan)[1] >= hari_ini:
+        raise ValidasiDitolak('Periode ini belum selesai, sehingga belum dapat divalidasi.')
     if pemicu != 'RUTIN' and pemicu not in _pemicu(indikator, data, tahun, bulan, hari_ini) \
             and not ValidasiDataIndikator.objects.filter(
                 indikator=indikator, tahun=tahun, bulan=bulan, pemicu=pemicu).exists():
         raise ValidasiDitolak('Pemicu ini tidak berlaku untuk periode yang dipilih.')
+    # Pengesah = kepala unit induk (jenjang 1: kepalanya sendiri); tanpa itu validasi menggantung.
+    if pemicu == 'LONJAKAN' and unit.jenjang_proker != 1 and unit.induk_proker_id is None:
+        raise ValidasiDitolak(
+            f'Lonjakan unit {unit.name} belum dapat dicatat karena tidak ada unit yang dapat '
+            'mengesahkan. Tempatkan unit ini di Struktur Perencanaan terlebih dahulu.')
 
     catatan = (catatan or '').strip()
     seed_acak = str(seed_acak or '')
@@ -437,13 +444,15 @@ def _periode_berstatus(program, dicari):
     return hasil
 
 
-def baca_data_program(program):
-    """(indikator, peta catatan) untuk layar Tahap 2.
+def baca_data_program(program, tahun=None):
+    """(indikator, peta catatan) untuk layar Tahap 2; ``tahun`` = tahun yang ditampilkan.
 
     Disimpan pada objek program agar peringatan pengajuan di layar yang sama tidak membacanya lagi.
     """
     indikator = list(indikator_program(program))
-    program.validasi_terbaca = (indikator, peta_catatan(indikator, tahun_data(program)))
+    # Peta memuat semua tahun sampai batasnya, jadi tahun yang lebih akhir juga mencakup tahun data.
+    batas = max(tahun or 0, tahun_data(program))
+    program.validasi_terbaca = (indikator, peta_catatan(indikator, batas))
     return program.validasi_terbaca
 
 

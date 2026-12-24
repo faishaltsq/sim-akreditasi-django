@@ -614,3 +614,26 @@ class PenghalangSekaliHitungTests(ValidasiDasar):
                 validasi, 'matriks_validasi', wraps=validasi.matriks_validasi) as matriks:
             validasi.pemeriksa_data_tervalidasi(rk)
         self.assertEqual(matriks.call_count, 1)
+
+
+class TanpaPengesahTests(ValidasiDasar):  # 4.F W2
+    def lepas_induk(self, jenjang):
+        UnitKerja.objects.filter(pk=self.l4.pk).update(induk_proker=None, jenjang_proker=jenjang)
+        self.l4.refresh_from_db()
+        self.ind.unit = self.l4
+        PenugasanPMKP.objects.create(user=self.validator, unit=self.l4, peran='VALIDATOR_DATA')
+
+    def lonjakan_lengkap(self):
+        self.lonjakan()
+        return self.validasi(pemicu='LONJAKAN', penjelasan_kasus=[dict(kasus('A'), jumlah=80)])
+
+    def test_lonjakan_tanpa_unit_pengesah_ditolak(self):
+        self.lepas_induk(4)
+        with self.assertRaisesMessage(ValidasiDitolak, 'Struktur Perencanaan'):
+            self.lonjakan_lengkap()
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 0)
+        self.assertEqual(self.validasi(sesuai=30).status, 'TERVALIDASI')
+
+    def test_jenjang_1_disahkan_kepalanya_sendiri(self):
+        self.lepas_induk(1)
+        self.assertEqual(self.lonjakan_lengkap().status, 'MENUNGGU_PENGESAHAN')

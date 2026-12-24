@@ -1,8 +1,10 @@
 {% load static %}
-{# Tahap 2: validasi data (PMKP 5) dan grading insiden. Konteks: program, tahun_data, baris_matriks, legenda, tindak_lanjut, riwayat, daftar_insiden, grading_pilihan, indikator_divalidasi, bukti_daftar, url_layar. #}
+{# Tahap 2: validasi data (PMKP 5) dan grading insiden. Konteks: program, tahun_data, tahun_data_pilihan, baris_matriks, legenda, tindak_lanjut, riwayat, daftar_insiden, grading_pilihan, indikator_divalidasi, bukti_daftar, url_layar. #}
 <div data-tahap-validasi{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
     <h2 class="h6 mb-0">Validasi data dan grading insiden</h2>
-    <p class="small text-muted" data-label-tahun-data>Data tahun {{ tahun_data }}</p>
+    <p class="small text-muted" data-label-tahun-data>Data tahun:
+        {% for t, url in tahun_data_pilihan %}<a href="{{ url }}"{% if t == tahun_data %} class="fw-bold" aria-current="page"{% endif %}>{{ t }}</a>{% if not forloop.last %} | {% endif %}{% endfor %}
+    </p>
 
     <section class="mb-4" aria-labelledby="judul-matriks">
         <h3 class="h6" id="judul-matriks">Matriks validasi indikator</h3>
@@ -16,8 +18,8 @@
                         <th scope="row" class="pmkp-matriks-indikator">{{ baris.indikator.kode_indikator }}<span class="d-block fw-normal">{{ baris.indikator.nama_indikator }}</span></th>
                         {% for s in baris.sel %}
                             <td class="pmkp-sel pmkp-sel-{{ s.status|lower }}" data-bulan="{{ s.bulan }}" data-status="{{ s.status }}" title="{{ s.nama_bulan }}: {{ s.keterangan }}">
-                                {% if s.status != 'BELUM_ADA_DATA' and baris.indikator in indikator_divalidasi %}
-                                    <a href="{{ url_program }}?tahap=2&amp;indikator={{ baris.indikator.pk }}&amp;bulan={{ s.bulan }}#catat-validasi" aria-label="{{ baris.indikator.kode_indikator }} {{ s.nama_bulan }}: {{ s.keterangan }}. Catat validasi">{{ s.teks }}</a>
+                                {% if s.status != 'BELUM_ADA_DATA' and s.selesai and baris.indikator.pk in pk_divalidasi %}
+                                    <a href="{{ url_program }}?tahap=2&amp;indikator={{ baris.indikator.pk }}&amp;bulan={{ s.bulan }}&amp;tahun={{ tahun_data }}#catat-validasi" aria-label="{{ baris.indikator.kode_indikator }} {{ s.nama_bulan }}: {{ s.keterangan }}. Catat validasi">{{ s.teks }}</a>
                                 {% else %}{{ s.teks }}{% endif %}
                             </td>
                         {% endfor %}
@@ -50,6 +52,7 @@
         {% else %}
             <form method="get" action="{{ url_program }}#catat-validasi" class="row g-2 align-items-end mb-2" data-form-pilih-periode>
                 <input type="hidden" name="tahap" value="2">
+                <input type="hidden" name="tahun" value="{{ tahun_data }}">
                 <div class="col-12 col-xl-6">
                     <label class="form-label small mb-0" for="pilih-indikator">Indikator yang diperiksa</label>
                     <select class="form-select form-select-sm" id="pilih-indikator" name="indikator">
@@ -81,7 +84,7 @@
             {% endif %}
 
             <form method="post" action="{% url 'akreditasi:proker_validasi_catat' program.pk %}" class="row g-2" data-form-validasi>
-                {% csrf_token %}
+                {% csrf_token %}<input type="hidden" name="tahun" value="{{ tahun_data }}">
                 <div class="col-12 col-xl-6">
                     <label class="form-label small mb-0" for="v-indikator">Indikator</label>
                     <select class="form-select form-select-sm" id="v-indikator" name="indikator">
@@ -188,6 +191,7 @@
                                 <button type="submit" class="btn btn-sm pmkp-btn-primer" aria-label="Sahkan {{ r.v.nomor_berita_acara }}">Sahkan</button>
                             </form>
                             {% endif %}
+                            {% if r.terhalang_sahkan %}<p class="text-muted mb-0">Anda mencatat validasi ini, sehingga pengesahannya harus dilakukan setelah validator lain mencatat ulang.</p>{% endif %}
                         </td>
                     </tr>
                 {% endfor %}

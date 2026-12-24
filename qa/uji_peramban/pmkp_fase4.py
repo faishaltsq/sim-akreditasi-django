@@ -4,7 +4,7 @@ Data awal dibuat lewat ORM dan ``petakan_jenjang_proker``; langkah pengguna lewa
 (tanpa superuser): validator di instalasi, kepala unit, dan kepala instalasi (pengesah). Sandi acak hanya
 hidup di memori. Butir: s1, 1 (matriks 1366 dan 768 px), 2 (rutin), 3 (ditolak, isian bertahan),
 4 (lonjakan kasus berkelompok lalu disahkan), 5 (unduh BAV), 6 (grading dan "Buka laporan"), 7 (sampel acak),
-8 (klik ganda), 9 (batas 100 baris kasus), 12 (galat).
+8 (klik ganda), 9 (batas 100 baris kasus), 10 (pindah tahun data dan grading insiden tahun program), 12 (galat).
 """
 import datetime as dt
 import io
@@ -73,6 +73,11 @@ def siapkan_data(sandi):
             unit=unit, tanggal_kejadian=dt.date(tahun - 1, 3, 3), jenis_insiden=jenis,
             tingkat_keparahan='MINOR', lokasi_kejadian='Lokasi rahasia uji', deskripsi_kejadian='Isi rahasia uji',
             diketahui_at=kini - dt.timedelta(hours=jam), dilaporkan_at=kini)
+    # Insiden tahun program: hanya tampil setelah tahun data dipindah (butir 10).
+    InsidenKeselamatan.objects.create(
+        unit=unit, tanggal_kejadian=dt.date(tahun, 1, 5), jenis_insiden='KPC', tingkat_keparahan='MINOR',
+        lokasi_kejadian='Lokasi rahasia uji', deskripsi_kejadian='Isi rahasia uji',
+        diketahui_at=kini - dt.timedelta(hours=1), dilaporkan_at=kini)
     data_unit = DataUnitTahunan.objects.create(unit=unit, tahun=tahun - 1)
     BuktiProker.objects.create(
         jenis='LAINNYA', nama='register-mutu.pdf', file_url='https://uji.supabase.co/x.pdf', data_unit=data_unit)
@@ -328,6 +333,30 @@ def isi(keluaran, laporan, base, browser):
         return ok, (f'tombol grading untuk validator={tanpa}; "{teks}"; baris="{baris}"; '
                     f'identitas tampil={identitas}; dokumen={unduh}; Buka laporan={laporan_terbuka}')
     butir('6 grading oleh kepala unit; validator tidak melihat tombol grading', b6)
+
+    def b10():
+        page = pg('a')
+        buka(page)
+        tahun = data['tahun']
+        insiden = InsidenKeselamatan.objects.get(jenis_insiden='KPC')
+        baris_insiden = f'tr[data-insiden="{insiden.pk}"]'
+        tersembunyi = page.locator(baris_insiden).count() == 0
+        label = page.locator('[data-label-tahun-data]')
+        with page.expect_navigation():
+            label.locator(f'a:text-is("{tahun}")').click()
+        page.wait_for_load_state('load')
+        form = page.locator(f'{baris_insiden} [data-form-grading]')
+        form.locator('select').select_option('BIRU')
+        kirim(page, form.locator('button'))
+        teks = pesan(page)
+        terpilih = rapat(label.locator('[aria-current]').inner_text())
+        insiden.refresh_from_db()
+        d.screenshot(page, keluaran, 'b10_tahun_program')
+        ok = (tersembunyi and insiden.grading == 'BIRU' and 'disimpan' in teks and terpilih == str(tahun)
+              and page.url.endswith(f'?tahap=2&tahun={tahun}'))
+        return ok, (f'tersembunyi di tahun {tahun - 1}={tersembunyi}; "{teks}"; tahun terpilih={terpilih}; '
+                    f'url={page.url}')
+    butir('10 pindah ke tahun program, grading insiden, kembali ke tahun yang sama', b10)
 
     for peran, page in konteks.items():
         page.set_viewport_size({'width': LEBAR_SEMPIT, 'height': TINGGI})

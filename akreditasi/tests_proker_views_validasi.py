@@ -548,3 +548,162 @@ class BavIsiTests(ValidasiViewDasar):
             self.assertIn(teks, isi)
         self.assertNotIn('ZapfDingbats', isi)
         self.assertNotIn('/Symbol', isi)
+
+
+class PilihanTahunTests(ValidasiViewDasar):  # 4.F W1
+    def setUp(self):
+        super().setUp()
+        for bulan, n in ((1, 50), (2, 50), (3, 50), (4, 80), (6, 50)):
+            CatatanIndikator.objects.create(
+                indikator=self.ind, tahun=2028, bulan=bulan, nilai_numerator=n, nilai_denominator=100)
+
+    def ke(self, tahun=None):
+        akhir = f'&tahun={tahun}' if tahun else ''
+        return f'/proker/program/{self.prog.pk}/?tahap=2{akhir}'
+
+    def test_bawaan_t_minus_1_dengan_tautan_pindah_tahun(self):
+        self.client.force_login(self.kepala)
+        resp = self.layar()
+        self.assertEqual(resp.context['tahun_data'], 2027)
+        html = resp.content.decode()
+        for tahun in (2027, 2028):
+            self.assertIn(f'?tahap=2&amp;tahun={tahun}"', html)
+        self.assertEqual(self.layar(tahun=2028).context['tahun_data'], 2028)
+        for nilai in ('2026', '2029', 'x', '', '9' * 30):
+            self.assertEqual(self.layar(tahun=nilai).context['tahun_data'], 2027, nilai)
+
+    def test_seluruh_layar_mengikuti_tahun_terpilih(self):
+        validasi.catat_validasi(
+            self.ind, 2028, 1, pemicu='RUTIN', validator=self.validator, pengumpul=self.pengumpul,
+            populasi=10, sesuai=10)
+        self.insiden()
+        baru = self.insiden(tanggal_kejadian=dt.date(2028, 2, 2))
+        data = DataUnitTahunan.objects.create(unit=self.l4, tahun=2028)
+        bukti = BuktiProker.objects.create(
+            jenis='LAINNYA', nama='t.pdf', file_url='https://berkas.example/t.pdf', data_unit=data)
+        self.client.force_login(self.validator)
+        resp = self.layar(tahun=2028, indikator=self.ind.pk, bulan=4)
+        html = resp.content.decode()
+        k = resp.context
+        self.assertEqual(k['periode_terpilih']['catatan'].tahun, 2028)
+        self.assertEqual([r['v'].tahun for r in k['riwayat']], [2028])
+        self.assertEqual([i['pk'] for i in k['daftar_insiden']], [baru.pk])
+        self.assertEqual({t['bulan'] for t in k['tindak_lanjut']}, {4})  # lonjakan April 2028
+        self.assertIn(reverse('akreditasi:proker_bukti_unduh', args=[bukti.pk]), html)
+        self.assertIn(f'indikator={self.ind.pk}&amp;bulan=4&amp;tahun=2028#catat-validasi', html)
+        self.assertEqual(html.count('<input type="hidden" name="tahun" value="2028">'), 2)
+        # Juni 2028 belum selesai: sel berisi data tidak menawarkan pencatatan.
+        self.assertNotIn(f'indikator={self.ind.pk}&amp;bulan=6&amp;', html)
+
+    def test_get_tahun_program_tidak_membuat_baris(self):
+        self.client.force_login(self.validator)
+        self.layar(tahun=2028)
+        self.assertEqual(DataUnitTahunan.objects.count(), 0)
+
+    def test_catat_mengikuti_tahun_dan_kembali_ke_sana(self):
+        self.client.force_login(self.validator)
+        resp = self.client.post(self.url_catat(), self.isian(tahun='2028', bulan='1'))
+        self.assertRedirects(resp, self.ke(2028), fetch_redirect_response=False)
+        self.assertEqual(ValidasiDataIndikator.objects.get().tahun, 2028)
+
+    def test_tahun_kiriman_di_luar_pilihan_kembali_ke_bawaan(self):
+        self.client.force_login(self.validator)
+        resp = self.client.post(self.url_catat(), self.isian(tahun='2031'))
+        self.assertRedirects(resp, self.ke(), fetch_redirect_response=False)
+        self.assertEqual(ValidasiDataIndikator.objects.get().tahun, 2027)
+
+    def test_kiriman_ditolak_menampilkan_tahun_yang_sama(self):
+        self.client.force_login(self.validator)
+        resp = self.client.post(self.url_catat(), self.isian(tahun='2028', bulan='1', sesuai='31'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['tahun_data'], 2028)
+        self.assertEqual(resp.context['url_layar'], self.ke(2028))
+        self.assertEqual((resp.context['nilai']['sesuai'], resp.context['bulan_terpilih']), ('31', 1))
+
+    def test_periode_belum_selesai_tidak_dapat_divalidasi(self):
+        self.client.force_login(self.validator)
+        resp = self.client.post(self.url_catat(), self.isian(tahun='2028', bulan='6'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('belum selesai', ' '.join(self.pesan(resp)))
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 0)
+
+    def test_sahkan_kembali_ke_tahun_validasi(self):
+        v = validasi.catat_validasi(
+            self.ind, 2028, 4, pemicu='LONJAKAN', validator=self.validator, pengumpul=self.pengumpul,
+            penjelasan_kasus=[{'kasus': 'A', 'bukti': 'B', 'penyebab': 'C', 'jumlah': 80}])
+        self.client.force_login(self.kepala_irin)
+        url = reverse('akreditasi:proker_validasi_sahkan', args=[v.pk])
+        for _ in range(2):  # berhasil, lalu ditolak karena sudah disahkan
+            resp = self.client.post(url, {'program': self.prog.pk})
+            self.assertRedirects(resp, self.ke(2028), fetch_redirect_response=False)
+
+    def test_grading_kembali_ke_tahun_insiden(self):
+        self.client.force_login(self.kepala)
+        for tahun, tujuan in ((2028, 2028), (2027, None), (2025, None)):
+            insiden = self.insiden(tanggal_kejadian=dt.date(tahun, 2, 2))
+            url = reverse('akreditasi:proker_insiden_grading', args=[insiden.pk])
+            for grading in ('BIRU', ''):
+                resp = self.client.post(url, {'grading': grading, 'program': self.prog.pk})
+                self.assertRedirects(resp, self.ke(tujuan), fetch_redirect_response=False)
+
+    def test_penghalang_ajukan_tetap_t_minus_1(self):
+        validasi.catat_validasi(
+            self.ind, 2028, 1, pemicu='RUTIN', validator=self.validator, pengumpul=self.pengumpul,
+            populasi=10, sesuai=1)
+        validasi.baca_data_program(self.prog, 2028)
+        self.assertEqual(validasi.pemeriksa_data_tervalidasi(self.prog), [])
+
+    def test_kueri_tahun_program_tidak_lebih_banyak(self):
+        self.client.force_login(self.validator)
+        jumlah = []
+        for tahun in (2027, 2028):
+            self.layar(tahun=tahun)
+            with CaptureQueriesContext(connection) as kueri:
+                self.layar(tahun=tahun)
+            jumlah.append(len(kueri))
+        self.assertLessEqual(jumlah[1], jumlah[0])
+
+
+class PenutupTests(ValidasiViewDasar):  # 4.F W3, W4, W6
+    PESAN = ('Anda mencatat validasi ini, sehingga pengesahannya harus dilakukan setelah '
+             'validator lain mencatat ulang.')
+
+    def test_kepala_induk_yang_mencatat_diberi_alasan(self):
+        PenugasanPMKP.objects.create(user=self.kepala_irin, unit=self.l3, peran='VALIDATOR_DATA')
+        self.catat_lonjakan(validator=self.kepala_irin)
+        self.client.force_login(self.kepala_irin)
+        html = self.layar().content.decode()
+        self.assertIn(self.PESAN, html)
+        self.assertNotIn('data-form-sahkan', html)
+        self.client.force_login(self.kepala)
+        self.assertNotIn(self.PESAN, self.layar().content.decode())
+
+    def test_kepala_induk_yang_mengumpulkan_diberi_alasan(self):
+        PenugasanPMKP.objects.create(user=self.kepala_irin, unit=self.l4, peran='PENGUMPUL_DATA')
+        self.catat_lonjakan(pengumpul=self.kepala_irin)
+        self.client.force_login(self.kepala_irin)
+        self.assertIn(self.PESAN, self.layar().content.decode())
+
+    def test_tautan_matriks_diperiksa_dengan_himpunan_pk(self):
+        self.client.force_login(self.validator)
+        self.assertEqual(self.layar().context['pk_divalidasi'], {self.ind.pk})
+
+    def test_kotak_periode_tidak_menyebut_rutin_sebagai_pemicu(self):
+        CatatanIndikator.objects.create(
+            indikator=self.ind, tahun=2027, bulan=5, nilai_numerator=60, nilai_denominator=100)
+        self.client.force_login(self.validator)
+        self.client.post(self.url_catat(), self.isian(bulan='5'))
+        self.assertEqual(ValidasiDataIndikator.objects.count(), 1)
+        resp = self.layar(indikator=self.ind.pk, bulan=5)
+        self.assertEqual(resp.context['periode_terpilih']['pemicu'], '')
+        self.assertIn('Tidak ada pemicu wajib', resp.content.decode())
+
+
+class BavTeksTests(TestCase):  # 4.F W5
+    def test_angka_tidak_berubah_makna(self):
+        for masuk, keluar in (
+                ('cafe\u0301', 'caf\u00e9'), ('rawat\u2010inap non\u2011medis', 'rawat-inap non-medis'),
+                ('5 \u03bcg', '5 \u00b5g'), ('\u2153 dosis', '1/3 dosis'), ('1\u2154 jam', '1 2/3 jam'),
+                ('\u00bd', '\u00bd'), ('10\u2074/uL', '10^4/uL'), ('10\u207b\u2076', '10^-6'),
+                ('10\u00b9\u2070', '10^10'), ('m\u00b2 m\u00b3 x\u00b9', 'm\u00b2 m\u00b3 x\u00b9')):
+            self.assertEqual(modul_bav._winansi(masuk), keluar, ascii(masuk))
