@@ -71,5 +71,37 @@
             {% endif %}
         </div>
     </div>
+
+    {% if bisa_ubah %}
+    <div class="card mt-3">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold">Kesiapan alur persetujuan</span>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_penugasan' %}">Penugasan PMKP</a>
+        </div>
+        <div class="card-body">
+            <p class="text-muted small">Pemegang peran per unit. Validator diperlukan untuk validasi data.</p>
+            <div class="table-responsive">
+                <table class="table table-sm small align-middle mb-0">
+                    <thead>
+                        <tr><th>Unit</th><th>Penyusun</th><th>Penyetuju</th><th>Penetap</th><th>Validator</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for b in kesiapan %}
+                        <tr>
+                            <td>{{ b.unit.name }} <code class="text-muted">{{ b.unit.code }}</code></td>
+                            <td>{% for n in b.penyusun %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENYUSUN">Belum ada</span>{% endfor %}</td>
+                            <td>{% for n in b.penyetuju %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENYETUJU">Belum ada</span>{% endfor %}{% if 'PENERUS' in b.kurang %}<span class="badge text-bg-warning d-table mt-1" data-kurang="PENERUS">Penerus belum ada</span>{% endif %}</td>
+                            <td>{% for n in b.penetap %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="PENETAP">Belum ada</span>{% endfor %}</td>
+                            <td>{% for n in b.validator %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="badge text-bg-warning" data-kurang="VALIDATOR">Belum ada</span>{% endfor %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-muted">Belum ada unit berjenjang.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

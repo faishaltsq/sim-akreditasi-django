@@ -11,6 +11,7 @@ KODE_L1 = 'DIRUT'
 KODE_L2 = ('BID-YANMED', 'BID-KEP', 'BID-PENJMED', 'TU-SEK', 'KMKP')
 AWALAN_L2 = 'BAG-'
 AWALAN_SUB = 'SUB-'
+AWALAN_POLI = 'POLI-'
 INDUK_L3 = {
     'IRIN': 'BID-YANMED', 'IRJ': 'BID-YANMED', 'IGD': 'BID-YANMED',
     'INTENSIF': 'BID-YANMED', 'IBS': 'BID-YANMED',
@@ -69,6 +70,19 @@ def usulan_pemetaan():
         induk = unit.parent
         if efektif(induk) == 3:
             catat(unit, 4, induk, 'Unit aktif di bawah instalasi.')
+
+    # Poli di bawah poli lain ikut instalasi induknya. Urutan level membuat poli bertingkat ikut terpetakan.
+    for unit in units:
+        poli = unit.parent
+        if unit.pk in hasil or not unit.is_active or poli is None:
+            continue
+        if not (unit.code.startswith(AWALAN_POLI) and poli.code.startswith(AWALAN_POLI)):
+            continue
+        if efektif(poli) != 4:
+            continue
+        induk = poli.induk_proker if poli.jenjang_proker_manual else hasil[poli.pk]['induk']
+        if induk:
+            catat(unit, 4, induk, f'Poli di bawah {poli.code}: mengikuti induk perencanaannya.')
 
     return list(hasil.values())
 

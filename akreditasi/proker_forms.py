@@ -1,7 +1,11 @@
 """Form modul Program Kerja Unit."""
 from django import forms
+from django.contrib.auth.models import User
+from django.utils import timezone
 
-from akreditasi.proker_models import MasalahUnit
+from akreditasi.models import UnitKerja
+from akreditasi.proker_models import MasalahUnit, PenugasanPMKP
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.risiko_models import IndikatorMutu
 
 
@@ -85,3 +89,44 @@ class TargetForm(forms.Form):
     tw2 = forms.DecimalField(label='Target triwulan 2', required=False, max_digits=5, decimal_places=2)
     tw3 = forms.DecimalField(label='Target triwulan 3', required=False, max_digits=5, decimal_places=2)
     tw4 = forms.DecimalField(label='Target triwulan 4', required=False, max_digits=5, decimal_places=2)
+
+
+class _PilihanPengguna(forms.ModelChoiceField):
+    def label_from_instance(self, user):
+        return f'{nama_tampil(user)} ({user.username})'
+
+
+class _PilihanUnit(forms.ModelChoiceField):
+    def label_from_instance(self, unit):
+        return f'{unit.code} - {unit.name}'
+
+
+class PenugasanForm(forms.Form):
+    """Penugasan PMKP per unit. Sengaja bukan ModelForm: kombinasi pengguna, unit, dan peran
+    yang sudah ada diperbarui oleh view, bukan ditolak sebagai duplikat."""
+
+    user = _PilihanPengguna(label='Pengguna', queryset=User.objects.none())
+    unit = _PilihanUnit(label='Unit kerja', queryset=UnitKerja.objects.none())
+    peran = forms.ChoiceField(label='Peran PMKP', choices=PenugasanPMKP.PERAN_CHOICES)
+    mulai = forms.DateField(label='Mulai', initial=timezone.localdate,
+                            widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+    selesai = forms.DateField(label='Selesai (opsional)', required=False,
+                              widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['user'].queryset = User.objects.filter(is_active=True).select_related(
+            'profile').order_by('profile__full_name', 'username')
+        self.fields['unit'].queryset = UnitKerja.objects.filter(
+            is_active=True, jenjang_proker__isnull=False).order_by('code')
+        _gaya(self)
+
+    def clean(self):
+        data = super().clean()
+        mulai, selesai = data.get('mulai'), data.get('selesai')
+        if selesai and selesai < timezone.localdate():
+            self.add_error('selesai', 'Tanggal selesai sudah lewat. Gunakan tombol Akhiri untuk '
+                                      'menutup penugasan.')
+        elif mulai and selesai and selesai < mulai:
+            self.add_error('selesai', 'Tanggal selesai tidak boleh sebelum tanggal mulai.')
+        return data
