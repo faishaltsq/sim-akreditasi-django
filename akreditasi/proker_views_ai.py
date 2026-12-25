@@ -1,5 +1,6 @@
 """Rute saran AI isian naratif Program Kerja. Tidak menyimpan apa pun."""
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
@@ -8,11 +9,18 @@ from akreditasi.proker_services import ai
 from akreditasi.security_utils import rate_limit
 
 
+PESAN_HAK = 'Anda tidak lagi bisa menyunting program ini. Salin tulisan Anda.'
+
+
 @login_required
 @require_POST
 @rate_limit(max_calls=10, window=60, scope='proker_ai')
 def ai_saran(request, pk):
-    program = inti._program_atau_403(request, pk, tulis=True)
+    try:
+        program = inti._program_atau_403(request, pk, tulis=True)
+    except PermissionDenied:  # JSON, agar tidak terbaca sebagai sesi berakhir
+        return JsonResponse(
+            {'success': False, 'teks': '', 'hash': '', 'error': PESAN_HAK}, status=403)
     post = inti._tanpa_nul(request.POST)
     jenis, bidang = post.get('jenis', ''), post.get('bidang', '')
     if jenis not in ai.JENIS_SARAN or (ai.BIDANG[jenis] and bidang not in ai.BIDANG[jenis]):

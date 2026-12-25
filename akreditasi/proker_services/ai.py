@@ -188,12 +188,31 @@ def peringatan(jenis) -> str:
 _TANDA_NAMA = '[NAMA_PASIEN_DISAMARKAN]'
 _KATA = r"[A-Za-z][A-Za-z'\-]*"
 _SESUDAH_SAPAAN = re.compile(
-    rf'\b((?i:tn|ny|nn|an|sdr|by)\.[ \t\xa0]*)({_KATA}(?:[ \t\xa0]+{_KATA}){{0,3}})')
+    rf'\b((?i:tn|ny|nn|an|sdr|by)\.\s*)({_KATA}(?:\s+{_KATA}){{0,3}})')
 _SESUDAH_PASIEN = re.compile(
-    rf'\b((?i:pasien)[ \t\xa0]+)((?=[A-Z]){_KATA}(?:[ \t\xa0]+(?=[A-Z]){_KATA}){{0,3}})')
+    rf'\b((?i:pasien)\s+)((?=[A-Z]){_KATA}(?:\s+(?=[A-Z]){_KATA}){{0,3}})')
+#: Kata sesudah "pasien" yang bukan nama: daftar tetap, termasuk singkatan (F9-R45). Huruf besar
+#: semua tidak lagi cukup, agar "Pasien BUDI SANTOSO" tersamar.
 _BUKAN_NAMA = frozenset(
-    'rawat inap jalan jatuh igd icu bpjs dan atau di ke dari yang dengan untuk pada dalam '
-    'sebelum sesudah saat'.split())
+    # singkatan
+    'igd icu iccu picu nicu hcu bpjs hd tb tbc hiv aids dm ckd odgj covid ispa dbd ppok vk ok '
+    'vip ikp ktd knc hais ppi '
+    # kata sambung dan kata kerja
+    'dan atau di ke dari yang dengan untuk pada dalam sebelum sesudah saat serta secara per antar '
+    'sudah belum tidak akan harus wajib ini itu tersebut terbanyak dilaporkan '
+    # istilah rumah sakit
+    'rumah sakit gawat darurat emergensi lansia anak dewasa bayi neonatus geriatri bedah non '
+    'baru lama umum rawat inap jalan jatuh pulang keluar masuk rujukan dirujuk meninggal isolasi '
+    'intensif kritis terminal risiko tinggi rendah jiwa kebidanan obstetri kandungan saraf '
+    'jantung paru mata gigi kulit operasi pasca pra hemodialisis hemodialisa poli poliklinik '
+    'ruang ruangan instalasi unit kelas keluarga infeksi terintegrasi safety keselamatan '
+    'identifikasi komunikasi keamanan kepuasan keluhan sasaran hak asesmen asuhan '
+    # judul bab yang biasa mengikuti baris berakhiran "pasien"
+    'latar belakang tujuan pendahuluan bab program kegiatan'.split())
+#: Jaring terakhir (F9-R46): nomor rekam medis tanpa kata kunci dan deret angka panjang. Desimal,
+#: angka berpemisah ribuan, dan tanggal bertahun empat angka tidak cocok.
+_ANGKA = re.compile(
+    r'(?<!\d)(?<!\d[-.,])(?:\d{2}[-.]\d{2}[-.]\d{2}(?:[-.]\d{2})?|\d{6,})(?![-.]?\d)')
 
 
 def _samar_sapaan(cocok):
@@ -207,21 +226,22 @@ def _samar_sapaan(cocok):
 
 def _samar_pasien(cocok):
     kata = cocok[2].split()
-    n = next((i for i, k in enumerate(kata)
-              if k.lower() in _BUKAN_NAMA or (k.isupper() and len(k) <= 5)), len(kata))
+    n = next((i for i, k in enumerate(kata) if k.lower().rstrip('-') in _BUKAN_NAMA), len(kata))
     return cocok[0] if not n else ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
 
 
 def _samarkan(teks):
+    """Pola bersama dulu (No. RM, NIK, tanggal lahir, telepon), baru nama: kebalikannya menelan
+    kata "RM" atau "Lahir" sehingga nomornya terkirim."""
     teks = teks.replace('\x00', '').replace('\x01', '')
-    teks = _SESUDAH_PASIEN.sub(_samar_pasien, _SESUDAH_SAPAAN.sub(_samar_sapaan, teks))
-    # Pola bersama tetap dijalankan (No. RM, NIK, tanggal lahir, telepon); kata "pasien"
-    # disembunyikan dulu agar pola namanya tidak mengenai frasa biasa.
+    # Kata "pasien" disembunyikan agar pola nama bersama tidak mengenai frasa biasa.
     asli = []
     teks = re.sub(
         r'(?i)\bpasien\b', lambda m: asli.append(m[0]) or '\x01', teks)
     bagian = sanitize_hospital_prompt(teks).split('\x01')
-    return bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
+    teks = bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
+    teks = _SESUDAH_PASIEN.sub(_samar_pasien, _SESUDAH_SAPAAN.sub(_samar_sapaan, teks))
+    return _ANGKA.sub('[ANGKA_DISAMARKAN]', teks)
 
 
 def _bersih(nilai):

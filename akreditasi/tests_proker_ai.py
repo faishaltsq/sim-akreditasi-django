@@ -347,12 +347,87 @@ class PenyamaranTest(AiDasar):
         for bocor in ('00123456', '081234567890'):
             self.assertNotIn(bocor, hasil)
 
+    def test_nomor_tidak_lolos_karena_kata_kuncinya_tertelan(self):
+        for teks, bocor in (
+                ('Tn. Budi Santoso RM 12-34-56', '12-34-56'),
+                ('tn. budi rm 123456', '123456'),
+                ('Pasien Rekam Medis 00123456', '00123456'),
+                ('pasien Lahir 01/02/1980', '01/02/1980'),
+                ('An. Budi Lahir 01/02/1980', '01/02/1980')):
+            self.assertNotIn(bocor, ai._samarkan(teks), teks)
+
+    def test_sapuan_sapaan_nama_kata_kunci_pemisah_nilai(self):
+        nilai = {
+            'RM': ('12-34-56', '123456', '12.34.56.78'),
+            'No. RM': ('00123456', '12.34.56'),
+            'Rekam Medis': ('00123456', '12-34-56-78'),
+            'NIK': ('3273012345678901',),
+            'lahir': ('01/02/1980',),
+            'Lahir': ('01-02-1980',),
+            'HP': ('081234567890', '+6281234567890'),
+        }
+        sisa, jumlah = [], 0
+        for sapaan in ('Tn.', 'tn.', 'Ny.', 'An.', 'pasien', 'Pasien'):
+            for nama in ('budi santoso', 'Budi Santoso', 'BUDI SANTOSO'):
+                for kunci, daftar in nilai.items():
+                    for pemisah in (' ', ': ', '\n'):
+                        for satu in daftar:
+                            jumlah += 1
+                            teks = f'{sapaan}{pemisah if pemisah == chr(10) else " "}{nama}{pemisah}{kunci}{pemisah}{satu}'
+                            hasil = ai._samarkan(teks)
+                            # Nama huruf kecil hanya dapat dikenali sesudah sapaan.
+                            berhuruf_besar = nama != 'budi santoso' or sapaan.endswith('.')
+                            bocor = satu in hasil or (berhuruf_besar and any(
+                                k in hasil.lower() for k in ('budi', 'santoso')))
+                            if bocor:
+                                sisa.append((teks, hasil))
+        print(f'\nSapuan penyamaran: {jumlah} kalimat, {len(sisa)} bocor')
+        self.assertEqual(sisa[:5], [], f'{len(sisa)} dari {jumlah} bocor')
+
+    def test_nomor_tanpa_kata_kunci_disamarkan(self):
+        angka = '[ANGKA_DISAMARKAN]'
+        for nomor in ('12-34-56', '12.34.56', '12-34-56-78', '123456', '123456789012345'):
+            self.assertEqual(ai._samarkan(f'Berkas {nomor} belum kembali.'),
+                             f'Berkas {angka} belum kembali.', nomor)
+
+    def test_angka_biasa_utuh(self):
+        for teks in ('Rp 1.500.000', 'Rp 12.500.000', 'tahun 2026', '95,5%', '0,123456',
+                     'rerata 66.66666666666667', 'tanggal 01-02-2026', 'periode 2026-12-25',
+                     '12345 kunjungan'):
+            self.assertEqual(ai._samarkan(teks), teks)
+
+    def test_nama_huruf_besar_dan_setelah_ganti_baris_disamarkan(self):
+        for teks in ('Pasien BUDI SANTOSO', 'pasien\nBudi Santoso', 'Pasien\r\n\r\nBudi Santoso'):
+            hasil = ai._samarkan(teks)
+            self.assertIn('[NAMA_PASIEN_DISAMARKAN]', hasil, teks)
+            for nama in ('budi', 'santoso'):
+                self.assertNotIn(nama, hasil.lower(), teks)
+
+    def test_frasa_rumah_sakit_tidak_dianggap_nama(self):
+        for teks in ('Keselamatan Pasien Rumah Sakit', 'Pasien Gawat Darurat', 'Pasien Lansia',
+                     'Pasien Anak dan Pasien Dewasa', 'Pasien Bedah', 'Pasien Baru',
+                     'Pasien Lama', 'Pasien Umum', 'Pasien HD', 'Pasien TB', 'Pasien HIV',
+                     'Pasien COVID-19', 'Asuhan Pasien Terintegrasi', 'Pasien ODGJ'):
+            self.assertEqual(ai._samarkan(teks), teks)
+
     def test_jawaban_bertanda_samaran_ditolak(self):
         self.gerbang()
         with mock.patch(PANGGIL, return_value=jawaban('Kepada [NAMA_PASIEN_DISAMARKAN] disarankan')):
             hasil = self.minta('pendahuluan').json()
         self.assertEqual((hasil['success'], hasil['teks'], hasil['error']),
                          (False, '', ai.PESAN_GAGAL))
+
+
+class HakDicabutTest(AiDasar):
+    def test_403_hak_sunting_berupa_json_berpesan_sendiri(self):
+        self.gerbang()
+        type(self.prog_a).objects.filter(pk=self.prog_a.pk).update(status='DIAJUKAN')
+        with mock.patch(PANGGIL) as panggil:
+            resp = self.minta('pendahuluan')
+        panggil.assert_not_called()
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.json()['error'], 'Anda tidak lagi bisa menyunting program ini. '
+                         'Salin tulisan Anda.')
 
 
 class TenggatTest(AiDasar):
@@ -399,7 +474,7 @@ class FormulirTambahTest(AiDasar):
     def test_ketikan_formulir_tambah_ikut(self):
         self.assertEqual(
             self.data('masalah_dokumen', judul=' Obat tertukar Tn. Budi ')['judul_masalah'],
-            'Obat tertukar Tn. [NAMA_PASIEN_DISAMARKAN]')
+            'Obat tertukar [NAMA_PASIEN_DISAMARKAN]')
         self.assertEqual(
             self.data('mitigasi', rincian='Telusur obat')['rincian_kegiatan'], 'Telusur obat')
         self.assertEqual(self.data('rincian_kegiatan', teks='Telusur')['teks'], 'Telusur')

@@ -38,8 +38,14 @@
             }
         }).then(function (respons) {
             // Sesi habis: dialihkan ke halaman masuk, atau ditolak (token formulir usang).
-            if (respons.redirected || respons.status === 401 || respons.status === 403) {
+            if (respons.redirected || respons.status === 401) {
                 return { success: false, error: SESI };
+            }
+            // 403 berisi JSON berpesan sendiri bila hak sunting dicabut.
+            if (respons.status === 403) {
+                return respons.json().catch(function () {
+                    return { success: false, error: SESI };
+                });
             }
             return respons.json();
         }).then(function (hasil) {
