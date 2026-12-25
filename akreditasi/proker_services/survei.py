@@ -210,7 +210,8 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
                 if lama is not None:
                     return lama
                 if kunci is not None and ResponSurvei.objects.filter(kunci_kirim=kunci).exists():
-                    raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
+                    raise SurveiTidakValid(
+                        'Formulir tidak sah. Muat ulang halaman lalu isi kembali.') from None
                 raise
             if mode == 'PETUGAS':
                 _audit(user, 'CREATE', respons, f'Respons survei {unit.code}',

@@ -256,6 +256,14 @@ class SimpanTests(SurveiDasar):
             self.assertEqual('batas_contoh' in catatan, galat_db is rusak)
         self.assertFalse(ResponSurvei.objects.exists())
 
+    def test_bentrok_kunci_unit_lain_tidak_membawa_konteks_database(self):
+        kunci = uuid.uuid4()
+        self.publik(kunci_kirim=kunci)
+        tautan = survei.buat_tautan(self.lain, self.instrumen, self.kepala_lain)
+        with self.assertRaises(survei.SurveiTidakValid) as ditangkap:
+            self.publik(tautan=tautan, kunci_kirim=kunci)
+        self.assertTrue(ditangkap.exception.__suppress_context__)
+
     def test_kunci_rusak_tidak_membawa_konteks(self):
         with self.assertRaises(survei.SurveiTidakValid) as ditangkap:
             self.publik(kunci_kirim='rusak')
