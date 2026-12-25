@@ -439,6 +439,12 @@ def _pesan_dibawa(program):
     dibawa = program.dibawa
     pesan = [f'Draf {program.nomor} dibuat: {len(dibawa["masalah"])} masalah dan '
              f'{len(dibawa["indikator"])} indikator dibawa.']
+    if dibawa['belum_disetujui']:
+        pesan.append(f'{dibawa["belum_disetujui"]} indikator belum disetujui (usulan atau '
+                     'ditolak) tidak dibawa.')
+    if dibawa['masalah_tanpa_rtl']:
+        pesan.append(f'{dibawa["masalah_tanpa_rtl"]} masalah tanpa rencana tindak lanjut yang '
+                     'belum selesai tidak dibawa.')
     if dibawa['nonaktif']:
         pesan.append(f'{dibawa["nonaktif"]} indikator nonaktif dilewati.')
     if dibawa['luar_cakupan']:
@@ -446,7 +452,8 @@ def _pesan_dibawa(program):
     if dibawa['rtl_lepas']:
         pesan.append(
             f'{dibawa["rtl_lepas"]} rencana tindak lanjut yang belum selesai tidak terhubung ke '
-            'masalah dan tidak dibawa; periksa kandidat masalah di Tahap 5.')
+            'masalah dan tidak dibawa; periksa kandidat masalah di Tahap 5 atau tambahkan '
+            'sendiri sebagai masalah.')
     return ' '.join(pesan)
 
 
@@ -480,6 +487,8 @@ def program_tahun_berikut(request, pk):
             for pesan in exc.messages:
                 messages.error(request, pesan)
         return redirect(_url_layar(program))
+    except ValueError as exc:  # unit berubah sesudah pemeriksaan di atas
+        return HttpResponseBadRequest(str(exc))
     messages.success(request, _pesan_dibawa(baru))
     return redirect(_url_layar(baru, tahap=4))
 
@@ -1834,11 +1843,12 @@ def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_
         if lain:
             _audit_indikator(
                 request, 'UPDATE', indikator,
-                f'Indikator juga dipakai program yang sudah ditetapkan: {lain}. '
+                f'Indikator juga dipakai program yang sudah disetujui atau ditetapkan: {lain}. '
                 f'Diubah lewat program {program.nomor}.')
     if lain:
         messages.warning(
-            request, f'Indikator ini juga dipakai program yang sudah ditetapkan: {lain}. '
+            request, 'Indikator ini juga dipakai program yang sudah disetujui atau '
+                     f'ditetapkan: {lain}. '
                      'Dokumen program itu ikut memakai isi yang baru.')
     if kembali:
         messages.info(request, 'Perubahan disimpan. Indikator kembali menjadi usulan dan perlu '

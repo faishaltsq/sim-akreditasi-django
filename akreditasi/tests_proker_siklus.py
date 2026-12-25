@@ -12,8 +12,12 @@ from akreditasi.proker_models import (
     BuktiProker, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
     RapatMonev, RencanaTindakLanjut, TargetIndikator,
 )
-from akreditasi.proker_services.kandidat import jadikan_masalah, tautkan_analisis
-from akreditasi.proker_services.program import buat_program, siapkan_tahun_berikut
+from akreditasi.proker_services.kandidat import (
+    jadikan_masalah, kandidat_masalah, tautkan_analisis,
+)
+from akreditasi.proker_services.program import (
+    buat_program, rencana_siklus, siapkan_tahun_berikut,
+)
 from akreditasi.risiko_models import IndikatorMutu, RisikoUnit
 from akreditasi.tests_utils import hitung_kueri, make_unit, make_user
 
@@ -250,6 +254,90 @@ class DrafTests(Dasar):
                 siapkan_tahun_berikut(self.program, self.kepala)
         self.assertFalse(ProgramKerja.objects.filter(tahun=TAHUN + 1).exists())
         self.assertEqual(MasalahUnit.objects.count(), jumlah)
+
+
+class RisikoDanRantaiTests(Dasar):
+    def risiko(self, nama):
+        return RisikoUnit.objects.create(
+            unit=self.unit, tahun=TAHUN, periode='TAHUNAN', kategori_risiko='KLINIS',
+            jenis_risiko=nama, deskripsi_risiko=nama, dampak=5, probabilitas=5,
+            strategi_mitigasi='KURANGI', rencana_aksi='a', pj_mitigasi='-', metode_evaluasi='RCA')
+
+    def judul_risiko(self, program):
+        return [k['judul'] for k in kandidat_masalah(program) if k['jenis'] == 'RISIKO_TINGGI']
+
+    def lanjut(self, program):
+        ProgramKerja.objects.filter(pk=program.pk).update(status='DISETUJUI')
+        program.indikator.update(status_penetapan='DISETUJUI')
+        return siapkan_tahun_berikut(program, self.kepala)
+
+    def test_risiko_masalah_tidak_dibawa_menjadi_kandidat_tahun_baru(self):
+        self.masalah('Ditinggal', risiko=self.risiko('Risiko ditinggal'))
+        self.indikator(self.masalah('Dibawa', risiko=self.risiko('Risiko dibawa')), rtl='TERBUKA')
+        self.assertEqual(self.judul_risiko(self.program), [])  # program itu sendiri
+        kedua = self.lanjut(self.program)
+        self.assertEqual(self.judul_risiko(kedua), ['Risiko sangat tinggi: Risiko ditinggal'])
+        # Salinan dari salinan tetap mengingat risiko asalnya.
+        ketiga = self.lanjut(kedua)
+        self.assertEqual(self.judul_risiko(ketiga), ['Risiko sangat tinggi: Risiko ditinggal'])
+
+    def test_risiko_masalah_tahun_sesudahnya_tidak_diusulkan(self):
+        kedua = buat_program(self.unit, TAHUN + 1, self.kepala)
+        MasalahUnit.objects.create(program=kedua, judul='Nanti', risiko=self.risiko('Nanti'))
+        self.assertEqual(self.judul_risiko(self.program), [])
+
+    def test_rtl_tahun_asal_yang_masih_terbuka_ikut_terus(self):
+        for n in range(2):
+            self.indikator(self.masalah(f'Lama {n}'), rtl='PROSES')
+        kedua = self.lanjut(self.program)
+        self.assertFalse(kedua.rtl.exists())
+        ketiga = self.lanjut(kedua)
+        self.assertEqual([m.judul for m in ketiga.masalah.all()], ['Lama 0', 'Lama 1'])
+        self.assertEqual(ketiga.indikator.filter(masalah__isnull=False).count(), 2)
+        RencanaTindakLanjut.objects.filter(program=self.program).update(status='SELESAI')
+        self.assertFalse(self.lanjut(ketiga).masalah.exists())
+
+    def test_rantai_dibaca_per_tingkat_bukan_per_masalah(self):
+        self.indikator(self.masalah('Lama 0'), rtl='PROSES')
+        kedua = self.lanjut(self.program)
+        _, sedikit = hitung_kueri(lambda: rencana_siklus(kedua))
+        self.program.status = 'DITETAPKAN'
+        for n in range(1, 4):
+            asal = self.masalah(f'Lama {n}')
+            self.indikator(asal, rtl='PROSES')
+            MasalahUnit.objects.create(
+                program=kedua, judul=asal.judul, sumber_isian={'asal': {'masalah': asal.pk}})
+        hasil, banyak = hitung_kueri(lambda: rencana_siklus(kedua))
+        self.assertEqual(len(hasil['masalah']), 4)
+        self.assertEqual(len(banyak), len(sedikit))
+
+    def test_yang_tidak_dibawa_disebut_beserta_sebabnya(self):
+        self.masalah('Tanpa RTL 1')
+        self.indikator(self.masalah('Tanpa RTL 2'), rtl='SELESAI')
+        self.indikator(status='USULAN')
+        self.indikator(status='DITOLAK')
+        self.indikator(status='USULAN')
+        self.rtl()
+        self.client.force_login(self.kepala)
+        layar = self.client.get(self.url())
+        for teks in ('3 indikator belum disetujui (usulan atau ditolak)',
+                     '2 masalah tanpa rencana tindak lanjut yang belum selesai',
+                     'Draf hanya dapat disiapkan sekali. Rencana tindak lanjut yang dibuat '
+                     'sesudahnya tidak ikut dibawa.',
+                     'atau tambahkan sendiri sebagai masalah'):
+            self.assertContains(layar, teks)
+        pesan = self.pesan(self.client.post(self.url()))
+        for teks in ('3 indikator belum disetujui (usulan atau ditolak)',
+                     '2 masalah tanpa rencana tindak lanjut yang belum selesai',
+                     'atau tambahkan sendiri sebagai masalah'):
+            self.assertIn(teks, pesan)
+
+    def test_unit_berubah_saat_dikirim_dijawab_400(self):
+        self.client.force_login(self.kepala)
+        with mock.patch('akreditasi.proker_views.siapkan_tahun_berikut',
+                        side_effect=ValueError('Unit sudah nonaktif')):
+            jawab = self.client.post(self.url())
+        self.assertContains(jawab, 'Unit sudah nonaktif', status_code=400)
 
 
 class PenolakanTests(Dasar):

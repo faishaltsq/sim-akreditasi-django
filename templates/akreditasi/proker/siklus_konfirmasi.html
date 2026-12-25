@@ -23,10 +23,13 @@
         <li>Bab narasi lain (pendahuluan, latar belakang, cara melaksanakan, evaluasi, pencatatan, penutup), dasar hukum atau regulasi acuan, pilihan mode anggaran, dan TOR.</li>
         <li>Skor USG dan risiko masalah: kembali ke nilai awal 1 dan perlu dinilai ulang.</li>
         <li>Metode analisis dan tautan risiko masalah: risiko baru dibuat pada tahun baru.</li>
+        {% if rencana.belum_disetujui %}<li>{{ rencana.belum_disetujui }} indikator belum disetujui (usulan atau ditolak).</li>{% endif %}
+        {% if rencana.masalah_tanpa_rtl %}<li>{{ rencana.masalah_tanpa_rtl }} masalah tanpa rencana tindak lanjut yang belum selesai.</li>{% endif %}
         {% if rencana.nonaktif %}<li>{{ rencana.nonaktif }} indikator nonaktif.</li>{% endif %}
         {% if rencana.luar_cakupan %}<li>{{ rencana.luar_cakupan }} indikator di luar cakupan unit.</li>{% endif %}
-        {% if rencana.rtl_lepas %}<li>{{ rencana.rtl_lepas }} rencana tindak lanjut yang belum selesai tidak terhubung ke masalah. Periksa kandidat masalah di Tahap 5 draf baru.</li>{% endif %}
+        {% if rencana.rtl_lepas %}<li>{{ rencana.rtl_lepas }} rencana tindak lanjut yang belum selesai tidak terhubung ke masalah. Periksa kandidat masalah di Tahap 5 draf baru atau tambahkan sendiri sebagai masalah.</li>{% endif %}
     </ul>
+    <p>Draf hanya dapat disiapkan sekali. Rencana tindak lanjut yang dibuat sesudahnya tidak ikut dibawa.</p>
     <form method="post" action="{% url 'akreditasi:proker_program_tahun_berikut' program.pk %}" class="d-flex flex-wrap gap-2">
         {% csrf_token %}
         <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Buat draf {{ tahun_baru|stringformat:"d" }}</button>

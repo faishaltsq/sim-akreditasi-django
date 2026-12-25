@@ -114,13 +114,13 @@ def target_berubah(indikator, tahun, tahunan, tw):
 
 
 def program_ditetapkan_lain(program, indikator, semua_tahun=False):
-    """Nomor program lain yang sudah ditetapkan dan memakai ``indikator`` (F8-R45).
+    """Nomor program lain yang sudah disetujui atau ditetapkan dan memakai ``indikator`` (F8-R45).
 
     Target berlaku per tahun, jadi hanya tahun program; ``semua_tahun`` untuk profil, yang tidak
     bertahun.
     """
     baris = ProgramIndikator.objects.filter(
-        indikator=indikator, program__status='DITETAPKAN')
+        indikator=indikator, program__status__in=('DISETUJUI', 'DITETAPKAN'))
     if not semua_tahun:
         baris = baris.filter(program__tahun=program.tahun)
     return list(baris.exclude(program=program).exclude(status_penetapan='DITOLAK')

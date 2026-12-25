@@ -85,9 +85,14 @@ def _insiden(unit, tahun):
         f'Jumlah insiden tahun {tahun}: {rincian}.')]
 
 
-def _risiko(S):
+def _risiko(S, tahun_program, sudah_dibawa):
+    """Risiko tinggi yang masih terbuka dan belum diangkat pada program tahun ini atau sesudahnya.
+
+    ``sudah_dibawa``: pk risiko tahun lama milik masalah yang disalin ke program ini.
+    """
     hasil = []
-    risiko = RisikoUnit.objects.filter(unit_id__in=S, masalah_unit__isnull=True).exclude(
+    risiko = RisikoUnit.objects.filter(unit_id__in=S).exclude(
+        masalah_unit__program__tahun__gte=tahun_program).exclude(pk__in=sudah_dibawa).exclude(
         status__in=STATUS_RISIKO_DITUTUP).order_by('jenis_risiko', 'pk')
     for r in risiko:
         tingkat = tingkat_risiko(r.skor_inherent)
@@ -163,15 +168,18 @@ def kandidat_masalah(program, katalog=None, tidak_dinilai=None, survei_kurang=No
     hasil = []
     tidak_dinilai = [] if tidak_dinilai is None else tidak_dinilai
     survei_kurang = [] if survei_kurang is None else survei_kurang
-    for bagian in (_indikator(S, tahun, tidak_dinilai), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
-                   _survei(S, tahun, survei_kurang), _bor(unit, tahun)):
-        hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
-    asal = {}  # satu kueri: kunci asal -> pk masalah terkecil
+    asal, dibawa = {}, set()  # satu kueri: kunci asal -> pk masalah terkecil; risiko asal
     for pk, isian in MasalahUnit.objects.filter(program=program).order_by('pk').values_list(
             'pk', 'sumber_isian'):
-        kunci = (isian or {}).get('kandidat') if isinstance(isian, dict) else None
-        if kunci:
-            asal.setdefault(kunci, pk)
+        isian = isian if isinstance(isian, dict) else {}
+        if isian.get('kandidat'):
+            asal.setdefault(isian['kandidat'], pk)
+        if (isian.get('asal') or {}).get('risiko'):
+            dibawa.add(isian['asal']['risiko'])
+    for bagian in (_indikator(S, tahun, tidak_dinilai), _insiden(unit, tahun),
+                   _risiko(S, program.tahun, dibawa), _ep(S, framework),
+                   _survei(S, tahun, survei_kurang), _bor(unit, tahun)):
+        hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
     for k in hasil:
         k['masalah_id'] = asal.get(_kunci(k))
     return hasil

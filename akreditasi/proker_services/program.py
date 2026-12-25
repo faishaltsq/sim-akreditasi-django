@@ -3,7 +3,7 @@ import re
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
@@ -201,10 +201,48 @@ def program_tahun_berikut_ada(program):
         unit_id=program.unit_id, tahun=program.tahun + 1).order_by('pk').first()
 
 
+def _asal(isian):
+    """Jejak asal pada ``sumber_isian`` sebuah masalah, atau {}."""
+    return (isian or {}).get('asal') or {}
+
+
+def _terbuka_lewat_asal(program, masalah):
+    """pk ``masalah`` yang masalah asalnya (rantai tahun sebelumnya) masih punya RTL terbuka.
+
+    Satu kueri per tingkat tahun; tahun batas selalu turun, jadi penelusuran pasti berhenti.
+    """
+    rtl_terbuka = RencanaTindakLanjut.objects.filter(
+        program_id=OuterRef('program_id'),
+        indikator__program_indikator__masalah_id=OuterRef('pk'),
+    ).exclude(status='SELESAI')
+    telusur = {m.pk: _asal(m.sumber_isian).get('masalah') for m in masalah}
+    telusur = {pk: asal for pk, asal in telusur.items() if asal}
+    batas, terbuka = program.tahun, set()
+    while telusur:
+        baris = {pk: sisa for pk, *sisa in MasalahUnit.objects.filter(
+            pk__in=set(telusur.values()), program__unit_id=program.unit_id,
+            program__tahun__lt=batas,
+        ).annotate(buka=Exists(rtl_terbuka)).values_list(
+            'pk', 'buka', 'sumber_isian', 'program__tahun')}
+        lanjut = {}
+        for pk, asal in telusur.items():
+            if asal not in baris:
+                continue
+            buka, isian, _ = baris[asal]
+            if buka:
+                terbuka.add(pk)
+            elif _asal(isian).get('masalah'):
+                lanjut[pk] = _asal(isian)['masalah']
+        telusur = lanjut
+        batas = max((tahun for *_, tahun in baris.values()), default=batas)
+    return terbuka
+
+
 def rencana_siklus(program):
     """Yang akan dibawa ke draf tahun berikutnya. Tidak menulis DB.
 
-    Masalah dibawa bila salah satu indikatornya punya RTL yang belum selesai pada program ini.
+    Masalah dibawa bila salah satu indikatornya punya RTL yang belum selesai pada program ini,
+    atau RTL masalah asalnya pada tahun sebelumnya masih belum selesai.
     ``rtl_lepas`` = jumlah RTL belum selesai yang tidak terhubung ke masalah mana pun.
     """
     tautan = list(ProgramIndikator.objects.filter(program=program)
@@ -214,17 +252,20 @@ def rencana_siklus(program):
     terbuka = set(rtl) - {None}
     ids_masalah = {pi.masalah_id for pi in tautan
                    if pi.masalah_id and pi.indikator_id in terbuka}
-    masalah = list(MasalahUnit.objects.filter(program=program, pk__in=ids_masalah)
-                   .prefetch_related('ep_terkait').order_by('pk'))
+    semua = list(MasalahUnit.objects.filter(program=program)
+                 .prefetch_related('ep_terkait').order_by('pk'))
+    ids_masalah |= _terbuka_lewat_asal(program, [m for m in semua if m.pk not in ids_masalah])
+    masalah = [m for m in semua if m.pk in ids_masalah]
     ids_masalah = {m.pk for m in masalah}
     bermasalah = {pi.indikator_id for pi in tautan if pi.masalah_id in ids_masalah}
     cakupan = cakupan_ids(program.unit)
     hasil = {'masalah': masalah, 'indikator': [], 'nonaktif': 0, 'luar_cakupan': 0,
+             'belum_disetujui': 0, 'masalah_tanpa_rtl': len(semua) - len(masalah),
              'rtl_lepas': sum(1 for i in rtl if i not in bermasalah)}
     for pi in tautan:
         if pi.status_penetapan != 'DISETUJUI':
-            continue
-        if not pi.indikator.aktif:
+            hasil['belum_disetujui'] += 1
+        elif not pi.indikator.aktif:
             hasil['nonaktif'] += 1
         elif not indikator_dalam_cakupan(pi.indikator, cakupan):
             hasil['luar_cakupan'] += 1
@@ -244,8 +285,10 @@ def _salin_masalah(lama, program_lama, program_baru):
         pendukung = (f'Data tahun {tahun_data(program_lama)} (program {program_lama.tahun}): '
                      f'{pendukung}')
     asal = {'masalah': lama.pk, 'program': program_lama.nomor, 'tahun': program_lama.tahun}
-    if lama.risiko_id:
-        asal['risiko'] = lama.risiko_id
+    # Salinan dari salinan meneruskan risiko asalnya.
+    risiko = lama.risiko_id or _asal(lama.sumber_isian).get('risiko')
+    if risiko:
+        asal['risiko'] = risiko
     baru = MasalahUnit.objects.create(
         program=program_baru, judul=lama.judul, uraian=lama.uraian, sumber_data=lama.sumber_data,
         data_pendukung=pendukung,
