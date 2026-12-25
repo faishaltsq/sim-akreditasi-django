@@ -1,19 +1,23 @@
 """Pembuatan program kerja dan tampilan warisan dari program induk."""
-from django.core.exceptions import ValidationError
+import re
+
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
-    JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
+    JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramIndikator, ProgramKerja,
+    RencanaTindakLanjut,
 )
-from akreditasi.proker_akses import bisa_sunting
+from akreditasi.proker_akses import bisa_sunting, indikator_dalam_cakupan
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
 from akreditasi.proker_services.perubahan import (
     IsiDiubah, nama_pengubah, repr_log, sidik_ai, sidik_teks,
 )
+from akreditasi.proker_services.struktur import cakupan_ids
 
 
 def tahun_data(program):
@@ -180,6 +184,109 @@ def buat_program(unit, tahun, user):
         user=user, aksi='CREATE', model_name='ProgramKerja', object_repr=program.nomor,
         detail=f'Program kerja {program.get_jenis_display()} {unit.code} tahun {tahun}.')
     return program
+
+
+#: Program yang boleh menjadi dasar draf tahun berikutnya.
+STATUS_BISA_DILANJUTKAN = ('DISETUJUI', 'DITETAPKAN')
+PESAN_BELUM_DISETUJUI = (
+    'Program tahun berikutnya disiapkan dari program yang sudah disetujui atau ditetapkan.')
+#: Isian bab yang ikut ke draf tahun berikutnya.
+BAB_DIBAWA = ('tujuan_umum', 'tujuan_khusus')
+_KETERANGAN_TAHUN = re.compile(r'Data tahun \d{4} \(program \d{4}\): ')
+
+
+def program_tahun_berikut_ada(program):
+    """Program unit yang sama untuk tahun sesudah ``program``, jenis dan status apa pun."""
+    return ProgramKerja.objects.filter(
+        unit_id=program.unit_id, tahun=program.tahun + 1).order_by('pk').first()
+
+
+def rencana_siklus(program):
+    """Yang akan dibawa ke draf tahun berikutnya. Tidak menulis DB.
+
+    Masalah dibawa bila salah satu indikatornya punya RTL yang belum selesai pada program ini.
+    ``rtl_lepas`` = jumlah RTL belum selesai yang tidak terhubung ke masalah mana pun.
+    """
+    tautan = list(ProgramIndikator.objects.filter(program=program)
+                  .select_related('indikator').order_by('pk'))
+    rtl = list(RencanaTindakLanjut.objects.filter(program=program)
+               .exclude(status='SELESAI').values_list('indikator_id', flat=True))
+    terbuka = set(rtl) - {None}
+    ids_masalah = {pi.masalah_id for pi in tautan
+                   if pi.masalah_id and pi.indikator_id in terbuka}
+    masalah = list(MasalahUnit.objects.filter(program=program, pk__in=ids_masalah)
+                   .prefetch_related('ep_terkait').order_by('pk'))
+    ids_masalah = {m.pk for m in masalah}
+    bermasalah = {pi.indikator_id for pi in tautan if pi.masalah_id in ids_masalah}
+    cakupan = cakupan_ids(program.unit)
+    hasil = {'masalah': masalah, 'indikator': [], 'nonaktif': 0, 'luar_cakupan': 0,
+             'rtl_lepas': sum(1 for i in rtl if i not in bermasalah)}
+    for pi in tautan:
+        if pi.status_penetapan != 'DISETUJUI':
+            continue
+        if not pi.indikator.aktif:
+            hasil['nonaktif'] += 1
+        elif not indikator_dalam_cakupan(pi.indikator, cakupan):
+            hasil['luar_cakupan'] += 1
+        else:
+            hasil['indikator'].append(pi)
+    return hasil
+
+
+def _salin_masalah(lama, program_lama, program_baru):
+    """Baris masalah baru dengan jejak asal. Skor USG dan risiko kembali ke nilai awal."""
+    pendukung = lama.data_pendukung
+    if pendukung and not _KETERANGAN_TAHUN.match(pendukung):
+        pendukung = (f'Data tahun {tahun_data(program_lama)} (program {program_lama.tahun}): '
+                     f'{pendukung}')
+    baru = MasalahUnit.objects.create(
+        program=program_baru, judul=lama.judul, uraian=lama.uraian, sumber_data=lama.sumber_data,
+        data_pendukung=pendukung, risiko_id=lama.risiko_id, metode_analisis=lama.metode_analisis,
+        sumber_isian={**(lama.sumber_isian or {}), 'asal': {
+            'masalah': lama.pk, 'program': program_lama.nomor, 'tahun': program_lama.tahun}})
+    baru.ep_terkait.set(lama.ep_terkait.all())
+    return baru
+
+
+def siapkan_tahun_berikut(program, user):
+    """Draf program tahun N+1 dari program yang sudah disetujui; program lama tidak diubah.
+
+    Hasilnya membawa atribut ``dibawa`` (isi ``rencana_siklus``). ``PermissionDenied`` bila
+    ``user`` tidak boleh menyunting draf unit itu; ``ValidationError`` berkode ``status`` atau
+    ``ganda``; ``ValueError`` bila unitnya nonaktif atau belum berjenjang.
+    """
+    with transaction.atomic():
+        lama = ProgramKerja.objects.select_for_update().get(pk=program.pk)
+        unit = lama.unit
+        if not bisa_sunting(user, unit, 'DRAF'):
+            raise PermissionDenied
+        if lama.status not in STATUS_BISA_DILANJUTKAN:
+            raise ValidationError(PESAN_BELUM_DISETUJUI, code='status')
+        if not unit.is_active:
+            raise ValueError('Unit sudah nonaktif')
+        ada = program_tahun_berikut_ada(lama)
+        if ada is not None:
+            raise ValidationError(
+                'Program kerja untuk unit dan tahun ini sudah ada.', code='ganda',
+                params={'pk': ada.pk})
+        rencana = rencana_siklus(lama)
+        baru = buat_program(unit, lama.tahun + 1, user)
+        sumber = lama.sumber_isian or {}
+        baru.sumber_isian = {k: sumber[k] for k in BAB_DIBAWA if k in sumber}
+        for kolom in BAB_DIBAWA:
+            setattr(baru, kolom, getattr(lama, kolom))
+        baru.save(update_fields=[*BAB_DIBAWA, 'sumber_isian', 'diubah_at'])
+        salinan = {m.pk: _salin_masalah(m, lama, baru) for m in rencana['masalah']}
+        for pi in rencana['indikator']:
+            ProgramIndikator.objects.create(
+                program=baru, indikator=pi.indikator, masalah=salinan.get(pi.masalah_id))
+        AuditLog.objects.create(
+            user=user, aksi='CREATE', model_name='ProgramKerja',
+            object_repr=repr_log(f'{baru.nomor} dari {lama.nomor}', baru.pk),
+            detail=f'Draf tahun {baru.tahun} disiapkan dari {lama.nomor}: {len(salinan)} masalah '
+                   f'dan {len(rencana["indikator"])} indikator dibawa.')
+    baru.dibawa = rencana
+    return baru
 
 
 def _ambil(pk):

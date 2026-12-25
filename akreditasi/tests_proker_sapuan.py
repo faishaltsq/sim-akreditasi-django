@@ -154,6 +154,7 @@ RUTE = {
     'proker_survei_publik': Rute('GP', {'token': 'token'}, post=satu(lambda o: o['isian_survei'])),
     'proker_program_buat': Rute(post=satu(lambda o: {'unit': o['unit'], 'tahun': TAHUN + 1})),
     'proker_program_layar': Rute('G', pk()),
+    'proker_program_tahun_berikut': Rute('GP', pk(), status='DISETUJUI'),
     'proker_program_isian': Rute(url=pk(), post=satu(lambda o: {'pendahuluan': 'ubah'})),
     'proker_ai_saran': Rute(url=pk(), post=[
         saran_ai('pendahuluan', 'pendahuluan'), saran_ai('masalah_dokumen', 'uraian', 'masalah'),
@@ -922,6 +923,9 @@ class Sapuan(TestCase):
                         # Layar buat indikator hanya untuk yang boleh menyunting (status draf).
                         if (nama, status) == ('proker_indikator_dari_masalah', 'DISETUJUI'):
                             self.assertEqual(jawab.status_code, 403)
+                        # Draf belum boleh menjadi dasar tahun berikutnya: dikembalikan.
+                        elif (nama, status) == ('proker_program_tahun_berikut', 'DRAF'):
+                            self.assertEqual(jawab.status_code, 302)
                         else:
                             self.harus_berhasil(jawab)
                         self.assertEqual(tulisan, [])
