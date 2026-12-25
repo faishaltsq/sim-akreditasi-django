@@ -23,6 +23,11 @@ class Migration(migrations.Migration):
             name='penolakan',
             field=models.BooleanField(default=False, verbose_name='Penolakan'),
         ),
+        migrations.AddField(
+            model_name='consentpenunjang',
+            name='sidik',
+            field=models.CharField(blank=True, editable=False, max_length=64, verbose_name='Sidik Isi Bertanda Tangan'),
+        ),
         migrations.CreateModel(
             name='TandaTanganConsentPenunjang',
             fields=[

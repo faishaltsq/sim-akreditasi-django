@@ -1592,6 +1592,7 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     from klinis.services.poli_bedah_seed import bundel_bedah
     from .models import ConsentPenunjang
     from .services import eskalasi_kritis
+    from .services.consent_penunjang import PERNYATAAN
     from .services.cppt_isian_awal import header_cppt
     from .services.poli_penunjang import bundel_berestimasi
     from .services.usulan_penunjang import usulan_untuk_layar
@@ -1608,14 +1609,30 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     konteks['menunggu_consent'] = [o for o in konteks['orders'] if o['menunggu_consent']]
     konteks['consent_tercatat'] = ConsentPenunjang.objects.filter(
         order__kunjungan=visit).select_related('order').order_by('pk')
-    if konteks['can_consent']:
+    if konteks['can_consent'] and konteks['menunggu_consent']:
+        konteks['alasan_tanpa_consent'] = _alasan_tanpa_consent(request, visit)
         konteks['dokter_pemberi'] = header_cppt(user, visit)['nama']
         konteks['ttd_wajib'] = settings.POLI_CONSENT_TTD_WAJIB
+        konteks['pernyataan'] = PERNYATAAN
     konteks['kritis'] = visit.order_penunjang.filter(is_critical_value=True).exclude(status='BATAL').order_by('pk')
     konteks['bisa_buka_peringatan'] = eskalasi_kritis.mungkin_penerima(user, request)
     konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
         non_katalog=True, status='DIPROSES', hasil_eksternal=False)
     konteks['bundel'] = bundel_berestimasi(bundel_bedah(), visit.penjamin)
+
+
+def _alasan_tanpa_consent(request, visit):
+    """Satu baris alasan bila kiriman formulir consent akan ditolak; '' bila diterima."""
+    from .ibs_views import _kunjungan_bedah
+    from .services.consent_penunjang import TUTUP
+
+    if visit.status in ('BATAL', 'MENINGGAL'):
+        return TUTUP
+    try:
+        _kunjungan_bedah(request, visit.pk, tulis=True)  # Pemeriksaan yang sama dengan POST.
+    except PermissionDenied as exc:
+        return TUTUP if visit.status in CLOSED_VISIT_STATUSES else f'Consent tidak dapat dicatat. {exc}'
+    return ''
 
 
 def _kembali_penunjang(request, pk):

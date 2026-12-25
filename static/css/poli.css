@@ -984,7 +984,7 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .pj-penunjang--bedah .pj-penunjang__katalog[hidden], .pj-penunjang__tingkat[hidden] { display: none; }
 /* Dua kelas supaya menang atas aturan 44px umum di bawah 992px. */
 .pj-penunjang.pj-penunjang--bedah select,
-.pj-penunjang.pj-penunjang--bedah input:not([type="checkbox"]),
+.pj-penunjang.pj-penunjang--bedah input:not([type="checkbox"]):not([type="radio"]),
 .pj-penunjang.pj-penunjang--bedah textarea,
 .pj-penunjang.pj-penunjang--bedah button,
 .pj-penunjang.pj-penunjang--bedah .pj-penunjang__tautan { min-height: 48px; min-width: 48px; max-width: 100%; }

@@ -2585,6 +2585,8 @@ class ConsentPenunjang(models.Model):
     dicatat_oleh = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
     pemberi_info = models.CharField('Dokter Pemberi Informasi', max_length=150, blank=True)
     penolakan = models.BooleanField('Penolakan', default=False)
+    # Dibekukan saat ditandatangani di layar; kosong bila tanpa tanda tangan (tanpa QR).
+    sidik = models.CharField('Sidik Isi Bertanda Tangan', max_length=64, blank=True, editable=False)
 
     class Meta:
         verbose_name = 'Consent Penunjang'

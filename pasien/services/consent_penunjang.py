@@ -27,6 +27,15 @@ from .poli_rbac import DPJP, dpjp_tunggal, resolve_role
 DOKTER = ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
 ALASAN_TOLAK = 'Pasien menolak pemeriksaan'
 SALT = 'poli-consent-penunjang'
+#: Awalan ``pemberi`` pada consent yang diambil dari informed consent tindakan poli.
+AWALAN_TERCAKUP = 'Tercakup informed consent tindakan poli'
+TUTUP = 'Consent tidak dapat dicatat. Kunjungan ini sudah ditutup.'
+#: Pernyataan yang ditandatangani; teks yang sama di layar dan di cetakan.
+PERNYATAAN = (
+    'Saya telah menerima penjelasan dari dokter mengenai tujuan, tata cara, manfaat, risiko, dan '
+    'pilihan lain dari pemeriksaan tersebut di atas, telah diberi kesempatan bertanya, dan memahami '
+    'bahwa persetujuan dapat ditarik sebelum pemeriksaan dimulai. Keputusan saya seperti tertulis '
+    'pada formulir ini.')
 
 
 def _teks(nilai, batas):
@@ -70,7 +79,7 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penola
     visit = KunjunganPasien.objects.select_for_update().get(pk=order.kunjungan_id)
     # Pasien rawat jalan yang sudah pulang tetap dapat kembali untuk pemeriksaan terjadwal.
     if visit.status in ('BATAL', 'MENINGGAL'):
-        raise WorkflowConflict('Kunjungan ini sudah ditutup; consent tidak dapat dicatat.')
+        raise WorkflowConflict(TUTUP)
     order = OrderPenunjang.objects.select_for_update(of=('self',)).select_related(
         'kunjungan', 'catalogue_item').get(pk=order.pk)
     item = order.catalogue_item
@@ -88,6 +97,10 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penola
     else:
         consent = _proses(order, actor, **data)
     ttd_consent.terapkan(consent, actor, tanda)
+    if tanda:
+        # Sidik dibekukan sekarang, dari isi yang tersimpan; cetakan tidak menghitungnya lagi.
+        consent.sidik = hitung_sidik(ConsentPenunjang.objects.select_related('order').get(pk=consent.pk))
+        consent.save(update_fields=['sidik'])
     AuditLog.objects.create(
         user=actor, aksi='CREATE', model_name='ConsentPenunjang', object_repr=f'Order #{order.pk}',
         detail=('Penolakan' if penolakan else 'Persetujuan')
@@ -123,7 +136,7 @@ def consent_dari_tindakan(tindakan, actor):
         return None
     consent = _proses(
         order, actor, dicatat_oleh=tindakan.dicatat_oleh, diberikan_at=tindakan.informed_consent_at,
-        pemberi=f'Tercakup informed consent tindakan poli #{tindakan.pk}: {tindakan.master.nama}'[:150])
+        pemberi=f'{AWALAN_TERCAKUP} #{tindakan.pk}: {tindakan.master.nama}'[:150])
     AuditLog.objects.create(
         user=actor, aksi='CREATE', model_name='ConsentPenunjang', object_repr=f'Order #{order.pk}',
         detail=consent.pemberi)
@@ -173,7 +186,7 @@ def _batalkan(order, actor, alasan):
 
 # ── Formulir cetak dan verifikasi QR ─────────────────────────────────────────
 
-def sidik(consent):
+def hitung_sidik(consent):
     """Digest isi persetujuan dan gambar tanda tangannya; berubah bila salah satunya diubah."""
     from .igd_actions import digest
 
@@ -191,7 +204,8 @@ def data_cetak(order, base_url):
     """Isi formulir cetak, atau ``None`` bila order ini tidak punya formulir persetujuan.
 
     Sebelum dicatat: formulir kosong untuk order yang menunggu consent. Sesudahnya:
-    isian dan tanda tangan tersimpan; QR hanya bila ada tanda tangan di layar.
+    isian dan tanda tangan tersimpan; QR hanya bila sidiknya dibekukan saat tanda tangan.
+    Consent yang diambil dari tindakan poli hanya keterangan (``tercakup``).
     """
     consent = ConsentPenunjang.objects.filter(order=order).first()
     if consent is None:
@@ -200,14 +214,19 @@ def data_cetak(order, base_url):
             return None
         dpjp = dpjp_tunggal(order.kunjungan)
         dokter = header_cppt(dpjp.doctor, order.kunjungan)['nama'] if dpjp else ''
-        return {'consent': None, 'dokter': dokter, 'ttd': {}, 'pengesahan': None}
+        return {'consent': None, 'dokter': dokter, 'ttd': {}, 'pengesahan': None,
+                'pernyataan': PERNYATAAN}
+    # Consent yang dicatat di layar selalu memuat dokter pemberi informasi.
+    if not consent.pemberi_info and consent.pemberi.startswith(AWALAN_TERCAKUP):
+        return {'consent': consent, 'tercakup': True, 'tindakan': consent.pemberi.partition(': ')[2]}
     ttd = {baris['penanda']: baris for baris in ttd_consent.ttd_cetak(consent)}
     pengesahan = None
-    if ttd:
-        token = signing.dumps({'c': consent.pk, 'd': sidik(consent)}, salt=SALT, compress=True)
+    if consent.sidik:
+        token = signing.dumps({'c': consent.pk, 'd': consent.sidik}, salt=SALT, compress=True)
         url = reverse('pasien:poli_consent_penunjang_verifikasi', args=[token])
         pengesahan = {'url': url, 'svg': qr_svg(base_url + url)}
-    return {'consent': consent, 'dokter': consent.pemberi_info, 'ttd': ttd, 'pengesahan': pengesahan}
+    return {'consent': consent, 'dokter': consent.pemberi_info, 'ttd': ttd, 'pengesahan': pengesahan,
+            'pernyataan': PERNYATAAN}
 
 
 def verifikasi_token(token):
@@ -218,9 +237,9 @@ def verifikasi_token(token):
     consent = ConsentPenunjang.objects.select_related('order__kunjungan').filter(pk=isi['c']).first()
     if consent is None:
         return None
-    terkini = sidik(consent)
     return {
         'consent': consent, 'order': consent.order, 'kunjungan': consent.order.kunjungan,
-        'cocok': terkini == isi['d'], 'digest': isi['d'],
+        # Sidik di QR, yang tersimpan saat tanda tangan, dan isi sekarang harus sama.
+        'cocok': isi['d'] == consent.sidik == hitung_sidik(consent), 'digest': isi['d'],
         'penanda': [baris['label'] for baris in ttd_consent.ttd_cetak(consent)],
     }

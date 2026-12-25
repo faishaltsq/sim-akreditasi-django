@@ -33,7 +33,7 @@
     </div>
 
     <div class="header">
-        <h1>FORMULIR PERSETUJUAN PEMERIKSAAN (INFORMED CONSENT)</h1>
+        <h1>{% if tercakup %}KETERANGAN PERSETUJUAN PEMERIKSAAN{% else %}FORMULIR PERSETUJUAN PEMERIKSAAN (INFORMED CONSENT){% endif %}</h1>
         <p>{{ rs.name|default:'RS MonsisKami' }}{% if rs.alamat %}<br>{{ rs.alamat }}{% if rs.kota %}, {{ rs.kota }}{% endif %}{% endif %}<br>Poli Bedah, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
     </div>
 
@@ -44,6 +44,9 @@
         <tr><td class="label">Alamat</td><td>{{ pasien.alamat|default:"-" }}</td></tr>
         <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
         <tr><td class="label">Jenis pemeriksaan</td><td><strong>{{ order.nama_pemeriksaan }}</strong></td></tr>
+        {% if tercakup %}
+        <tr><td class="label">Waktu persetujuan tindakan</td><td>{{ consent.diberikan_at|date:"d/m/Y H:i" }}</td></tr>
+        {% else %}
         <tr><td class="label">Dokter pemberi informasi</td><td>{{ dokter|default:"-" }}</td></tr>
         {% if consent %}
         <tr><td class="label">Pemberi persetujuan</td><td>{{ consent.pemberi }}{% if consent.hubungan %} ({{ consent.hubungan }}){% endif %}</td></tr>
@@ -55,14 +58,13 @@
         <tr><td class="label">Saksi</td><td>Nama: ....................................</td></tr>
         <tr><td class="label">Keputusan</td><td>[&nbsp;&nbsp;] Setuju&nbsp;&nbsp;&nbsp;&nbsp;[&nbsp;&nbsp;] Menolak</td></tr>
         {% endif %}
+        {% endif %}
     </table>
 
-    <p class="pernyataan">
-        Saya telah menerima penjelasan dari dokter mengenai tujuan, tata cara, manfaat, risiko, dan
-        pilihan lain dari pemeriksaan tersebut di atas, telah diberi kesempatan bertanya, dan memahami
-        bahwa persetujuan dapat ditarik sebelum pemeriksaan dimulai. Keputusan saya seperti tertulis
-        pada formulir ini.
-    </p>
+    {% if tercakup %}
+    <p class="pernyataan">Pemeriksaan ini tercakup dalam informed consent tindakan: {{ tindakan }}. Lembar ini hanya keterangan dan tidak ditandatangani.</p>
+    {% else %}
+    <p class="pernyataan">{{ pernyataan }}</p>
 
     <div class="ttd-row">
         <div>
@@ -85,6 +87,7 @@
         <div>Pindai untuk memeriksa keaslian persetujuan dan tanda tangan ini.<br>
             <a href="{{ pengesahan.url }}">Buka halaman verifikasi</a></div>
     </div>
+    {% endif %}
     {% endif %}
 </body>
 </html>

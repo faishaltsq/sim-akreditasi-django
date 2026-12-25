@@ -20,7 +20,9 @@
 <p class="pj-cart__nama">{{ order.nama }}</p>
 <a class="btn btn-outline-secondary pj-penunjang__tautan" target="_blank" rel="noopener"
    href="{% url 'pasien:poli_consent_penunjang_cetak' kunjungan.pk order.id %}">Cetak / TTE Informed Consent</a>
-{% if penunjang.can_consent %}
+{% if penunjang.can_consent and penunjang.alasan_tanpa_consent %}
+<p class="pj-field__hint">{{ penunjang.alasan_tanpa_consent }}</p>
+{% elif penunjang.can_consent %}
 <form class="pj-penunjang__eksternal" method="post" data-poli-consent
       action="{% url 'pasien:poli_penunjang_consent' kunjungan.pk order.id %}">
   {% csrf_token %}
@@ -31,6 +33,13 @@
   <input class="form-control" id="cs-hubungan-{{ order.id }}" name="hubungan" maxlength="50">
   <label class="pj-field__label" for="cs-saksi-{{ order.id }}">Saksi</label>
   <input class="form-control" id="cs-saksi-{{ order.id }}" name="saksi" maxlength="150">
+  <p class="pj-field__hint">Pemeriksaan: <strong>{{ order.nama }}</strong></p>
+  <p>{{ penunjang.pernyataan }}</p>
+  <fieldset>
+    <legend class="pj-field__label">Keputusan pasien</legend>
+    <label class="pj-penunjang__pilih"><input type="radio" name="penolakan" value="" required> <span>Setuju dilakukan pemeriksaan</span></label>
+    <label class="pj-penunjang__pilih"><input type="radio" name="penolakan" value="on" required> <span>Menolak (order dibatalkan dan tidak ditagih)</span></label>
+  </fieldset>
   <div class="pj-ttd-consent" data-ttd-consent>
     <p class="poli-hint">{% if penunjang.ttd_wajib %}Tanda tangan pasien atau wali dan saksi wajib diisi.{% else %}Tanda tangan di layar bersifat opsional; kotak kosong tidak dikirim.{% endif %}</p>
     <figure class="pj-ttd-consent__pad">
@@ -56,8 +65,8 @@
       <button type="button" class="btn btn-outline-secondary" data-ttd-consent-hapus="dokter" aria-label="Hapus tanda tangan dokter">Hapus tanda tangan</button>
     </figure>
   </div>
-  <label class="pj-penunjang__pilih"><input type="checkbox" name="penolakan"> <span>Pasien menolak pemeriksaan (order dibatalkan dan tidak ditagih)</span></label>
-  <div class="pj-actions"><button type="submit" class="btn btn-primary">Catat consent</button></div>
+  {# Bukan bilah aksi lengket: di ponsel bilah itu menutupi kotak tanda tangan. #}
+  <div><button type="submit" class="btn btn-primary">Catat consent</button></div>
 </form>
 {% else %}
 <p class="pj-field__hint">Menunggu persetujuan dicatat oleh DPJP.</p>

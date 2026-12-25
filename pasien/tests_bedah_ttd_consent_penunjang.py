@@ -9,12 +9,16 @@ from django.test import override_settings
 from django.urls import reverse
 
 from akreditasi.models import AuditLog
-from pasien.models import BillingItem, ConsentPenunjang, OrderPenunjang, TandaTanganConsentPenunjang
+from pasien.models import (
+    BillingItem, ConsentPenunjang, IgdAssessmentWorkflow, OrderPenunjang, TandaTanganConsentPenunjang,
+)
 from pasien.services import consent_penunjang
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from pasien.services.penunjang_results import record_result
 from pasien.tests_bedah_consent_penunjang import ConsentFixture
 from pasien.tests_bedah_ttd_consent import data_url, png
+from pasien.tests_tindakan_poli_master import TindakanBase
+from pasien.tests_tindakan_poli_timeout_billing import EKSISI
 
 WAJIB = override_settings(POLI_CONSENT_TTD_WAJIB=True)
 ALASAN_TOLAK = 'Pasien menolak pemeriksaan'
@@ -251,13 +255,53 @@ class CetakConsentPenunjangTest(TtdPenunjangBase):
 
 
 class VerifikasiConsentPenunjangTest(TtdPenunjangBase):
-    def tautan(self):
-        order = self.order_risiko()
-        self.consent = self.catat(order, ttd=self.ttd)
+    def tautan_cetak(self, order):
+        """Tautan verifikasi pada formulir cetak, atau ``None`` bila formulir tidak memuat QR."""
         self.client.force_login(self.dpjp_b)
         html = self.client.get(reverse(
             'pasien:poli_consent_penunjang_cetak', args=[self.visit_b.pk, order.pk])).content.decode()
-        return re.search(r'href="([^"]*pengesahan/consent-penunjang/[^"]+)"', html).group(1)
+        ada = re.search(r'href="([^"]*pengesahan/consent-penunjang/[^"]+)"', html)
+        return ada and ada.group(1)
+
+    def tautan(self):
+        order = self.order_risiko()
+        self.consent = self.catat(order, ttd=self.ttd)
+        return self.tautan_cetak(order)
+
+    def test_sidik_dibekukan_saat_ditandatangani(self):
+        consent = self.catat(self.order_risiko(), ttd=self.ttd)
+        consent.refresh_from_db()
+        self.assertRegex(consent.sidik, r'^[0-9a-f]{64}$')
+        self.assertEqual(consent.sidik, consent_penunjang.hitung_sidik(consent))
+        tanpa = self.catat(self.order_risiko())
+        tanpa.refresh_from_db()
+        self.assertEqual(tanpa.sidik, '')
+
+    def test_perubahan_sebelum_cetak_pertama_terdeteksi(self):
+        for ubah in ('pemberi', 'gambar'):
+            with self.subTest(ubah):
+                order = self.order_risiko()
+                consent = self.catat(order, ttd=self.ttd)
+                if ubah == 'pemberi':
+                    ConsentPenunjang.objects.filter(pk=consent.pk).update(pemberi='Orang Lain')
+                else:
+                    consent.ttd.filter(penanda='SAKSI').update(gambar=self.raw_dr)
+                self.assertContains(self.client.get(self.tautan_cetak(order)), 'TIDAK cocok')
+
+    def test_tautan_lama_tidak_cocok_walau_sidik_tersimpan_ikut_diganti(self):
+        url = self.tautan()
+        ConsentPenunjang.objects.filter(pk=self.consent.pk).update(pemberi='Orang Lain')
+        baru = consent_penunjang.hitung_sidik(ConsentPenunjang.objects.get(pk=self.consent.pk))
+        ConsentPenunjang.objects.filter(pk=self.consent.pk).update(sidik=baru)
+        self.assertContains(self.client.get(url), 'TIDAK cocok')
+
+    def test_tanpa_sidik_tersimpan_tidak_ada_qr_dan_tautan_tidak_cocok(self):
+        order = self.order_risiko()
+        consent = self.catat(order, ttd=self.ttd)
+        url = self.tautan_cetak(order)
+        ConsentPenunjang.objects.filter(pk=consent.pk).update(sidik='')
+        self.assertContains(self.client.get(url), 'TIDAK cocok')
+        self.assertIsNone(self.tautan_cetak(order))
 
     def test_tautan_qr_memastikan_isi_cocok(self):
         resp = self.client.get(self.tautan())
@@ -337,8 +381,68 @@ class LayarConsentPenunjangTest(TtdPenunjangBase):
         self.assertContains(resp, 'Menyetujui')
         self.assertContains(resp, 'Menolak')
 
+    def test_pernyataan_dan_pilihan_keputusan_dibaca_sebelum_kanvas(self):
+        order = self.order_risiko()
+        html = self.buka(self.dpjp_b, self.visit_b).content.decode()
+        kanvas = html.index('data-ttd-consent-kanvas')
+        self.assertIn('Saya telah menerima penjelasan', html[:kanvas])
+        self.assertIn(consent_penunjang.PERNYATAAN, html[:kanvas])
+        pilihan = re.findall(r'<input type="radio" name="penolakan"[^>]*>', html[:kanvas])
+        self.assertEqual(len(pilihan), 2)
+        for tombol in pilihan:
+            self.assertIn('required', tombol)
+            self.assertNotIn('checked', tombol)
+        self.assertContains(self.client.get(self.url_cetak(order)), consent_penunjang.PERNYATAAN)
+
+    def test_formulir_disembunyikan_tepat_saat_kiriman_akan_ditolak(self):
+        order = self.order_risiko()
+        url = reverse('pasien:poli_penunjang_consent', args=[self.visit_b.pk, order.pk])
+
+        def atur(status, asesmen='DRAFT'):
+            type(self.visit_b).objects.filter(pk=self.visit_b.pk).update(status=status)
+            # Asesmen nyata selalu menyimpan unit asal; itu yang membuat kunjungan tertutup tetap terbaca.
+            IgdAssessmentWorkflow.objects.filter(kunjungan=self.visit_b).update(
+                status=asesmen, origin_unit=self.unit_b)
+            return self.buka(self.dpjp_b, self.visit_b)
+
+        def tersembunyi(resp):
+            self.assertNotContains(resp, 'data-poli-consent')
+            self.assertNotContains(resp, 'data-ttd-consent-kanvas')
+            self.assertContains(resp, 'Consent tidak dapat dicatat. Kunjungan ini sudah ditutup.')
+            self.assertContains(resp, self.url_cetak(order))
+
+        tersembunyi(atur('PULANG'))
+        self.assertEqual(self.client.post(url, {'pemberi': 'Budi'}).status_code, 403)
+        tersembunyi(atur('BATAL', 'FINAL'))
+        # follow: pesan penolakan dipakai habis di sini, tidak terbawa ke halaman berikutnya.
+        self.assertContains(self.client.post(url, {'pemberi': 'Budi'}, follow=True),
+                            'Kunjungan ini sudah ditutup.')
+        self.assertFalse(ConsentPenunjang.objects.exists())
+        # Asesmen final tanpa kunjungan batal: kiriman diterima (pemeriksaan terjadwal).
+        resp = atur('PULANG', 'FINAL')
+        self.assertContains(resp, 'data-poli-consent')
+        self.assertNotContains(resp, 'Consent tidak dapat dicatat.')
+        self.assertEqual(self.client.post(url, {'pemberi': 'Budi'}).status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DIPROSES')
+
     def test_jantung_tidak_berubah(self):
         resp = self.buka(self.dpjp_user, self.visit)
         self.assertNotContains(resp, 'Informed Consent')
         self.assertNotContains(resp, 'data-ttd-consent')
         self.assertNotContains(resp, 'js/poli-ttd-consent.js')
+
+
+class CetakConsentTercakupTest(TindakanBase):
+    def test_consent_dari_tindakan_dicetak_sebagai_keterangan_tanpa_tanda_tangan(self):
+        tindakan = self.catat(kirim_pa=True, **EKSISI)
+        order = tindakan.pesanan_pa
+        self.client.force_login(self.dpjp_b)
+        resp = self.client.get(reverse(
+            'pasien:poli_consent_penunjang_cetak', args=[self.visit_b.pk, order.pk]))
+        self.assertContains(resp, f'tercakup dalam informed consent tindakan: {tindakan.master.nama}')
+        self.assertContains(resp, order.nama_pemeriksaan)
+        self.assertContains(resp, self.patient_b.nama_lengkap)
+        for dilarang in ('poli #', 'Saya telah menerima penjelasan', '<div class="ttd-row">', 'Keputusan',
+                         'FORMULIR PERSETUJUAN', 'pengesahan/consent-penunjang/'):
+            self.assertNotContains(resp, dilarang)
