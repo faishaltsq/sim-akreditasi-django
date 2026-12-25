@@ -3,7 +3,8 @@
 Unit, akun, program, dan isinya dibuat sendiri (kode UJI8-), karena database CI juga berisi data
 demo. Sandi acak hanya hidup di memori. Butir: 1 (PDF 11 Bab), 2 (Word 11 Bab), 3 (Lembar
 RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembaca dan unit lain),
-8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator). Berkas hasil unduhan disimpan di folder keluaran.
+8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator), 11 (dokumen wajib bangsal). Berkas hasil
+unduhan disimpan di folder keluaran.
 """
 import io
 import sys
@@ -26,7 +27,7 @@ def siapkan_data(sandi):
     from django.utils import timezone
 
     from accounts.models import UserProfile
-    from akreditasi.models import UnitKerja
+    from akreditasi.models import EvidenceFile, UnitKerja
     from akreditasi.proker_models import ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator
     from akreditasi.proker_services.program import buat_program
     from akreditasi.risiko_models import IndikatorMutu
@@ -74,7 +75,11 @@ def siapkan_data(sandi):
             ItemRAB.objects.create(
                 kegiatan=keg, uraian=f'Konsumsi kegiatan {n}', volume=2, satuan='paket',
                 harga_satuan=150000)
-    return {'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
+    for nama in ('alur pasien', 'identifikasi'):
+        EvidenceFile.objects.create(
+            file_name=f'SPO {nama} {cap}.pdf', kelompok='SOP', status='DRAFT',
+            status_metadata='PERLU_KONFIRMASI', file_url=f'https://berkas.test/spo-{cap}.pdf')
+    return {'cap': cap, 'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
             'ruang': ruang, 'irin': irin}
 
 
@@ -318,6 +323,80 @@ def isi(keluaran, laporan, base, browser):
               and [len(t) for t in elemen] == [21])
         return ok, f'{nama_pdf}; {nama_docx}; tabel elemen={len(elemen)}'
     uji('10 Kamus Indikator PDF dan Word', None, b10)
+
+    def b11():
+        page = pg('l4')
+        ruang, cap = data['ruang'], data['cap']
+        url = reverse('akreditasi:proker_dokumen_wajib', args=[ruang.pk])
+        kartu = '[data-kategori="BGS_SPO_ALUR"]'
+        status = lambda p: p.locator(f'{kartu} [data-status]').inner_text()
+
+        def tautkan(p):
+            p.locator(kartu).get_by_role('link', name='Tautkan berkas ke').click()
+            p.fill('#cari-berkas', f'SPO alur pasien {cap}')
+            p.get_by_role('button', name='Cari', exact=True).click()
+            p.get_by_role('radio').check()
+            p.get_by_role('button', name='Tautkan berkas terpilih').click()
+            p.wait_for_load_state('load')
+
+        def ukur(nama):
+            baik, obs = True, []
+            for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+                page.set_viewport_size({'width': lebar, 'height': TINGGI})
+                page.reload()
+                geser = page.evaluate(
+                    'document.documentElement.scrollWidth - document.documentElement.clientWidth')
+                sasaran = page.locator(
+                    '[data-dokumen-wajib] :is(.btn, .form-control, .pmkp-tautan-sentuh, summary, '
+                    '.pmkp-aksi-berkas a, .pmkp-pilihan-berkas):visible')
+                tinggi = [round(t.bounding_box()['height']) for t in sasaran.all()]
+                pas = geser <= 0 and bool(tinggi) and (lebar > 991 or min(tinggi) >= 44)
+                baik = baik and pas
+                obs.append(f'{nama} {lebar}px: geser={geser}, tinggi min={min(tinggi, default=0)}')
+                page.screenshot(path=str(keluaran / f'b11_{nama}_{lebar}.png'), full_page=True)
+            page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+            return baik, obs
+
+        buka(page, layar(rk, 1))
+        page.get_by_role('link', name='Dokumen wajib bangsal (14 kategori)').first.click()
+        page.wait_for_load_state('load')
+        awal = (page.locator('[data-kategori]').count(), status(page))
+        page.locator(kartu).get_by_role('link', name='Tautkan berkas ke').click()
+        ok_pilih, obs_pilih = ukur('pilih')
+        buka(page, url)
+        tautkan(page)
+        tertaut = status(page)
+        page.locator(kartu).get_by_role('link', name='Lepas tautan').click()
+        ok_lepas, obs_lepas = ukur('konfirmasi')
+        page.get_by_role('button', name='Ya, lepas tautan').click()
+        page.wait_for_load_state('load')
+        dilepas = status(page)
+        # Tanpa JavaScript, memakai sesi yang sama.
+        tanpa_js = browser.new_context(java_script_enabled=False)
+        tanpa_js.add_cookies(page.context.cookies())
+        polos = tanpa_js.new_page()
+        polos.goto(base + url)
+        tautkan(polos)
+        tertaut_tanpa_js = status(polos)
+        tanpa_js.close()
+        buka(page, url)
+        page.locator(f'{kartu} summary').click()
+        ok_daftar, obs_daftar = ukur('daftar')
+        atas = pg('l3')
+        buka(atas, reverse('akreditasi:proker_dokumen_wajib', args=[data['irin'].pk]))
+        baris = atas.locator('[data-dokumen-wajib] tbody tr').filter(has_text=ruang.name)
+        ringkas = baris.locator('td').all_inner_texts()
+        for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+            atas.set_viewport_size({'width': lebar, 'height': TINGGI})
+            atas.screenshot(path=str(keluaran / f'b11_ringkasan_{lebar}.png'), full_page=True)
+        atas.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        ok = (awal == (14, 'Belum') and tertaut == 'Draf' and dilepas == 'Belum'
+              and tertaut_tanpa_js == 'Draf' and ringkas == ['0', '1', '13']
+              and ok_pilih and ok_lepas and ok_daftar)
+        return ok, (f'awal={awal}; tertaut={tertaut}; dilepas={dilepas}; '
+                    f'tanpa JS={tertaut_tanpa_js}; ringkasan={ringkas}; '
+                    + '; '.join(obs_pilih + obs_lepas + obs_daftar))
+    uji('11 dokumen wajib bangsal: taut, lepas, ringkasan, 1366 dan 390 px', None, b11)
 
     galat = [g for k in pengumpul.values() for g in k.galat]
     laporan.butir('9 tanpa galat konsol dan tanpa 5xx', bool(konteks) and not galat and not galat_5xx,
