@@ -8,7 +8,15 @@ DRY_RUN = 'petakan-jenjang-proker-dry-run'
 NYATA = 'petakan-jenjang-proker'
 AKUN = 'akun-uji-proker'
 NONAKTIF = 'akun-uji-proker-nonaktif'
+HAPUS_DRY = 'hapus-berkas-uji-proker-dry-run'
+HAPUS = 'hapus-berkas-uji-proker'
+SEED = 'seed-proker-master'
 PERINTAH_PETA = 'python manage.py petakan_jenjang_proker'
+PERINTAH_HAPUS = 'python manage.py hapus_berkas_uji_proker'
+#: Setiap operasi modul -> jumlah langkah yang dijaga ``if``-nya.
+OPERASI = {DRY_RUN: 1, NYATA: 3, AKUN: 1, NONAKTIF: 1, HAPUS_DRY: 1, HAPUS: 1, SEED: 1}
+#: Perintah manage.py modul yang boleh ditulis workflow.
+PERINTAH_MODUL = r'manage\.py (\w*proker\w*)'
 
 
 class WorkflowProkerTests(SimpleTestCase):
@@ -24,12 +32,22 @@ class WorkflowProkerTests(SimpleTestCase):
     def test_opsi_baru_terdaftar(self):
         opsi = self.teks.split('        options:\n')[1].split('      reviewer:')[0]
         daftar = [b.strip().removeprefix('- ') for b in opsi.splitlines()]
-        for nilai in (DRY_RUN, NYATA, AKUN, NONAKTIF):
+        for nilai in OPERASI:
             self.assertIn(nilai, daftar)
+        # Tidak ada opsi Program Kerja yang luput dari tes ini.
+        self.assertEqual({n for n in daftar if 'proker' in n}, set(OPERASI))
+        # Uji coba ditawarkan lebih dulu daripada operasi sebenarnya.
+        for coba, nyata in ((DRY_RUN, NYATA), (HAPUS_DRY, HAPUS)):
+            self.assertLess(daftar.index(coba), daftar.index(nyata))
 
     def test_langkah_dibatasi_if_operasi(self):
-        for operasi, jumlah in ((DRY_RUN, 1), (NYATA, 3), (AKUN, 1), (NONAKTIF, 1)):
+        for operasi, jumlah in OPERASI.items():
             self.assertEqual(len(self.langkah_untuk(operasi)), jumlah, operasi)
+        # Setiap langkah yang menjalankan perintah modul dijaga ``if`` operasi modul.
+        dijaga = [s for operasi in OPERASI for s in self.langkah_untuk(operasi)]
+        for langkah in self.langkah:
+            if re.search(PERINTAH_MODUL, langkah):
+                self.assertIn(langkah, dijaga)
 
     def test_tanpa_input_rahasia(self):
         blok = self.teks.split('    inputs:\n')[1].split('\nconcurrency:')[0]
@@ -72,3 +90,30 @@ class WorkflowProkerTests(SimpleTestCase):
         [tutup] = self.langkah_untuk(NONAKTIF)
         self.assertIn('python manage.py siapkan_akun_uji_proker --nonaktifkan', tutup)
         self.assertNotIn('AKUN_UJI_PASSWORD', tutup)
+
+    def test_rahasia_hanya_dari_secrets(self):
+        for operasi in OPERASI:
+            for langkah in self.langkah_untuk(operasi):
+                self.assertNotIn('inputs.reviewer', langkah, operasi)
+                for nama, nilai in re.findall(
+                        r'(?m)^ {10}(\w*(?:PASSWORD|PASSPHRASE|SUPABASE|DATABASE)\w*): (.+)$', langkah):
+                    self.assertEqual(nilai, f'${{{{ secrets.{nama} }}}}', operasi)
+
+    def test_hapus_berkas_uji_dry_run_terpisah(self):
+        for operasi, argumen in ((HAPUS_DRY, ''), (HAPUS, ' --jalankan')):
+            [langkah] = self.langkah_untuk(operasi)
+            self.assertIn('set -euo pipefail', langkah)
+            for rahasia in ('SUPABASE_URL', 'SUPABASE_KEY', 'SUPABASE_BUCKET',
+                            'SUPABASE_STORAGE_SERVICE_KEY'):
+                self.assertIn(f'{rahasia}: ${{{{ secrets.{rahasia} }}}}', langkah)
+                self.assertIn(f'-z "${{{rahasia}}}"', langkah)
+            self.assertIn('exit 1', langkah)
+            self.assertEqual(re.findall(PERINTAH_HAPUS + r'.*', langkah),
+                             [PERINTAH_HAPUS + argumen + ' | tee -a "$GITHUB_STEP_SUMMARY"'])
+
+    def test_seed_master(self):
+        [langkah] = self.langkah_untuk(SEED)
+        self.assertIn('set -euo pipefail', langkah)
+        self.assertNotIn('secrets.', langkah)
+        self.assertEqual(re.findall(PERINTAH_MODUL + r'(.*)', langkah),
+                         [('seed_proker_master', ' | tee -a "$GITHUB_STEP_SUMMARY"')])
