@@ -285,10 +285,15 @@ def _salin_masalah(lama, program_lama, program_baru):
         pendukung = (f'Data tahun {tahun_data(program_lama)} (program {program_lama.tahun}): '
                      f'{pendukung}')
     asal = {'masalah': lama.pk, 'program': program_lama.nomor, 'tahun': program_lama.tahun}
-    # Salinan dari salinan meneruskan risiko asalnya.
-    risiko = lama.risiko_id or _asal(lama.sumber_isian).get('risiko')
+    # Salinan dari salinan meneruskan risiko asalnya, juga yang sudah diganti analisis baru.
+    jejak = _asal(lama.sumber_isian)
+    risiko = lama.risiko_id or jejak.get('risiko')
     if risiko:
         asal['risiko'] = risiko
+    risiko_lama = [r for r in (*jejak.get('risiko_lama', ()), jejak.get('risiko'))
+                   if r and r != risiko]
+    if risiko_lama:
+        asal['risiko_lama'] = risiko_lama
     baru = MasalahUnit.objects.create(
         program=program_baru, judul=lama.judul, uraian=lama.uraian, sumber_data=lama.sumber_data,
         data_pendukung=pendukung,

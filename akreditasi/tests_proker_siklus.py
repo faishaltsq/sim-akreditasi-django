@@ -281,6 +281,23 @@ class RisikoDanRantaiTests(Dasar):
         ketiga = self.lanjut(kedua)
         self.assertEqual(self.judul_risiko(ketiga), ['Risiko sangat tinggi: Risiko ditinggal'])
 
+    def test_program_di_atas_unit_tidak_mengusulkan_risiko_yang_sudah_dibawa(self):
+        self.masalah('Ditinggal', risiko=self.risiko('Risiko ditinggal'))
+        self.indikator(self.masalah('Dibawa', risiko=self.risiko('Risiko dibawa')), rtl='TERBUKA')
+        self.lanjut(self.program)
+        instalasi = buat_program(self.irin, TAHUN + 1, self.kepala)
+        self.assertEqual(self.judul_risiko(instalasi), ['Risiko sangat tinggi: Risiko ditinggal'])
+
+    def test_tahun_ketiga_sesudah_analisis_baru_tidak_mengusulkan_keduanya(self):
+        self.indikator(self.masalah('Dibawa', risiko=self.risiko('Risiko R')), rtl='TERBUKA')
+        kedua = self.lanjut(self.program)
+        baru = tautkan_analisis(kedua.masalah.get(), 'FMEA', self.kepala)
+        RisikoUnit.objects.filter(pk=baru.pk).update(dampak=5, probabilitas=5)
+        ketiga = self.lanjut(kedua)
+        self.assertEqual(self.judul_risiko(ketiga), [])
+        keempat = self.lanjut(ketiga)
+        self.assertEqual(self.judul_risiko(keempat), [])
+
     def test_risiko_masalah_tahun_sesudahnya_tidak_diusulkan(self):
         kedua = buat_program(self.unit, TAHUN + 1, self.kepala)
         MasalahUnit.objects.create(program=kedua, judul='Nanti', risiko=self.risiko('Nanti'))

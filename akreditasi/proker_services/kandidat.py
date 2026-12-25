@@ -88,7 +88,8 @@ def _insiden(unit, tahun):
 def _risiko(S, tahun_program, sudah_dibawa):
     """Risiko tinggi yang masih terbuka dan belum diangkat pada program tahun ini atau sesudahnya.
 
-    ``sudah_dibawa``: pk risiko tahun lama milik masalah yang disalin ke program ini.
+    ``sudah_dibawa``: pk risiko tahun lama milik masalah yang disalin ke program tahun ini, pada
+    unit ini atau unit di bawahnya.
     """
     hasil = []
     risiko = RisikoUnit.objects.filter(unit_id__in=S).exclude(
@@ -169,13 +170,16 @@ def kandidat_masalah(program, katalog=None, tidak_dinilai=None, survei_kurang=No
     tidak_dinilai = [] if tidak_dinilai is None else tidak_dinilai
     survei_kurang = [] if survei_kurang is None else survei_kurang
     asal, dibawa = {}, set()  # satu kueri: kunci asal -> pk masalah terkecil; risiko asal
-    for pk, isian in MasalahUnit.objects.filter(program=program).order_by('pk').values_list(
-            'pk', 'sumber_isian'):
+    for pk, program_id, isian in MasalahUnit.objects.filter(
+            program__unit_id__in=S, program__tahun=program.tahun,
+    ).order_by('pk').values_list('pk', 'program_id', 'sumber_isian'):
         isian = isian if isinstance(isian, dict) else {}
-        if isian.get('kandidat'):
+        if program_id == program.pk and isian.get('kandidat'):
             asal.setdefault(isian['kandidat'], pk)
-        if (isian.get('asal') or {}).get('risiko'):
-            dibawa.add(isian['asal']['risiko'])
+        jejak = isian.get('asal') or {}
+        dibawa.update(jejak.get('risiko_lama') or ())
+        if jejak.get('risiko'):
+            dibawa.add(jejak['risiko'])
     for bagian in (_indikator(S, tahun, tidak_dinilai), _insiden(unit, tahun),
                    _risiko(S, program.tahun, dibawa), _ep(S, framework),
                    _survei(S, tahun, survei_kurang), _bor(unit, tahun)):
