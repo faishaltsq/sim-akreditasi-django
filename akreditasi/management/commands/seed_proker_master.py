@@ -133,9 +133,10 @@ class Command(BaseCommand):
             for kode, *nilai in SASARAN_BSC)
         self._lapor('Sasaran BSC', hasil)
 
-        instrumen, _ = _samakan(
+        instrumen, keadaan = _samakan(
             InstrumenSurvei, {'kode': KODE_INSTRUMEN},
             {'judul': JUDUL_INSTRUMEN, 'jenis': 'RANAP'})
+        self._lapor('Instrumen survei', Counter([keadaan]))
         hasil = Counter(
             _samakan(ButirSurvei, {'instrumen': instrumen, 'kode': kode}, {
                 'variabel': kode[0], 'teks': teks, 'urutan': urutan,

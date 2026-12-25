@@ -82,6 +82,9 @@
     {% if tidak_dinilai %}
     <p class="small" data-tidak-dinilai>Tidak dinilai karena datanya perlu koreksi: {{ tidak_dinilai|join:", " }}.</p>
     {% endif %}
+    {% for jumlah in survei_kurang %}
+    <p class="small" data-survei-kurang>Survei kepuasan {{ tahun_data }}: respons belum cukup ({{ jumlah }} dari minimal 5).</p>
+    {% endfor %}
     {% if kandidat %}
     <ul class="list-unstyled" data-daftar-kandidat>
         {% for k in kandidat %}

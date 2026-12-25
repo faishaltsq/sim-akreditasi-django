@@ -11,12 +11,13 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
+from django.urls import reverse
 
 from akreditasi.management.commands import seed_proker_master
 from akreditasi.proker_models import (
     SKEMA_IDENTITAS, ButirSurvei, InstrumenSurvei, JawabanSurvei, ResponSurvei, TautanSurvei,
 )
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import login, make_unit, make_user
 
 KUTIPAN = Path(settings.BASE_DIR) / 'docs' / 'sumber' / '2026-12-12-kutipan-proker-v5.md'
 
@@ -45,6 +46,31 @@ class SeedSurveiTests(TestCase):
     def setUp(self):
         self.keluaran = _seed()
         self.instrumen = InstrumenSurvei.objects.get(kode='SURVEI-RANAP-1')
+
+    def test_keluaran_menyebut_baris_instrumen(self):
+        self.assertIn('Instrumen survei: 1 dibuat, 0 diperbarui, 0 tetap.', self.keluaran)
+        InstrumenSurvei.objects.update(judul='salah')
+        self.assertIn('Instrumen survei: 0 dibuat, 1 diperbarui, 0 tetap.', _seed())
+        self.assertIn('Instrumen survei: 0 dibuat, 0 diperbarui, 1 tetap.', _seed())
+
+    def test_admin_bisa_menonaktifkan_instrumen(self):
+        admin_rs = make_user('root_sv', 'SUPER_ADMIN')
+        type(admin_rs).objects.filter(pk=admin_rs.pk).update(is_staff=True, is_superuser=True)
+        login(self.client, admin_rs)
+        url = reverse('admin:akreditasi_instrumensurvei_change', args=[self.instrumen.pk])
+        halaman = self.client.get(url)
+        self.assertEqual(halaman.status_code, 200)
+        data = {}  # centang "aktif" tidak dikirim = dimatikan
+        for formset in halaman.context['inline_admin_formsets']:
+            kelola = formset.formset.management_form
+            data.update({kelola.add_prefix(k): v for k, v in kelola.initial.items()})
+            for form in formset.formset.initial_forms:
+                for nama in ('id', 'instrumen'):
+                    data[form.add_prefix(nama)] = form[nama].value()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.instrumen.refresh_from_db()
+        self.assertFalse(self.instrumen.aktif)
+        self.assertEqual(self.instrumen.butir.count(), 16)
 
     def test_seed_16_butir_5_variabel(self):
         self.assertEqual((self.instrumen.jenis, self.instrumen.aktif), ('RANAP', True))

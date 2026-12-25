@@ -734,8 +734,8 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
     ).order_by('pk'))
     ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
-    tidak_dinilai = []
-    kandidat = layanan_kandidat.kandidat_masalah(program, katalog, tidak_dinilai)
+    tidak_dinilai, survei_kurang = [], []
+    kandidat = layanan_kandidat.kandidat_masalah(program, katalog, tidak_dinilai, survei_kurang)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
     register = layanan_prioritas.semua_prioritas(program)
@@ -754,6 +754,7 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         'daftar_kode_ep': katalog.pilihan() if bisa_tulis else [],
         'kandidat': kandidat,
         'tidak_dinilai': tidak_dinilai,
+        'survei_kurang': survei_kurang,
         'baris_prioritas': _baris_usg(register[:10]),
         'risk_register': register,
         'tabel_masalah': tabel,
