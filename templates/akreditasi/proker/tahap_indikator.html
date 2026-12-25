@@ -3,6 +3,14 @@
     <h2 class="h6">Penetapan indikator mutu (IMUT) tahun {{ program.tahun }}</h2>
     <p class="small mb-2" data-hitungan-imut>{{ imut_unit_dipilih }} dari {{ jumlah_imut_unit }} indikator mutu unit dipilih</p>
 
+    <section class="mb-3" data-unduhan aria-labelledby="judul-kamus">
+        <h3 class="h6" id="judul-kamus">Kamus Indikator (indikator yang disetujui)</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_kamus' program.pk 'pdf' %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Kamus Indikator (PDF)</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_kamus' program.pk 'docx' %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Kamus Indikator (Word)</a>
+        </div>
+    </section>
+
     {% if baris_indikator %}
     <div class="table-responsive">
     <table class="table table-sm align-middle" data-tabel-indikator>

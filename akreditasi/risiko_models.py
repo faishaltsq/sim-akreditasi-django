@@ -806,7 +806,10 @@ class IndikatorMutu(models.Model):
     def _teks_target(self, tahun=None):
         teks = f'{_angka_teks(self.target_nilai)} {self.satuan}'.strip()
         if tahun is not None:
-            bertahap = list(self.target_tahunan.filter(tahun=tahun).order_by('triwulan'))
+            # .all() agar pemanggil massal cukup prefetch sekali.
+            bertahap = sorted(
+                (t for t in self.target_tahunan.all() if t.tahun == tahun),
+                key=lambda t: t.triwulan)
             if bertahap:
                 bagian = []
                 for t in bertahap:

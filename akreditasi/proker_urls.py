@@ -72,6 +72,8 @@ urlpatterns = [
     path('program/<int:pk>/dokumen.pdf', proker_views_unduh.unduh_pdf, name='proker_unduh_pdf'),
     path('program/<int:pk>/dokumen.docx', proker_views_unduh.unduh_docx,
          name='proker_unduh_docx'),
+    path('program/<int:pk>/kamus.<str:ekstensi>', proker_views_unduh.unduh_kamus,
+         name='proker_unduh_kamus'),
     path('program/<int:pk>/rab.xlsx', proker_views_unduh.unduh_rab, name='proker_unduh_rab'),
     path('program/<int:pk>/renop.xlsx', proker_views_unduh.unduh_renop,
          name='proker_unduh_renop'),

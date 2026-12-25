@@ -3,7 +3,7 @@
 Unit, akun, program, dan isinya dibuat sendiri (kode UJI8-), karena database CI juga berisi data
 demo. Sandi acak hanya hidup di memori. Butir: 1 (PDF 11 Bab), 2 (Word 11 Bab), 3 (Lembar
 RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembaca dan unit lain),
-8 (1366 dan 390 px), 9 (galat). Berkas hasil unduhan disimpan di folder keluaran.
+8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator). Berkas hasil unduhan disimpan di folder keluaran.
 """
 import io
 import sys
@@ -286,6 +286,7 @@ def isi(keluaran, laporan, base, browser):
             page.set_viewport_size({'width': lebar, 'height': TINGGI})
             for kunci, url, blok in (
                     ('bilah', layar(prog, 1), '[data-zona="3"]'),
+                    ('tahap6', layar(prog, 6), '[data-tahap-indikator] [data-unduhan]'),
                     ('tahap7', layar(prog, 7), '[data-tahap-kegiatan] [data-unduhan]'),
                     ('konsolidasi', layar(prog, 7), '[data-konsolidasi]'),
                     ('tahap9', layar(prog, 9), '[data-tahap-monev] [data-unduhan]'),
@@ -302,6 +303,21 @@ def isi(keluaran, laporan, base, browser):
         page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
         return ok, '; '.join(obs)
     uji('8 tombol unduh di 1366 dan 390 px (44 px, tanpa geser)', None, b8)
+
+    def b10():
+        page = pg('l3')
+        buka(page, layar(prog, 6))
+        pdf, nama_pdf = unduh(page, 'Kamus Indikator (PDF)')
+        teks = '\n'.join(buka_pdf(pdf))
+        gambar_halaman(pdf, 'Daftar Indikator', keluaran / 'b10_kamus.png')
+        docx, nama_docx = unduh(page, 'Kamus Indikator (Word)')
+        _, tabel = buka_docx(docx)
+        elemen = [t for t in tabel if t[0] == ['No', 'Elemen', 'Isi']]
+        ok = (nama_pdf.startswith('Kamus-') and nama_docx.endswith('.docx')
+              and 'Kepatuhan identifikasi pasien' in teks and 'Penanggung jawab' in teks
+              and [len(t) for t in elemen] == [21])
+        return ok, f'{nama_pdf}; {nama_docx}; tabel elemen={len(elemen)}'
+    uji('10 Kamus Indikator PDF dan Word', None, b10)
 
     galat = [g for k in pengumpul.values() for g in k.galat]
     laporan.butir('9 tanpa galat konsol dan tanpa 5xx', bool(konteks) and not galat and not galat_5xx,
