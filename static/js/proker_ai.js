@@ -11,6 +11,16 @@
     var GAGAL_UNGGAH = 'Permintaan gagal. Coba lagi sebentar.';
     var GAGAL_SIMPAN = 'Gagal menyimpan. Salin tulisan Anda, muat ulang halaman, lalu coba lagi.';
 
+    // 403 rute AI berupa JSON berpesan sendiri. Token formulir usang (csrf_error) berarti
+    // pengguna sudah masuk lagi di tab lain.
+    function ditolak(respons) {
+        return respons.json().then(function (hasil) {
+            return hasil.csrf_error ? { success: false, error: SESI } : hasil;
+        }).catch(function () {
+            return { success: false, error: SESI };
+        });
+    }
+
     function isian(kotak, nama) {
         return kotak.closest('form').querySelector('[name="' + nama + '"]');
     }
@@ -44,12 +54,7 @@
             if (respons.redirected || respons.status === 401) {
                 return { success: false, error: SESI };
             }
-            // 403 berisi JSON berpesan sendiri bila hak sunting dicabut.
-            if (respons.status === 403) {
-                return respons.json().catch(function () {
-                    return { success: false, error: SESI };
-                });
-            }
+            if (respons.status === 403) { return ditolak(respons); }
             return respons.json();
         }).then(function (hasil) {
             if (!hasil.success) { status.textContent = hasil.error || GAGAL; return; }
@@ -88,9 +93,7 @@
             headers: { 'Accept': 'application/json', 'X-CSRFToken': csrf }
         }).then(function (respons) {
             if (respons.redirected || respons.status === 401) { return { error: SESI }; }
-            if (respons.status === 403) {
-                return respons.json().catch(function () { return { error: SESI }; });
-            }
+            if (respons.status === 403) { return ditolak(respons); }
             return respons.json();
         });
     }
@@ -115,13 +118,17 @@
             status.textContent = 'Ukuran PDF melebihi 4 MB.';
             return;
         }
+        if (kotak.querySelector('[data-dokumen-simpan]:not([data-tersimpan])')
+                && !window.confirm('Usulan yang belum disimpan akan diganti. Lanjutkan?')) {
+            return;
+        }
         tombol.disabled = true;
-        kotak.querySelector('[data-dokumen-hasil]').textContent = '';
-        kotak.querySelector('[data-dokumen-muat]').hidden = true;
         status.textContent = 'Membaca dokumen dan menyusun usulan, tunggu sebentar.';
         kirim(formulir.action, new FormData(formulir), formulir.csrfmiddlewaretoken.value)
             .then(function (hasil) {
                 if (!hasil.success) { status.textContent = hasil.error || GAGAL_UNGGAH; return; }
+                // Daftar lama baru diganti setelah usulan baru ada.
+                kotak.querySelector('[data-dokumen-hasil]').textContent = '';
                 tampilkan(kotak, hasil.usulan);
                 status.textContent = hasil.usulan.length + ' usulan. Periksa dan sesuaikan, lalu '
                     + 'simpan yang diperlukan.' + (hasil.terpotong
@@ -144,6 +151,7 @@
             .then(function (hasil) {
                 status.textContent = hasil.pesan || hasil.error || GAGAL_SIMPAN;
                 if (!hasil.success) { tombol.disabled = false; return; }
+                formulir.setAttribute('data-tersimpan', '');
                 formulir.querySelectorAll('input, textarea, select').forEach(function (isi) {
                     isi.disabled = true;
                 });
@@ -155,6 +163,13 @@
                 tombol.disabled = false;
             });
     }
+
+    // Pernyataan berlaku untuk satu berkas; berkas lain harus dinyatakan lagi.
+    document.addEventListener('change', function (e) {
+        if (e.target.matches('[data-dokumen-form] input[type="file"]')) {
+            e.target.form.querySelector('[name="setuju"]').checked = false;
+        }
+    });
 
     document.addEventListener('submit', function (e) {
         if (e.target.matches('[data-dokumen-form]')) {

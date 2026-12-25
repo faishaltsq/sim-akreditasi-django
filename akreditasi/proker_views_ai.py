@@ -1,15 +1,12 @@
 """Rute bantuan AI Program Kerja. Tidak menyimpan apa pun."""
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import Http404, JsonResponse
+from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
 from akreditasi import proker_views as inti
 from akreditasi.proker_services import ai
 from akreditasi.security_utils import rate_limit
-
-
-PESAN_HAK = 'Anda tidak lagi bisa menyunting program ini. Salin tulisan Anda.'
 
 
 @login_required
@@ -20,7 +17,7 @@ def ai_saran(request, pk):
         program = inti._program_atau_403(request, pk, tulis=True)
     except PermissionDenied:  # JSON, agar tidak terbaca sebagai sesi berakhir
         return JsonResponse(
-            {'success': False, 'teks': '', 'hash': '', 'error': PESAN_HAK}, status=403)
+            {'success': False, 'teks': '', 'hash': '', 'error': ai.PESAN_HAK}, status=403)
     post = inti._tanpa_nul(request.POST)
     jenis, bidang = post.get('jenis', ''), post.get('bidang', '')
     if jenis not in ai.JENIS_SARAN or (ai.BIDANG[jenis] and bidang not in ai.BIDANG[jenis]):
@@ -49,9 +46,9 @@ def ai_masalah_dokumen(request, pk):
     try:
         program = inti._program_atau_403(request, pk, tulis=True)
     except PermissionDenied:
-        return _tanpa_usulan(PESAN_HAK, status=403)
-    if not ai.ai_proker_aktif():
-        raise Http404(ai.PESAN_MATI)
+        return _tanpa_usulan(ai.PESAN_HAK, status=403)
+    if not ai.ai_proker_aktif():  # JSON agar layar yang sudah terbuka menyebut sebabnya
+        return _tanpa_usulan(ai.PESAN_MATI, status=404)
     if not request.POST.get('setuju'):
         return _tanpa_usulan('Centang dulu pernyataan bahwa dokumen tidak memuat identitas pasien.')
     try:

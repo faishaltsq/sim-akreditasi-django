@@ -6,6 +6,7 @@ from django.utils.formats import localize
 from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja, TautanSurvei
+from akreditasi.proker_services.ai import BATAS_TEKS
 from akreditasi.proker_services import kapasitas, survei
 from akreditasi.proker_services.evaluasi import DataEvaluasi, evaluasi_periode
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
@@ -43,8 +44,9 @@ def kandidat_dokumen(post):
     batas = MasalahUnit._meta.get_field('judul').max_length
     if not judul.strip() or len(' '.join(judul.split())) > batas:
         return None, f'Isi judul masalah, paling banyak {batas} huruf.'
-    if len(uraian) > 4000:
-        return None, 'Uraian paling banyak 4.000 huruf.'
+    if len(uraian) > BATAS_TEKS:
+        angka = f'{BATAS_TEKS:,}'.replace(',', '.')
+        return None, f'Uraian paling banyak {angka} huruf.'
     if sumber not in SUMBER_VALID:
         return None, 'Pilih sumber data dulu.'
     return _kandidat('dokumen', judul, uraian, sumber, ''), ''

@@ -168,6 +168,18 @@ class UsulanTest(Dasar):
             self.assertNotIn(bocor, teks)
         self.assertTrue(resp.json()['terpotong'])
 
+    def test_terpotong_dihitung_sesudah_disamarkan(self):
+        # Mentah di bawah 12.000 huruf; sesudah disamarkan lebih panjang (penanda > nama).
+        mentah = 'pasien Al menunggu. ' * 560
+        self.assertLess(len(mentah), 12000)
+        self.assertGreater(len(ai._samarkan(mentah.replace('pasien Al', 'Tn. Al'))), 12000)
+        with mock.patch.object(ai, 'teks_pdf', return_value=mentah.replace('pasien Al', 'Tn. Al')):
+            resp, _ = self.coba()
+        self.assertTrue(resp.json()['terpotong'])
+
+    def test_pesan_waktu_tanpa_angka_detik(self):
+        self.assertNotRegex(ai.PESAN_WAKTU, r'\d')
+
     def test_pdf_tanpa_teks_ditolak_jelas(self):
         self.ditolak(self.coba(pdf([])), 'tidak berteks')
         self.ditolak(self.coba(pdf(['pendek'])), 'tidak berteks')
@@ -194,11 +206,13 @@ class UsulanTest(Dasar):
         self.gerbang(proker=False)
         resp, panggil = self.coba()
         self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.json()['error'], ai.PESAN_MATI)
         panggil.assert_not_called()
 
     def test_unit_lain_403(self):
         resp, panggil = self.coba(program=self.prog_b)
         self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.json()['error'], ai.PESAN_HAK)
         panggil.assert_not_called()
 
     def test_hak_sunting_dicabut_403_berpesan(self):
@@ -306,6 +320,31 @@ class LayarDanSimpanTest(Dasar):
             self.assertTrue(hasil['pesan'])
         self.assertEqual(MasalahUnit.objects.count(), jumlah)
 
-    def test_simpan_unit_lain_403(self):
-        self.assertEqual(self.jadikan(program=self.prog_b).status_code, 403)
+    def tertolak(self, resp, status, pesan):
+        self.assertEqual(resp.status_code, status)
+        hasil = resp.json()
+        self.assertEqual((hasil['success'], hasil['pesan']), (False, pesan))
         self.assertFalse(MasalahUnit.objects.filter(judul='Judul disunting').exists())
+
+    def test_simpan_unit_lain_403_json(self):
+        self.tertolak(self.jadikan(program=self.prog_b), 403, ai.PESAN_HAK)
+
+    def test_simpan_sesudah_diajukan_403_json(self):
+        type(self.prog_a).objects.filter(pk=self.prog_a.pk).update(status='DIAJUKAN')
+        self.tertolak(self.jadikan(), 403, ai.PESAN_HAK)
+
+    def test_simpan_selagi_gerbang_mati_404(self):
+        self.gerbang(proker=False)
+        self.tertolak(self.jadikan(), 404, ai.PESAN_MATI)
+
+    def test_jalur_kandidat_tidak_menuntut_gerbang_dan_403_tetap_halaman(self):
+        self.gerbang(proker=False)
+        url = reverse('akreditasi:proker_masalah_jadikan', args=[self.prog_a.pk])
+        self.assertEqual(self.client.post(url, {'kunci': 'x'}).status_code, 302)
+        lain = reverse('akreditasi:proker_masalah_jadikan', args=[self.prog_b.pk])
+        resp = self.client.post(lain, {'kunci': 'x'})
+        self.assertEqual((resp.status_code, resp['Content-Type'].split(';')[0]), (403, 'text/html'))
+
+    def test_batas_uraian_memakai_tetapan_yang_sama(self):
+        with mock.patch('akreditasi.proker_services.kandidat.BATAS_TEKS', 10):
+            self.assertFalse(self.jadikan(uraian='x' * 11).json()['success'])
