@@ -51,6 +51,7 @@ def teks_pdf(isi):
 class DasarUnduh(DasarUnit):
     def setUp(self):
         super().setUp()
+        SystemConfig._solo_cache = None  # salinan memori dari kelas lain: barisnya belum tentu ada
         SystemConfig.get_solo()  # baris tunggal yang dibuat malas oleh layar mana pun
         self.lain = make_unit('K85-LAIN', 'Instalasi Lain', level=3, jenjang_proker=3,
                               induk_proker=self.l2)

@@ -46,13 +46,16 @@ def baca_argumen(deskripsi=''):
 
 
 @contextmanager
-def server(keluaran, timeout=60):
-    """Nyalakan runserver, tunggu siap, dan selalu matikan di akhir."""
+def server(keluaran, timeout=60, env_server=None):
+    """Nyalakan runserver, tunggu siap, dan selalu matikan di akhir.
+
+    ``env_server`` menambah variabel lingkungan proses server saja, tidak ikut ke Chromium."""
     keluaran = Path(keluaran)
     log = open(keluaran / 'server.log', 'wb')
     proc = subprocess.Popen(
         [sys.executable, 'manage.py', 'runserver', f'{HOST}:{PORT}', '--noreload'],
         cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+        env={**os.environ, **env_server} if env_server else None,
     )
     try:
         batas = time.time() + timeout
@@ -153,7 +156,7 @@ class Laporan:
         self.path.write_text('\n'.join(out), encoding='utf-8')
 
 
-def jalankan(judul, isi):
+def jalankan(judul, isi, env_server=None):
     """Kerangka utama: isi(keluaran, laporan, base_url, browser) dijalankan
     di dalam server dan Chromium. laporan.md selalu ditulis; kode keluar 1
     bila ada butir GAGAL atau terjadi pengecualian."""
@@ -163,7 +166,7 @@ def jalankan(judul, isi):
     kode = 1
     try:
         setup_django()
-        with server(keluaran) as base:
+        with server(keluaran, env_server=env_server) as base:
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:
                 browser = pw.chromium.launch()

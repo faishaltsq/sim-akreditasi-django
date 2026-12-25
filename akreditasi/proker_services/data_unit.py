@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from akreditasi.proker_models import DataUnitTahunan
+from akreditasi.proker_services import survei
 from akreditasi.proker_services.evaluasi import capaian_tahunan_massal
 from akreditasi.proker_services.insiden import rekap_insiden
 from akreditasi.proker_services.kapasitas import (
@@ -131,7 +132,7 @@ def segarkan_data_unit(unit, tahun):
         'insiden': rekap_insiden(unit, tahun),
         'baseline_indikator': _baseline_indikator(S, tahun),
         'risiko_per_level': _risiko_per_level(S),
-        'survei': {},
+        'survei': survei.ringkasan(S, tahun),
     }
     with transaction.atomic():
         obj, _ = DataUnitTahunan.objects.get_or_create(unit=unit, tahun=tahun)

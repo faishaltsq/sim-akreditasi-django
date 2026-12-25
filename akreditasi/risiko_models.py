@@ -943,6 +943,10 @@ class CatatanIndikator(models.Model):
                                         null=True, blank=True,
                                         help_text='Upload bukti pelaksanaan atau laporan capaian bulanan (PDF/DOCX/JPG/PNG)')
     created_at       = models.DateTimeField(auto_now_add=True)
+    # "N/D" terakhir yang ditulis dari survei kepuasan; berbeda dari nilai tersimpan = disunting
+    # manual, sehingga survei tidak menimpanya.
+    jejak_survei     = models.CharField(
+        'Jejak Survei', max_length=40, blank=True, default='', db_default='', editable=False)
 
     class Meta:
         verbose_name        = 'Catatan Indikator'

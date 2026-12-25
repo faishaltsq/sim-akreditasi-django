@@ -3,14 +3,12 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from akreditasi.models import EvidenceFile
 from akreditasi.system_models import SystemConfig
-from akreditasi.tests_utils import make_user
+from akreditasi.tests_utils import make_user, hitung_kueri
 
 
 class MenuTopbarProkerTests(TestCase):
@@ -78,17 +76,10 @@ class MenuDokumenTests(TestCase):
     def test_jumlah_kueri_tidak_bertambah_dengan_jumlah_dokumen(self):
         self.client.force_login(self.staf)
         url = reverse('akreditasi:dashboard')
-        self.client.get(url)  # pemanasan cache (ContentType, dll)
-        SystemConfig._solo_cache = None
-        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
-        with CaptureQueriesContext(connection) as kosong:
-            self.client.get(url)
+        _, kosong = hitung_kueri(lambda: self.client.get(url))
         for i in range(8):
             self.berkas(f'dok-banyak-{i}.pdf')
-        SystemConfig._solo_cache = None
-        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
-        with CaptureQueriesContext(connection) as penuh:
-            self.client.get(url)
+        _, penuh = hitung_kueri(lambda: self.client.get(url))
         self.assertEqual(len(kosong), len(penuh))
 
 

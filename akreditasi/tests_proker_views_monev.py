@@ -5,9 +5,7 @@ from unittest import mock
 
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
 from django.test import TestCase, override_settings
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -21,7 +19,7 @@ from akreditasi.proker_services import rtl as layanan_rtl
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
 from akreditasi.tests_unggah_langsung import PDF
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 HASIL_UNGGAH = {'success': True, 'path': '', 'url': 'https://berkas.example/x.pdf', 'is_cloud': True}
 SEKARANG = timezone.make_aware(dt.datetime(2027, 5, 10, 9))
@@ -518,9 +516,7 @@ class Tahap9Tests(Dasar):
 
 class KueriTests(Dasar):
     def jumlah(self, tahap, program=None):
-        self.html(tahap, program)  # pemanasan cache
-        with CaptureQueriesContext(connection) as konteks:
-            self.html(tahap, program)
+        _, konteks = hitung_kueri(lambda: self.html(tahap, program))
         return len(konteks)
 
     def test_tahap_8_kueri_tetap(self):
@@ -696,9 +692,7 @@ class UkuranTests(Dasar):
     """Satu respons lewat Vercel paling besar 4,5 MB."""
 
     def buka(self, tahap):
-        self.html(tahap)  # pemanasan cache
-        with CaptureQueriesContext(connection) as konteks:
-            html = self.html(tahap)
+        html, konteks = hitung_kueri(lambda: self.html(tahap))
         return len(html.encode()), len(konteks)
 
     def kegiatan(self, dari, sampai):
@@ -752,11 +746,9 @@ class UkuranTests(Dasar):
                 for n in range(dari, sampai)])
 
         satu = rtl(0, 30)[0]
-        self.client.get(self.url('proker_program_layar'), {'tahap': 9})  # pemanasan cache
 
         def ukur():
-            with CaptureQueriesContext(connection) as konteks:
-                html = self.html(9, rtl=satu.pk)
+            html, konteks = hitung_kueri(lambda: self.html(9, rtl=satu.pk))
             return html, len(konteks)
 
         _, kueri_30 = ukur()

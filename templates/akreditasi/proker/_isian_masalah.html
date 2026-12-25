@@ -1,9 +1,11 @@
-{# Isian satu form masalah beserta galatnya. Konteks: form. #}
+{# Isian satu form masalah beserta galatnya. Konteks: form, program. #}
+{% load proker_tags %}
 {% for galat in form.non_field_errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}
 {% include "akreditasi/proker/_peringatan_cetak.html" %}
 {% for field in form %}
     <div class="mb-1">
         <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% if field.name == "uraian" %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="masalah_dokumen" bidang="uraian" objek=form.instance.pk hash=form|ai_hash:"uraian" %}{% endif %}
         {% if field.help_text %}<div class="form-text small mt-0">{{ field.help_text }}</div>{% endif %}
         {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
     </div>

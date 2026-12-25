@@ -19,5 +19,6 @@
 <div class="col-12">
     <label class="form-label small mb-0" for="bm-{{ awalan }}-catatan">Catatan</label>
     <textarea class="form-control form-control-sm" id="bm-{{ awalan }}-catatan" name="catatan" rows="2" maxlength="2000" aria-describedby="bm-{{ awalan }}-awas-catatan">{{ isi.catatan }}</textarea>
+    {% if tanpa_nilai == "PRAKTIK_TERBAIK" %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="praktik_terbaik" bidang="catatan" objek=indikator.pk hash=isi.ai_hash_catatan %}{% else %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="narasi_benchmark" bidang="catatan" objek=indikator.pk hash=isi.ai_hash_catatan %}{% endif %}
     <div class="form-text small" id="bm-{{ awalan }}-awas-catatan">Jangan menulis nama rumah sakit lain.</div>
 </div>

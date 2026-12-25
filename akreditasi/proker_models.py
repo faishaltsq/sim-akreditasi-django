@@ -1,10 +1,12 @@
 """Model Program Kerja Unit (PMKP): penugasan peran per unit."""
+from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 from django.utils import timezone
 
 
@@ -997,3 +999,224 @@ class BenchmarkIndikator(models.Model):
 
     def __str__(self):
         return f'{self.indikator_id} {self.tahun} {self.metode} {self.label_anonim}'.strip()
+
+
+# Survei kepuasan pasien/keluarga rawat inap. Responden adalah pasien: yang disimpan hanya
+# butir, lima isian identitas di bawah, dua saran, dan (mode petugas) No. RM. Nama tidak ada.
+# Label disalin dari berkas kutipan proker v5 baris 382-385: kunci -> (label, jenis isian),
+# jenis berupa tuple pilihan, date, atau int.
+SKEMA_IDENTITAS = {
+    'hubungan': ('Hubungan dengan Pasien', ('Pasien', 'Keluarga')),
+    'kelas': ('Kelas Perawatan', ('VIP/I', 'II', 'III')),
+    'tanggal_pengisian': ('Tanggal Pengisian', date),
+    'lama_dirawat_hari': ('Lama Dirawat', int),
+    'pembiayaan': ('Jenis Pembiayaan', ('BPJS', 'Asuransi', 'Umum')),
+}
+# Batas atas angka agar isian lama dirawat tidak bisa dipakai menitipkan nomor pengenal.
+MAKS_LAMA_DIRAWAT_HARI = 999
+
+
+def bersihkan_identitas(data):
+    """Sisakan hanya kunci SKEMA_IDENTITAS bernilai sah; selain itu dibuang.
+
+    Nilai ikut diperiksa agar teks bebas tidak masuk lewat kunci yang sah.
+    """
+    bersih = {}
+    if not isinstance(data, dict):
+        return bersih
+    for kunci, (_label, jenis) in SKEMA_IDENTITAS.items():
+        nilai = data.get(kunci)
+        if jenis is date:
+            try:
+                tanggal = nilai if type(nilai) is date else date.fromisoformat(nilai)
+            except (TypeError, ValueError):
+                continue
+            bersih[kunci] = tanggal.isoformat()
+        elif jenis is int:
+            if type(nilai) is int and 0 <= nilai <= MAKS_LAMA_DIRAWAT_HARI:
+                bersih[kunci] = nilai
+        elif nilai in jenis:
+            bersih[kunci] = nilai
+    return bersih
+
+
+class InstrumenSurvei(models.Model):
+    """Master instrumen survei; diisi perintah ``seed_proker_master``."""
+
+    JENIS_CHOICES = [('RANAP', 'Rawat Inap')]
+
+    kode = models.CharField('Kode', max_length=30, unique=True)
+    judul = models.CharField('Judul', max_length=200)
+    jenis = models.CharField('Jenis', max_length=10, choices=JENIS_CHOICES)
+    aktif = models.BooleanField('Aktif', default=True)
+
+    class Meta:
+        verbose_name = 'Instrumen Survei'
+        verbose_name_plural = 'Instrumen Survei'
+        ordering = ['kode']
+
+    def __str__(self):
+        return f'{self.kode} - {self.judul}'
+
+
+class ButirSurvei(models.Model):
+    # Nama variabel disalin dari berkas kutipan baris 394, 398, 402, 406, 410.
+    VARIABEL_CHOICES = [
+        ('D', 'PELAYANAN DOKTER (DPJP & DOKTER JAGA)'),
+        ('P', 'PELAYANAN PERAWAT'),
+        ('G', 'PELAYANAN GIZI'),
+        ('F', 'FASILITAS RUANG RAWAT INAP'),
+        ('T', 'VARIABEL TAMBAHAN (KOORDINASI, KESELAMATAN, ADMINISTRASI & KEPUASAN UMUM)'),
+    ]
+
+    instrumen = models.ForeignKey(
+        InstrumenSurvei, on_delete=models.CASCADE, related_name='butir',
+        verbose_name='Instrumen',
+    )
+    kode = models.CharField('Kode', max_length=10)
+    variabel = models.CharField('Variabel', max_length=1, choices=VARIABEL_CHOICES)
+    teks = models.TextField('Butir Pernyataan')
+    urutan = models.PositiveSmallIntegerField('Urutan')
+    label_skala = models.JSONField('Label Skala', default=list, blank=True)
+
+    class Meta:
+        verbose_name = 'Butir Survei'
+        verbose_name_plural = 'Butir Survei'
+        ordering = ['instrumen_id', 'urutan', 'pk']
+        constraints = [
+            models.UniqueConstraint(fields=['instrumen', 'kode'], name='uniq_butir_survei_kode'),
+        ]
+
+    def __str__(self):
+        return f'{self.kode} - {self.teks}'
+
+
+class TautanSurvei(models.Model):
+    """Tautan publik (QR) satu unit; token tidak memuat identitas unit."""
+
+    unit = models.ForeignKey(
+        'akreditasi.UnitKerja', on_delete=models.CASCADE, related_name='tautan_survei',
+        verbose_name='Unit Kerja',
+    )
+    instrumen = models.ForeignKey(
+        InstrumenSurvei, on_delete=models.PROTECT, related_name='tautan',
+        verbose_name='Instrumen',
+    )
+    token = models.CharField('Token', max_length=64, unique=True)
+    aktif = models.BooleanField('Aktif', default=True)
+    dibuat_at = models.DateTimeField('Dibuat', auto_now_add=True)
+    dibuat_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='tautan_survei_dibuat', verbose_name='Dibuat Oleh',
+    )
+
+    class Meta:
+        verbose_name = 'Tautan Survei'
+        verbose_name_plural = 'Tautan Survei'
+        ordering = ['unit_id', '-dibuat_at', '-pk']
+
+    def __str__(self):
+        return f'Tautan survei {self.pk}'
+
+
+class ResponSurvei(models.Model):
+    MODE_CHOICES = [
+        ('PUBLIK', 'Diisi sendiri'),
+        ('PETUGAS', 'Bersama petugas'),
+    ]
+
+    unit = models.ForeignKey(
+        'akreditasi.UnitKerja', on_delete=models.PROTECT, related_name='respon_survei',
+        verbose_name='Unit Kerja',
+    )
+    instrumen = models.ForeignKey(
+        InstrumenSurvei, on_delete=models.PROTECT, related_name='respon',
+        verbose_name='Instrumen',
+    )
+    tautan = models.ForeignKey(
+        TautanSurvei, null=True, blank=True, on_delete=models.SET_NULL, related_name='respon',
+        verbose_name='Tautan',
+    )
+    mode = models.CharField('Mode', max_length=7, choices=MODE_CHOICES)
+    no_rm = models.CharField('Nomor Rekam Medis (Opsional)', max_length=30, blank=True)
+    identitas = models.JSONField('Identitas Responden', default=dict, blank=True)
+    # Pertanyaan bagian D, berkas kutipan baris 417 dan 420.
+    saran_1 = models.CharField(
+        'Hal terbaik yang paling dirasakan selama dirawat di bangsal ini',
+        max_length=1000, blank=True)
+    saran_2 = models.CharField(
+        'Saran atau bagian pelayanan/fasilitas yang perlu segera diperbaiki',
+        max_length=1000, blank=True)
+    ip_hash = models.CharField('Hash IP', max_length=64, blank=True)
+    # Kunci sekali pakai dari formulir: kiriman ganda tidak membuat dua respons.
+    kunci_kirim = models.UUIDField(
+        'Kunci Kirim', null=True, blank=True, unique=True, editable=False)
+    dibuat_at = models.DateTimeField('Dikirim', auto_now_add=True)
+    dibuat_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='respon_survei_dibuat', verbose_name='Dicatat Oleh',
+    )
+    # Menentukan bulan hitungan (rekap, kandidat, capaian); dibuat_at hanya untuk batas kiriman.
+    tanggal_periode = models.DateField(
+        'Tanggal Periode', default=timezone.localdate, db_default=Now())
+    # Respons yang dikeluarkan validator tetap tersimpan tetapi tidak dihitung di mana pun.
+    dikeluarkan_at = models.DateTimeField('Dikeluarkan', null=True, blank=True)
+    dikeluarkan_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='respon_survei_dikeluarkan', verbose_name='Dikeluarkan Oleh',
+    )
+    alasan_keluar = models.CharField(
+        'Alasan Dikeluarkan', max_length=200, blank=True, db_default='')
+
+    class Meta:
+        verbose_name = 'Respons Survei'
+        verbose_name_plural = 'Respons Survei'
+        ordering = ['-dibuat_at', '-pk']
+        indexes = [
+            models.Index(fields=['unit', 'ip_hash', 'dibuat_at'], name='idx_respon_survei_batas'),
+            models.Index(fields=['unit', 'tanggal_periode'], name='idx_respon_survei_periode'),
+        ]
+        constraints = [
+            # Isian publik anonim: tanpa No. RM dan tanpa akun pengisi.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(mode='PETUGAS')
+                    | models.Q(mode='PUBLIK', no_rm='', dibuat_oleh__isnull=True)
+                ),
+                name='proker_respon_publik_anonim',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Respons survei {self.pk}'
+
+    def save(self, *args, **kwargs):
+        # Satu-satunya tempat penyaringan identitas; bulk_create dan update() melewatinya.
+        self.identitas = bersihkan_identitas(self.identitas)
+        super().save(*args, **kwargs)
+
+
+class JawabanSurvei(models.Model):
+    respons = models.ForeignKey(
+        ResponSurvei, on_delete=models.CASCADE, related_name='jawaban', verbose_name='Respons',
+    )
+    butir = models.ForeignKey(
+        ButirSurvei, on_delete=models.PROTECT, related_name='jawaban', verbose_name='Butir',
+    )
+    nilai = models.PositiveSmallIntegerField(
+        'Nilai', validators=[MinValueValidator(1), MaxValueValidator(5)])
+
+    class Meta:
+        verbose_name = 'Jawaban Survei'
+        verbose_name_plural = 'Jawaban Survei'
+        ordering = ['respons_id', 'butir_id']
+        constraints = [
+            models.UniqueConstraint(fields=['respons', 'butir'], name='uniq_jawaban_survei'),
+            models.CheckConstraint(
+                condition=models.Q(nilai__gte=1, nilai__lte=5),
+                name='proker_jawaban_nilai_1_5',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.respons_id} {self.butir_id}: {self.nilai}'

@@ -45,6 +45,12 @@ def custom_csrf_failure(request, reason=""):
     membawa token lama dan ditolak middleware — padahal user sudah berhasil
     masuk. Alih-alih menampilkan 403, arahkan user ke dashboard.
     """
+    # Formulir survei publik: tanpa login dan tanpa tautan aplikasi.
+    match = getattr(request, 'resolver_match', None)
+    if match and match.url_name == 'proker_survei_publik':
+        from akreditasi.proker_views_survei import halaman_csrf_gagal
+        return halaman_csrf_gagal(request, match.kwargs['token'])
+
     is_api = (
         request.path.startswith('/ai/') or
         request.path.startswith('/api/') or

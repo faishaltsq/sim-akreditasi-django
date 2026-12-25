@@ -1,0 +1,22 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load static %}
+
+{% block title %}Survei bersama petugas | ARIMA{% endblock %}
+{% block page_title %}Survei Kepuasan{% endblock %}
+{% block page_subtitle %}Diisi bersama petugas{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a></li>
+<li class="current" aria-current="page">Isi bersama petugas</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3 survei-publik">
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">{{ unit.name }}</h2></div>
+    {% if instrumen %}
+        {% include "akreditasi/proker/_survei_isian.html" %}
+        <script src="{% static 'js/proker_survei.js' %}" defer></script>
+    {% else %}
+        <p>Instrumen survei belum tersedia.</p>
+    {% endif %}
+</div>
+{% endblock %}

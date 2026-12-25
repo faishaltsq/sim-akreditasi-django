@@ -1,11 +1,13 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
 from django.db import transaction
+from django.utils import timezone
 from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.mutu_laporan import BULAN_NAMA
-from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
-from akreditasi.proker_services import kapasitas
+from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja, TautanSurvei
+from akreditasi.proker_services.ai import BATAS_TEKS
+from akreditasi.proker_services import kapasitas, survei
 from akreditasi.proker_services.evaluasi import DataEvaluasi, evaluasi_periode
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
 from akreditasi.proker_services.struktur import cakupan_ids
@@ -14,6 +16,9 @@ from akreditasi.risiko_models import IndikatorMutu, RisikoUnit, tingkat_risiko
 STATUS_RISIKO_DITUTUP = ('SELESAI',)
 SUMBER_VALID = {kode for kode, _ in SUMBER_DATA_CHOICES}
 KOLOM_DARI_DATA = ('judul', 'uraian', 'sumber_data', 'data_pendukung')
+# Butir survei berrerata di bawah ini menjadi kandidat, bila responsnya cukup.
+SURVEI_RERATA_MINIMAL = 3.5
+SURVEI_RESPONS_MINIMAL = 5
 
 
 def _kandidat(jenis, judul, uraian, sumber_data, data_pendukung):
@@ -26,6 +31,25 @@ def _kandidat(jenis, judul, uraian, sumber_data, data_pendukung):
 
 def _kunci(kandidat):
     return f"{kandidat['jenis']}|{kandidat['judul']}"
+
+
+def kandidat_dokumen(post):
+    """Kandidat dari usulan dokumen yang sudah diperiksa pengguna: (kandidat, pesan galat).
+
+    Usulannya tidak disimpan server, jadi isiannya datang dari klien dan diperiksa di sini.
+    """
+    judul = post.get('judul', '')
+    uraian = post.get('uraian', '').replace('\r\n', '\n').strip()
+    sumber = post.get('sumber_data', '')
+    batas = MasalahUnit._meta.get_field('judul').max_length
+    if not judul.strip() or len(' '.join(judul.split())) > batas:
+        return None, f'Isi judul masalah, paling banyak {batas} huruf.'
+    if len(uraian) > BATAS_TEKS:
+        angka = f'{BATAS_TEKS:,}'.replace(',', '.')
+        return None, f'Uraian paling banyak {angka} huruf.'
+    if sumber not in SUMBER_VALID:
+        return None, 'Pilih sumber data dulu.'
+    return _kandidat('dokumen', judul, uraian, sumber, ''), ''
 
 
 def _indikator(S, tahun, tidak_dinilai):
@@ -88,8 +112,30 @@ def _ep(S, framework):
         'ep_id': r.standard_item_id} for r in rekaman]
 
 
-def _survei(S, tahun):
-    return []  # T9.2 menyambungkannya ke rekap_survei (preflight F13)
+def _survei(S, tahun, kurang):
+    if not survei.TAHUN_MIN <= tahun <= survei.TAHUN_MAKS:
+        return []
+    jumlah, baris = survei.agregat_butir(S, tahun)
+    if jumlah < SURVEI_RESPONS_MINIMAL:
+        # Tahun yang sudah lewat hanya disebut bila ada respons; tahun berjalan juga bila unit
+        # memang menjalankan survei.
+        if jumlah or (tahun >= timezone.localdate().year and TautanSurvei.objects.filter(
+                unit_id__in=S, unit__is_active=True, aktif=True, instrumen__aktif=True).exists()):
+            kurang.append(jumlah)
+        return []
+    hasil = []
+    for b in baris:
+        # Dibandingkan sebagai bilangan bulat terhadap ambang, tanpa pembagian.
+        if b['n'] < SURVEI_RESPONS_MINIMAL or b['total'] >= SURVEI_RERATA_MINIMAL * b['n']:
+            continue
+        kode, teks = b['butir__kode'], b['butir__teks']
+        hasil.append(_kandidat(
+            'SURVEI_KEPUASAN', f'Kepuasan rendah pada butir {kode}: {teks.partition(":")[0]}',
+            teks, '9',
+            # Dipotong (bukan dibulatkan) agar 3,499 tidak tampil sebagai 3,5.
+            f'Rerata {localize(b["total"] * 100 // b["n"] / 100)} dari 5 '
+            f'(batas {localize(SURVEI_RERATA_MINIMAL)}), {b["n"]} respons tahun {tahun}.'))
+    return hasil
 
 
 def _bor(unit, tahun):
@@ -103,11 +149,12 @@ def _bor(unit, tahun):
         f'BOR {localize(bor)}% (pita Depkes {rendah}-{tinggi}%).')]
 
 
-def kandidat_masalah(program, katalog=None, tidak_dinilai=None):
+def kandidat_masalah(program, katalog=None, tidak_dinilai=None, survei_kurang=None):
     """Usulan masalah dari data tahun ``program.tahun - 1``. Tidak menulis DB.
 
     ``katalog`` (KatalogEP) milik permintaan, agar ``Framework.active()`` tidak dibaca dua kali.
     ``tidak_dinilai`` (list) diisi indikator yang semua angkanya dikunci untuk koreksi.
+    ``survei_kurang`` (list) diisi jumlah respons survei bila belum cukup untuk dinilai.
     """
     framework = katalog.framework if katalog else Framework.active()
     tahun = program.tahun - 1
@@ -115,8 +162,9 @@ def kandidat_masalah(program, katalog=None, tidak_dinilai=None):
     S = cakupan_ids(unit)
     hasil = []
     tidak_dinilai = [] if tidak_dinilai is None else tidak_dinilai
+    survei_kurang = [] if survei_kurang is None else survei_kurang
     for bagian in (_indikator(S, tahun, tidak_dinilai), _insiden(unit, tahun), _risiko(S), _ep(S, framework),
-                   _survei(S, tahun), _bor(unit, tahun)):
+                   _survei(S, tahun, survei_kurang), _bor(unit, tahun)):
         hasil += sorted(bagian, key=lambda k: k['judul'])  # urutan jenis, lalu judul naik
     asal = {}  # satu kueri: kunci asal -> pk masalah terkecil
     for pk, isian in MasalahUnit.objects.filter(program=program).order_by('pk').values_list(

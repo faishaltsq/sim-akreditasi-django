@@ -21,7 +21,7 @@ from akreditasi.proker_services.kegiatan import (
 from akreditasi.proker_services.perubahan import (
     IsiDiubah, nama_pengubah, periksa_sidik, repr_log, rincian_perubahan, sidik_isi,
 )
-from akreditasi.proker_services.program import tahun_data
+from akreditasi.proker_services.program import perbarui_sumber, tahun_data
 from akreditasi.risiko_models import IndikatorMutu
 
 #: Kolom yang diisi unit; dipakai juga untuk sidik isi formulir.
@@ -137,7 +137,7 @@ def _catat(program, obj, indikator, aksi, sebutan_aksi, user, lama):
 
 
 def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, sumber='',
-                     catatan='', label_anonim='', sidik=None):
+                     catatan='', label_anonim='', sidik=None, hash_ai=None):
     """(baris, berubah): buat atau ganti satu benchmark; kirim ulang identik tidak menulis.
 
     ``sidik`` adalah ``sidik_isi(baris, KOLOM_ISIAN)`` yang dimuat formulir ('' bila barisnya
@@ -177,6 +177,7 @@ def simpan_benchmark(program, indikator_id, tahun, metode, user, *, nilai=None, 
         if dibuat:
             obj = BenchmarkIndikator(**kunci)
         lama = {f: getattr(obj, f) for f in KOLOM_ISIAN}
+        perbarui_sumber(obj, 'catatan', isi['catatan'], hash_ai)
         for kolom, v in isi.items():
             setattr(obj, kolom, v)
         if not dibuat and lama == isi:

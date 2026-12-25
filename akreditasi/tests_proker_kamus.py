@@ -25,6 +25,7 @@ KOSONG = 'Belum ada indikator yang disetujui'
 
 class DasarKamus(TestCase):
     def setUp(self):
+        SystemConfig._solo_cache = None  # salinan memori dari kelas lain: barisnya belum tentu ada
         SystemConfig.get_solo()
         self.l2 = make_unit('K86-BID', 'Bidang Yanmed', level=2, jenjang_proker=2)
         self.l3 = make_unit('K86-IRIN', 'Instalasi Rawat Inap', level=3, jenjang_proker=3,

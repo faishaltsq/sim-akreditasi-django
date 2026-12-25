@@ -7,10 +7,13 @@ from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
 )
+from akreditasi.proker_akses import bisa_sunting
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
-from akreditasi.proker_services.perubahan import IsiDiubah, nama_pengubah, repr_log, sidik_teks
+from akreditasi.proker_services.perubahan import (
+    IsiDiubah, nama_pengubah, repr_log, sidik_ai, sidik_teks,
+)
 
 
 def tahun_data(program):
@@ -70,25 +73,49 @@ BAB_TAHAP_7 = (
 )
 
 
-def perbarui_sumber(program, field, nilai_baru):
-    """Isian bersumber AI yang diubah pengguna menjadi MANUAL. True bila sumber berubah."""
-    sumber = dict(program.sumber_isian or {})
-    if sumber.get(field) == 'AI' and nilai_baru != getattr(program, field):
-        sumber[field] = 'MANUAL'
-        program.sumber_isian = sumber
-        return True
-    return False
+def perbarui_sumber(objek, field, nilai_baru, hash_ai=None, lama=None):
+    """Catat asal satu isian yang berubah. True bila ``sumber_isian`` berubah.
+
+    ``hash_ai`` = sidik usulan AI yang dikirim formulir: 'AI' hanya bila sama dengan nilai yang
+    disimpan, selain itu 'MANUAL'. Tanpa hash, hanya isian bersumber AI yang menjadi 'MANUAL'.
+    ``lama`` untuk pemanggil yang ``objek``-nya sudah terisi nilai baru.
+    """
+    lama = getattr(objek, field) if lama is None else lama
+    if sidik_ai(nilai_baru) == sidik_ai(lama):
+        return False
+    sumber = dict(objek.sumber_isian or {})
+    if hash_ai and nilai_baru.strip() and sidik_ai(nilai_baru) == hash_ai:
+        baru = 'AI'
+    elif hash_ai or sumber.get(field) == 'AI':
+        baru = 'MANUAL'
+    else:
+        return False
+    if sumber.get(field) == baru:
+        return False
+    sumber[field] = baru
+    objek.sumber_isian = sumber
+    return True
 
 
-def simpan_isian(program, isian, sidik, user):
+#: Penutup pesan penolakan isian bab: muat ulang menghapus ketikan, jadi disalin dulu.
+SALIN_DULU = (' Tidak ada bab yang disimpan. Salin isian Anda di bawah, lalu buka lagi tahap ini '
+              'untuk melihat isi terbaru.')
+
+
+def simpan_isian(program, isian, sidik, user, hash_ai=None):
     """Simpan isian bab yang benar-benar diubah pengguna; kembalikan daftar kolomnya.
 
     ``sidik`` {kolom: sidik_teks yang dimuat formulir}; kolom tanpa sidik dianggap diubah.
     Bila salah satu bab yang diubah juga sudah diubah orang lain, tidak ada yang disimpan dan
-    ``IsiDiubah`` menyebut bab serta namanya. Tiap bab yang berubah dicatat di AuditLog.
+    ``IsiDiubah`` menyebut bab serta namanya. Status dan hak sunting diperiksa lagi pada baris
+    yang terkunci. Tiap bab yang berubah dicatat di AuditLog.
     """
     with transaction.atomic():
         terkini = ProgramKerja.objects.select_for_update().get(pk=program.pk)
+        if not bisa_sunting(user, terkini.unit, terkini.status):
+            raise IsiDiubah(
+                'Program ini tidak lagi dapat Anda ubah: statusnya atau kewenangan Anda berubah '
+                'sesudah formulir dimuat.' + SALIN_DULU)
         berubah, bentrok = {}, []
         for kolom, nilai in isian.items():
             tersimpan = sidik_teks(getattr(terkini, kolom))
@@ -102,13 +129,12 @@ def simpan_isian(program, isian, sidik, user):
         if bentrok:
             raise IsiDiubah(' '.join(
                 f'{ProgramKerja._meta.get_field(k).verbose_name} baru saja diubah oleh '
-                f'{nama_pengubah(terkini, kolom=k)}.' for k in bentrok)
-                + ' Muat ulang untuk melihat isinya; isian Anda masih ada di bawah.')
+                f'{nama_pengubah(terkini, kolom=k)}.' for k in bentrok) + SALIN_DULU)
         if not berubah:
             return []
         bidang = ['diubah_at']
         for kolom, nilai in berubah.items():
-            if perbarui_sumber(terkini, kolom, nilai):
+            if perbarui_sumber(terkini, kolom, nilai, (hash_ai or {}).get(kolom)):
                 bidang.append('sumber_isian')
             setattr(terkini, kolom, nilai)
             bidang.append(kolom)

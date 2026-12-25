@@ -35,6 +35,7 @@ from akreditasi.proker_models import (
     ProgramKerja, RapatMonev, RencanaTindakLanjut, TargetIndikator, TorKegiatan,
     ValidasiDataIndikator,
 )
+from akreditasi.proker_services import ai as layanan_ai
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
 from akreditasi.proker_services import dokumen_wajib as layanan_dokumen_wajib
@@ -45,7 +46,7 @@ from akreditasi.proker_services import kegiatan as layanan_kegiatan
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services import rtl as layanan_rtl
-from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi, sidik_teks
+from akreditasi.proker_services.perubahan import IsiDiubah, hash_ai_kiriman, sidik_isi, sidik_teks
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
@@ -56,10 +57,13 @@ from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
-    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, simpan_isian, warisan,
+    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber,
+    simpan_isian, warisan,
     tahun_data as _tahun_data,
 )
-from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
+from akreditasi.proker_services.struktur import (
+    JENJANG_NAMA, ada_rawat_inap_di_cakupan, cakupan_ids, jalur_unit, ubah_struktur,
+)
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.risiko_models import (
     _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu, InsidenKeselamatan,
@@ -440,19 +444,20 @@ def _konteks_bukti_ep(user, program, katalog):
 
 
 def _isian_bab(program, daftar, kiriman=None):
-    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan, sidik).
+    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan, sidik, hash usulan AI).
 
-    ``kiriman`` (isian, sidik) formulir yang ditolak: teks yang diubah pengguna dipertahankan
+    ``kiriman`` (isian, sidik, hash) formulir yang ditolak: teks yang diubah pengguna dipertahankan
     bersama sidik lamanya; bab yang tidak disentuh menampilkan isi terkini.
     """
-    isian, sidik = kiriman or ({}, {})
+    isian, sidik, hash_ai = kiriman or ({}, {}, {})
     hasil = []
     for f, bantuan in daftar:
         nilai = getattr(program, f)
         tanda = sidik_teks(nilai)
         if f in isian and sidik_teks(isian[f]) != sidik.get(f):
             nilai, tanda = isian[f], sidik.get(f, tanda)
-        hasil.append((f, program._meta.get_field(f).verbose_name, nilai, bantuan, tanda))
+        hasil.append((
+            f, program._meta.get_field(f).verbose_name, nilai, bantuan, tanda, hash_ai.get(f, '')))
     return hasil
 
 
@@ -496,6 +501,9 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         # Tahun selain bawaan (hanya Tahap 2) ikut di tautan dan formulir panel kiri.
         'tahun_bawa': tahun_tahap_2 if tahap == 2 and tahun_tahap_2 != _tahun_data(program) else None,
         'bab': _isian_bab(program, [(f, '') for f in BAB_TAHAP_4], isian_bab),
+        # Bab yang diketik pada kiriman yang ditolak.
+        'bab_diketik': {f for f, v in isian_bab[0].items()
+                        if sidik_teks(v) != isian_bab[1].get(f)} if isian_bab else (),
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
@@ -554,9 +562,14 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
 @login_required
 @require_POST
 def program_isian(request, pk):
-    program = _program_atau_403(request, pk, tulis=True)
+    program = _program_atau_403(request, pk)
+    # Status tidak diperiksa di sini: ``simpan_isian`` memeriksanya pada baris terkunci dan
+    # menolak dengan pesan, sehingga ketikan tidak hilang bila rekan sudah mengajukan program.
+    akses.wajib(akses.bisa_sunting(request.user, program.unit, 'DRAF'))
     data = {k: v for k, v in request.POST.items() if k not in ('csrfmiddlewaretoken', 'tahap')}
     sidik = {f: data.pop(f'sidik_{f}') for f in BAB_FIELD if f'sidik_{f}' in data}
+    hash_ai = hash_ai_kiriman(data)
+    data = {k: v for k, v in data.items() if not k.startswith('ai_hash_')}
     asing = [k for k in data if k not in BAB_FIELD]
     if asing or not data:
         return HttpResponseBadRequest('Isian tidak dikenal atau kosong.')
@@ -564,13 +577,13 @@ def program_isian(request, pk):
     data = {k: v.replace('\r\n', '\n').replace('\r', '\n') for k, v in data.items()}
     tahap = _int_atau_none(request.POST.get('tahap')) or 4
     try:
-        berubah = simpan_isian(program, data, sidik, request.user)
+        berubah = simpan_isian(program, data, sidik, request.user, hash_ai)
     except IsiDiubah as exc:
         messages.error(request, str(exc))
         tahap = tahap if tahap == 7 else 4
         return _render_layar(
             request, program, tahap, url_layar=_url_layar(program, tahap=tahap),
-            isian_bab=(data, sidik))
+            isian_bab=(data, sidik, hash_ai))
     if berubah:
         messages.success(request, 'Isian berhasil disimpan.')
     else:
@@ -734,8 +747,8 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         Prefetch('ep_terkait', queryset=StandardItem.objects.order_by('code', 'pk')),
     ).order_by('pk'))
     ditolak = {form_ubah.instance.pk: form_ubah} if form_ubah else {}
-    tidak_dinilai = []
-    kandidat = layanan_kandidat.kandidat_masalah(program, katalog, tidak_dinilai)
+    tidak_dinilai, survei_kurang = [], []
+    kandidat = layanan_kandidat.kandidat_masalah(program, katalog, tidak_dinilai, survei_kurang)
     for k in kandidat:
         k['kunci'] = f"{k['jenis']}|{k['judul']}"
     register = layanan_prioritas.semua_prioritas(program)
@@ -754,6 +767,7 @@ def _konteks_tahap_5(program, bisa_tulis, katalog=None, form_tambah=None, form_u
         'daftar_kode_ep': katalog.pilihan() if bisa_tulis else [],
         'kandidat': kandidat,
         'tidak_dinilai': tidak_dinilai,
+        'survei_kurang': survei_kurang,
         'baris_prioritas': _baris_usg(register[:10]),
         'risk_register': register,
         'tabel_masalah': tabel,
@@ -839,6 +853,8 @@ def masalah_tambah(request, pk):
     with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.program = program
+        perbarui_sumber(
+            masalah, 'uraian', masalah.uraian, request.POST.get('ai_hash_uraian'), lama='')
         masalah.save()
         form.save_m2m()
     messages.success(request, 'Masalah berhasil ditambahkan.')
@@ -856,20 +872,42 @@ def masalah_ubah(request, pk, mid):
         return _tolak_masalah(request, program, form, katalog=katalog, form_ubah=form)
     sumber = dict(masalah.sumber_isian or {})
     for kolom in form.changed_data:
-        if sumber.get(kolom) == 'AI':
+        if kolom != 'uraian' and sumber.get(kolom) == 'AI':
             sumber[kolom] = 'MANUAL'
     with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.sumber_isian = sumber
+        perbarui_sumber(
+            masalah, 'uraian', masalah.uraian, request.POST.get('ai_hash_uraian'),
+            lama=form.initial.get('uraian') or '')
         masalah.save()
         form.save_m2m()
     messages.success(request, 'Masalah berhasil diubah.')
     return _ke_tahap(program, 5)
 
 
+def _jadikan_usulan_dokumen(request, pk):
+    def jawab(sukses, pesan, status=200):
+        return JsonResponse({'success': sukses, 'pesan': pesan}, status=status)
+
+    try:
+        program = _program_atau_403(request, pk, tulis=True)
+    except PermissionDenied:
+        return jawab(False, layanan_ai.PESAN_HAK, 403)
+    if not layanan_ai.ai_proker_aktif():
+        return jawab(False, layanan_ai.PESAN_MATI, 404)
+    cocok, galat = layanan_kandidat.kandidat_dokumen(_tanpa_nul(request.POST))
+    if galat:
+        return jawab(False, galat)
+    _, dibuat = layanan_kandidat.jadikan_masalah(program, cocok, request.user)
+    return jawab(True, 'Disimpan sebagai masalah.' if dibuat else 'Usulan ini sudah menjadi masalah.')
+
+
 @login_required
 @require_POST
 def masalah_jadikan(request, pk):
+    if request.POST.get('usulan') == 'dokumen':  # Task 9.5: dijawab JSON, daftar usulan tetap ada
+        return _jadikan_usulan_dokumen(request, pk)
     program = _program_atau_403(request, pk, tulis=True)
     kunci = request.POST.get('kunci', '')
     # Kandidat dihitung ulang di server; isian dari klien tidak dipercaya.
@@ -1644,7 +1682,14 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'bisa_isi_capaian': bisa_tulis and pi.indikator_id not in ada_bulanan,
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
+    ada_survei = (ada_rawat_inap_di_cakupan(program.unit)
+                  or program.unit.tautan_survei.exists())
+    bisa_survei = ada_survei and akses.bisa_catat(user, program.unit)
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
+               'bisa_survei': bisa_survei,
+               # Validator tidak mengelola tautan tetapi memeriksa hasil dan daftar respons.
+               'bisa_rekap_survei': (ada_survei and not bisa_survei
+                                     and akses.bisa_validasi(user, program.unit)),
                'ada_disetujui': any(pi.status_penetapan == 'DISETUJUI' for pi in daftar),
                'bisa_putus_indikator': bisa_putus,
                'imut_unit_dipilih': sum(
@@ -1706,13 +1751,15 @@ def _baris_usulan_atau_404(program, indikator):
     return get_object_or_404(ProgramIndikator, program=program, indikator=indikator)
 
 
-def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_sukses):
+def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_sukses,
+                         semua_tahun=False):
     """Jalankan `simpan` dalam transaksi; indikator disetujui kembali ke usulan bila ada perubahan."""
     with transaction.atomic():
         simpan()
         _audit_indikator(request, 'UPDATE', indikator, alasan)
         kembali = layanan_indikator.kembalikan_ke_usulan(pi, request.user, alasan)
-        lain = ', '.join(layanan_indikator.program_ditetapkan_lain(program, indikator))
+        lain = ', '.join(
+            layanan_indikator.program_ditetapkan_lain(program, indikator, semua_tahun))
         if lain:
             _audit_indikator(
                 request, 'UPDATE', indikator,
@@ -1746,7 +1793,7 @@ def indikator_profil(request, pk, iid):
                 _simpan_bila_berubah(
                     request, pi, program, indikator, form.save,
                     f'Profil indikator diubah lewat program {program.nomor}.',
-                    'Profil indikator berhasil disimpan.')
+                    'Profil indikator berhasil disimpan.', semua_tahun=True)
             else:
                 messages.info(request, 'Tidak ada perubahan yang disimpan.')
             return _ke_tahap(program, 6)
@@ -1755,6 +1802,7 @@ def indikator_profil(request, pk, iid):
     return render(request, 'akreditasi/proker/form_indikator.html', {
         'program': program, 'indikator': indikator, 'form': form, 'mode': 'profil',
         'bisa_tulis': bisa_tulis, 'profil': indikator.profil_20_elemen(program.tahun),
+        'ai_boleh': pi.status_penetapan != 'DITOLAK',
         'url_kembali': _url_layar(program, tahap=6)})
 
 
@@ -1812,8 +1860,8 @@ def indikator_capaian(request, pk, iid):
 @require_POST
 def indikator_putus(request, pk, piid):
     program = _program_atau_403(request, pk)
-    pi = get_object_or_404(ProgramIndikator.objects.select_related('indikator'), pk=piid)
-    akses.wajib(pi.program_id == program.pk)
+    pi = get_object_or_404(
+        ProgramIndikator.objects.select_related('indikator'), pk=piid, program=program)
     akses.wajib(akses.indikator_dalam_lingkup(request.user, program, pi.indikator))
     try:
         layanan_indikator.putuskan_indikator(
@@ -2143,7 +2191,8 @@ def kegiatan_tambah(request, pk):
         return _tolak_kegiatan(request, program, form, katalog=katalog, form_tambah=form)
     return _tulis_kegiatan(
         request, program,
-        lambda: layanan_kegiatan.buat_kegiatan(program, form.data_layanan(), request.user),
+        lambda: layanan_kegiatan.buat_kegiatan(
+            program, form.data_layanan(), request.user, hash_ai_kiriman(request.POST)),
         'Kegiatan berhasil ditambahkan.', form, katalog=katalog, form_tambah=form)
 
 
@@ -2172,7 +2221,8 @@ def kegiatan_ubah(request, pk, kid):
     return _tulis_kegiatan(
         request, program,
         lambda: layanan_kegiatan.ubah_kegiatan(
-            program, kegiatan.pk, form.data_layanan(), request.user),
+            program, kegiatan.pk, form.data_layanan(), request.user,
+            hash_ai_kiriman(request.POST)),
         'Kegiatan berhasil diubah.', form, katalog=katalog, form_ubah=form)
 
 
@@ -2237,7 +2287,9 @@ def tor(request, pk, kid):
     if request.method == 'POST':
         if form.is_valid():
             try:
-                layanan_kegiatan.simpan_tor(program, kegiatan.pk, form.cleaned_data, request.user)
+                layanan_kegiatan.simpan_tor(
+                    program, kegiatan.pk, form.cleaned_data, request.user,
+                    hash_ai_kiriman(isian))
             except layanan_kegiatan.KegiatanDitolak as exc:
                 messages.error(request, str(exc))
                 return _ke_tahap(program, 7)

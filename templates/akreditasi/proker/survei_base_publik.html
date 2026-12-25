@@ -1,0 +1,17 @@
+{# Halaman survei tanpa kerangka aplikasi: tanpa menu, tautan, analitik, atau data pengguna. #}
+{% load static %}<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{% block title %}Survei Kepuasan Rawat Inap{% endblock %}</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="{% static 'css/proker.css' %}">
+</head>
+<body class="modul-pmkp survei-halaman">
+    <main class="survei-publik">
+        {% block isi %}{% endblock %}
+    </main>
+</body>
+</html>
