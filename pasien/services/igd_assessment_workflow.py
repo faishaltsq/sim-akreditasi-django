@@ -299,6 +299,30 @@ def _expand_group_keys(payload):
             expanded[name] = value
     return expanded
 
+def _pisah_galat_peran_lain(spec, role, payload, galat):
+    """Pisahkan galat lintas-field menjadi ``(penahan, peringatan)``.
+
+    Isian milik peran lain yang tidak dikirim tidak boleh menahan simpan peran ini;
+    pesannya diteruskan sebagai peringatan. Tanda tangan dan finalisasi tetap menolaknya.
+    """
+    from .poli_rbac import peran_pesan
+
+    pemilik = {}
+    for field in spec.fields:
+        pemilik[field.name] = (field.roles, field.name, field.label)
+        for child in field.children:
+            pemilik[child.name] = (field.roles, field.name, child.label)
+    penahan, peringatan = {}, []
+    for nama, pesan in galat.items():
+        roles, induk, label = pemilik.get(nama, (None, nama, nama))
+        if not roles or role in roles or induk in payload:
+            penahan[nama] = pesan
+            continue
+        judul = 'Disposisi' if nama.startswith('disposisi') else label or nama
+        peringatan.extend(f'{judul} perlu ditinjau {peran_pesan(roles)}: {teks}' for teks in pesan)
+    return penahan, peringatan
+
+
 def _save_rajal_step(visit, workflow, user, step, payload, version):
     """Simpan satu langkah RAJAL_JANTUNG ke ``draft_payload`` (ADR-9).
 
@@ -358,6 +382,9 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
     rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))
+    peringatan = []
+    if rule_errors and poli.service_line == 'RAJAL_BEDAH':
+        rule_errors, peringatan = _pisah_galat_peran_lain(spec, role, payload, rule_errors)
     if rule_errors:
         raise WorkflowValidation(rule_errors)
     # F5.7: matriks S8-L1-01 menyebut tiga mode, tetapi penyedia AI baru F9.
@@ -377,13 +404,20 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
             service_line=poli.service_line, schema_key=poli.schema_key,
         )
     draft = dict(workflow.draft_payload or {})
+    # Bedah: simpan yang tidak mengubah isi langkah tidak menaikkan versi dan tidak
+    # membatalkan tanda tangan. Efek samping di bawah tetap jalan (mis. ulang booking kontrol).
+    berubah = (poli.service_line != 'RAJAL_BEDAH' or not workflow.version
+               or new_step != previous_step)
     draft[str(step)] = new_step
-    workflow.draft_payload = draft
-    workflow.version += 1
-    workflow.last_step = step
-    workflow.updated_by = user
-    workflow.signatures = {}
-    workflow.save(update_fields=['draft_payload', 'version', 'last_step', 'updated_by', 'updated_at', 'signatures'])
+    if berubah:
+        workflow.draft_payload = draft
+        workflow.version += 1
+        workflow.last_step = step
+        workflow.updated_by = user
+        workflow.signatures = {}
+        workflow.save(update_fields=['draft_payload', 'version', 'last_step', 'updated_by',
+                                     'updated_at', 'signatures'])
+    workflow.peringatan = peringatan
     if step == 2 and poli.red_flag_field in payload:
         # Kunci dikirim walau nilainya dikosongkan: ``StepField.clean`` membuang
         # nilai kosong dari ``cleaned``, sehingga memakai ``cleaned`` saja membuat
@@ -413,6 +447,8 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         # Kunci diuji pada ``payload``: ``cleaned`` membuang nilai kosong sehingga
         # rencana yang dikosongkan tidak akan pernah membatalkan booking.
         _terbitkan_skdp_bedah(visit, draft, user)
+    if not berubah:
+        return workflow
     AuditLog.objects.create(user=user, aksi='UPDATE', model_name='IgdAssessmentWorkflow',
                             object_repr=f'Workflow #{workflow.pk}',
                             detail=f'Draft rajal langkah {step}; versi {workflow.version}; field: {", ".join(sorted(cleaned))}')

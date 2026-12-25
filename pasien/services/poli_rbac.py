@@ -95,7 +95,8 @@ VERIFY_ROLES = {number: frozenset({DPJP}) for number in RAJAL_JANTUNG_STEP_NUMBE
 #: Baca — seluruh peran matriks; lingkup unit/modul tetap dijaga authorize_visit.
 READ_ROLES = {number: _READ_ALL for number in RAJAL_JANTUNG_STEP_NUMBERS}
 
-STEP_ACCESS = {'fill': FILL_ROLES, 'read': READ_ROLES, 'verify': VERIFY_ROLES}
+#: ``fill`` sengaja tidak ada di sini: matriks isi bergantung poli, lihat ``fill_roles``.
+STEP_ACCESS = {'read': READ_ROLES, 'verify': VERIFY_ROLES}
 
 ACTION_LABELS = {'fill': 'mengisi', 'read': 'membaca', 'verify': 'memverifikasi'}
 
@@ -241,11 +242,12 @@ def can_write(visit, user):
 def authorize_step(user, visit, step, action):
     """Tegakkan matriks; kembalikan peran yang lolos atau lempar 403."""
     role = resolve_role(user, visit)
-    allowed = STEP_ACCESS.get(action, {}).get(step)
+    if action == 'fill':
+        allowed = fill_roles(step, visit) or None
+    else:
+        allowed = STEP_ACCESS.get(action, {}).get(step)
     if allowed is None:
         raise PermissionDenied('Langkah tidak dikenal pada matriks kewenangan.')
-    if action == 'fill':
-        allowed = fill_roles(step, visit)
     if role is None or role not in allowed:
         label = label_peran(role, visit) if role else 'Peran tidak dikenal'
         raise PermissionDenied(f'{label} tidak berwenang {ACTION_LABELS[action]} langkah {step}.')

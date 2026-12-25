@@ -144,6 +144,10 @@ def poli_workflow(request, pk):
 
     alasan_baca = alasan_hanya_baca(request.user, visit, step, workflow)
     can_fill = not alasan_baca
+    # Bedah: tanpa satu pun isian milik peran ini (metode input tidak dihitung), tidak ada Simpan.
+    bisa_simpan = can_fill and (poli.service_line != 'RAJAL_BEDAH' or any(
+        item.name != 'input_mode' and not item.tersembunyi
+        and (not item.roles or role in item.roles) for item in spec.fields))
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
@@ -172,6 +176,7 @@ def poli_workflow(request, pk):
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer2_filled(spec, values, dipanel),
         'can_fill': can_fill,
+        'bisa_simpan': bisa_simpan,
         # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
         # perawat yang boleh mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
         'can_finalize': bisa_finalisasi(request.user, visit, workflow),
@@ -1127,6 +1132,7 @@ def poli_workflow_draft(request, pk, step):
         'success': True,
         'version': workflow.version,
         'values': saved,
+        'warnings': getattr(workflow, 'peringatan', []),
         'derived': _clinical_context(workflow.kunjungan, workflow, saved)['derived'],
         'saved_at': workflow.updated_at.isoformat(),
         'step': workflow.last_step,

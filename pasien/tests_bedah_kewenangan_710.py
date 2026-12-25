@@ -7,8 +7,10 @@ from django.urls import reverse
 
 from pasien.models import CPPT, IgdAssessmentWorkflow
 from pasien.services.igd_actions import perform_action
+from pasien.services.igd_assessment_workflow import WorkflowValidation
 from pasien.services.poli_rbac import (
-    FILL_ROLES, PSIKOLOG, ROHANIAWAN, fill_roles, label_peran, resolve_role,
+    FILL_ROLES, PSIKOLOG, ROHANIAWAN, STEP_ACCESS, authorize_step, fill_roles, label_peran,
+    resolve_role,
 )
 from pasien.tests_bedah_step10 import LANGKAH10, TTV_AKHIR, Langkah10Bedah
 from pasien.tests_poli_workflow import TEST_STORAGES
@@ -148,3 +150,104 @@ class KewenanganLangkah710BedahTest(Langkah10Bedah):
             self.assertEqual(fill_roles(n), FILL_ROLES[n], n)
         self.assertEqual(FILL_ROLES[8], {'DPJP'})
         self.assertEqual(FILL_ROLES[10], {'DPJP'})
+
+
+@override_settings(POLI_BEDAH_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
+class SimpanPerawatTidakTertahanBedahTest(Langkah10Bedah):
+    """Ketidaksesuaian pada isian milik DPJP memperingatkan perawat, bukan menahan simpan."""
+
+    post = KewenanganLangkah710BedahTest.post
+    halaman = KewenanganLangkah710BedahTest.halaman
+    draf = KewenanganLangkah710BedahTest.draf
+
+    def workflow(self):
+        return IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b)
+
+    def disposisi_jadi_tidak_sesuai(self):
+        self.isi_langkah_1_sampai_9()
+        self.simpan10(LANGKAH10)
+        self.simpan(9, {'rencana_tindak_lanjut_bedah': 'RUJUK_EKSTERNAL'})
+
+    def test_rencana_berubah_perawat_tetap_menyimpan_dengan_peringatan(self):
+        self.disposisi_jadi_tidak_sesuai()
+        res = self.post(self.nurse_b, 10, {'ttv_pulang_nadi': 90})
+        self.assertEqual(res.status_code, 200, res.content)
+        peringatan = res.json()['warnings']
+        self.assertEqual(len(peringatan), 1, peringatan)
+        self.assertTrue(peringatan[0].startswith('Disposisi perlu ditinjau DPJP: '), peringatan)
+        self.assertEqual(self.draf(10)['ttv_pulang_nadi'], 90)
+        self.assertEqual(self.draf(10)['disposisi_bedah'], 'PULANG')
+
+    def test_kondisi_tidak_lagi_memburuk_perawat_tetap_menyimpan(self):
+        self.isi_langkah_1_sampai_9()
+        self.simpan10({**LANGKAH10, 'kondisi_akhir_bedah': 'MEMBURUK_IGD',
+                       'disposisi_bedah': 'RAWAT_INAP'})
+        res = self.post(self.nurse_b, 10, {'kondisi_akhir_bedah': 'STABIL_MEMBAIK'})
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(len(res.json()['warnings']), 1)
+        self.assertEqual(self.draf(10)['kondisi_akhir_bedah'], 'STABIL_MEMBAIK')
+
+    def test_perawat_mencatat_memburuk_setelah_dpjp_memilih_pulang(self):
+        self.isi_langkah_1_sampai_9()
+        self.simpan10(LANGKAH10)
+        res = self.post(self.nurse_b, 10, {'kondisi_akhir_bedah': 'MEMBURUK_IGD'})
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.draf(10)['kondisi_akhir_bedah'], 'MEMBURUK_IGD')
+
+    def test_tanda_tangan_dan_finalisasi_ditolak_sampai_disposisi_dibetulkan(self):
+        self.disposisi_jadi_tidak_sesuai()
+        self.assertEqual(self.post(self.nurse_b, 10, {'ttv_pulang_nadi': 90}).status_code, 200)
+        with self.assertRaises(WorkflowValidation) as ctx:
+            self.aksi('sign', {'section': 'MEDIS'})
+        self.assertIn('disposisi_bedah', ctx.exception.errors)
+        with self.assertRaises(WorkflowValidation) as ctx:
+            self.aksi('finalize', {'resume': 'x'})
+        self.assertIn('Disposisi tidak sesuai', ' '.join(ctx.exception.errors['finalisasi']))
+        self.simpan10({'disposisi_bedah': 'RUJUK_KELUAR', 'disposisi_rs_tujuan': 'RSUD Uji',
+                       'disposisi_alasan': 'Alat.', 'disposisi_stabilisasi': 'Stabil.'})
+        self.finalkan()
+        self.assertEqual(self.workflow().status, 'FINAL')
+
+    def test_simpan_dpjp_dengan_ketidaksesuaian_yang_sama_tetap_400(self):
+        self.disposisi_jadi_tidak_sesuai()
+        res = self.post(self.dpjp_b, 10, {'ttv_pulang_nadi': 90})
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn('disposisi_bedah', res.json()['fields'])
+
+    def test_galat_isian_perawat_sendiri_tetap_400(self):
+        res = self.post(self.nurse_b, 10, {'insiden_mutu_bedah': 'KNC'})
+        self.assertEqual(res.status_code, 400, res.content)
+
+    def test_simpan_tanpa_perubahan_tidak_menaikkan_versi_atau_menghapus_tanda_tangan(self):
+        self.isi_langkah_1_sampai_9()
+        self.simpan10(LANGKAH10)
+        self.aksi('sign', {'section': 'MEDIS'})
+        sebelum = self.workflow()
+        self.assertIn('MEDIS', sebelum.signatures)
+        for langkah, isian in ((10, {'ttv_pulang_nadi': LANGKAH10['ttv_pulang_nadi']}),
+                               (8, {'input_mode': ''})):
+            with self.subTest(langkah):
+                res = self.post(self.nurse_b, langkah, isian)
+                self.assertEqual(res.status_code, 200, res.content)
+                sesudah = self.workflow()
+                self.assertEqual(res.json()['version'], sebelum.version)
+                self.assertEqual(sesudah.version, sebelum.version)
+                self.assertEqual(sesudah.signatures, sebelum.signatures)
+
+    def test_tombol_simpan_hanya_bila_ada_isian_yang_boleh_diubah(self):
+        self.assertNotContains(self.halaman(self.nurse_b, 8), 'Simpan langkah 8')
+        self.assertContains(self.halaman(self.dpjp_b, 8), 'Simpan langkah 8')
+        self.assertContains(self.halaman(self.nurse_b, 10), 'Simpan langkah 10')
+        self.assertRegex(self.halaman(self.nurse_b, 8).content.decode(),
+                         r'data-poli-mode="MANUAL"[^>]*disabled')
+
+    def test_lima_isian_disposisi_terkunci_di_halaman_perawat(self):
+        isi = self.halaman(self.nurse_b, 10).content.decode()
+        for nama in DISPOSISI:
+            with self.subTest(nama):
+                self.assertRegex(isi, rf'name="{nama}"[^>]*disabled')
+
+    def test_matriks_isi_hanya_lewat_fill_roles(self):
+        self.assertNotIn('fill', STEP_ACCESS)
+        with self.assertRaises(PermissionDenied):
+            authorize_step(self.dpjp_b, self.visit_b, 11, 'fill')

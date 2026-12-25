@@ -99,6 +99,12 @@ def sign(visit, workflow, user, data):
         if kurang:
             raise WorkflowValidation({'data_wajib': [f'Langkah {number:02d}: {label}'
                                                       for number, label in kurang]})
+        if _is_bedah(workflow):
+            # Simpan peran lain boleh meninggalkan disposisi yang belum selaras; di sini ditolak.
+            langkah10 = (workflow.draft_payload or {}).get('10') or {}
+            galat = poli_bedah_alur.galat_langkah10(langkah10, workflow.draft_payload)
+            if galat:
+                raise WorkflowValidation(galat)
     signature = {'user_id':user.pk, 'name':user.get_full_name() or user.username,
                  'profession':user.profile.profesi, 'signed_at':timezone.now().isoformat(),
                  'content_digest':digest(clinical_snapshot(visit,workflow))}

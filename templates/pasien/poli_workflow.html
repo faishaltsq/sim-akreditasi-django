@@ -143,7 +143,11 @@
     {% endif %}
 
     {% if show_toolbar %}
+      {% if bisa_simpan %}
       {% include "pasien/_poli_input_toolbar.html" %}
+      {% else %}
+      {% include "pasien/_poli_input_toolbar.html" with readonly=True %}
+      {% endif %}
     {% endif %}
 
     <form id="poli-step-form" method="post" action="{{ request.path }}">
@@ -186,7 +190,7 @@
 
       {% if can_fill or next_step %}
       <div class="pj-actions">
-        {% if can_fill and not langkah_tanpa_isian %}
+        {% if bisa_simpan and not langkah_tanpa_isian %}
         <button type="submit" class="btn btn-primary">Simpan langkah {{ step }}</button>
         {% endif %}
         {% if next_step %}

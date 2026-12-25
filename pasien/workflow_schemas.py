@@ -744,7 +744,7 @@ class StepField:
     #: kosong memakai diagram kardio (perilaku Jantung).
     anatomy_profile: str = ''
     #: Peran yang boleh mengubah field ini. Kosong berarti mengikuti matriks
-    #: langkah (``STEP_ACCESS``); diisi hanya bila isian pindah langkah tanpa
+    #: langkah (``fill_roles``); diisi hanya bila isian pindah langkah tanpa
     #: memindahkan kewenangan menulisnya.
     roles: frozenset = frozenset()
 

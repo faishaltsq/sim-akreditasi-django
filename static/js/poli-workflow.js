@@ -328,7 +328,10 @@
           var kotor = changes !== savedChanges;
           applyVersion(result.data.version);
           applyDerived(result.data.derived);
-          setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
+          // Peringatan tidak menahan simpan: isian milik peran lain yang perlu ditinjau.
+          var warnings = result.data.warnings || [];
+          setStatus(node, ['Tersimpan. Versi ' + result.data.version + '.'].concat(warnings).join(' '),
+            warnings.length > 0);
           // Draf lokal terenkripsi (poli-draf-lokal.js) dihapus setelah simpan sukses.
           stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan', { detail: { kotor: kotor } }));
           return;
