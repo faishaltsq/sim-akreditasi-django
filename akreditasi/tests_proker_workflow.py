@@ -23,7 +23,9 @@ class WorkflowProkerTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.teks = (settings.BASE_DIR / '.github/workflows/operasi-produksi.yml').read_text(encoding='utf-8')
+        teks = (settings.BASE_DIR / '.github/workflows/operasi-produksi.yml').read_text(encoding='utf-8')
+        # Baris komentar bukan isi: tidak boleh memenuhi (atau melanggar) pemeriksaan mana pun.
+        cls.teks = re.sub(r'(?m)^[ \t]*#.*\n', '', teks)
         cls.langkah = re.split(r'(?m)^      - ', cls.teks.split('\n    steps:\n')[1])
 
     def langkah_untuk(self, operasi):
@@ -117,3 +119,17 @@ class WorkflowProkerTests(SimpleTestCase):
         self.assertNotIn('secrets.', langkah)
         self.assertEqual(re.findall(PERINTAH_MODUL + r'(.*)', langkah),
                          [('seed_proker_master', ' | tee -a "$GITHUB_STEP_SUMMARY"')])
+
+    def test_job_memakai_environment_production(self):
+        self.assertRegex(self.teks, r'(?m)^    environment: production$')
+        self.assertNotIn('continue-on-error', self.teks.split('\n    steps:\n')[0])
+
+    def test_langkah_modul_berhenti_pada_galat(self):
+        semua = [s for operasi in OPERASI for s in self.langkah_untuk(operasi)]
+        for langkah in semua:
+            self.assertNotIn('continue-on-error', langkah)
+        # Langkah ``run`` berbaris banyak: cadangan, pemetaan, akun uji, hapus, dan seed.
+        cadang = self.langkah_untuk(NYATA)[0]
+        [akun] = self.langkah_untuk(AKUN)
+        for langkah in (cadang, akun, *(s for s in semua if 'run: |\n' in s)):
+            self.assertRegex(langkah, r'(?m)^        run: \|\n          set -euo pipefail$')
