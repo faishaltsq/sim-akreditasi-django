@@ -10,8 +10,8 @@ tarif tetap berasal dari master tarif; item tanpa tarif berarti belum ditetapkan
 import json
 from collections import OrderedDict
 
-SOURCE_VERSION = 'SPEC-2026-12-06-POLI-BEDAH-V2.3'
-SOURCE_NOTE = 'Katalog penunjang Lapis 2, Modul RME Polispesialis Bedah ARIMA v2.3 (Langkah 7).'
+SOURCE_VERSION = 'SPEC-2026-12-25-POLI-BEDAH-LANGKAH-7'
+SOURCE_NOTE = 'Katalog penunjang Langkah 7 Poli Spesialis Bedah, dokumen pembenaran 25 Desember 2026.'
 PREFIX = 'bedah-'
 
 #: Kunci unit tujuan dan kode UnitKerja bawaan; dapat diganti lewat ``--map``.
@@ -24,18 +24,44 @@ DEFAULT_MAP = {
 
 _LAB = {'required': ['specimen']}
 _TANPA = {'required': []}
-#: CT-Scan kontras membutuhkan persiapan; skemanya mengikuti kunci yang sudah dipakai katalog.
-_KONTRAS = {'required': []}
+
+#: Item dan kelompok katalog lama yang sudah digantikan. Seed menonaktifkannya, tidak menghapus:
+#: order lama tetap menunjuk itemnya.
+ITEM_PENSIUN = ('crp', 'ct-scan-non-kontras', 'ct-scan-kontras', 'ekokardiografi', 'spirometri')
+KELOMPOK_PENSIUN = ('lab-hemostasis', 'rad-ct', 'rad-mri', 'pa-histopatologi', 'pa-kultur')
 
 
-def _item(kode, nama, jenis, prep, panel=False, note=''):
+def _item(kode, nama, jenis, prep, panel=False, consent=False, note=''):
     data = {'kode': PREFIX + kode, 'nama': nama, 'jenis_order': jenis,
             'preparation_schema': prep}
     if panel:
         data['is_panel'] = True
+    if consent:
+        data['butuh_consent'] = True
     if note:
         data['source_note'] = note
     return data
+
+
+def _lab(kode, nama, **lain):
+    return _item(kode, nama, 'LAB', _LAB, **lain)
+
+
+def _rad(kode, nama, **lain):
+    return _item(kode, nama, 'RADIOLOGI', _TANPA, **lain)
+
+
+def _pa(kode, nama):
+    return _item(kode, nama, 'LAINNYA', _TANPA, consent=True)
+
+
+def _ct(regio, nama):
+    return [_rad(f'ct-{regio}', f'CT-Scan {nama} Tanpa Kontras'),
+            _rad(f'ct-{regio}-kontras', f'CT-Scan {nama} Dengan Kontras', consent=True)]
+
+
+def _konsultasi(kode, nama):
+    return _item(kode, nama, 'LAINNYA', _TANPA)
 
 
 def _kelompok(kode, nama, urutan, items):
@@ -43,84 +69,88 @@ def _kelompok(kode, nama, urutan, items):
 
 
 def _tingkat():
+    paket = 'Tidak disebut tabel Langkah 7; dipertahankan karena dipakai paket order.'
     return [
         {'kode': PREFIX + 'lab', 'nama': 'Laboratorium', 'urutan': 1, 'children': [
             {'kode': PREFIX + 'lab-lis', 'nama': 'Routing ke LIS', 'unit': 'LAB', 'urutan': 1,
              'children': [
-                 _kelompok('lab-hematologi', 'Hematologi Rutin & Lengkap', 1, [
-                     _item('darah-lengkap', 'Darah Lengkap', 'LAB', _LAB, panel=True),
+                 _kelompok('lab-hematologi', 'Hematologi & Hemostasis (Pra-Bedah)', 1, [
+                     _lab('darah-lengkap', 'Darah Lengkap (CBC)', panel=True),
+                     _lab('golongan-darah', 'Golongan Darah ABO/Rhesus'),
+                     _lab('masa-perdarahan-pembekuan', 'Masa Perdarahan (BT) & Masa Pembekuan (CT)'),
+                     _lab('pt-aptt-inr', 'PT, INR, & APTT', panel=True),
                  ]),
-                 _kelompok('lab-hemostasis', 'Hemostasis / Koagulasi (PT, APTT, INR)', 2, [
-                     _item('pt-aptt-inr', 'PT / APTT / INR', 'LAB', _LAB, panel=True),
-                     _item('masa-perdarahan-pembekuan', 'Masa Perdarahan / Pembekuan', 'LAB', _LAB),
+                 _kelompok('lab-kimia', 'Kimia Klinik, Ginjal & Elektrolit', 2, [
+                     _lab('gds', 'Gula Darah Sewaktu (GDS)'),
+                     _lab('gdp', 'Gula Darah Puasa (GDP)'),
+                     _lab('hba1c', 'HbA1c'),
+                     _lab('ureum', 'Ureum'),
+                     _lab('kreatinin', 'Kreatinin (eGFR)'),
+                     _lab('sgot-sgpt', 'SGOT, SGPT', panel=True),
+                     _lab('elektrolit', 'Elektrolit Lengkap (Na, K, Cl)', panel=True),
+                     _lab('albumin', 'Albumin'),
+                     _lab('amilase-lipase', 'Amilase / Lipase', panel=True, note=paket),
+                     _lab('urinalisis', 'Urinalisis', note=paket),
                  ]),
-                 _kelompok('lab-kimia', 'Kimia Klinik (Gula Darah, Fungsi Ginjal, Fungsi Hati, Elektrolit)', 3, [
-                     _item('gds', 'Gula Darah Sewaktu (GDS)', 'LAB', _LAB),
-                     _item('ureum', 'Ureum', 'LAB', _LAB),
-                     _item('kreatinin', 'Kreatinin', 'LAB', _LAB),
-                     _item('sgot-sgpt', 'SGOT / SGPT', 'LAB', _LAB, panel=True),
-                     _item('elektrolit', 'Elektrolit', 'LAB', _LAB, panel=True),
-                     _item('amilase-lipase', 'Amilase / Lipase', 'LAB', _LAB, panel=True),
-                     _item('urinalisis', 'Urinalisis', 'LAB', _LAB,
-                           note='Dokumen menyebut Urinalisis pada paket Nyeri Abdomen Akut tanpa '
-                                'menyebut kelompoknya; ditempatkan di Kimia Klinik.'),
-                 ]),
-                 _kelompok('lab-imunoserologi', 'Imunoserologi / Penanda Infeksi & Tumor', 4, [
-                     _item('hbsag', 'HBsAg', 'LAB', _LAB),
-                     _item('anti-hiv', 'Anti-HIV', 'LAB', _LAB),
-                     _item('crp', 'CRP', 'LAB', _LAB),
-                     _item('cea', 'CEA', 'LAB', _LAB),
-                     _item('afp', 'AFP', 'LAB', _LAB),
+                 _kelompok('lab-imunoserologi', 'Imunoserologi & Penanda Tumor', 3, [
+                     _lab('hbsag', 'HBsAg'),
+                     _lab('anti-hcv', 'Anti-HCV'),
+                     _lab('anti-hiv', 'Anti-HIV'),
+                     _lab('cea', 'CEA'),
+                     _lab('afp', 'AFP'),
+                     _lab('ca-19-9', 'CA 19-9'),
+                     _lab('ca-125', 'CA 125'),
+                     _lab('psa', 'PSA'),
                  ]),
              ]},
         ]},
         {'kode': PREFIX + 'rad', 'nama': 'Radiologi & Pencitraan', 'urutan': 2, 'children': [
             {'kode': PREFIX + 'rad-ris', 'nama': 'Routing ke RIS/PACS', 'unit': 'RAD', 'urutan': 1,
              'children': [
-                 _kelompok('rad-foto-polos', 'Foto Polos (X-Ray Konvensional)', 1, [
-                     _item('rontgen-thorax', 'Rontgen Thorax', 'RADIOLOGI', _TANPA),
-                     _item('foto-polos-abdomen-3-posisi', 'Foto Polos Abdomen 3 Posisi',
-                           'RADIOLOGI', _TANPA),
+                 _kelompok('rad-foto-polos', 'Radiologi Konvensional & Kontras', 1, [
+                     _rad('rontgen-thorax', 'Rontgen Thorax PA (evaluasi pra-anestesi)'),
+                     _rad('foto-polos-abdomen-3-posisi', 'Foto Polos Abdomen 3 Posisi (BNO)'),
+                     _rad('barium-enema', 'Barium Enema'),
+                     _rad('appendicogram', 'Appendicogram'),
+                     _rad('ivp', 'Urografi Intravena (IVP)'),
                  ]),
-                 _kelompok('rad-usg', 'Ultrasonografi (USG)', 2, [
-                     _item('usg-regio-massa', 'USG Regio / Massa', 'RADIOLOGI', _TANPA),
-                     _item('usg-abdomen', 'USG Abdomen', 'RADIOLOGI', _TANPA),
-                 ]),
-                 _kelompok('rad-ct', 'CT-Scan (Non-Kontras / Kontras)', 3, [
-                     _item('ct-scan-non-kontras', 'CT-Scan Non-Kontras', 'RADIOLOGI', _TANPA),
-                     _item('ct-scan-kontras', 'CT-Scan Kontras', 'RADIOLOGI', _KONTRAS),
-                 ]),
-                 _kelompok('rad-mri', 'MRI', 4, [
-                     _item('mri', 'MRI', 'RADIOLOGI', _TANPA),
+                 _kelompok('rad-usg', 'Ultrasonografi (USG) & CT-Scan / MRI', 2, [
+                     _rad('usg-abdomen', 'USG Abdomen Atas-Bawah'),
+                     _rad('usg-apendiks', 'USG Apendiks'),
+                     _rad('usg-soft-tissue', 'USG Soft Tissue'),
+                     _rad('usg-mammae', 'USG Mammae'),
+                     _rad('usg-tiroid', 'USG Tiroid'),
+                     _rad('doppler-vaskular', 'Doppler Vaskular'),
+                     _rad('usg-regio-massa', 'USG Regio / Massa', note=paket),
+                     *_ct('abdomen', 'Abdomen'),
+                     *_ct('kepala', 'Kepala'),
+                     *_ct('toraks', 'Toraks'),
+                     _rad('mri', 'MRI'),
                  ]),
              ]},
         ]},
         {'kode': PREFIX + 'pa', 'nama': 'Patologi Anatomi & Mikrobiologi', 'urutan': 3, 'children': [
             {'kode': PREFIX + 'pa-unit', 'nama': 'Routing ke LIS/PA', 'unit': 'PA', 'urutan': 1,
              'children': [
-                 _kelompok('pa-sitologi', 'Sitologi / FNAB', 1, [
-                     _item('fnab', 'FNAB (Fine Needle Aspiration Biopsy)', 'LAINNYA', _TANPA,
-                           note='Paket Evaluasi Benjolan menyebut "FNAB / Biopsi PA"; '
-                                'biopsi jaringan dipilih dari kelompok Histopatologi.'),
-                 ]),
-                 _kelompok('pa-histopatologi', 'Histopatologi Jaringan Kecil / Sedang / Besar', 2, [
-                     _item('histopatologi-kecil', 'Histopatologi Jaringan Kecil', 'LAINNYA', _TANPA),
-                     _item('histopatologi-sedang', 'Histopatologi Jaringan Sedang', 'LAINNYA', _TANPA),
-                     _item('histopatologi-besar', 'Histopatologi Jaringan Besar', 'LAINNYA', _TANPA),
-                 ]),
-                 _kelompok('pa-kultur', 'Kultur & Uji Resistensi Antibiotik', 3, [
-                     _item('kultur-resistensi', 'Kultur & Uji Resistensi Antibiotik', 'LAB', _LAB),
+                 _kelompok('pa-sitologi', 'Sitologi, Histopatologi & Kultur', 1, [
+                     _pa('fnab', 'FNAB (Biopsi Aspirasi Jarum Halus)'),
+                     # Tiga ukuran dipertahankan: tarif dan tindakan poli menunjuk kodenya.
+                     _pa('histopatologi-kecil', 'Histopatologi Jaringan Biopsi / Operasi Kecil'),
+                     _pa('histopatologi-sedang', 'Histopatologi Jaringan Biopsi / Operasi Sedang'),
+                     _pa('histopatologi-besar', 'Histopatologi Jaringan Biopsi / Operasi Besar'),
+                     _lab('kultur-resistensi', 'Kultur Pus / Swab Luka & Uji Sensitivitas Antibiotik'),
                  ]),
              ]},
         ]},
-        {'kode': PREFIX + 'anestesi', 'nama': 'Penunjang Pra-Anestesi & Kardiopulmoner',
-         'urutan': 4, 'children': [
+        {'kode': PREFIX + 'anestesi', 'nama': 'Penunjang Pra-Anestesi', 'urutan': 4, 'children': [
             {'kode': PREFIX + 'anestesi-unit', 'nama': 'Unit Diagnostik Pra-Anestesi',
              'unit': 'PRAANESTESI', 'urutan': 1, 'children': [
-                 _kelompok('anestesi-kardiopulmoner', 'EKG, Ekokardiografi, Spirometri', 1, [
-                     _item('ekg-12-lead', 'Elektrokardiografi (EKG 12 Lead)', 'EKG', _TANPA),
-                     _item('ekokardiografi', 'Ekokardiografi', 'LAINNYA', _TANPA),
-                     _item('spirometri', 'Spirometri', 'LAINNYA', _TANPA),
+                 _kelompok('anestesi-kardiopulmoner', 'Evaluasi Kardiopolmonal', 1, [
+                     _item('ekg-12-lead', 'EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid)',
+                           'EKG', _TANPA),
+                     _konsultasi('konsultasi-pra-anestesi', 'Konsultasi Pra-Anestesi'),
+                     _konsultasi('konsultasi-penyakit-dalam', 'Konsultasi Penyakit Dalam'),
+                     _konsultasi('konsultasi-jantung', 'Konsultasi Jantung'),
                  ]),
              ]},
         ]},

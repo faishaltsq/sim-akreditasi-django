@@ -25,6 +25,14 @@ def _batalkan(kueriset):
     return kueriset.update(status='BATAL', dibatalkan_pada=timezone.now())
 
 
+def komponen_tarif(tarif):
+    """``(jasa, alat)`` sebuah tarif, atau ``(None, None)`` bila komponen belum diatur."""
+    target = _target_komponen(tarif)
+    if target is None:
+        return None, None
+    return target[JENIS_INSENTIF], target[JENIS_SEWA]
+
+
 def sinkronkan_alokasi(order, baris_tagihan, tarif):
     """Samakan alokasi aktif satu order dengan komponen tarif yang berlaku.
 

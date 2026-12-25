@@ -43,7 +43,7 @@ class PanelPenunjangBedahTest(PenunjangBedahFixture):
     def test_kategori_lapis_satu_empat_unit_dokumen(self):
         resp = self.buka(self.dpjp_b, self.visit_b)
         for label in ('Laboratorium', 'Radiologi &amp; Pencitraan', 'Patologi Anatomi &amp; Mikrobiologi',
-                      'Penunjang Pra-Anestesi &amp; Kardiopulmoner'):
+                      'Penunjang Pra-Anestesi'):
             self.assertContains(resp, f'>{label}</option>')
 
     def test_kartu_ekg_tte_jantung_tidak_muncul_pada_bedah(self):
@@ -130,9 +130,9 @@ class KatalogBedahEndpointTest(PenunjangBedahFixture):
         l2 = self.katalog(self.dpjp_b, self.visit_b, lab.pk).json()['results']
         self.assertEqual([r['kode'] for r in l2], ['bedah-lab-lis'])
         kelompok = self.katalog(self.dpjp_b, self.visit_b, l2[0]['id']).json()['results']
-        self.assertEqual(len(kelompok), 4)
+        self.assertEqual(len(kelompok), 3)
         item = self.katalog(self.dpjp_b, self.visit_b, kelompok[0]['id']).json()['results']
-        self.assertEqual([r['nama'] for r in item], ['Darah Lengkap'])
+        self.assertIn('Darah Lengkap (CBC)', [r['nama'] for r in item])
 
 
 @override_settings(STORAGES=TEST_STORAGES)

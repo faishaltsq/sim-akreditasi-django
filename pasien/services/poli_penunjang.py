@@ -9,10 +9,10 @@ from django.utils import timezone
 from klinis.models import ItemPenunjang, TarifPenunjang
 from pasien.models import OrderPenunjang
 
-from .alokasi_tagihan import label_komponen
+from .alokasi_tagihan import komponen_tarif, label_komponen
 from .consent_penunjang import order_terjadwal_terbuka
 from .nilai_rujukan import tampilan_hasil, tren_teks
-from .penunjang_billing import tarif_aktif
+from .penunjang_billing import tarif_aktif, tarif_aktif_massal
 
 KATEGORI_LAPIS1 = (
     ('LABORATORIUM', 'Laboratorium'),
@@ -23,13 +23,16 @@ KATEGORI_LAPIS1 = (
     ('INVASIF', 'Tindakan Invasif'),
 )
 
-#: Kategori Lapis 1 Poli Bedah mengikuti empat kategori Level 1 dokumen v2.3.
+#: Kategori Lapis 1 Poli Bedah mengikuti empat kategori Level 1 katalog Langkah 7.
 KATEGORI_LAPIS1_BEDAH = (
     ('LABORATORIUM', 'Laboratorium'),
     ('RADIOLOGI', 'Radiologi & Pencitraan'),
     ('PA', 'Patologi Anatomi & Mikrobiologi'),
-    ('PRAANESTESI', 'Penunjang Pra-Anestesi & Kardiopulmoner'),
+    ('PRAANESTESI', 'Penunjang Pra-Anestesi'),
 )
+
+PEMBEBANAN_BPJS = 'Paket klaim INA-CBG, tarif riil dicatat sebagai shadow billing'
+PEMBEBANAN_KASIR = 'Tagihan kasir pasien'
 
 KODE_EKG = 'kardio-ekg-12-lead'
 KODE_TTE = 'kardio-tte'
@@ -114,6 +117,26 @@ def _tarif_per_penjamin(item, hari):
         if baris is not None:
             hasil.append({'penjamin': label, 'nominal': baris.nominal})
     return hasil
+
+
+def estimasi_massal(item_ids, penjamin, hari=None):
+    """``{item_id: estimasi}`` dengan satu query tarif; ``None`` untuk yang belum ditetapkan."""
+    tarif = tarif_aktif_massal(item_ids, penjamin, hari)
+    pembebanan = PEMBEBANAN_BPJS if penjamin == 'BPJS' else PEMBEBANAN_KASIR
+    hasil = {}
+    for item_id in item_ids:
+        baris = tarif.get(item_id)
+        # Sama dengan tagihan: nominal nol berarti belum ditetapkan.
+        if baris is None or baris.nominal <= 0:
+            baris = None
+        jasa, alat = komponen_tarif(baris)
+        hasil[item_id] = {'nominal': baris.nominal if baris else None,
+                          'jasa': jasa, 'alat': alat, 'pembebanan': pembebanan}
+    return hasil
+
+
+def estimasi_item(item, penjamin, hari=None):
+    return estimasi_massal([item.pk], penjamin, hari)[item.pk]
 
 
 def daftar_order(visit, dengan_hasil=False):

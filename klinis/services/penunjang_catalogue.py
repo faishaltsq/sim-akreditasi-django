@@ -57,7 +57,8 @@ def list_choices(user, *, parent_id=None, query='', page=1):
                 raise ValueError('Induk pemeriksaan tidak aktif.')
             node=node.parent
         leaf=parent.level==3
-        qs=(orderable_items().filter(group=parent) if leaf
+        # item_snapshot menelusuri hierarki tiap item: dimuat sekaligus, bukan per item.
+        qs=(orderable_items().filter(group=parent).select_related('group__parent__parent') if leaf
             else KategoriPenunjang.objects.filter(parent=parent,active=True))
         if parent.level==2 and getattr(settings,'IGD_PENUNJANG_HIDE_EMPTY_BRANCHES',False):
             # Sembunyikan kelompok tanpa item yang benar-benar bisa di-order.
