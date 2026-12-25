@@ -5,7 +5,8 @@
 (function () {
     'use strict';
 
-    var GAGAL = 'Permintaan gagal. Muat ulang halaman lalu coba lagi.';
+    var GAGAL = 'Permintaan gagal. Salin tulisan Anda lebih dulu, lalu coba lagi.';
+    var SESI = 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.';
 
     function isian(kotak, nama) {
         return kotak.closest('form').querySelector('[name="' + nama + '"]');
@@ -15,12 +16,15 @@
         var status = kotak.querySelector('[data-ai-status]');
         var panel = kotak.querySelector('[data-ai-panel]');
         var bidang = kotak.getAttribute('data-bidang');
-        var metode = isian(kotak, 'metode');
         var data = new URLSearchParams();
         data.set('jenis', kotak.getAttribute('data-jenis'));
         data.set('bidang', bidang);
         data.set('objek', kotak.getAttribute('data-objek'));
-        data.set('metode', metode ? metode.value : '');
+        // Formulir tambah belum punya objek: judul atau rincian yang diketik ikut dikirim.
+        ['metode', 'judul', 'rincian'].forEach(function (nama) {
+            var lain = isian(kotak, nama);
+            data.set(nama, lain ? lain.value : '');
+        });
         data.set('teks', isian(kotak, bidang).value);
         tombol.disabled = true;
         panel.hidden = true;
@@ -32,7 +36,13 @@
                 'Accept': 'application/json',
                 'X-CSRFToken': isian(kotak, 'csrfmiddlewaretoken').value
             }
-        }).then(function (respons) { return respons.json(); }).then(function (hasil) {
+        }).then(function (respons) {
+            // Sesi habis: dialihkan ke halaman masuk, atau ditolak (token formulir usang).
+            if (respons.redirected || respons.status === 401 || respons.status === 403) {
+                return { success: false, error: SESI };
+            }
+            return respons.json();
+        }).then(function (hasil) {
             if (!hasil.success) { status.textContent = hasil.error || GAGAL; return; }
             status.textContent = 'Usulan siap diperiksa.';
             panel.querySelector('[data-ai-teks]').textContent = hasil.teks;
