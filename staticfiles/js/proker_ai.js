@@ -6,7 +6,7 @@
     'use strict';
 
     var GAGAL = 'Permintaan gagal. Salin tulisan Anda lebih dulu, lalu coba lagi.';
-    var SESI = 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.';
+    var SESI = 'Sesi berakhir. Salin tulisan Anda, masuk lagi, lalu buka ulang halaman ini.';
 
     var GAGAL_UNGGAH = 'Permintaan gagal. Coba lagi sebentar.';
     var GAGAL_SIMPAN = 'Gagal menyimpan. Salin tulisan Anda, muat ulang halaman, lalu coba lagi.';
