@@ -12,7 +12,7 @@ from akreditasi.proker_models import (
     BuktiProker, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
     RapatMonev, RencanaTindakLanjut, TargetIndikator,
 )
-from akreditasi.proker_services.kandidat import jadikan_masalah
+from akreditasi.proker_services.kandidat import jadikan_masalah, tautkan_analisis
 from akreditasi.proker_services.program import buat_program, siapkan_tahun_berikut
 from akreditasi.risiko_models import IndikatorMutu, RisikoUnit
 from akreditasi.tests_utils import hitung_kueri, make_unit, make_user
@@ -112,7 +112,7 @@ class DrafTests(Dasar):
         self.assertEqual(
             (salinan.judul, salinan.uraian, salinan.sumber_data, salinan.risiko,
              salinan.metode_analisis),
-            ('Masalah terbuka', 'Uraian', '1', risiko, 'RCA'))
+            ('Masalah terbuka', 'Uraian', '1', None, ''))
         self.assertEqual(
             salinan.data_pendukung, f'Data tahun {TAHUN - 1} (program {TAHUN}): Capaian 70%')
         self.assertEqual(
@@ -120,7 +120,8 @@ class DrafTests(Dasar):
         self.assertEqual(list(salinan.ep_terkait.all()), [ep])
         self.assertEqual(salinan.sumber_isian, {
             'judul': 'AI', 'kandidat': 'INSIDEN_TERBANYAK|x',
-            'asal': {'masalah': lama.pk, 'program': self.program.nomor, 'tahun': TAHUN}})
+            'asal': {'masalah': lama.pk, 'program': self.program.nomor, 'tahun': TAHUN,
+                     'risiko': risiko.pk}})
 
         tautan = {pi.indikator_id: pi for pi in baru.indikator.all()}
         self.assertEqual(set(tautan), {berulang.pk, tanpa_rtl.pk})
@@ -139,6 +140,31 @@ class DrafTests(Dasar):
         self.assertTrue(AuditLog.objects.filter(
             user=self.kepala, model_name='ProgramKerja',
             object_repr__endswith=f'(#{baru.pk})').exists())
+
+    def test_analisis_salinan_membuat_risiko_tahun_baru(self):
+        risiko = RisikoUnit.objects.create(
+            unit=self.unit, tahun=TAHUN, periode='TAHUNAN', kategori_risiko='KLINIS',
+            jenis_risiko='Lama', deskripsi_risiko='Lama', dampak=4, probabilitas=4,
+            strategi_mitigasi='KURANGI', rencana_aksi='a', pj_mitigasi='-', metode_evaluasi='RCA')
+        self.indikator(
+            self.masalah('Berisiko', risiko=risiko, metode_analisis='RCA'), rtl='TERBUKA')
+        sebelum = list(RisikoUnit.objects.filter(pk=risiko.pk).values())
+        baru = siapkan_tahun_berikut(self.program, self.kepala)
+        dibuat = tautkan_analisis(baru.masalah.get(), 'FMEA', self.kepala)
+        self.assertNotEqual(dibuat.pk, risiko.pk)
+        self.assertEqual(dibuat.tahun, TAHUN + 1)
+        self.assertEqual(list(RisikoUnit.objects.filter(pk=risiko.pk).values()), sebelum)
+        self.client.force_login(self.kepala)
+        self.assertContains(
+            self.client.get(reverse('akreditasi:proker_program_layar', args=[baru.pk]) + '?tahap=5'),
+            'risiko tahun lama tercatat di Risk Register')
+
+    def test_jenis_mengikuti_jenjang_unit_sekarang(self):
+        self.unit.jenjang_proker = 3
+        self.unit.save()
+        baru = siapkan_tahun_berikut(self.program, self.kepala)
+        self.assertEqual(baru.jenis, 'PRG_INST')
+        self.assertTrue(baru.nomor.startswith('PRG-INST-'))
 
     def test_rtl_selesai_masalah_tidak_dibawa(self):
         selesai = self.masalah('Sudah selesai')
@@ -325,7 +351,8 @@ class LayarTests(Dasar):
         self.assertContains(jawab, 'data-jumlah-masalah>2<')
         self.assertContains(jawab, 'data-jumlah-indikator>3<')
         self.assertContains(jawab, '1 rencana tindak lanjut yang belum selesai')
-        self.assertContains(jawab, 'Kegiatan')
+        for teks in ('Bab narasi lain', 'dasar hukum', 'mode anggaran', 'TOR', 'tautan risiko'):
+            self.assertContains(jawab, teks)
         self.assertEqual(jumlah, (
             ProgramKerja.objects.count(), MasalahUnit.objects.count(),
             ProgramIndikator.objects.count(),
@@ -359,6 +386,23 @@ class LayarTests(Dasar):
             jawab = self.client.get(layar)
             self.assertNotContains(jawab, self.url())
             self.assertContains(jawab, f'href="{tautan}"')
+
+    def test_skor_salinan_diberi_catatan_sampai_dinilai(self):
+        self.isi(1)
+        self.masalah('Buatan sendiri')
+        baru = siapkan_tahun_berikut(self.program, self.kepala)
+        MasalahUnit.objects.create(program=baru, judul='Masalah baru')
+        self.client.force_login(self.kepala)
+        layar = reverse('akreditasi:proker_program_layar', args=[baru.pk]) + '?tahap=5'
+        jawab = self.client.get(layar)
+        self.assertContains(jawab, 'Skor perlu dinilai ulang', count=1)
+        self.assertNotContains(jawab, 'risiko tahun lama')
+        salinan = baru.masalah.get(judul__startswith='Berulang')
+        for kolom in ('u', 's', 'g', 'dampak', 'probabilitas'):
+            with self.subTest(kolom=kolom):
+                MasalahUnit.objects.filter(pk=salinan.pk).update(**{kolom: 2})
+                self.assertNotContains(self.client.get(layar), 'Skor perlu dinilai ulang')
+                MasalahUnit.objects.filter(pk=salinan.pk).update(**{kolom: 1})
 
     def test_asal_masalah_tampil_di_tahap_5(self):
         self.isi(1)

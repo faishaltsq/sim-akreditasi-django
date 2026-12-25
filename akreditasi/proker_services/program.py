@@ -234,16 +234,22 @@ def rencana_siklus(program):
 
 
 def _salin_masalah(lama, program_lama, program_baru):
-    """Baris masalah baru dengan jejak asal. Skor USG dan risiko kembali ke nilai awal."""
+    """Baris masalah baru dengan jejak asal. Skor USG dan risiko kembali ke nilai awal.
+
+    Risiko dan metode analisisnya milik tahun lama, jadi tidak ditautkan; pk risiko itu hanya
+    dicatat di jejak, dan analisis tahun baru membuat risiko baru.
+    """
     pendukung = lama.data_pendukung
     if pendukung and not _KETERANGAN_TAHUN.match(pendukung):
         pendukung = (f'Data tahun {tahun_data(program_lama)} (program {program_lama.tahun}): '
                      f'{pendukung}')
+    asal = {'masalah': lama.pk, 'program': program_lama.nomor, 'tahun': program_lama.tahun}
+    if lama.risiko_id:
+        asal['risiko'] = lama.risiko_id
     baru = MasalahUnit.objects.create(
         program=program_baru, judul=lama.judul, uraian=lama.uraian, sumber_data=lama.sumber_data,
-        data_pendukung=pendukung, risiko_id=lama.risiko_id, metode_analisis=lama.metode_analisis,
-        sumber_isian={**(lama.sumber_isian or {}), 'asal': {
-            'masalah': lama.pk, 'program': program_lama.nomor, 'tahun': program_lama.tahun}})
+        data_pendukung=pendukung,
+        sumber_isian={**(lama.sumber_isian or {}), 'asal': asal})
     baru.ep_terkait.set(lama.ep_terkait.all())
     return baru
 
