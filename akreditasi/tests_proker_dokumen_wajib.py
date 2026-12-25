@@ -17,7 +17,7 @@ from akreditasi.proker_models import PenugasanPMKP
 from akreditasi.proker_services import dokumen_wajib as layanan
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_services.struktur import unit_rawat_inap
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 from pasien.models import Bed, Ruangan
 
 SUMBER = Path(settings.BASE_DIR) / 'docs' / 'sumber' / '2026-12-12-kutipan-proker-v5.md'
@@ -195,11 +195,9 @@ class LayarTest(Dasar):
     def test_pilihan_berkas_dicari_dan_berhalaman_dengan_kueri_tetap(self):
         for n in range(25):
             self.berkas(f'spo-{n:02d}.pdf', kelompok='SOP')
-        self.get(self.kepala)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                r = self.get(self.kepala, pilih='BGS_SPO_ALUR')
+            r, q = hitung_kueri(lambda: self.get(self.kepala, pilih='BGS_SPO_ALUR'))
             return r, len(q)
 
         r, awal = ukur()
@@ -219,12 +217,9 @@ class LayarTest(Dasar):
                                'name="berkas" value=')
 
     def test_kueri_layar_tetap(self):
-        self.get(self.kepala)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                self.get(self.kepala)
-            return len(q)
+            return len(hitung_kueri(lambda: self.get(self.kepala))[1])
 
         self.taut(self.berkas('a.pdf'))
         awal = ukur()
@@ -262,9 +257,7 @@ class RingkasanTest(Dasar):
         self.assertEqual(self.get(self.asing, self.irin).status_code, 403)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                self.client.get(self.url(self.irin))
-            return len(q)
+            return len(hitung_kueri(lambda: self.client.get(self.url(self.irin)))[1])
 
         # Masuk kembali sesudah percobaan 403, di luar pengukuran.
         self.get(self.kepala3, self.irin)

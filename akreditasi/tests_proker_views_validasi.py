@@ -3,9 +3,7 @@ import datetime as dt
 from unittest import mock
 
 from django.contrib.messages import get_messages
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -23,7 +21,7 @@ from akreditasi.proker_services.bav_pdf import bav_pdf
 from akreditasi.proker_services.insiden import berwenang_grading, unit_berwenang_grading
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 HARI_INI = dt.date(2028, 6, 1)
 
@@ -333,8 +331,8 @@ class KueriTests(ValidasiViewDasar):
         self.insiden(unit)
 
     def hitung(self, program):
-        with CaptureQueriesContext(connection) as kueri:
-            self.assertEqual(self.layar(program).status_code, 200)
+        resp, kueri = hitung_kueri(lambda: self.layar(program))
+        self.assertEqual(resp.status_code, 200)
         return kueri
 
     def test_jumlah_kueri_tidak_tumbuh_dengan_unit_indikator_dan_insiden(self):
@@ -678,9 +676,7 @@ class PilihanTahunTests(ValidasiViewDasar):  # 4.F W1
         self.client.force_login(self.validator)
         jumlah = []
         for tahun in (2027, 2028):
-            self.layar(tahun=tahun)
-            with CaptureQueriesContext(connection) as kueri:
-                self.layar(tahun=tahun)
+            _, kueri = hitung_kueri(lambda: self.layar(tahun=tahun))
             jumlah.append(len(kueri))
         self.assertLessEqual(jumlah[1], jumlah[0])
 

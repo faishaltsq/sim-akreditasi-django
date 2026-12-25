@@ -524,4 +524,3 @@ class IsianBabTests(DasarUnit):
         self.assertIn('statusnya', ' '.join(self.pesan(resp)))
         self.program.refresh_from_db()
         self.assertEqual(self.program.pendahuluan, '')
-

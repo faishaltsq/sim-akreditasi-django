@@ -8,11 +8,12 @@ tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2
 9 (konsol dan galat server), 10 (tombol Saran
 AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil), 12 (skrip Saran AI:
 gerbang menyala dengan kunci palsu di basis data uji, rute saran dijawab buatan oleh Playwright),
-13 (usulan masalah dari PDF buatan skrip, dengan cegatan yang sama; simpan lewat "Jadikan masalah").
+13 (usulan masalah dari PDF buatan skrip, dengan cegatan yang sama; simpan lewat "Jadikan masalah"),
+16 (token formulir usang ditolak server sungguhan, centang lepas saat berkas diganti, konfirmasi
+sebelum mengganti usulan, gerbang dimatikan sesudah layar dibuka).
 """
 import io
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -417,6 +418,7 @@ def isi(keluaran, laporan, base, browser):
             pakai.click()
             hasil['konfirmasi diterima, isian diganti'] = (
                 len(dialog) == 2 and isian.input_value() == USULAN)
+            staf.remove_listener('dialog', jawab_dialog)
 
             tombol.click()
             jawab_buatan({'success': False, 'teks': '', 'hash': '', 'error': 'Pesan galat buatan.'})
@@ -540,6 +542,7 @@ def isi(keluaran, laporan, base, browser):
 
             staf.context.route('**/ai/masalah-dokumen/', lambda route: tertahan.append(route))
             berkas.set_input_files(buat_pdf(['Kepatuhan kebersihan tangan masih rendah.'] * 10))
+            kotak.locator('[name="setuju"]').check()  # berkas lain, dinyatakan lagi
             tombol.click()
             staf.wait_for_timeout(300)
             hasil['tombol mati saat menunggu'] = tombol.is_disabled()
@@ -597,6 +600,136 @@ def isi(keluaran, laporan, base, browser):
         gagal = [nama for nama, ok in hasil.items() if not ok]
         return not gagal, f'{len(hasil)} periksa, gagal {gagal}, host lain {asing}'
 
+    def b16():
+        from reportlab.pdfgen import canvas
+
+        from akreditasi.models import AuditLog
+        from akreditasi.system_models import SystemConfig
+
+        def buat_pdf(nama):
+            buf = io.BytesIO()
+            kanvas = canvas.Canvas(buf)
+            for i in range(10):
+                kanvas.drawString(20, 800 - 14 * i, 'Kepatuhan kebersihan tangan masih rendah.')
+            kanvas.save()
+            return {'name': nama, 'mimeType': 'application/pdf', 'buffer': buf.getvalue()}
+
+        def usulan(judul):
+            return json.dumps({'success': True, 'terpotong': False, 'error': '', 'usulan': [
+                {'judul': judul, 'uraian': '', 'sumber_data': '5'}]})
+
+        def tunggu(pemilih, potongan):
+            staf.wait_for_function(
+                '([p, t]) => document.querySelector(p).textContent.includes(t)',
+                arg=[pemilih, potongan])
+
+        sesi = 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.'
+        usangkan = ("document.querySelectorAll('[name=csrfmiddlewaretoken]')"
+                    ".forEach(i => i.value = 'u'.repeat(64))")
+        cfg = SystemConfig.get_solo()
+        semula = (cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key)
+        panggilan_server = AuditLog.objects.filter(model_name='AI_DEEPSEEK').count()
+        dialog, terima, jawaban, hasil = [], [], [], {}
+
+        def jawab_dialog(dlg):
+            dialog.append(dlg.message)
+            dlg.accept() if terima else dlg.dismiss()
+
+        try:
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = True, True, 'sk-palsu-uji'
+            cfg.save()
+            time.sleep(11)
+            staf.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+            layar = reverse('akreditasi:proker_program_layar', args=[data['program'].pk])
+
+            # A1: token usang, jawaban custom_csrf_failure dari server sungguhan.
+            buka(staf, layar + '?tahap=4')
+            staf.evaluate(usangkan)
+            kotak = staf.locator('[data-ai][data-bidang="pendahuluan"]')
+            with staf.expect_response('**/ai/saran/') as tolak:
+                kotak.locator('[data-ai-minta]').click()
+            hasil['server menjawab csrf_error'] = (
+                tolak.value.status == 403 and tolak.value.json().get('csrf_error') is True)
+            tunggu('[data-bidang=pendahuluan] [data-ai-status]', 'Sesi')
+            hasil['saran: pesan sesi'] = kotak.locator('[data-ai-status]').inner_text() == sesi
+
+            buka(staf, layar + '?tahap=5')
+            kotak = staf.locator('[data-ai-dokumen]')
+            berkas = kotak.locator('input[type=file]')
+            setuju = kotak.locator('[name="setuju"]')
+            tombol = kotak.locator('[data-dokumen-minta]')
+            status = kotak.locator('[data-dokumen-status]')
+            staf.evaluate(usangkan)
+            berkas.set_input_files(buat_pdf('satu.pdf'))
+            setuju.check()
+            tombol.click()
+            tunggu('[data-dokumen-status]', 'Sesi')
+            hasil['dokumen: pesan sesi'] = status.inner_text() == sesi
+
+            # A5
+            berkas.set_input_files(buat_pdf('dua.pdf'))
+            hasil['centang lepas saat berkas diganti'] = not setuju.is_checked()
+
+            # A6
+            buka(staf, layar + '?tahap=5')
+            staf.on('dialog', jawab_dialog)
+
+            def jawab(route):
+                route.fulfill(status=200, content_type='application/json',
+                              body=usulan(f'Usulan ke-{len(jawaban) + 1}'))
+                jawaban.append(1)
+
+            staf.context.route('**/ai/masalah-dokumen/', jawab)
+            berkas.set_input_files(buat_pdf('satu.pdf'))
+            setuju.check()
+            tombol.click()
+            judul = kotak.locator('form[data-dokumen-simpan] [name="judul"]')
+            judul.wait_for()
+            judul.fill('Suntingan saya')
+            tombol.click()
+            staf.wait_for_timeout(500)
+            hasil['batal: daftar dan suntingan tetap'] = (
+                len(dialog) == 1 and len(jawaban) == 1 and judul.input_value() == 'Suntingan saya')
+            staf.screenshot(path=str(keluaran / '16a-batal-ganti.png'))
+            terima.append(True)
+            tombol.click()
+            staf.wait_for_function(
+                "document.querySelector('form[data-dokumen-simpan] [name=judul]')"
+                ".value === 'Usulan ke-2'")
+            hasil['setuju: daftar diganti'] = len(dialog) == 2 and judul.count() == 1
+
+            # A1 pada penyimpanan
+            staf.evaluate(usangkan)
+            simpan = kotak.locator('form[data-dokumen-simpan]')
+            simpan.locator('button').click()
+            tunggu('[data-simpan-status]', 'Sesi')
+            hasil['simpan: pesan sesi'] = simpan.locator('[data-simpan-status]').inner_text() == sesi
+            staf.screenshot(path=str(keluaran / '16b-sesi.png'))
+
+            # A7
+            buka(staf, layar + '?tahap=5')
+            staf.context.unroute('**/ai/masalah-dokumen/')
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = semula
+            cfg.save()
+            time.sleep(11)
+            berkas.set_input_files(buat_pdf('tiga.pdf'))
+            setuju.check()
+            tombol.click()
+            tunggu('[data-dokumen-status]', 'diaktifkan')
+            hasil['gerbang mati disebut'] = status.inner_text() == 'Bantuan AI belum diaktifkan.'
+            staf.screenshot(path=str(keluaran / '16c-gerbang-mati.png'))
+        finally:
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = semula
+            cfg.save()
+            staf.context.unroute('**/ai/masalah-dokumen/')
+            staf.remove_listener('dialog', jawab_dialog)
+        for p in galat_konsol:  # status 403 dan 404 yang disengaja
+            p.galat = [g for g in p.galat if '403' not in g and '404' not in g]
+        hasil['server tidak memanggil AI'] = (
+            AuditLog.objects.filter(model_name='AI_DEEPSEEK').count() == panggilan_server)
+        gagal = [nama for nama, ok in hasil.items() if not ok]
+        return not gagal, f'{len(hasil)} periksa, gagal {gagal}'
+
     def b9():
         sisa = [g for p in galat_konsol for g in p.galat]
         return not sisa and not galat_5xx, f'galat konsol {sisa}, 5xx {galat_5xx}'
@@ -612,11 +745,14 @@ def isi(keluaran, laporan, base, browser):
             ('10 tanpa tombol Saran AI', staf, b10),
             ('12 skrip Saran AI', staf, b12),
             ('13 usulan dari PDF', staf, b13),
+            ('16 pesan dan alur usulan', staf, b16),
             ('9 konsol', None, b9)):
         uji(nama, page, fungsi)
 
 
 if __name__ == '__main__':
-    # Server uji mewarisi ini: panggilan https keluar dari server gagal di proxy yang tidak ada.
-    os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:9'
-    sys.exit(d.jalankan('Uji peramban Fase 9: survei kepuasan', isi))
+    # Hanya proses server: panggilan https keluarnya gagal di proxy yang tidak ada. Chromium
+    # tidak boleh mewarisinya, karena di Linux aset CDN ikut gagal dimuat.
+    proxy = 'http://127.0.0.1:9'
+    sys.exit(d.jalankan('Uji peramban Fase 9: survei kepuasan', isi,
+                        env_server={'HTTPS_PROXY': proxy, 'https_proxy': proxy, 'NO_PROXY': ''}))
