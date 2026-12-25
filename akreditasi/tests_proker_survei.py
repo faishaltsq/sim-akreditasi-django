@@ -9,7 +9,7 @@ from unittest import mock
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -22,7 +22,9 @@ from akreditasi.proker_models import (
 )
 from akreditasi.proker_services import survei
 from akreditasi.proker_services.kandidat import kandidat_masalah
-from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, RisikoUnit
+from akreditasi.risiko_models import (
+    CatatanIndikator, IndikatorMutu, InmUnitMapping, RisikoUnit,
+)
 from akreditasi.tests_utils import login, make_unit, make_user
 
 TAHUN, BULAN = 2025, 3
@@ -38,6 +40,7 @@ class SurveiDasar(TestCase):
         self.unit = make_unit('SV-A', 'Bangsal A', level=4, jenjang_proker=4)
         self.lain = make_unit('SV-B', 'Bangsal B', level=4, jenjang_proker=4)
         self.kepala = make_user('kepala_sv', 'KEPALA_UNIT', unit=self.unit)
+        self.kepala_lain = make_user('kepala_b', 'KEPALA_UNIT', unit=self.lain)
         self.tautan = survei.buat_tautan(self.unit, self.instrumen, self.kepala)
         self.kode = list(self.instrumen.butir.order_by('urutan').values_list('kode', flat=True))
 
@@ -74,6 +77,18 @@ class TautanDanBatasTests(SurveiDasar):
         for log in AuditLog.objects.filter(model_name='TautanSurvei'):
             self.assertNotIn(kedua.token, log.object_repr + log.detail)
         self.assertEqual(AuditLog.objects.filter(model_name='TautanSurvei').count(), 2)
+
+    def test_buat_tautan_unit_lain_ditolak(self):
+        for user in (self.kepala_lain, None):
+            with self.subTest(user=user), self.assertRaises(PermissionDenied):
+                survei.buat_tautan(self.unit, self.instrumen, user)
+        self.assertEqual(TautanSurvei.objects.count(), 1)
+
+    def test_tautan_unit_nonaktif_ditolak(self):
+        type(self.unit).objects.filter(pk=self.unit.pk).update(is_active=False)
+        with self.assertRaisesMessage(survei.SurveiTidakValid, 'tidak aktif'):
+            self.publik()
+        self.assertFalse(ResponSurvei.objects.exists())
 
     def test_tautan_ditolak_untuk_instrumen_nonaktif(self):
         InstrumenSurvei.objects.update(aktif=False)  # objek di tangan masih aktif
@@ -116,7 +131,7 @@ class TautanDanBatasTests(SurveiDasar):
 
     def test_hash_lama_dikosongkan_saat_menyimpan(self):
         tua, muda, unit_lain = self.publik(), self.publik(), self.publik(
-            tautan=survei.buat_tautan(self.lain, self.instrumen, self.kepala))
+            tautan=survei.buat_tautan(self.lain, self.instrumen, self.kepala_lain))
         for r, menit in ((tua, 61), (muda, 59), (unit_lain, 61)):
             self.pada(r, timezone.now() - timedelta(minutes=menit))
         baru = self.petugas(ip_hash='c' * 64)
@@ -148,8 +163,7 @@ class SimpanTests(SurveiDasar):
             self.assertNotIn(rahasia, log.object_repr + log.detail)
 
     def test_petugas_tanpa_hak_unit_ditolak(self):
-        asing = make_user('kepala_b', 'KEPALA_UNIT', unit=self.lain)
-        for user in (asing, None):
+        for user in (self.kepala_lain, None):
             with self.subTest(user=user), self.assertRaises(PermissionDenied):
                 self.petugas(user=user)
         self.assertFalse(ResponSurvei.objects.exists())
@@ -217,10 +231,21 @@ class SimpanTests(SurveiDasar):
     def test_kunci_kirim_milik_unit_lain_atau_rusak_ditolak(self):
         kunci = uuid.uuid4()
         self.publik(kunci_kirim=kunci)
-        lain = survei.buat_tautan(self.lain, self.instrumen, self.kepala)
+        lain = survei.buat_tautan(self.lain, self.instrumen, self.kepala_lain)
         for tautan, nilai in ((lain, kunci), (self.tautan, 'bukan-uuid')):
             with self.assertRaises(survei.SurveiTidakValid):
                 self.publik(tautan=tautan, kunci_kirim=nilai)
+
+    def test_galat_database_lain_dicatat_tanpa_isi_formulir_lalu_dilempar(self):
+        for kunci in (None, uuid.uuid4()):
+            with self.subTest(kunci=kunci), \
+                    mock.patch.object(JawabanSurvei.objects, 'bulk_create',
+                                      side_effect=IntegrityError('baris berisi Suster Ani')), \
+                    self.assertLogs('akreditasi.proker_services.survei', 'ERROR') as log, \
+                    self.assertRaises(IntegrityError):
+                self.publik(kunci_kirim=kunci, saran_1='Suster Ani')
+            self.assertNotIn('Ani', ''.join(log.output))
+        self.assertFalse(ResponSurvei.objects.exists())
 
     def test_respons_dan_jawaban_atomik(self):
         with mock.patch.object(
@@ -261,6 +286,14 @@ class RekapTests(SurveiDasar):
         self.assertEqual(survei.rekap_survei(self.unit, TAHUN)['jumlah_respons'], 1)
         self.assertEqual(survei.rekap_survei(self.unit, TAHUN - 1, 12)['jumlah_respons'], 0)
         self.assertEqual(survei.rekap_survei(self.lain, TAHUN)['jumlah_respons'], 0)
+
+    def test_periode_di_luar_batas_ditolak(self):
+        for tahun, bulan in ((TAHUN, 0), (TAHUN, 13), (1999, 1), (2101, None), (10000, 1)):
+            with self.subTest(tahun=tahun, bulan=bulan), \
+                    self.assertRaises(survei.SurveiTidakValid):
+                survei.rekap_survei(self.unit, tahun, bulan)
+        for tahun, bulan in ((2000, 1), (2100, 12)):
+            survei.rekap_survei(self.unit, tahun, bulan)
 
     def test_jumlah_kueri_tetap(self):
         self.lampau()
@@ -353,7 +386,7 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.petugas()
         for tahun, bulan in ((hari_ini.year, hari_ini.month), (hari_ini.year + 1, 1),
                              (TAHUN, 13), (TAHUN, 0),
-                             (9999, 12)):
+                             (9999, 12), (TAHUN, None)):
             with self.subTest(bulan=bulan, tahun=tahun), \
                     self.assertRaises(survei.SurveiTidakValid):
                 self.catat(tahun=tahun, bulan=bulan)
@@ -384,6 +417,22 @@ class CatatKeIndikatorTests(SurveiDasar):
         with self.assertRaises(PermissionDenied):
             self.catat(user=staf)
         self.assertFalse(CatatanIndikator.objects.exists())
+
+    def test_kepala_unit_lain_ditolak_walau_peta_inm_kosong(self):
+        self.assertFalse(InmUnitMapping.objects.exists())
+        self.lampau()
+        with self.assertRaises(PermissionDenied):
+            self.catat(user=self.kepala_lain)
+        self.assertFalse(CatatanIndikator.objects.exists())
+
+    def test_catatan_yang_baru_dibuat_orang_lain_menjadi_pesan_sudah_terisi(self):
+        """Lomba: pemeriksaan awal belum melihat catatan manual, database yang menolak."""
+        self.lampau()
+        ada = self.manual(9, 10)
+        with mock.patch.object(survei, '_catatan_bulan', side_effect=[None, ada]), \
+                self.assertRaisesMessage(survei.SurveiTidakValid, 'sudah terisi 9/10'):
+            self.catat()
+        self.assertEqual(CatatanIndikator.objects.get().nilai_numerator, 9)
 
     def test_di_bawah_target_membuat_satu_draf_risiko(self):
         self.lampau(self.jawaban(2))
@@ -428,6 +477,37 @@ class KandidatSurveiTests(SurveiDasar):
         kurang = []
         self.assertEqual(self.survei_kandidat(kurang), [])
         self.assertEqual(kurang, [4])
+
+    def test_rerata_2_3_tampil_utuh(self):
+        for i in range(10):
+            self.lampau(self.jawaban(D1=3 if i < 3 else 2))  # 23 dari 10 jawaban
+        k = [k for k in self.survei_kandidat() if 'D1' in k['judul']][0]
+        self.assertIn('Rerata 2,3 dari 5 (batas 3,5), 10 respons', k['data_pendukung'])
+
+    def test_batas_5_berlaku_per_butir(self):
+        for _ in range(5):
+            self.lampau(self.jawaban(2))
+        JawabanSurvei.objects.filter(
+            butir__kode='D1', respons=ResponSurvei.objects.first()).delete()
+        judul = [k['judul'] for k in self.survei_kandidat()]
+        self.assertEqual(len(judul), 15)
+        self.assertFalse([j for j in judul if 'D1' in j])
+
+    def test_keterangan_belum_cukup_hanya_bila_ada_tautan_aktif_atau_respons(self):
+        def kurang():
+            hasil = []
+            self.survei_kandidat(hasil)
+            return hasil
+        self.assertEqual(kurang(), [0])  # tautan aktif dari setUp
+        TautanSurvei.objects.update(aktif=False)
+        self.assertEqual(kurang(), [])
+        self.lampau()
+        self.assertEqual(kurang(), [1])
+        ResponSurvei.objects.all().delete()
+        TautanSurvei.objects.update(aktif=True)
+        type(self.unit).objects.filter(pk=self.unit.pk).update(is_active=False)
+        self.program.unit.refresh_from_db()
+        self.assertEqual(kurang(), [])
 
     def test_tahun_data_dan_unit_cakupan(self):
         anak = make_unit('SV-A1', 'Sub Bangsal A', level=5, parent=self.unit)

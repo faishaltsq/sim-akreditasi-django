@@ -1,12 +1,10 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
-import math
-
 from django.db import transaction
 from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, Framework, QualityRecord
 from akreditasi.mutu_laporan import BULAN_NAMA
-from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja
+from akreditasi.proker_models import SUMBER_DATA_CHOICES, MasalahUnit, ProgramKerja, TautanSurvei
 from akreditasi.proker_services import kapasitas, survei
 from akreditasi.proker_services.evaluasi import DataEvaluasi, evaluasi_periode
 from akreditasi.proker_services.insiden import JENIS_BAKU, rekap_insiden
@@ -94,22 +92,27 @@ def _ep(S, framework):
 
 
 def _survei(S, tahun, kurang):
+    if not survei.TAHUN_MIN <= tahun <= survei.TAHUN_MAKS:
+        return []
     jumlah, baris = survei.agregat_butir(S, tahun)
     if jumlah < SURVEI_RESPONS_MINIMAL:
-        kurang.append(jumlah)
+        # Hanya untuk unit yang memang menjalankan survei.
+        if jumlah or TautanSurvei.objects.filter(
+                unit_id__in=S, unit__is_active=True, aktif=True, instrumen__aktif=True).exists():
+            kurang.append(jumlah)
         return []
     hasil = []
     for b in baris:
-        rerata = b['total'] / b['n']
-        if rerata >= SURVEI_RERATA_MINIMAL:
+        # Dibandingkan sebagai bilangan bulat terhadap ambang, tanpa pembagian.
+        if b['n'] < SURVEI_RESPONS_MINIMAL or b['total'] >= SURVEI_RERATA_MINIMAL * b['n']:
             continue
         kode, teks = b['butir__kode'], b['butir__teks']
         hasil.append(_kandidat(
             'SURVEI_KEPUASAN', f'Kepuasan rendah pada butir {kode}: {teks.partition(":")[0]}',
             teks, '9',
-            # Dibulatkan ke bawah agar 3,499 tidak tampil sebagai 3,5.
-            f'Rerata {localize(math.floor(rerata * 100) / 100)} dari 5 '
-            f'(batas {localize(SURVEI_RERATA_MINIMAL)}), {jumlah} respons tahun {tahun}.'))
+            # Dipotong (bukan dibulatkan) agar 3,499 tidak tampil sebagai 3,5.
+            f'Rerata {localize(b["total"] * 100 // b["n"] / 100)} dari 5 '
+            f'(batas {localize(SURVEI_RERATA_MINIMAL)}), {b["n"]} respons tahun {tahun}.'))
     return hasil
 
 

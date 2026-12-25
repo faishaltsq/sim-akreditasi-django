@@ -6,11 +6,11 @@ galat. Token tautan juga tidak dicatat.
 import datetime as dt
 import hashlib
 import hmac
+import logging
 import secrets
 import uuid
 
 from django.conf import settings
-from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
@@ -18,13 +18,16 @@ from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.mutu_laporan import BULAN_NAMA
-from akreditasi.proker_akses import bisa_catat
+from akreditasi.proker_akses import bisa_catat, wajib
 from akreditasi.proker_models import (
     InstrumenSurvei, JawabanSurvei, ProgramIndikator, ResponSurvei, TautanSurvei,
     ValidasiDataIndikator,
 )
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu
 
+logger = logging.getLogger(__name__)
+
+TAHUN_MIN, TAHUN_MAKS = 2000, 2100
 BATAS_KIRIMAN = 5
 JENDELA_BATAS = dt.timedelta(hours=1)
 SARAN_MAKS = ResponSurvei._meta.get_field('saran_1').max_length
@@ -55,7 +58,8 @@ def _wajib_aktif(instrumen):
 # ── Tautan dan batas kiriman ─────────────────────────────────────────────
 
 def buat_tautan(unit, instrumen, user):
-    """Tautan publik baru; hak pengguna atas unit diperiksa pemanggil."""
+    """Tautan publik baru untuk unit yang boleh dicatat ``user``."""
+    wajib(bisa_catat(user, unit))
     _wajib_aktif(instrumen)
     with transaction.atomic():
         tautan = TautanSurvei.objects.create(
@@ -130,14 +134,13 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
         if not ip_hash:
             raise ValueError('Mode PUBLIK wajib membawa ip_hash.')
         tautan = TautanSurvei.objects.select_related('unit', 'instrumen').filter(
-            pk=tautan_atau_unit.pk, aktif=True).first()
+            pk=tautan_atau_unit.pk, aktif=True, unit__is_active=True).first()
         if tautan is None:
             raise SurveiTidakValid('Tautan survei tidak aktif.')
         unit, instrumen, user, no_rm = tautan.unit, tautan.instrumen, None, ''
     elif mode == 'PETUGAS' and isinstance(tautan_atau_unit, UnitKerja) and instrumen is not None:
         unit, tautan, ip_hash = tautan_atau_unit, None, ''
-        if not bisa_catat(user, unit):
-            raise PermissionDenied
+        wajib(bisa_catat(user, unit))
     else:
         raise SurveiTidakValid('Cara pengisian survei tidak dikenal.')
     _wajib_aktif(instrumen)
@@ -171,13 +174,16 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
                     dibuat_oleh=user)
                 JawabanSurvei.objects.bulk_create(
                     JawabanSurvei(respons=respons, butir=b, nilai=n) for b, n in nilai.items())
-        except IntegrityError:
+        except IntegrityError as galat:
             lama = _respons_terkirim(unit, kunci)
             if lama is not None:
                 return lama
-            if kunci is None:
-                raise
-            raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
+            if kunci is not None and ResponSurvei.objects.filter(kunci_kirim=kunci).exists():
+                raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
+            # Hanya jenis galat: pesan database bisa memuat baris beserta isian pasien.
+            logger.error('Gagal menyimpan respons survei unit %s: %s', unit.pk,
+                         type(galat).__name__)
+            raise
         if mode == 'PETUGAS':
             _audit(user, 'CREATE', respons, f'Respons survei {unit.code}',
                    f'Respons survei unit {unit.code} dicatat bersama petugas.')
@@ -188,6 +194,8 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
 
 def _periode(tahun, bulan=None):
     """[awal, akhir) bulan atau tahun itu menurut WIB (TIME_ZONE)."""
+    if not (TAHUN_MIN <= tahun <= TAHUN_MAKS and (bulan is None or 1 <= bulan <= 12)):
+        raise SurveiTidakValid('Bulan atau tahun tidak sah.')
     if bulan is None:
         awal, akhir = dt.datetime(tahun, 1, 1), dt.datetime(tahun + 1, 1, 1)
     else:
@@ -197,18 +205,19 @@ def _periode(tahun, bulan=None):
     return timezone.make_aware(awal, zona), timezone.make_aware(akhir, zona)
 
 
-def _saringan(unit_ids, tahun, bulan):
+def _respons_dan_jawaban(unit_ids, tahun, bulan=None):
+    """(queryset respons, queryset jawabannya) pada periode itu."""
     awal, akhir = _periode(tahun, bulan)
-    return {'unit_id__in': unit_ids, 'dibuat_at__gte': awal, 'dibuat_at__lt': akhir}
+    respons = ResponSurvei.objects.filter(
+        unit_id__in=unit_ids, dibuat_at__gte=awal, dibuat_at__lt=akhir)
+    return respons, JawabanSurvei.objects.filter(respons__in=respons)
 
 
 def agregat_butir(unit_ids, tahun, bulan=None):
     """(jumlah respons, baris per butir) untuk beberapa unit; dua kueri."""
-    saring = _saringan(unit_ids, tahun, bulan)
-    jumlah = ResponSurvei.objects.filter(**saring).count()
-    baris = list(JawabanSurvei.objects.filter(
-        **{f'respons__{k}': v for k, v in saring.items()},
-    ).values('butir__kode', 'butir__variabel', 'butir__teks').annotate(
+    respons, jawaban = _respons_dan_jawaban(unit_ids, tahun, bulan)
+    jumlah = respons.count()
+    baris = list(jawaban.values('butir__kode', 'butir__variabel', 'butir__teks').annotate(
         n=Count('pk'), total=Sum('nilai'), puas=Count('pk', filter=Q(nilai__gte=4)),
     ).order_by('butir__urutan', 'butir__kode'))
     return jumlah, baris
@@ -256,18 +265,31 @@ def _boleh_mencatat(user, indikator):
         getattr(user, 'profile', None), IndikatorMutu.objects.filter(pk=indikator.pk)).exists()
 
 
+def _catatan_bulan(indikator, tahun, bulan):
+    return CatatanIndikator.objects.select_for_update().filter(
+        indikator=indikator, tahun=tahun, bulan=bulan).first()
+
+
+def _sudah_terisi(nama_bulan, catatan):
+    num, den = (localize(x.normalize() if x % 1 else int(x))
+                for x in (catatan.nilai_numerator, catatan.nilai_denominator))
+    return SurveiTidakValid(
+        f'Capaian {nama_bulan} sudah terisi {num}/{den} dan bukan hasil survei yang belum '
+        'disunting; tidak ditimpa.')
+
+
 def catat_ke_indikator(unit, tahun, bulan, indikator, user):
     """Tulis indeks survei satu bulan sebagai capaian: N = jumlah nilai, D = 5 x jumlah jawaban.
 
     Capaian yang tidak berasal dari survei, sudah disunting manual, atau sudah divalidasi tidak
     ditimpa.
     """
-    if not _boleh_mencatat(user, indikator):
-        raise PermissionDenied
-    if not (1 <= bulan <= 12 and 2000 <= tahun < 9999):
+    wajib(bisa_catat(user, unit) and _boleh_mencatat(user, indikator))
+    if bulan is None:  # _periode menerimanya sebagai setahun penuh
         raise SurveiTidakValid('Bulan atau tahun tidak sah.')
+    akhir = _periode(tahun, bulan)[1]
     nama_bulan = f'{BULAN_NAMA[bulan - 1]} {tahun}'
-    if _periode(tahun, bulan)[1] > timezone.now():
+    if akhir > timezone.now():
         raise SurveiTidakValid(f'Bulan {nama_bulan} belum selesai.')
 
     with transaction.atomic():
@@ -280,9 +302,8 @@ def catat_ke_indikator(unit, tahun, bulan, indikator, user):
             raise SurveiTidakValid(
                 'Hanya indikator persentase milik unit ini yang aktif dan sudah disetujui yang '
                 'dapat diisi dari survei.')
-        nilai = JawabanSurvei.objects.filter(
-            **{f'respons__{k}': v for k, v in _saringan([unit.pk], tahun, bulan).items()},
-        ).aggregate(total=Sum('nilai'), n=Count('pk'))
+        nilai = _respons_dan_jawaban([unit.pk], tahun, bulan)[1].aggregate(
+            total=Sum('nilai'), n=Count('pk'))
         if not nilai['n']:
             raise SurveiTidakValid(f'Belum ada respons survei pada {nama_bulan}.')
         if ValidasiDataIndikator.objects.filter(
@@ -290,24 +311,28 @@ def catat_ke_indikator(unit, tahun, bulan, indikator, user):
             raise SurveiTidakValid(
                 f'Data {nama_bulan} sudah divalidasi; tidak diubah dari survei.')
 
-        catatan = CatatanIndikator.objects.select_for_update().filter(
-            indikator=indikator, tahun=tahun, bulan=bulan).first()
+        catatan = _catatan_bulan(indikator, tahun, bulan)
         baru = catatan is None
         if baru:
             catatan = CatatanIndikator(indikator=indikator, tahun=tahun, bulan=bulan)
         else:
-            ada = catatan.nilai_numerator, catatan.nilai_denominator
-            if not catatan.jejak_survei or catatan.jejak_survei != _jejak(*ada):
-                num, den = (localize(x.normalize() if x % 1 else int(x)) for x in ada)
-                raise SurveiTidakValid(
-                    f'Capaian {nama_bulan} sudah terisi {num}/{den} dan bukan hasil survei yang '
-                    'belum disunting; tidak ditimpa.')
+            if not catatan.jejak_survei or catatan.jejak_survei != _jejak(
+                    catatan.nilai_numerator, catatan.nilai_denominator):
+                raise _sudah_terisi(nama_bulan, catatan)
         catatan.indikator = indikator
         catatan.nilai_numerator = nilai['total']
         catatan.nilai_denominator = nilai['n'] * NILAI_MAKS
         catatan.jejak_survei = _jejak(catatan.nilai_numerator, catatan.nilai_denominator)
-        catatan.save(update_fields=None if baru else [
-            'nilai_numerator', 'nilai_denominator', 'jejak_survei'])
+        try:
+            with transaction.atomic():
+                catatan.save(update_fields=None if baru else [
+                    'nilai_numerator', 'nilai_denominator', 'jejak_survei'])
+        except IntegrityError:
+            # Jalur manual tidak mengunci indikator, jadi barisnya bisa baru saja dibuat.
+            ada = _catatan_bulan(indikator, tahun, bulan) if baru else None
+            if ada is None:
+                raise
+            raise _sudah_terisi(nama_bulan, ada)
         _audit(user, 'CREATE' if baru else 'UPDATE', catatan, str(catatan),
                f'Capaian {indikator.kode_indikator} {nama_bulan} dari survei kepuasan: '
                f'{catatan.nilai_numerator}/{catatan.nilai_denominator}.')
