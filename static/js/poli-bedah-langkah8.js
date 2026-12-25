@@ -375,15 +375,20 @@
     return kiriman;
   }
 
+  /* Lepas tanda galat; keterangan tetap isian terhubung lagi. */
+  function lepasGalat(node) {
+    node.removeAttribute('aria-invalid');
+    var keterangan = node.getAttribute('data-l8-ket');
+    if (keterangan) node.setAttribute('aria-describedby', keterangan);
+    else node.removeAttribute('aria-describedby');
+  }
+
   function bersihkanGalat(form) {
     semua(form, '[data-l8-galat]').forEach(function (node) {
       node.textContent = '';
       node.hidden = true;
     });
-    semua(form, '[aria-invalid]').forEach(function (node) {
-      node.removeAttribute('aria-invalid');
-      node.removeAttribute('aria-describedby');
-    });
+    semua(form, '[aria-invalid]').forEach(lepasGalat);
   }
 
   /* Galat per isian di bawah kolomnya; yang tanpa kolom masuk baris status. */
@@ -423,9 +428,13 @@
       pesan.textContent = '';
       pesan.hidden = true;
     }
-    semua(wadah, '[aria-invalid]').forEach(function (node) {
-      node.removeAttribute('aria-invalid');
-      node.removeAttribute('aria-describedby');
+    semua(wadah, '[aria-invalid]').forEach(lepasGalat);
+  }
+
+  // Tombol kartu membawa penanda versi saat dimuat: dikunci sampai daftarnya segar lagi.
+  function kunciKartu(profesi, terkunci) {
+    semua(layar, '[data-l8-daftar="' + profesi + '"] [data-l8-butir] button').forEach(function (node) {
+      node.disabled = terkunci;
     });
   }
 
@@ -496,9 +505,11 @@
         bersihkanGalat(form);
         status(pesan, 'Menyimpan catatan…', false);
         simpan.disabled = true;
+        kunciKartu(profesi, true);
         kirim(layar.getAttribute('data-l8-simpan-url'), susunKiriman(form))
           .then(function (hasil) {
             if (!hasil.ok) {
+              kunciKartu(profesi, false);
               tampilGalat(form, hasil.data);
               return null;
             }
@@ -506,7 +517,10 @@
             status(pesan, 'Catatan tersimpan.', false);
             return segarkanProfesi(profesi, pesan);
           })
-          .catch(function () { status(pesan, 'Gagal menghubungi server.', true); })
+          .catch(function () {
+            kunciKartu(profesi, false);
+            status(pesan, 'Gagal menghubungi server.', true);
+          })
           .then(function () { simpan.disabled = false; });
       }
     });
@@ -523,6 +537,8 @@
     var isian = kartu.querySelector('[data-l8-tarik-isian]');
     var pesan = kartu.querySelector('[data-l8-tarik-status]');
     if (tombol.hasAttribute('data-l8-ubah')) {
+      if (form.hasAttribute('data-poli-unsaved') &&
+          !window.confirm('Isian yang belum disimpan di formulir ini akan diganti. Lanjutkan?')) return;
       isiFormulir(form, data);
     } else if (tombol.hasAttribute('data-l8-tarik-buka')) {
       isian.hidden = false;
@@ -531,10 +547,12 @@
       isian.hidden = true;
     } else if (tombol.hasAttribute('data-l8-tarik')) {
       status(pesan, 'Menarik catatan…', false);
+      kunciKartu(profesi, true);
       kirim(layar.getAttribute('data-l8-hapus-url'), {
         pk: data.pk, versi: data.versi, alasan: isian.querySelector('[data-l8-alasan]').value
       }).then(function (hasil) {
         if (!hasil.ok) {
+          kunciKartu(profesi, false);
           var galat = hasil.data.fields || {};
           status(pesan, [].concat(galat.alasan || galat.pk || hasil.data.error).join(' '), true);
           return null;
@@ -543,11 +561,53 @@
         var baris = form.querySelector('[data-l8-status]');
         status(baris, 'Catatan ditarik.', false);
         return segarkanProfesi(profesi, baris);
-      }).catch(function () { status(pesan, 'Gagal menghubungi server.', true); });
+      }).catch(function () {
+        kunciKartu(profesi, false);
+        status(pesan, 'Gagal menghubungi server.', true);
+      });
     }
   });
 
   pasangSaran(layar);
+
+  /* ── Lapis 3: trigger alur lanjutan ─────────────────────────────────── */
+  // Kalimat dokumen. Disimpan di sini, bukan di HTML, supaya penanda Cito tidak ikut
+  // termuat pada kasus yang bukan Cito.
+  var PEMICU = {
+    KONSERVATIF: 'Mengarahkan ke rencana terapi medikamentosa/perawatan konservatif, intervensi keperawatan (SIKI), edukasi, dan jadwal kontrol.',
+    BEDAH_MINOR: 'Mengaktifkan alur tindakan poli, penandaan lokasi bila perlu, informed consent tindakan minor, asuhan keperawatan peri-prosedural, dan pemakaian BMHP/tarif poli.',
+    OPERASI_ELEKTIF: 'Mengaktifkan modul penjadwalan operasi elektif, persiapan pra-bedah/anestesi, rencana asuhan keperawatan pra-operasi, dan rencana rawat/masuk sesuai jadwal.',
+    OPERASI_CITO: 'Mengaktifkan penanda Prioritas Tinggi / Cito, alur transfer/rawat inap segera, koordinasi IBS/anestesi darurat, serah terima asuhan keperawatan darurat, dan pencatatan persetujuan tindakan sesuai kondisi urgensi.'
+  };
+  var klasifikasi = document.getElementById('poli-field-klasifikasi_urgensi_bedah');
+  var teksPemicu = layar.querySelector('[data-l8-pemicu-teks]');
+  if (klasifikasi && teksPemicu) {
+    var belumPilih = teksPemicu.textContent;
+    var tulisPemicu = function () {
+      teksPemicu.textContent = PEMICU[klasifikasi.value] || belumPilih;
+    };
+    klasifikasi.addEventListener('change', tulisPemicu);
+    tulisPemicu();
+  }
+  var indikasi = document.getElementById('poli-field-indikasi_klasifikasi');
+  if (indikasi) indikasi.setAttribute('aria-describedby', 'l8-indikasi-ket');
+
+  layar.addEventListener('click', function (event) {
+    if (!event.target.closest('[data-l8-ke-siki]')) return;
+    event.preventDefault();
+    pilihTab('PERAWAT');
+    document.getElementById('l8-lapis2').scrollIntoView({ block: 'start' });
+    document.getElementById('l8-tab-PERAWAT').focus({ preventScroll: true });
+  });
+
+  // "Terpilih", tautan Langkah 9, dan pencatat mengikuti draf langkah yang baru disimpan.
+  var formulirLangkah = document.getElementById('poli-step-form');
+  if (formulirLangkah) {
+    formulirLangkah.addEventListener('poli:draf-tersimpan', function () {
+      segarkan(['[data-l8-klasifikasi]', '[data-l8-tautan]', '[data-l8-stempel-medis]',
+        '[data-l8-stempel-klasifikasi]'], layar.querySelector('[data-l8-pemicu-status]'));
+    });
+  }
 
   /* ── Diagnosis medis ─────────────────────────────────────────────────── */
   var diagnosis = layar.querySelector('[data-poli-diagnosis]');

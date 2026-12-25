@@ -1,12 +1,18 @@
 """Layar Langkah 8 Poli Bedah: diagnosis medis, asuhan per profesi, klasifikasi, dan rutenya."""
 import json
 from html.parser import HTMLParser
+from pathlib import Path
+from uuid import uuid4
 
+from django.conf import settings
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from klinis.models import MasterIcd10
-from pasien.models import AsuhanPpa, DiagnosisKunjungan
+from pasien.models import AsuhanPpa, DiagnosisKunjungan, KunjunganPasien, PharmacyServiceGrant
+from pasien.schemas_bedah import CHOICES
 from pasien.services import asuhan_ppa
 from pasien.tests_bedah_asuhan_ppa import (
     AsuhanPpaFixture, data_farmasi, data_gizi, data_perawat, data_umum,
@@ -441,3 +447,216 @@ class KelompokIcd10Test(Layar):
         akar = self.pohon(self.dpjp_b)
         self.assertEqual(akar.satu('data-poli-diagnosis').attrs['data-icd10-url'],
                          reverse('pasien:api_icd10_master'))
+
+
+PEMICU_DOKUMEN = (
+    'Mengarahkan ke rencana terapi medikamentosa/perawatan konservatif, intervensi '
+    'keperawatan (SIKI), edukasi, dan jadwal kontrol.',
+    'Mengaktifkan alur tindakan poli, penandaan lokasi bila perlu, informed consent tindakan '
+    'minor, asuhan keperawatan peri-prosedural, dan pemakaian BMHP/tarif poli.',
+    'Mengaktifkan modul penjadwalan operasi elektif, persiapan pra-bedah/anestesi, rencana '
+    'asuhan keperawatan pra-operasi, dan rencana rawat/masuk sesuai jadwal.',
+    'Mengaktifkan penanda Prioritas Tinggi / Cito, alur transfer/rawat inap segera, koordinasi '
+    'IBS/anestesi darurat, serah terima asuhan keperawatan darurat, dan pencatatan persetujuan '
+    'tindakan sesuai kondisi urgensi.',
+)
+
+
+class PerbaikanDiagnosisTest(Layar):
+    def tambah(self, user, visit, kode):
+        return self.kirim('poli_workflow_action', user, {
+            'operation': 'diagnosis_set', 'version': 0, 'request_id': str(uuid4()),
+            'fields': {'changes': [{
+                'op': 'upsert', 'temp_id': 'a', 'ranah': 'MEDIS', 'mode': 'MASTER',
+                'code': kode, 'text': '', 'is_primary': False}]},
+        }, visit=visit)
+
+    def test_nama_penyakit_dapat_diketik_dan_diarahkan_ke_saran(self):
+        akar = self.pohon(self.dpjp_b)
+        for penanda in ('l8-dx-utama-kode', 'l8-dx-sekunder-kode'):
+            self.assertEqual(akar.satu('id', penanda).attrs['maxlength'], '100', penanda)
+        for user, visit, pesan in (
+                (self.dpjp_b, self.visit_b, 'Pilih diagnosis dari daftar saran.'),
+                (self.dpjp_user, self.visit, 'Kode diagnosis tidak valid.')):
+            res = self.tambah(user, visit, 'gangguan koagulasi')
+            self.assertEqual(res.status_code, 400, res.content)
+            self.assertEqual(res.json()['fields']['changes'], [pesan])
+
+    def test_diagnosis_tanpa_pengubah_tidak_menjatuhkan_halaman(self):
+        for utama, nama in ((True, 'Utama tanpa pengubah'), (False, 'Sekunder tanpa pengubah')):
+            DiagnosisKunjungan.objects.create(
+                kunjungan=self.visit_b, nama=nama, mode='MANUAL', ranah='MEDIS',
+                is_primary=utama, active=True, updated_by=None)
+        akar = self.pohon(self.dpjp_b)
+        for penanda, nama in (('data-l8-dx-utama', 'Utama tanpa pengubah'),
+                              ('data-l8-dx-sekunder', 'Sekunder tanpa pengubah')):
+            teks = akar.satu(penanda).teks()
+            self.assertIn(nama, teks)
+            self.assertRegex(teks, r'Sumber: Manual, \d{2}/')
+
+
+class PerbaikanAsuhanTest(Layar):
+    def test_nama_master_yang_diketik_tanpa_dipilih_diarahkan_ke_daftar(self):
+        ketikan = 'Gangguan integritas kulit dan jaringan'
+        data = data_perawat()
+        data['kode'] = data['isi']['slki_kode'] = ketikan
+        data['isi']['siki'] = [{'kode': ketikan, 'nama': '', 'jenis': 'EDUKASI'}]
+        res = self.simpan_rute(self.nurse_b, data=data)
+        self.assertEqual(res.status_code, 400, res.content)
+        for kolom in ('kode', 'slki_kode', 'siki'):
+            self.assertEqual(res.json()['fields'][kolom], ['Pilih dari daftar master.'], kolom)
+
+    def test_label_slki_memakai_istilah_dokumen(self):
+        baris = self.simpan_asuhan()
+        akar = self.pohon(self.dpjp_b)
+        label = 'Output / Luaran Keperawatan (SLKI)'
+        self.assertIn(label, akar.satu('for', 'l8-PERAWAT-slki').teks())
+        kartu = akar.satu('data-l8-butir', str(baris.pk))
+        self.assertIn(label, [dt.teks() for dt in kartu.semua(tag='dt')])
+
+    def test_contoh_sdki_terbaca_sebagai_petunjuk(self):
+        akar = self.pohon(self.nurse_b)
+        petunjuk = akar.satu('id', 'l8-PERAWAT-diagnosis-contoh')
+        self.assertIsNotNone(petunjuk)
+        for contoh in ('Gangguan Integritas Kulit/Jaringan', 'Ansietas Pra-Operasi'):
+            self.assertIn(contoh, petunjuk.teks())
+        self.assertIn('l8-PERAWAT-diagnosis-contoh',
+                      akar.satu('id', 'l8-PERAWAT-diagnosis').attrs['aria-describedby'])
+
+    def test_isian_wajib_ditandai(self):
+        akar = self.pohon(self.dpjp_b)
+        wajib = {
+            'PERAWAT': {'diagnosis', 'slki', 'ekspektasi', 'kriteria', 'target_waktu'},
+            'GIZI': {'diagnosis', 'etiologi', 'tanda_gejala'},
+            'FARMASI': {'masalah', 'rencana'},
+            'FISIOTERAPI': {'diagnosis', 'temuan', 'intervensi'},
+        }
+        for profesi, kunci in wajib.items():
+            with self.subTest(profesi):
+                formulir = akar.satu('data-l8-form', profesi)
+                ditandai = {n.attrs['for'].rsplit('-', 1)[1] for n in formulir.semua(tag='label')
+                            if '(wajib' in n.teks()}
+                self.assertEqual(ditandai, kunci)
+        self.assertIn('Intervensi Keperawatan (SIKI) (wajib, minimal satu)',
+                      akar.satu('data-l8-form', 'PERAWAT').teks())
+
+
+class PerbaikanLapis3Test(Layar):
+    def test_judul_dan_keterangan_mengikuti_dokumen_di_bawah_klasifikasi(self):
+        isi = self.buka(self.dpjp_b)
+        urutan = [
+            'name="klasifikasi_urgensi_bedah"',
+            'Kelengkapan Operasional &amp; Trigger Otomatis',
+            'Trigger Alur Lanjutan',
+            'name="indikasi_klasifikasi"',
+            'Ringkasan alasan klinis penentuan tingkat urgensi, pilihan terapi konservatif, '
+            'serta fokus asuhan keperawatan.',
+        ]
+        letak = [isi.find(teks) for teks in urutan]
+        self.assertNotIn(-1, letak, [t for t, i in zip(urutan, letak) if i < 0])
+        self.assertEqual(letak, sorted(letak))
+
+    def test_tautan_trigger_ada_sebelum_klasifikasi_disimpan(self):
+        for user in (self.dpjp_b, self.nurse_b):
+            akar = self.pohon(user)
+            tautan = [a.attrs['href'] for a in akar.satu('data-l8-tautan').semua(tag='a')]
+            self.assertEqual(tautan, [
+                '?step=9&lapis=123#poli-field-rencana_tindak_lanjut_bedah',
+                '?step=9&lapis=123#poli-field-edukasi_topik_bedah'])
+            self.assertEqual(akar.satu('data-l8-ke-siki').attrs['href'], '#l8-lapis2')
+        self.client.force_login(self.dpjp_b)
+        sembilan = self.client.get(
+            reverse('pasien:poli_workflow', args=[self.visit_b.pk]), {'step': 9}).content.decode()
+        for jangkar in ('poli-field-rencana_tindak_lanjut_bedah', 'poli-field-edukasi_topik_bedah'):
+            self.assertIn(f'id="{jangkar}"', sembilan)
+
+    def test_kalimat_trigger_tiap_klasifikasi_sama_dengan_dokumen(self):
+        naskah = Path(settings.BASE_DIR, 'static/js/poli-bedah-langkah8.js').read_text('utf-8')
+        for kode, kalimat in zip(CHOICES['klasifikasi_urgensi_bedah'], PEMICU_DOKUMEN):
+            self.assertIn(f"{kode}: '{kalimat}'", naskah)
+        self.assertIsNotNone(self.pohon(self.dpjp_b).satu('data-l8-pemicu-teks'))
+
+    def test_pencatat_dan_waktu_di_atribut_medis_dan_klasifikasi(self):
+        akar = self.pohon(self.dpjp_b)
+        for penanda in ('data-l8-stempel-medis', 'data-l8-stempel-klasifikasi'):
+            self.assertEqual(akar.satu(penanda).teks(), '', penanda)
+        self.dpjp_b.first_name = 'Dokter Stempel'
+        self.dpjp_b.save()
+        self.simpan(8, {'lateralitas_diagnosis': CHOICES['lateralitas_diagnosis'][0],
+                        'klasifikasi_urgensi_bedah': 'KONSERVATIF'})
+        # Penyimpanan perawat hanya membawa metode input: pencatat tetap DPJP.
+        self.simpan(8, {'input_mode': 'MANUAL'}, user=self.nurse_b)
+        akar = self.pohon(self.nurse_b)
+        for penanda in ('data-l8-stempel-medis', 'data-l8-stempel-klasifikasi'):
+            self.assertRegex(akar.satu(penanda).teks(),
+                             r'^Disimpan oleh Dokter Stempel, \d{2}/\d{2}/\d{4} \d{2}:\d{2}$')
+
+
+class DrpDiAntreanFarmasiTest(Layar):
+    JUDUL = 'Masalah terkait obat (DRP) dari Poli Bedah'
+
+    def setUp(self):
+        super().setUp()
+        PharmacyServiceGrant.objects.create(user=self.farmasi_b, unit=self.unit_b)
+
+    def antrean(self, user=None):
+        self.client.force_login(user or self.farmasi_b)
+        res = self.client.get(reverse('pasien:farmasi_antrean'))
+        self.assertEqual(res.status_code, 200)
+        return res.content.decode()
+
+    def catat(self, **isi):
+        return self.simpan_asuhan('FARMASI', {'isi': {
+            'masalah': 'Interaksi obat', 'penyebab': 'Dosis ganda',
+            'rencana': 'Konfirmasi DPJP', **isi}})
+
+    def test_catatan_aktif_tampil_lengkap(self):
+        self.farmasi_b.first_name = 'Apoteker Uji'
+        self.farmasi_b.save()
+        self.catat()
+        bagian = Pohon(self.antrean()).akar.satu('data-drp-bedah')
+        self.assertIsNotNone(bagian)
+        teks = bagian.teks()
+        for isi in (self.JUDUL, self.visit_b.pasien.nama_lengkap, self.visit_b.pasien.no_rm,
+                    self.visit_b.no_kunjungan, 'Interaksi obat', 'Dosis ganda',
+                    'Konfirmasi DPJP', 'Apoteker Uji'):
+            self.assertIn(isi, teks)
+        self.assertRegex(teks, r'\d{2}/\d{2}/\d{4} \d{2}:\d{2}')
+        for tag in ('form', 'button', 'input'):
+            self.assertIsNone(bagian.satu(tag=tag), tag)
+
+    def test_ditarik_teratasi_atau_kosong_tidak_tampil(self):
+        self.assertNotIn(self.JUDUL, self.antrean())
+        baris = self.catat()
+        asuhan_ppa.hapus(self.visit_b, self.farmasi_b, baris.pk, 'Salah isi.')
+        self.assertNotIn(self.JUDUL, self.antrean())
+        baris = self.catat()
+        asuhan_ppa.simpan(self.visit_b, self.farmasi_b, 'FARMASI',
+                          {**data_farmasi(), 'status': 'TERATASI'}, pk=baris.pk)
+        self.assertNotIn(self.JUDUL, self.antrean())
+
+    def test_kunjungan_batal_tidak_tampil(self):
+        self.catat()
+        KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(status='BATAL')
+        self.assertNotIn(self.JUDUL, self.antrean())
+
+    def test_penjagaan_sama_dengan_antrean(self):
+        self.catat()
+        self.client.force_login(self.nurse_b)
+        self.assertEqual(self.client.get(reverse('pasien:farmasi_antrean')).status_code, 403)
+        # Tanpa unit layanan farmasi antrean kosong, jadi catatan klinis juga tidak dibuka.
+        PharmacyServiceGrant.objects.all().delete()
+        self.assertNotIn(self.JUDUL, self.antrean())
+
+    def test_nilai_di_escape_dan_jumlah_query_tetap(self):
+        self.catat(rencana='<img src=x onerror=alert(1)>')
+        self.antrean()
+        with CaptureQueriesContext(connection) as satu:
+            isi = self.antrean()
+        self.assertNotIn('<img src=x', isi)
+        self.assertIn('&lt;img src=x', isi)
+        self.catat(masalah='Duplikasi terapi')
+        self.catat(masalah='Alergi obat')
+        with CaptureQueriesContext(connection) as tiga:
+            self.assertIn('Alergi obat', self.antrean())
+        self.assertEqual(len(tiga), len(satu))

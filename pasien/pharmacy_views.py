@@ -16,6 +16,7 @@ from pasien.models import ResepElektronik, PharmacyServiceGrant, PpraReviewReque
 from .services.igd_assessment_workflow import get_visit
 from .services.prescriptions import transition_prescription
 from .services.ppra_review import review_ppra
+from .services.asuhan_ppa import drp_belum_teratasi
 
 
 def body(request,allowed):
@@ -113,4 +114,6 @@ def worklist(request):
     for rx in page:
         rx.operation_key=str(uuid4())
     ppra=PpraReviewRequest.objects.filter(resep__serving_unit_id__in=grants.filter(can_ppra_review=True).values('unit_id'),decision='PENDING').exclude(requested_by=request.user).exclude(resep__dokter_peresep=request.user).select_related('resep').prefetch_related('resep__items')
-    return render(request,'pasien/farmasi_antrean.html',{'resep_list':page,'page_obj':page,'status_filter':status,'q':q,'counts':counts,'ppra_requests':ppra})
+    # Catatan DRP Poli Bedah hanya untuk pemegang unit layanan farmasi, sama seperti resep.
+    drp=drp_belum_teratasi(50) if grants.exists() else []
+    return render(request,'pasien/farmasi_antrean.html',{'resep_list':page,'page_obj':page,'status_filter':status,'q':q,'counts':counts,'ppra_requests':ppra,'drp_list':drp[:50],'drp_terpotong':len(drp)>50})

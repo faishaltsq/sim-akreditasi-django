@@ -155,6 +155,9 @@ def poli_workflow(request, pk):
     fields_l1 = _with_derived(
         [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
          if item.layer == 1 and not item.tersembunyi and item.name not in dipanel], clinical)
+    fields_l3 = _with_derived(
+        [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
+         if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical)
     konteks_step8 = _step8_context(request, visit, workflow, step, values)
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
@@ -181,9 +184,7 @@ def poli_workflow(request, pk):
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer_filled(spec, values, 2, dipanel),
-        'fields_l3': _with_derived(
-            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
-             if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical),
+        'fields_l3': fields_l3,
         'layer3_filled': _layer_filled(spec, values, 3, dipanel),
         # Poli Bedah Langkah 7 sampai 10 memakai panel berlapis, bukan hanya isian.
         'sebut_tanpa_lapis2': not (poli.service_line == 'RAJAL_BEDAH' and step >= 7),
@@ -234,8 +235,8 @@ def poli_workflow(request, pk):
         ),
         # Di akhir: layar Langkah 8 Bedah membawa toolbar metode input sendiri.
         **_langkah8_bedah_context(
-            request.user, poli, visit, workflow, step, values, role, fields_l1, bisa_simpan,
-            konteks_step8),
+            request.user, poli, visit, workflow, step, values, role, fields_l1, fields_l3,
+            bisa_simpan, konteks_step8),
     })
 
 def _igd_transfer_context(user, visit, role):
@@ -517,7 +518,7 @@ _ISIAN_ASUHAN = {
         ('status', 'Status diagnosis', 'pilih', ''),
         ('data_mayor', 'Data mayor (tanda dan gejala)', 'area', ''),
         ('data_minor', 'Data minor', 'area', ''),
-        ('slki', 'Luaran yang diharapkan (SLKI)', 'ref', 'slki'),
+        ('slki', 'Output / Luaran Keperawatan (SLKI)', 'ref', 'slki'),
         ('ekspektasi', 'Ekspektasi', 'pilih', ''),
         ('kriteria', 'Kriteria hasil', 'area', ''),
         ('target_waktu', 'Target waktu', 'teks', ''),
@@ -544,7 +545,8 @@ _ISIAN_ASUHAN = {
 _NAMA_MASTER = {'sdki': 'SDKI', 'slki': 'SLKI', 'siki': 'SIKI', 'idnt': 'IDNT',
                 'drp_masalah': 'masalah DRP', 'drp_penyebab': 'penyebab DRP'}
 _CONTOH_ISIAN = {
-    'sdki': 'mis. Nyeri Akut, Ansietas, Risiko Infeksi, Risiko Perdarahan',
+    'sdki': 'mis. Nyeri Akut, Gangguan Integritas Kulit/Jaringan, Ansietas Pra-Operasi, '
+            'Risiko Infeksi, Risiko Perdarahan',
     'drp_masalah': 'mis. interaksi obat, duplikasi terapi, dosis tidak tepat',
 }
 _PETUNJUK_PROFESI = {
@@ -553,6 +555,19 @@ _PETUNJUK_PROFESI = {
     'GIZI': 'Format PES; terhubung ke asuhan gizi / ADIME.',
     'FARMASI': 'Interaksi obat, duplikasi terapi, risiko perdarahan akibat antikoagulan atau '
                'antiplatelet, ketidaktepatan dosis atau alergi. Terhubung ke telaah farmasi / PKPO.',
+}
+
+
+#: Penanda isian wajib per profesi, mengikuti ``asuhan_ppa._bersihkan``.
+_SALAH_SATU = '(wajib salah satu)'
+_WAJIB_UMUM = dict.fromkeys(('diagnosis', 'temuan', 'intervensi'), '(wajib)')
+_WAJIB_ASUHAN = {
+    'PERAWAT': {**dict.fromkeys(('diagnosis', 'slki', 'ekspektasi'), '(wajib)'),
+                'kriteria': _SALAH_SATU, 'target_waktu': _SALAH_SATU,
+                'siki': '(wajib, minimal satu)'},
+    'GIZI': dict.fromkeys(('diagnosis', 'etiologi', 'tanda_gejala'), '(wajib)'),
+    'FARMASI': dict.fromkeys(('masalah', 'rencana'), '(wajib)'),
+    'FISIOTERAPI': _WAJIB_UMUM, 'PSIKOLOGI': _WAJIB_UMUM, 'ROHANI': _WAJIB_UMUM,
 }
 
 
@@ -567,6 +582,7 @@ def _isian_asuhan(profesi, master_kosong):
     }
     return [{
         'kunci': kunci, 'label': label, 'widget': widget, 'master': master,
+        'wajib': _WAJIB_ASUHAN[profesi].get(kunci, ''),
         'kosong': master_kosong.get(master, False), 'nama_master': _NAMA_MASTER.get(master, ''),
         'contoh': _CONTOH_ISIAN.get(master, ''), 'pilihan': pilihan.get(kunci, ()),
         'lebar': widget in ('area', 'siki', 'ref'),
@@ -586,7 +602,8 @@ def _kartu_asuhan(butir):
     if profesi == 'PERAWAT':
         rincian = [
             ('Data mayor', isi.get('data_mayor')), ('Data minor', isi.get('data_minor')),
-            ('Luaran (SLKI)', _dua(isi.get('slki_kode', ''), isi.get('slki_nama', ''))),
+            ('Output / Luaran Keperawatan (SLKI)',
+             _dua(isi.get('slki_kode', ''), isi.get('slki_nama', ''))),
             ('Ekspektasi', _EKSPEKTASI_LABEL.get(isi.get('ekspektasi'))),
             ('Kriteria hasil', isi.get('kriteria')), ('Target waktu', isi.get('target_waktu')),
             *((f"SIKI {_JENIS_SIKI_LABEL.get(s.get('jenis'), '')}".strip(),
@@ -621,8 +638,35 @@ def _kartu_asuhan(butir):
     return kartu
 
 
+#: Potongan yang dirender tepat di bawah isian Lapis 3 Langkah 8 Bedah.
+_SISIPAN_LAPIS3 = {
+    'klasifikasi_urgensi_bedah': 'pasien/_poli_bedah_langkah8_pemicu.html',
+    'indikasi_klasifikasi': 'pasien/_poli_bedah_langkah8_indikasi.html',
+}
+
+
+def _stempel_langkah8(workflow):
+    """Penyimpanan Langkah 8 terakhir yang membawa atribut medis atau klasifikasi (jejak audit).
+
+    ``updated_by`` workflow berganti pada langkah mana pun, jadi tidak dapat dipakai.
+    """
+    from django.db.models import Q
+
+    from akreditasi.models import AuditLog
+
+    if workflow is None:
+        return None
+    bawa = Q()
+    for nama in ('lateralitas_diagnosis', 'status_kepastian_diagnosis', 'klasifikasi_urgensi_bedah'):
+        bawa |= Q(detail__contains=nama)
+    return (AuditLog.objects
+            .filter(bawa, model_name='IgdAssessmentWorkflow', object_repr=f'Workflow #{workflow.pk}',
+                    detail__startswith='Draft rajal langkah 8;')
+            .select_related('user').order_by('-timestamp', '-pk').first())
+
+
 def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fields_l1,
-                            bisa_simpan, step8):
+                            fields_l3, bisa_simpan, step8):
     """Layar Langkah 8 Poli Bedah: diagnosis medis, asuhan per profesi, dan klasifikasi."""
     if poli.service_line != 'RAJAL_BEDAH' or step != 8:
         return {'l8': None}
@@ -652,15 +696,19 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     if tersimpan in URGENSI_ALUR:
         for penanda in URGENSI_ALUR[tersimpan]['aktif']:
             tautan += _TAUTAN_ALUR.get(penanda, ())
-        tautan += [('poli-field-rencana_tindak_lanjut_bedah', 'Rencana tindak lanjut'),
-                   ('poli-cppt-heading', 'CPPT multiprofesi (SOAP)')]
+        tautan.append(('poli-cppt-heading', 'CPPT multiprofesi (SOAP)'))
     mode = values.get('input_mode')
     isian = {item['name']: item for item in fields_l1}
     isian['diagnosa_utama'] = {
         **isian['diagnosa_utama'],
         'label': 'Diagnosis utama (uraian bebas; wajib untuk Diagnosis Lainnya)'}
+    stempel = _stempel_langkah8(workflow)
+    punya_atribut = values.get('lateralitas_diagnosis') or values.get('status_kepastian_diagnosis')
     return {'show_toolbar': False, 'l8': {
         'isian': isian,
+        'isian_l3': [{**item, 'sisipan': _SISIPAN_LAPIS3.get(item['name'])} for item in fields_l3],
+        'stempel_medis': stempel if punya_atribut else None,
+        'stempel_klasifikasi': stempel if tersimpan else None,
         'pilihan': pilihan,
         'awal': next(p for p in pilihan if p['kode'] == awal),
         'tab_awal': profesi_akun or 'PERAWAT',
@@ -1022,7 +1070,7 @@ def _step8_context(request, visit, workflow, step, values):
     ada_rencana = step in (8, 9)
 
     diagnoses = list(
-        visit.diagnoses.filter(active=True).order_by('pk')
+        visit.diagnoses.filter(active=True).select_related('updated_by').order_by('pk')
     ) if step == 8 else []
     ranah_boleh = ranah_diagnosis_boleh(request.user, visit, workflow) if step == 8 else []
     draft_rx = None

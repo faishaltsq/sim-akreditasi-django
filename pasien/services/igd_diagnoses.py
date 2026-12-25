@@ -11,7 +11,7 @@ from klinis.models import MasterIcd10
 from pasien import poli_registry
 from pasien.models import DiagnosisKunjungan
 from .igd_assessment_workflow import WorkflowValidation
-from .poli_rbac import RANAH_DIAGNOSIS_LABELS
+from .poli_rbac import RANAH_DIAGNOSIS_LABELS, _poli_bedah
 
 
 def invalid(message):
@@ -85,6 +85,9 @@ def set_diagnoses(visit, workflow, user, data):
             invalid('Diagnosis maksimal 2.000 karakter.')
         code = change.get('code', '')
         if not isinstance(code, str) or len(code) > 10:
+            # Bedah: nama penyakit yang diketik di kotak cari tanpa memilih saran.
+            if isinstance(code, str) and _poli_bedah(visit):
+                invalid('Pilih diagnosis dari daftar saran.')
             invalid('Kode diagnosis tidak valid.')
         master = None
         if ranah != 'MEDIS':

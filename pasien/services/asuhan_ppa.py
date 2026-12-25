@@ -39,6 +39,7 @@ MAKS_SIKI = 20
 URAIAN, NAMA, KODE = 2000, 300, 20
 MAKS_ALASAN = 500
 WAJIB = 'Wajib diisi.'
+DARI_MASTER = 'Pilih dari daftar master.'
 BASI = 'Catatan ini sudah diubah orang lain. Muat ulang lalu periksa.'
 #: Isi salinan yang ditandatangani. Daftar tetap: digest tanda tangan bergantung padanya, jadi
 #: kunci tampilan baru ditambahkan di ``_butir``, bukan di sini.
@@ -97,7 +98,7 @@ def _izin_menulis(visit_pk, actor):
     return visit, peran
 
 
-def _teks(nilai, maks):
+def _teks(nilai, maks, terlalu_panjang=None):
     """``(teks, pesan_galat)``; ``None`` dianggap kosong, karakter NUL dibuang."""
     if nilai is None:
         return '', None
@@ -109,7 +110,7 @@ def _teks(nilai, maks):
     except UnicodeEncodeError:
         return '', 'Isian memuat karakter yang tidak sah.'
     if len(teks) > maks:
-        return '', f'Maksimal {maks} karakter.'
+        return '', terlalu_panjang or f'Maksimal {maks} karakter.'
     return teks, None
 
 
@@ -127,7 +128,8 @@ def _siki(nilai):
             return [], 'Tiap intervensi harus berisi kode atau nama dan jenisnya.'
         bersih = {}
         for nama, maks in (('kode', KODE), ('nama', NAMA), ('jenis', KODE)):
-            bersih[nama], pesan = _teks(butir.get(nama), maks)
+            bersih[nama], pesan = _teks(
+                butir.get(nama), maks, DARI_MASTER if nama == 'kode' else None)
             if pesan:
                 return [], pesan
         if bersih['jenis'] not in JENIS_SIKI:
@@ -157,7 +159,7 @@ def _rujuk(jenis, kode, nama, lama):
         return kode, baris.nama if hasattr(baris, 'nama') else baris.label, None
     if lama and lama[1] and _kunci(kode, nama) == _kunci(*lama):
         return kode, lama[1], None
-    return kode, nama, 'Pilih dari daftar master.'
+    return kode, nama, DARI_MASTER
 
 
 def _bersihkan(profesi, data, lama):
@@ -171,7 +173,9 @@ def _bersihkan(profesi, data, lama):
             errors.setdefault(kolom, []).append(pesan)
 
     def teks(sumber_data, kolom, maks):
-        nilai, pesan = _teks(sumber_data.get(kolom), maks)
+        # Kode yang kepanjangan adalah nama master yang diketik tanpa dipilih.
+        nilai, pesan = _teks(sumber_data.get(kolom), maks,
+                             DARI_MASTER if kolom in ('kode', 'slki_kode') else None)
         galat(kolom, pesan)
         return nilai
 
@@ -365,6 +369,17 @@ def daftar(visit):
                   .order_by('pk')):
         hasil.setdefault(baris.profesi, []).append(baris)
     return hasil
+
+
+def drp_belum_teratasi(batas):
+    """Masalah terkait obat yang masih terbuka lintas kunjungan, terbaru dulu, satu query.
+
+    Paling banyak ``batas + 1`` baris supaya pemanggil tahu bila daftarnya terpotong.
+    """
+    return list(AsuhanPpa.objects.filter(profesi='FARMASI', active=True)
+                .exclude(status='TERATASI').exclude(kunjungan__status='BATAL')
+                .select_related('kunjungan__pasien', 'dicatat_oleh', 'diubah_oleh')
+                .order_by('-dicatat_at', '-pk')[:batas + 1])
 
 
 def _orang(user):

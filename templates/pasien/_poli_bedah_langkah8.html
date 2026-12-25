@@ -36,14 +36,14 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
         Diagnosis utama tercatat:
         {% if l8.utama %}
         <strong>{{ l8.utama.kode|default:"-" }}</strong> {{ l8.utama.nama }}
-        <small class="poli-l8-stempel">Sumber: {{ l8.utama.get_mode_display }} · {{ l8.utama.updated_by.get_full_name|default:l8.utama.updated_by.username }}, {{ l8.utama.updated_at|date:"d/m/Y H:i" }}</small>
+        <small class="poli-l8-stempel">Sumber: {{ l8.utama.get_mode_display }}{% if l8.utama.updated_by %} · {{ l8.utama.updated_by.get_full_name|default:l8.utama.updated_by.username }}{% endif %}, {{ l8.utama.updated_at|date:"d/m/Y H:i" }}</small>
         {% else %}belum ada.{% endif %}
       </p>
       {% if l8.boleh_medis %}
       {% include 'pasien/_poli_bedah_pintasan.html' %}
       <div class="poli-dx-form poli-l8-cari" data-l8-dx-tambah="utama">
         <label for="l8-dx-utama-kode">Cari kode atau nama ICD-10</label>
-        <input type="text" id="l8-dx-utama-kode" data-poli-dx-code data-l8-dx-cari list="l8-dx-utama-saran" maxlength="10" autocomplete="off" placeholder="mis. K40 atau hernia">
+        <input type="text" id="l8-dx-utama-kode" data-poli-dx-code data-l8-dx-cari list="l8-dx-utama-saran" maxlength="100" autocomplete="off" placeholder="mis. K40 atau hernia">
         <datalist id="l8-dx-utama-saran"></datalist>
         <label for="l8-dx-utama-teks">atau diagnosis manual</label>
         <input type="text" id="l8-dx-utama-teks" data-l8-dx-teks maxlength="2000">
@@ -63,13 +63,14 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
       {% include "pasien/_poli_field.html" with item=l8.isian.lateralitas_diagnosis readonly=l8.isian.lateralitas_diagnosis.locked|default:readonly %}
       {% include "pasien/_poli_field.html" with item=l8.isian.status_kepastian_diagnosis readonly=l8.isian.status_kepastian_diagnosis.locked|default:readonly %}
     </div>
+    <p class="poli-l8-stempel" data-l8-stempel-medis>{% include "pasien/_poli_bedah_langkah8_stempel.html" with s=l8.stempel_medis %}</p>
 
     <h5>Diagnosis Sekunder / Komorbid &amp; Komplikasi</h5>
     <ul class="poli-dx-list" data-l8-dx-sekunder>
       {% for dx in l8.sekunder %}
       <li>
         <strong>{{ dx.kode|default:"-" }}</strong> {{ dx.nama }}
-        <small class="poli-l8-stempel">Sumber: {{ dx.get_mode_display }} · {{ dx.updated_by.get_full_name|default:dx.updated_by.username }}, {{ dx.updated_at|date:"d/m/Y H:i" }}</small>
+        <small class="poli-l8-stempel">Sumber: {{ dx.get_mode_display }}{% if dx.updated_by %} · {{ dx.updated_by.get_full_name|default:dx.updated_by.username }}{% endif %}, {{ dx.updated_at|date:"d/m/Y H:i" }}</small>
         {% if l8.boleh_medis %}<button type="button" class="btn btn-sm btn-outline-danger" data-l8-dx-hapus="{{ dx.pk }}" aria-label="Hapus diagnosis {{ dx.nama }}">Hapus</button>{% endif %}
       </li>
       {% empty %}
@@ -79,7 +80,7 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
     {% if l8.boleh_medis %}
     <div class="poli-dx-form poli-l8-cari" data-l8-dx-tambah="sekunder" data-l8-luar-draf>
       <label for="l8-dx-sekunder-kode">Cari komorbid atau komplikasi (ICD-10)</label>
-      <input type="text" id="l8-dx-sekunder-kode" data-l8-dx-cari data-l8-dx-kode list="l8-dx-sekunder-saran" maxlength="10" autocomplete="off" placeholder="mis. diabetes, hipertensi, anemia, koagulasi">
+      <input type="text" id="l8-dx-sekunder-kode" data-l8-dx-cari data-l8-dx-kode list="l8-dx-sekunder-saran" maxlength="100" autocomplete="off" placeholder="mis. diabetes, hipertensi, anemia, koagulasi">
       <datalist id="l8-dx-sekunder-saran"></datalist>
       <label for="l8-dx-sekunder-teks">atau diagnosis manual</label>
       <input type="text" id="l8-dx-sekunder-teks" data-l8-dx-teks maxlength="2000">
@@ -112,7 +113,7 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
     {% endfor %}
   </section>
 
-  {% include "pasien/_poli_lapis.html" with nomor=3 judul="Klasifikasi Kasus, Urgensi Bedah &amp; Prioritas Asuhan Keperawatan" isian=fields_l3 terisi=layer3_filled %}
+  {% include "pasien/_poli_lapis.html" with nomor=3 judul="Klasifikasi Kasus, Urgensi Bedah &amp; Prioritas Asuhan Keperawatan" isian=l8.isian_l3 terisi=layer3_filled %}
   <div data-l8-lapis="3" data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>
     <details class="poli-l8-klasifikasi" data-l8-klasifikasi open>
       <summary>Prioritas &amp; Fokus Asuhan Keperawatan per Klasifikasi</summary>
@@ -125,15 +126,5 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
         {% endfor %}
       </ul>
     </details>
-    {% if l8.tautan %}
-    <div data-l8-tautan>
-      <h4>Alur lanjutan di Langkah 9</h4>
-      <div class="poli-l8-aksi">
-        {% for t in l8.tautan %}
-        <a class="btn btn-sm btn-outline-secondary" href="?step=9&amp;lapis=123#{{ t.jangkar }}" data-poli-lapis-tetap>{{ t.label }}</a>
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %}
   </div>
 </div>

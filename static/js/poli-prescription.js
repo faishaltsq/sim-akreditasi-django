@@ -117,7 +117,8 @@
 
   /* ── Diagnosis (F5.1) ─────────────────────────────────────────────────── */
   var dxSection = root.querySelector('[data-poli-diagnosis]');
-  if (dxSection) {
+  // Layar Langkah 8 Bedah (data-l8) mengurus kotak diagnosisnya sendiri.
+  if (dxSection && !dxSection.closest('[data-l8]')) {
     var dxTracker = trackUnsaved(dxSection, 'Isian diagnosis');
     var dxRanah = dxSection.querySelector('[data-poli-dx-ranah]');
     var dxKode = dxSection.querySelector('[data-poli-dx-code]');

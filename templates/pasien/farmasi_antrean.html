@@ -31,6 +31,13 @@
     <ul>{% for item in review.resep.items.all %}<li>{{ item.nama_obat }} · {{ item.aturan_pakai }}</li>{% endfor %}</ul>
     <form method="post" action="{% url 'pasien:ppra_decision' review.pk %}">{% csrf_token %}<input type="hidden" name="digest" value="{{ review.digest }}"><label for="ppra-decision-{{ review.pk }}">Keputusan PPRA</label><select id="ppra-decision-{{ review.pk }}" name="decision" class="form-select" required><option value="">— Pilih keputusan —</option><option value="APPROVED">Disetujui</option><option value="REJECTED">Ditolak</option></select><label for="ppra-reason-{{ review.pk }}">Alasan keputusan PPRA</label><textarea id="ppra-reason-{{ review.pk }}" name="reason" class="form-control" minlength="5" maxlength="2000" required></textarea><button type="submit" class="btn btn-outline-primary mt-2">Simpan Keputusan PPRA</button></form></article>{% endfor %}</section>{% endif %}
 
+    {% if drp_list %}<section class="card card-body mb-3 text-break" aria-labelledby="drp-heading" data-drp-bedah><h2 id="drp-heading" class="h5">Masalah terkait obat (DRP) dari Poli Bedah</h2>
+    <p class="text-muted small">Catatan yang belum teratasi, untuk telaah farmasi / PKPO. Hanya baca.{% if drp_terpotong %} Hanya 50 catatan terbaru yang ditampilkan.{% endif %}</p>
+    {% for d in drp_list %}<article class="border rounded p-3 mb-2"><h3 class="h6">{{ d.kunjungan.pasien.nama_lengkap }} <span class="font-monospace text-muted">{{ d.kunjungan.pasien.no_rm }}</span></h3>
+    <p class="mb-1">Kunjungan {{ d.kunjungan.no_kunjungan }} · {{ d.kunjungan.tanggal_masuk|date:"d/m/Y H:i" }}</p>
+    <dl class="mb-1"><dt>Masalah</dt><dd>{{ d.nama }}</dd>{% if d.isi.penyebab %}<dt>Penyebab</dt><dd>{{ d.isi.penyebab_nama|default:d.isi.penyebab }}</dd>{% endif %}<dt>Rencana tindak lanjut</dt><dd>{{ d.isi.rencana }}</dd></dl>
+    <p class="small text-muted mb-0">Dicatat: {{ d.dicatat_oleh.get_full_name|default:d.dicatat_oleh.username }}, {{ d.dicatat_at|date:"d/m/Y H:i" }}{% if d.diubah_oleh %} · Diubah: {{ d.diubah_oleh.get_full_name|default:d.diubah_oleh.username }}, {{ d.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p></article>{% endfor %}</section>{% endif %}
+
     <!-- STAT CARDS -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">

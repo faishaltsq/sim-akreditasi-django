@@ -1007,3 +1007,5 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .poli-l8-cari input[type="text"] { flex: 0 0 auto; width: 100%; }
 .poli-l8-cari .btn { align-self: flex-start; }
 .poli-l8 [data-poli-pintasan] button { min-height: 48px; }
+.poli-l8-pemicu { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.poli-l8-pemicu a.btn { display: inline-flex; align-items: center; }
