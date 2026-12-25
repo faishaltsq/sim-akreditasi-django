@@ -348,3 +348,75 @@ class LayarDanSimpanTest(Dasar):
     def test_batas_uraian_memakai_tetapan_yang_sama(self):
         with mock.patch('akreditasi.proker_services.kandidat.BATAS_TEKS', 10):
             self.assertFalse(self.jadikan(uraian='x' * 11).json()['success'])
+
+
+class PenyamaranLebarTest(Dasar):
+    """F9-R47."""
+
+    def test_prompt_melarang_menyalin_tanda_samaran(self):
+        for sistem in (ai._SISTEM, ai._SISTEM_DOKUMEN):
+            self.assertIn('_DISAMARKAN', sistem)
+
+    def hilang(self, pasangan):
+        sisa = []
+        for teks, bocor in pasangan:
+            hasil = ai._samarkan(teks)
+            if any(b.lower() in hasil.lower() for b in bocor.split('|')):
+                sisa.append((teks, hasil))
+        self.assertEqual(sisa, [])
+
+    def test_angka_pengenal_berpemisah(self):
+        self.hilang([
+            ('Hubungi 0812-3456-7890.', '3456'), ('Hubungi 0812 3456 7890.', '3456'),
+            ('Hubungi 0812.3456.7890.', '3456'), ('Hubungi +62 812 3456 7890.', '3456'),
+            ('Telepon 022-7654321.', '7654321'), ('NIK 3273 0123 4567 8901', '0123|4567'),
+            ('3273.0123.4567.8901', '0123|4567'), ('3273-0123-4567-8901', '0123|4567'),
+            ('no bpjs: 0001-2345-67890', '2345|67890'), ('RM 12 34 56', '12 34|34 56'),
+            ('nomor rekam medis 12 34 56', '34 56'), ('RM 12\u201334\u201356', '34'),
+            ('RM 12\u201434\u201456', '34'), ('No. RM: 12.34.56', '34'), ('RM 1234', '1234'),
+            ('No RM 12-34', '12-34'), ('reg 12 34 56', '34 56'),
+        ])
+
+    def test_tanggal_lahir(self):
+        self.hilang([(t, '1980') for t in (
+            'lahir 01.02.1980', 'lahir 1980-02-01', 'lahir pada 01/02/1980',
+            'Lahir tanggal 01/02/1980', 'TTL: Bandung, 01-02-1980', 'DOB 1980.02.01',
+            'Tanggal lahir: 01-02-1980', 'tgl lahir 1/2/1980')])
+
+    def test_nama_dengan_sapaan_inisial_dan_tanda_baca(self):
+        self.hilang([(t, n) for t, n in (
+            ('Tn Budi', 'budi'), ('Ny Siti Aminah', 'siti|aminah'), ('Nn Ani', 'ani'),
+            ('An Budi', 'budi'), ('Bpk Budi', 'budi'), ('Bapak Budi Santoso', 'budi|santoso'),
+            ('Ibu Siti', 'siti'), ('Sdr Budi', 'budi'), ('Sdri Ani', 'ani'), ('Px Budi', 'budi'),
+            ('a.n. Budi Santoso', 'budi|santoso'), ('Bpk. Budi', 'budi'),
+            ('Tn. M. Yusuf Hasan', 'yusuf|hasan'), ('Ny. Hj. Siti Aminah', 'siti|aminah'),
+            ('Tn M.Yusuf', 'yusuf'), ('Bapak H. Ahmad', 'ahmad'),
+            ('Pasien: Budi Santoso', 'budi|santoso'), ('pasien (Budi)', 'budi'),
+            ('pasien bernama Budi', 'budi'), ('pasien atas nama Budi', 'budi'))])
+
+    def test_nama_sesudah_kata_umum(self):
+        self.hilang([('Pasien Anak Budi Santoso', 'budi|santoso'), ('Pasien Bedah Budi', 'budi'),
+                     ('pasien Bayi Ani', 'ani'), ('Pasien Stroke Budi Rawat Inap', 'budi'),
+                     ('Pasien Rawat Inap Melati', 'melati'), ('Ibu Hamil Siti', 'siti')])
+        self.assertEqual(ai._samarkan('Pasien Anak Budi Santoso Jatuh'),
+                         'Pasien Anak [NAMA_PASIEN_DISAMARKAN] Jatuh')
+
+    def test_frasa_yang_tetap_utuh(self):
+        for teks in (
+                '1.500.000', 'Rp 2.500.000', '92,5%', '2026', '2026/2027',
+                'Januari sampai Maret 2026', 'Ibu hamil', 'Ibu dan bayi', 'Kepuasan Pasien Menurun',
+                'Keselamatan Pasien', 'Pasien Stroke', 'Pasien Tuberkulosis', 'Pasien Hipertensi',
+                'Pasien Diabetes Melitus', 'Pasien Diare', 'Pasien Pediatri', 'Pasien JKN',
+                'Pasien STEMI', 'Pasien Gagal Jantung', 'Pasien Rentan', 'Pasien Kronis',
+                'Kunjungan Pasien Meningkat', 'Pasien Pra-Operasi', 'Pasien Pasca-Operasi',
+                'tanggal 01-02-2026', 'periode 05-06-2026 sampai 07-08-2026', 'RM 500',
+                'Angka lahir hidup 95%'):
+            self.assertEqual(ai._samarkan(teks), teks)
+
+    def test_waktu_pada_teks_buruk(self):
+        for potongan in ('1 ', '12-', '0', '08 1', '1234 ', 'RM 1 ', 'lahir ', 'A ', 'AB. ',
+                         'Tn. ', 'Ibu Anak ', 'pasien Anak ', 'pasien (', ' \n'):
+            teks = (potongan * 12000)[:12000]
+            mulai = time.perf_counter()
+            ai._samarkan(teks)
+            self.assertLess(time.perf_counter() - mulai, 1, repr(potongan))

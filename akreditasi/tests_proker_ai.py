@@ -381,7 +381,20 @@ class PenyamaranTest(AiDasar):
                                 k in hasil.lower() for k in ('budi', 'santoso')))
                             if bocor:
                                 sisa.append((teks, hasil))
-        print(f'\nSapuan penyamaran: {jumlah} kalimat, {len(sisa)} bocor')
+        # Sapaan tanpa titik, tanda baca sesudah "pasien", inisial, dan angka berpemisah.
+        for sapaan in ('Tn', 'Ny', 'Nn', 'An', 'Bpk', 'Bapak', 'Ibu', 'Sdr', 'Sdri', 'Px', 'a.n.',
+                       'Pasien:', 'pasien (', 'pasien bernama', 'Pasien Anak', 'Pasien Bedah'):
+            for nama in ('Budi Santoso', 'BUDI SANTOSO', 'M. Budi', 'Hj. Santoso'):
+                for kunci, satu in (('RM', '12 34 56'), ('RM', '1234'), ('No. RM', '12\u201334\u201356'),
+                                    ('lahir pada', '01.02.1980'), ('DOB', '1980-02-01'),
+                                    ('TTL: Bandung,', '01-02-1980'), ('HP', '0812 3456 7890'),
+                                    ('HP', '+62 812-3456-7890'), ('NIK', '3273 0123 4567 8901'),
+                                    ('BPJS', '0001-2345-67890')):
+                    jumlah += 1
+                    teks = f'{sapaan} {nama} {kunci} {satu}'
+                    hasil = ai._samarkan(teks)
+                    if satu in hasil or any(k in hasil.lower() for k in ('budi', 'santoso')):
+                        sisa.append((teks, hasil))
         self.assertEqual(sisa[:5], [], f'{len(sisa)} dari {jumlah} bocor')
 
     def test_nomor_tanpa_kata_kunci_disamarkan(self):
@@ -474,7 +487,7 @@ class FormulirTambahTest(AiDasar):
     def test_ketikan_formulir_tambah_ikut(self):
         self.assertEqual(
             self.data('masalah_dokumen', judul=' Obat tertukar Tn. Budi ')['judul_masalah'],
-            'Obat tertukar [NAMA_PASIEN_DISAMARKAN]')
+            'Obat tertukar Tn. [NAMA_PASIEN_DISAMARKAN]')
         self.assertEqual(
             self.data('mitigasi', rincian='Telusur obat')['rincian_kegiatan'], 'Telusur obat')
         self.assertEqual(self.data('rincian_kegiatan', teks='Telusur')['teks'], 'Telusur')
