@@ -97,8 +97,8 @@ class ProfilIndikatorTests(TestCase):
         TargetIndikator.objects.create(indikator=ind, tahun=2026, triwulan=1, nilai=70)
         nilai = ind.profil_20_elemen(tahun=2027)[9][1]
         self.assertIn('85', nilai)
-        self.assertIn('TW1', nilai)
-        self.assertIn('TW2', nilai)
+        self.assertIn('TW I: ', nilai)
+        self.assertIn('TW II: ', nilai)
         self.assertIn('80', nilai)
         self.assertNotIn('70', nilai)
 

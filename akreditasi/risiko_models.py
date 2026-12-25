@@ -643,6 +643,11 @@ def _angka_teks(nilai):
     return teks
 
 
+def angka_target(nilai):
+    """Angka target di Tahap 6, elemen 10, dan kamus: koma desimal, tanpa nol berlebih."""
+    return _angka_teks(nilai).replace('.', ',')
+
+
 # ---------------------------------------------------------------------------
 # 4. IndikatorMutu — INM, IMRS, IMU (3-Tier Mutu)
 # ---------------------------------------------------------------------------
@@ -803,20 +808,33 @@ class IndikatorMutu(models.Model):
         }
         return mapping.get(self.jenis, self.jenis)
 
+    def teks_batas(self, nilai):
+        """'<arah> <angka> <satuan>'; '-' bila belum ada target."""
+        if nilai is None:
+            return '-'
+        arah = '<=' if self.arah_target == 'MAX' else '>='
+        return f'{arah} {angka_target(nilai)} {self.satuan}'.strip()
+
     def _teks_target(self, tahun=None):
-        teks = f'{_angka_teks(self.target_nilai)} {self.satuan}'.strip()
-        if tahun is not None:
-            # .all() agar pemanggil massal cukup prefetch sekali.
-            bertahap = sorted(
-                (t for t in self.target_tahunan.all() if t.tahun == tahun),
-                key=lambda t: t.triwulan)
-            if bertahap:
-                bagian = []
-                for t in bertahap:
-                    nama = 'Tahunan' if t.triwulan == 0 else f'TW{t.triwulan}'
-                    bagian.append(f'{nama}: {_angka_teks(t.nilai)}')
-                teks += ' (' + '; '.join(bagian) + ')'
-        return teks
+        """Isi elemen 10. Dengan ``tahun``, target tahun itu menggantikan nilai induk."""
+        if tahun is None:
+            return f'{_angka_teks(self.target_nilai)} {self.satuan}'.strip()
+        # .all() agar pemanggil massal cukup prefetch sekali.
+        target = {t.triwulan: t.nilai for t in self.target_tahunan.all() if t.tahun == tahun}
+        if not target:
+            return (f'{self.teks_batas(self.target_nilai)} '
+                    f'(target umum, target tahun {tahun} belum diisi)')
+        # Tanpa target tahunan, arah dan satuan ikut ditulis pada tiap triwulan.
+        tahunan = 0 in target
+        utama = (self.teks_batas(target[0]) if tahunan
+                 else f'Target tahunan {tahun} belum diisi')
+        bagian = []
+        for nomor, label in enumerate(('I', 'II', 'III', 'IV'), 1):
+            nilai = target.get(nomor)
+            teks = '-' if nilai is None else (
+                angka_target(nilai) if tahunan else self.teks_batas(nilai))
+            bagian.append(f'TW {label}: {teks}')
+        return f'{utama} ({"; ".join(bagian)})'
 
     def _teks_formula(self):
         if self.tipe_pengukuran == 'persen':
@@ -832,7 +850,8 @@ class IndikatorMutu(models.Model):
         eksklusi = (self.kriteria_eksklusi or '').strip()
         kriteria = ''
         if inklusi or eksklusi:
-            kriteria = f'Inklusi: {inklusi}; Eksklusi: {eksklusi}'
+            kriteria = (f'Inklusi: {inklusi or "Belum diisi"}; '
+                        f'Eksklusi: {eksklusi or "Belum diisi"}')
         nilai = [
             self.nama_indikator,
             self.dasar_pemikiran,

@@ -88,7 +88,7 @@ class IsiKamusTests(DasarKamus):
             [str(v) if str(v).strip() else 'Belum diisi' for _, v in layar])
         self.assertEqual(elemen.baris[1][2], 'Belum diisi')
         self.assertIn('\nbaris kedua', elemen.baris[7][2])
-        self.assertIn('Tahunan: 95', elemen.baris[9][2])
+        self.assertTrue(elemen.baris[9][2].startswith('>= 95 % ('))
         teks = semua_teks(dok)
         self.assertIn('Kode Indikator: K86-A', teks)
         self.assertIn('Rujukan Regulasi: STARKES PAP 1', teks)
@@ -112,7 +112,7 @@ class IsiKamusTests(DasarKamus):
         self.assertEqual(dok.judul, 'Kamus Indikator Mutu Instalasi Rawat Inap Tahun 2027')
         daftar = tabel(dok.bagian[0], 'Kode', 'Jenis')
         self.assertEqual(daftar.baris, [
-            ['1', 'K86-A', 'Indikator K86-A', 'IMP-Unit', '99,50'],
+            ['1', 'K86-A', 'Indikator K86-A', 'IMP-Unit', '>= 99,5 %'],
             ['2', 'K86-B', 'Indikator K86-B', 'INM', '-']])
         self.assertEqual([b.judul for b in dok.bagian[1:]], [
             '1. Indikator K86-A (IMP-Unit)', '2. Indikator K86-B (INM)'])
@@ -125,10 +125,10 @@ class IsiKamusTests(DasarKamus):
         dok = susun_kamus_indikator(self.program)
         target = tabel(dok.bagian[1], 'Tahunan')
         self.assertEqual(target.kepala, ['Tahunan', 'TW I', 'TW II', 'TW III', 'TW IV'])
-        self.assertEqual(target.baris, [['99,50', '88', '-', '-', '100']])
+        self.assertEqual(target.baris, [['>= 99,5 %', '>= 88 %', '-', '-', '>= 100 %']])
         layar = self.client.get(
             reverse('akreditasi:proker_program_layar', args=[self.program.pk]), {'tahap': 6})
-        self.assertIn('Tahunan: 99,50<br>', layar.content.decode())
+        self.assertIn('Tahunan: 99,5<br>', layar.content.decode())
 
     def test_indikator_nonaktif_tetap_dicetak_berketerangan(self):
         self.indikator('K86-A', aktif=False)
@@ -136,8 +136,8 @@ class IsiKamusTests(DasarKamus):
         dok = susun_kamus_indikator(self.program)
         self.assertEqual([b[2] for b in tabel(dok.bagian[0], 'Kode').baris],
                          ['Indikator K86-A (Nonaktif)', 'Indikator K86-B'])
-        self.assertIn(Paragraf('Keterangan: Nonaktif'), dok.bagian[1].blok)
-        self.assertNotIn(Paragraf('Keterangan: Nonaktif'), dok.bagian[2].blok)
+        self.assertIn('Keterangan: Nonaktif', dok.bagian[1].blok[0].teks)
+        self.assertNotIn('Nonaktif', dok.bagian[2].blok[0].teks)
 
     def test_hanya_indikator_program_ini(self):
         bawah = make_unit('K86-BGS', 'Bangsal', level=4, jenjang_proker=4, induk_proker=self.l3)
@@ -172,6 +172,79 @@ class IsiKamusTests(DasarKamus):
         for i in range(1, 12):
             self.target(self.indikator(f'K86-{i:02}'), 1, '90')
         self.assertEqual(ukur(), satu)
+
+
+class TargetSatuSumberTests(DasarKamus):
+    def elemen_10(self, dok):
+        return tabel(dok.bagian[1], 'Elemen', 'Isi').baris[9][2]
+
+    def layar_profil(self, ind):
+        """Layar profil baca-saja (20 elemen), seperti dilihat pembaca."""
+        self.client.force_login(make_user('k86_baca', 'STAF', unit=self.l3))
+        resp = self.client.get(reverse(
+            'akreditasi:proker_indikator_profil', args=[self.program.pk, ind.pk]))
+        return resp.content.decode()
+
+    def test_elemen_10_memakai_target_tahun_bukan_nilai_induk(self):
+        ind = self.indikator('K86-A')
+        for triwulan, nilai in ((0, '99.5'), (1, '88'), (4, '100')):
+            self.target(ind, triwulan, nilai)
+        teks = '>= 99,5 % (TW I: 88; TW II: -; TW III: -; TW IV: 100)'
+        self.assertEqual(self.elemen_10(susun_kamus_indikator(self.program)), teks)
+        self.assertIn(teks.replace('>', '&gt;'), self.layar_profil(ind))
+
+    def test_elemen_10_tanpa_target_tahun_itu(self):
+        ind = self.indikator('K86-A')
+        self.target(ind, 0, '77', tahun=2026)
+        dok = susun_kamus_indikator(self.program)
+        self.assertEqual(self.elemen_10(dok),
+                         '>= 90 % (target umum, target tahun 2027 belum diisi)')
+        self.assertEqual(tabel(dok.bagian[0], 'Kode').baris[0][4], '-')
+        self.assertEqual(tabel(dok.bagian[1], 'Tahunan').baris, [['-'] * 5])
+
+    def test_elemen_10_hanya_target_triwulan(self):
+        self.target(self.indikator('K86-A'), 2, '93')
+        self.assertEqual(
+            self.elemen_10(susun_kamus_indikator(self.program)),
+            'Target tahunan 2027 belum diisi (TW I: -; TW II: >= 93 %; TW III: -; TW IV: -)')
+
+    def test_arah_makin_rendah_makin_baik(self):
+        ind = self.indikator(
+            'K86-A', arah_target='MAX', satuan='menit', tipe_pengukuran='rate_absolut',
+            faktor_pengali=1)
+        self.target(ind, 0, '30')
+        self.target(ind, 1, '45.5')
+        dok = susun_kamus_indikator(self.program)
+        self.assertEqual(
+            self.elemen_10(dok),
+            '<= 30 menit (TW I: 45,5; TW II: -; TW III: -; TW IV: -)')
+        self.assertEqual(tabel(dok.bagian[0], 'Kode').baris[0][4], '<= 30 menit')
+        self.assertEqual(tabel(dok.bagian[1], 'Tahunan').baris[0][:2],
+                         ['<= 30 menit', '<= 45,5 menit'])
+
+    def test_tanpa_tahun_tidak_berubah(self):
+        ind = self.indikator('K86-A', target_nilai=Decimal('99.5'), arah_target='MAX')
+        self.target(ind, 0, '80')
+        self.assertEqual(ind.profil_20_elemen()[9][1], '99.5 %')
+
+    def test_tiap_indikator_menyebut_unitnya(self):
+        self.indikator('K86-A')
+        self.indikator('K86-B', unit=self.lain)
+        self.indikator('K86-C', unit=None)
+        dok = susun_kamus_indikator(self.program)
+        self.assertEqual([b.blok[0].teks for b in dok.bagian[1:]], [
+            'Kode Indikator: K86-A | Unit: Instalasi Rawat Inap',
+            'Kode Indikator: K86-B | Unit: Instalasi Lain',
+            'Kode Indikator: K86-C | Unit: Belum diisi'])
+
+    def test_kriteria_kosong_disebut_pada_bagiannya(self):
+        for kode, isi, teks in (
+                ('A', {'kriteria_inklusi': 'Dewasa'}, 'Inklusi: Dewasa; Eksklusi: Belum diisi'),
+                ('B', {'kriteria_eksklusi': 'Anak'}, 'Inklusi: Belum diisi; Eksklusi: Anak'),
+                ('C', {}, '')):
+            with self.subTest(kode=kode):
+                ind = self.indikator(f'K86-{kode}', **isi)
+                self.assertEqual(ind.profil_20_elemen(2027)[10][1], teks)
 
 
 class RuteKamusTests(DasarKamus):

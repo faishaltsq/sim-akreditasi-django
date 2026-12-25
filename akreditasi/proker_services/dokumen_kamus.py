@@ -1,10 +1,10 @@
 """Kamus Indikator Mutu program: daftar, 20 elemen profil, dan target tiap indikator disetujui.
 
 Memakai struktur netral ``dokumen`` (F8-R1). Elemen, label jenis, dan penulisan angka target
-sama dengan layar Tahap 6 dan layar profil indikator.
+sama dengan layar Tahap 6 dan layar profil indikator. Target di daftar, tabel, dan elemen 10
+berasal dari target tahun program.
 """
 from django.db.models import prefetch_related_objects
-from django.template.defaultfilters import floatformat
 
 from akreditasi.models import RumahSakitProfile
 from akreditasi.proker_services.dokumen import (
@@ -19,10 +19,6 @@ NONAKTIF = 'Nonaktif'
 KOLOM_TARGET = ('Tahunan', 'TW I', 'TW II', 'TW III', 'TW IV')
 
 
-def _nilai(nilai):
-    return '-' if nilai is None else floatformat(nilai, '-2')
-
-
 def _isi(teks):
     return str(teks) if str(teks).strip() else BELUM_DIISI
 
@@ -34,19 +30,24 @@ def _jenis(indikator):
 def _bagian_indikator(nomor, indikator, target, tahun):
     elemen = [[str(n), label, _isi(nilai)]
               for n, (label, nilai) in enumerate(indikator.profil_20_elemen(tahun), 1)]
+    unit = indikator.unit.name if indikator.unit else BELUM_DIISI
+    identitas = [f'Kode Indikator: {indikator.kode_indikator}', f'Unit: {unit}']
+    if not indikator.aktif:
+        identitas.append(f'Keterangan: {NONAKTIF}')
     return Bagian(f'{nomor}. {indikator.nama_indikator} ({_jenis(indikator)})', [
-        Paragraf(f'Kode Indikator: {indikator.kode_indikator}'),
-        *([] if indikator.aktif else [Paragraf(f'Keterangan: {NONAKTIF}')]),
+        # Satu paragraf agar tetap sehalaman dengan judul bagian dan tabelnya.
+        Paragraf(' | '.join(identitas)),
         _tabel(('No', 'Elemen', 'Isi'), elemen, (1, 5, 14)),
         Paragraf(f'Rujukan Regulasi: {_isi(indikator.rujukan_regulasi_teks())}'),
         Paragraf(f'Target {tahun}:'),
-        _tabel(KOLOM_TARGET, [[_nilai(target.get(n)) for n in range(5)]], (1,) * 5),
+        _tabel(KOLOM_TARGET, [[indikator.teks_batas(target.get(n)) for n in range(5)]], (1,) * 5),
     ])
 
 
 def susun_kamus_indikator(program) -> Dokumen:
     """Kamus indikator disetujui milik ``program`` (yang tampil di Tahap 6 program itu)."""
-    daftar = [pi.indikator for pi in indikator_disetujui(program).order_by(
+    daftar = [pi.indikator for pi in indikator_disetujui(program).select_related(
+        'indikator__unit').order_by(
         'indikator__kode_indikator', 'indikator__nama_indikator')]
     prefetch_related_objects(daftar, 'target_tahunan')
     target = {
@@ -56,7 +57,7 @@ def susun_kamus_indikator(program) -> Dokumen:
         baris = [
             [str(n), i.kode_indikator,
              i.nama_indikator if i.aktif else f'{i.nama_indikator} ({NONAKTIF})',
-             _jenis(i), _nilai(target[i.pk].get(0))]
+             _jenis(i), i.teks_batas(target[i.pk].get(0))]
             for n, i in enumerate(daftar, 1)]
         ringkas = [_tabel(
             ('No', 'Kode', 'Nama Indikator', 'Jenis', f'Target Tahunan {program.tahun}'), baris,
