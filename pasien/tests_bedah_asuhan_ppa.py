@@ -1,9 +1,13 @@
 """Asuhan PPA terstruktur Poli Bedah (Langkah 8): tabel dan layanan per profesi."""
 
+from unittest import mock
+
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from accounts.models import UserProfile
 from akreditasi.models import AuditLog
 from akreditasi.system_models import SystemConfig
 from klinis.models import MasterDrp
@@ -141,7 +145,8 @@ class SimpanTest(AsuhanPpaFixture):
     def test_isian_inti_kosong_ditolak_per_isian(self):
         self.assertEqual(set(self.galat('PERAWAT', {})),
                          {'kode', 'slki_kode', 'ekspektasi', 'target_waktu', 'siki'})
-        self.assertEqual(set(self.galat('GIZI', {})), {'kode', 'etiologi', 'tanda_gejala'})
+        # Master IDNT kosong: yang dapat diisi pengguna adalah nama.
+        self.assertEqual(set(self.galat('GIZI', {})), {'nama', 'etiologi', 'tanda_gejala'})
         self.assertEqual(set(self.galat('FARMASI', {})), {'masalah', 'rencana'})
         for profesi in ('FISIOTERAPI', 'PSIKOLOGI', 'ROHANI'):
             with self.subTest(profesi):
@@ -165,6 +170,13 @@ class SimpanTest(AsuhanPpaFixture):
             'siki': [{'nama': 'Manajemen nyeri', 'jenis': 'TERAPEUTIK'}]}}
         self.assertEqual(self.simpan_asuhan(data=data).nama, 'Nyeri akut')
         self.assertIn('sumber', self.galat(data={**data, 'sumber': 'MASTER'}))
+
+    def test_master_kosong_galat_wajib_pada_isian_nama(self):
+        from klinis.models import Pemetaan3S, SdkiDiagnosis, SlkiLuaran
+        for model in (Pemetaan3S, SdkiDiagnosis, SlkiLuaran):
+            model.objects.all().delete()
+        galat = self.galat('PERAWAT', {})
+        self.assertEqual(set(galat), {'nama', 'slki_nama', 'ekspektasi', 'target_waktu', 'siki'})
 
     def test_idnt_dan_drp_wajib_dari_master_bila_berisi(self):
         self.idnt_master()
@@ -270,12 +282,21 @@ class UbahDanHapusTest(AsuhanPpaFixture):
         self.assertEqual([x.aksi for x in log], ['CREATE', 'UPDATE'])
         self.assertIn('TERATASI', log[1].detail)
 
-    def test_rekan_seprofesi_bukan_pencatat_ditolak(self):
+    def test_rekan_seprofesi_mengubah_dan_menarik_catatan(self):
         baris = self.simpan_asuhan()
-        with self.assertRaises(PermissionDenied):
-            self.simpan_asuhan(pk=baris.pk, user=self.nurse2_b)
-        with self.assertRaises(PermissionDenied):
-            asuhan_ppa.hapus(self.visit_b, self.nurse2_b, baris.pk, 'Salah isi.')
+        ubah = self.simpan_asuhan(data={**data_perawat(), 'status': 'TERATASI'}, pk=baris.pk,
+                                  user=self.nurse2_b)
+        self.assertEqual((ubah.status, ubah.dicatat_oleh, ubah.diubah_oleh),
+                         ('TERATASI', self.nurse_b, self.nurse2_b))
+        asuhan_ppa.hapus(self.visit_b, self.bidan_b, baris.pk, 'Salah isi.')
+        baris.refresh_from_db()
+        self.assertEqual((baris.active, baris.dicatat_oleh, baris.diubah_oleh),
+                         (False, self.nurse_b, self.bidan_b))
+        log = AuditLog.objects.filter(model_name='AsuhanPpa').order_by('pk')
+        self.assertEqual([x.user for x in log], [self.nurse_b, self.nurse2_b, self.bidan_b])
+
+    def test_profesi_lain_tidak_menarik_catatan(self):
+        baris = self.simpan_asuhan()
         with self.assertRaises(PermissionDenied):
             asuhan_ppa.hapus(self.visit_b, self.gizi_b, baris.pk, 'Salah isi.')
 
@@ -335,6 +356,25 @@ class AksesTest(AsuhanPpaFixture):
         for user in (self.nurse, self.admin, self.other_doctor):
             with self.subTest(user=user.username), self.assertRaises(PermissionDenied):
                 self.simpan_asuhan(user=user)
+
+    def test_dokter_bedah_bukan_dpjp_dan_superuser_ditolak(self):
+        dokter = self._account('dokter_bedah_lain', 'DOKTER_SPESIALIS', self.unit_b)
+        tanpa_profil = User.objects.create_superuser('super_tanpa', password='fixture-only')
+        UserProfile.objects.filter(user=tanpa_profil).delete()
+        tanpa_profil = User.objects.get(pk=tanpa_profil.pk)
+        berprofil = self._account('super_berprofil', 'PERAWAT', self.unit_b)
+        User.objects.filter(pk=berprofil.pk).update(is_superuser=True)
+        berprofil = User.objects.get(pk=berprofil.pk)
+        baris = self.simpan_asuhan()
+        for user in (dokter, tanpa_profil, berprofil):
+            with self.subTest(user=user.username):
+                self.assertEqual(asuhan_ppa.profesi_boleh(user, self.visit_b, None), [])
+                for panggil in (
+                        lambda: self.simpan_asuhan(user=user),
+                        lambda: self.simpan_asuhan(user=user, pk=baris.pk),
+                        lambda: asuhan_ppa.hapus(self.visit_b, user, baris.pk, 'Salah isi.')):
+                    with self.assertRaises(PermissionDenied):
+                        panggil()
 
     def test_kunjungan_jantung_ditolak(self):
         for user in (self.nurse, self.dpjp_user):
@@ -402,6 +442,14 @@ class LayarTest(AsuhanPpaFixture):
         self.assertEqual(self.workflow().draft_payload['9']['asuhan_keperawatan']['sdki_kode'],
                          'D.0077')
 
+    def test_warisan_tetap_tersembunyi_setelah_catatan_ditarik(self):
+        self.isi_lama()
+        baris = self.simpan_asuhan()
+        asuhan_ppa.hapus(self.visit_b, self.nurse_b, baris.pk, 'Salah isi.')
+        hasil = asuhan_ppa.untuk_layar(self.visit_b, self.workflow())
+        self.assertEqual(hasil['PERAWAT'], [])
+        self.assertTrue(hasil['GIZI'][0]['warisan'])
+
     def test_tanpa_data_semua_kosong(self):
         hasil = asuhan_ppa.untuk_layar(self.visit_b, None)
         self.assertEqual(hasil, {profesi: [] for profesi in SEMUA})
@@ -455,6 +503,17 @@ class TandaTanganDanRevisiTest(AsuhanPpaFixture):
         self.assertEqual((item['pk'], item['profesi'], item['nama'], item['dicatat_oleh']),
                          (aktif.pk, 'PERAWAT', 'Nyeri Akut', self.nurse_b.username))
         self.assertTrue(item['dicatat_at'])
+
+    def test_salinan_berisian_tetap_terlepas_dari_kamus_layar(self):
+        self.simpan_asuhan()
+        item, = asuhan_ppa.salinan(self.visit_b)
+        self.assertEqual(set(item), {
+            'pk', 'profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'disetujui_oleh',
+            'dicatat_oleh', 'dicatat_at', 'diubah_oleh', 'diubah_at'})
+        asli = asuhan_ppa._butir
+        with mock.patch.object(asuhan_ppa, '_butir',
+                               lambda baris: {**asli(baris), 'kunci_layar_baru': 1}):
+            self.assertEqual(asuhan_ppa.salinan(self.visit_b), [item])
 
     def test_salinan_poli_jantung_tidak_memuat_asuhan(self):
         workflow = IgdAssessmentWorkflow.objects.create(

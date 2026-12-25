@@ -38,6 +38,11 @@ MAKS_SIKI = 20
 #: Panjang terbesar: uraian, nama atau label master, dan kode.
 URAIAN, NAMA, KODE = 2000, 300, 20
 MAKS_ALASAN = 500
+WAJIB = 'Wajib diisi.'
+#: Isi salinan yang ditandatangani. Daftar tetap: digest tanda tangan bergantung padanya, jadi
+#: kunci tampilan baru ditambahkan di ``_butir``, bukan di sini.
+KOLOM_SALINAN = ('pk', 'profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'disetujui_oleh',
+                 'dicatat_oleh', 'dicatat_at', 'diubah_oleh', 'diubah_at')
 
 _UMUM = {'temuan': URAIAN, 'tujuan': URAIAN, 'intervensi': URAIAN, 'evaluasi': URAIAN}
 #: Kunci teks ``isi`` yang dikenal per profesi beserta panjang terbesarnya.
@@ -144,7 +149,7 @@ def _rujuk(jenis, kode, nama, lama):
     """
     if asuhan_bedah.master_kosong(jenis):
         if not (kode or nama):
-            return kode, nama, 'Wajib diisi.'
+            return kode, nama, WAJIB
         return kode, nama or kode, None
     baris = asuhan_bedah._master_qs(jenis).filter(kode=kode).first() if kode else None
     if baris is not None:
@@ -183,7 +188,7 @@ def _bersihkan(profesi, data, lama):
     def wajib(*kolom):
         for nama_kolom in kolom:
             if not isi[nama_kolom] and nama_kolom not in errors:
-                galat(nama_kolom, 'Wajib diisi.')
+                galat(nama_kolom, WAJIB)
 
     lama_utama = (lama.kode, lama.nama) if lama else None
     lama_isi = lama.isi if lama else {}
@@ -191,12 +196,12 @@ def _bersihkan(profesi, data, lama):
     if profesi == 'PERAWAT':
         if 'kode' not in errors and 'nama' not in errors:
             kode, nama, pesan = _rujuk('sdki', kode, nama, lama_utama)
-            galat('kode', pesan)
+            galat('nama' if pesan == WAJIB else 'kode', pesan)
         if 'slki_kode' not in errors and 'slki_nama' not in errors:
             isi['slki_kode'], isi['slki_nama'], pesan = _rujuk(
                 'slki', isi['slki_kode'], isi['slki_nama'],
                 (lama_isi.get('slki_kode', ''), lama_isi.get('slki_nama', '')) if lama else None)
-            galat('slki_kode', pesan)
+            galat('slki_nama' if pesan == WAJIB else 'slki_kode', pesan)
         if isi['ekspektasi'] not in EKSPEKTASI and 'ekspektasi' not in errors:
             galat('ekspektasi', 'Pilih ekspektasi: Meningkat, Menurun, atau Membaik.')
         if not (isi['kriteria'] or isi['target_waktu']):
@@ -216,7 +221,7 @@ def _bersihkan(profesi, data, lama):
     elif profesi == 'GIZI':
         if 'kode' not in errors and 'nama' not in errors:
             kode, nama, pesan = _rujuk('idnt', kode, nama, lama_utama)
-            galat('kode', pesan)
+            galat('nama' if pesan == WAJIB else 'kode', pesan)
         wajib('etiologi', 'tanda_gejala')
         isi['pes'] = ''
         if nama and isi['etiologi'] and isi['tanda_gejala']:
@@ -245,7 +250,7 @@ def _bersihkan(profesi, data, lama):
                 galat('penyebab', pesan)
     else:
         if not nama and 'nama' not in errors:
-            galat('nama', 'Wajib diisi.')
+            galat('nama', WAJIB)
         wajib('temuan', 'intervensi')
 
     if status not in STATUS:
@@ -266,7 +271,7 @@ def _bersihkan(profesi, data, lama):
     return {'kode': kode, 'nama': nama, 'status': status, 'sumber': sumber, 'isi': isi}
 
 
-def _ambil(visit, pk, peran, actor, profesi=None):
+def _ambil(visit, pk, peran, profesi=None):
     """Catatan aktif milik kunjungan ini yang boleh diubah akun ini."""
     baris = None
     if type(pk) is int and 0 < pk < 2 ** 63:
@@ -276,8 +281,6 @@ def _ambil(visit, pk, peran, actor, profesi=None):
         raise _galat('pk', 'Catatan asuhan tidak ditemukan pada kunjungan ini.')
     if baris.profesi not in _profesi_peran(peran):
         raise PermissionDenied('Catatan asuhan profesi ini bukan kewenangan akun Anda.')
-    if peran != DPJP and baris.dicatat_oleh_id != actor.pk:
-        raise PermissionDenied('Catatan asuhan hanya diubah atau ditarik pencatatnya atau DPJP.')
     return baris
 
 
@@ -310,7 +313,7 @@ def simpan(visit, actor, profesi, data, pk=None):
             **_bersihkan(profesi, data, None))
         _audit(actor, 'CREATE', baris, {'sesudah': _nilai(baris)})
         return baris
-    baris = _ambil(visit, pk, peran, actor, profesi)
+    baris = _ambil(visit, pk, peran, profesi)
     sebelum = _nilai(baris)
     baru = _bersihkan(profesi, data, baris)
     if all(sebelum[kolom] == nilai for kolom, nilai in baru.items()):
@@ -327,7 +330,7 @@ def simpan(visit, actor, profesi, data, pk=None):
 def hapus(visit, actor, pk, alasan):
     """Tarik satu catatan: dinonaktifkan dengan alasan di jejak audit, tidak dihapus."""
     visit, peran = _izin_menulis(visit.pk, actor)
-    baris = _ambil(visit, pk, peran, actor)
+    baris = _ambil(visit, pk, peran)
     alasan, pesan = _teks(alasan, MAKS_ALASAN)
     if pesan or not alasan:
         raise _galat('alasan', pesan or 'Alasan penarikan wajib diisi.')
@@ -364,7 +367,14 @@ def _butir(baris):
 
 def salinan(visit):
     """Catatan aktif untuk salinan klinis yang ditandatangani dan revisi final."""
-    return [_butir(baris) for baris_profesi in daftar(visit).values() for baris in baris_profesi]
+    hasil = []
+    for baris_profesi in daftar(visit).values():
+        for baris in baris_profesi:
+            nilai = {kolom: getattr(baris, kolom) for kolom in KOLOM_SALINAN}
+            for kolom in ('disetujui_oleh', 'dicatat_oleh', 'diubah_oleh'):
+                nilai[kolom] = _orang(nilai[kolom])
+            hasil.append(nilai)
+    return hasil
 
 
 def _warisan(workflow):
@@ -406,10 +416,12 @@ def _warisan(workflow):
 
 
 def untuk_layar(visit, workflow):
-    """``{profesi: [butir]}``; profesi tanpa catatan menampilkan asuhan lama (``warisan``)."""
+    """``{profesi: [butir]}``; asuhan lama (``warisan``) hanya untuk profesi tanpa catatan apa pun."""
     hasil = {profesi: [_butir(baris) for baris in baris_profesi]
              for profesi, baris_profesi in daftar(visit).items()}
-    for profesi, butir in _warisan(workflow).items():
-        if not hasil[profesi]:
-            hasil[profesi] = butir
+    warisan = _warisan(workflow)
+    if warisan:
+        # Termasuk catatan yang sudah ditarik: data lama tidak boleh muncul lagi.
+        pernah = set(AsuhanPpa.objects.filter(kunjungan=visit).values_list('profesi', flat=True))
+        hasil.update({p: butir for p, butir in warisan.items() if p not in pernah})
     return hasil
