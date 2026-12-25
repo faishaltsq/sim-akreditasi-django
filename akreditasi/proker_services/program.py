@@ -7,6 +7,7 @@ from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
 )
+from akreditasi.proker_akses import bisa_sunting
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
@@ -80,15 +81,25 @@ def perbarui_sumber(program, field, nilai_baru):
     return False
 
 
+#: Penutup pesan penolakan isian bab: muat ulang menghapus ketikan, jadi disalin dulu.
+SALIN_DULU = (' Tidak ada bab yang disimpan. Salin isian Anda di bawah, lalu buka lagi tahap ini '
+              'untuk melihat isi terbaru.')
+
+
 def simpan_isian(program, isian, sidik, user):
     """Simpan isian bab yang benar-benar diubah pengguna; kembalikan daftar kolomnya.
 
     ``sidik`` {kolom: sidik_teks yang dimuat formulir}; kolom tanpa sidik dianggap diubah.
     Bila salah satu bab yang diubah juga sudah diubah orang lain, tidak ada yang disimpan dan
-    ``IsiDiubah`` menyebut bab serta namanya. Tiap bab yang berubah dicatat di AuditLog.
+    ``IsiDiubah`` menyebut bab serta namanya. Status dan hak sunting diperiksa lagi pada baris
+    yang terkunci. Tiap bab yang berubah dicatat di AuditLog.
     """
     with transaction.atomic():
         terkini = ProgramKerja.objects.select_for_update().get(pk=program.pk)
+        if not bisa_sunting(user, terkini.unit, terkini.status):
+            raise IsiDiubah(
+                'Program ini tidak lagi dapat Anda ubah: statusnya atau kewenangan Anda berubah '
+                'sesudah formulir dimuat.' + SALIN_DULU)
         berubah, bentrok = {}, []
         for kolom, nilai in isian.items():
             tersimpan = sidik_teks(getattr(terkini, kolom))
@@ -102,8 +113,7 @@ def simpan_isian(program, isian, sidik, user):
         if bentrok:
             raise IsiDiubah(' '.join(
                 f'{ProgramKerja._meta.get_field(k).verbose_name} baru saja diubah oleh '
-                f'{nama_pengubah(terkini, kolom=k)}.' for k in bentrok)
-                + ' Muat ulang untuk melihat isinya; isian Anda masih ada di bawah.')
+                f'{nama_pengubah(terkini, kolom=k)}.' for k in bentrok) + SALIN_DULU)
         if not berubah:
             return []
         bidang = ['diubah_at']

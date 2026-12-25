@@ -1706,13 +1706,15 @@ def _baris_usulan_atau_404(program, indikator):
     return get_object_or_404(ProgramIndikator, program=program, indikator=indikator)
 
 
-def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_sukses):
+def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_sukses,
+                         semua_tahun=False):
     """Jalankan `simpan` dalam transaksi; indikator disetujui kembali ke usulan bila ada perubahan."""
     with transaction.atomic():
         simpan()
         _audit_indikator(request, 'UPDATE', indikator, alasan)
         kembali = layanan_indikator.kembalikan_ke_usulan(pi, request.user, alasan)
-        lain = ', '.join(layanan_indikator.program_ditetapkan_lain(program, indikator))
+        lain = ', '.join(
+            layanan_indikator.program_ditetapkan_lain(program, indikator, semua_tahun))
         if lain:
             _audit_indikator(
                 request, 'UPDATE', indikator,
@@ -1746,7 +1748,7 @@ def indikator_profil(request, pk, iid):
                 _simpan_bila_berubah(
                     request, pi, program, indikator, form.save,
                     f'Profil indikator diubah lewat program {program.nomor}.',
-                    'Profil indikator berhasil disimpan.')
+                    'Profil indikator berhasil disimpan.', semua_tahun=True)
             else:
                 messages.info(request, 'Tidak ada perubahan yang disimpan.')
             return _ke_tahap(program, 6)

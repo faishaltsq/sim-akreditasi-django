@@ -113,12 +113,18 @@ def target_berubah(indikator, tahun, tahunan, tw):
     return {k: Decimal(v) for k, v in ada.items()} != {k: Decimal(v) for k, v in diajukan.items()}
 
 
-def program_ditetapkan_lain(program, indikator):
-    """Nomor program lain tahun itu yang sudah ditetapkan dan memakai ``indikator`` (F8-R45)."""
-    return list(ProgramIndikator.objects.filter(
-        indikator=indikator, program__tahun=program.tahun, program__status='DITETAPKAN',
-    ).exclude(program=program).exclude(status_penetapan='DITOLAK')
-        .order_by('program__nomor').values_list('program__nomor', flat=True))
+def program_ditetapkan_lain(program, indikator, semua_tahun=False):
+    """Nomor program lain yang sudah ditetapkan dan memakai ``indikator`` (F8-R45).
+
+    Target berlaku per tahun, jadi hanya tahun program; ``semua_tahun`` untuk profil, yang tidak
+    bertahun.
+    """
+    baris = ProgramIndikator.objects.filter(
+        indikator=indikator, program__status='DITETAPKAN')
+    if not semua_tahun:
+        baris = baris.filter(program__tahun=program.tahun)
+    return list(baris.exclude(program=program).exclude(status_penetapan='DITOLAK')
+                .order_by('program__nomor').values_list('program__nomor', flat=True))
 
 
 def indikator_disetujui(program):

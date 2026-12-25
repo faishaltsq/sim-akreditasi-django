@@ -1,4 +1,6 @@
 {# Isian bab dokumen (Tahap 4 dan 7). Konteks: program, bab (field, label, nilai, bantuan, sidik), bisa_tulis, tahap. #}
+{# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
+<div data-isian-bab{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
 {% if bisa_tulis %}
 <form method="post" action="{% url 'akreditasi:proker_program_isian' program.pk %}">
     {% csrf_token %}
@@ -28,3 +30,4 @@
     {% endfor %}
     <p class="small text-muted mb-0">Isian hanya dapat diubah saat program berstatus Draf atau Dikembalikan.</p>
 {% endif %}
+</div>
