@@ -343,12 +343,22 @@ RANAH_DIAGNOSIS_LABELS = {
     'KEPERAWATAN': 'Keperawatan',
     'GIZI': 'Gizi',
     'FARMASI': 'Farmasi',
+    'FISIOTERAPI': 'Fisioterapi',
+    'PSIKOLOGI': 'Psikologi',
+    'ROHANI': 'Rohaniawan',
 }
 RANAH_DIAGNOSIS_BY_ROLE = {
     DPJP: ('MEDIS',),
     PERAWAT: ('KEPERAWATAN',),
     GIZI: ('GIZI',),
     FARMASI: ('FARMASI',),
+}
+#: Ranah PPA tambahan hanya berlaku di Poli Bedah.
+RANAH_DIAGNOSIS_BY_ROLE_BEDAH = {
+    **RANAH_DIAGNOSIS_BY_ROLE,
+    FISIOTERAPI: ('FISIOTERAPI',),
+    PSIKOLOG: ('PSIKOLOGI',),
+    ROHANIAWAN: ('ROHANI',),
 }
 
 
@@ -361,5 +371,6 @@ def ranah_diagnosis_boleh(user, visit, workflow=None):
     # ADR-11 butir 4: tanpa tepat satu DPJP aktif semua penulisan ditolak.
     if len(active_dpjp_assignments(visit)[:2]) != 1:
         return []
-    allowed = RANAH_DIAGNOSIS_BY_ROLE.get(resolve_role(user, visit), ())
+    matriks = RANAH_DIAGNOSIS_BY_ROLE_BEDAH if _poli_bedah(visit) else RANAH_DIAGNOSIS_BY_ROLE
+    allowed = matriks.get(resolve_role(user, visit), ())
     return [{'value': value, 'label': RANAH_DIAGNOSIS_LABELS[value]} for value in allowed]

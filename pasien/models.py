@@ -1805,7 +1805,8 @@ class DiagnosisKunjungan(models.Model):
     mode = models.CharField(max_length=6, choices=[('MANUAL', 'Manual'), ('MASTER', 'Master'), ('AI', 'AI')])
     ranah = models.CharField(
         max_length=12,
-        choices=[('MEDIS', 'Medis'), ('KEPERAWATAN', 'Keperawatan'), ('GIZI', 'Gizi'), ('FARMASI', 'Farmasi')],
+        choices=[('MEDIS', 'Medis'), ('KEPERAWATAN', 'Keperawatan'), ('GIZI', 'Gizi'), ('FARMASI', 'Farmasi'),
+                 ('FISIOTERAPI', 'Fisioterapi'), ('PSIKOLOGI', 'Psikologi'), ('ROHANI', 'Rohaniawan')],
         default='MEDIS',
     )
     is_primary = models.BooleanField(default=False)
@@ -2627,3 +2628,4 @@ from .tindakan_models import (  # noqa: E402,F401
     TindakanPoliMaster,
 )
 from .casemix_models import AturanPemetaanCbg, PaketInaCbg  # noqa: E402,F401
+from .asuhan_models import AsuhanPpa  # noqa: E402,F401

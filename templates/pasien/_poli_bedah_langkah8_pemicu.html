@@ -1,0 +1,21 @@
+{% comment %}
+Di bawah dropdown klasifikasi Lapis 3: trigger alur lanjutan pilihan yang sedang dipilih.
+Kalimat per pilihan diisi poli-bedah-langkah8.js. Param: ``l8``.
+{% endcomment %}
+<div class="poli-l8-pemicu">
+  <p class="poli-l8-stempel" data-l8-stempel-klasifikasi>{% include "pasien/_poli_bedah_langkah8_stempel.html" with s=l8.stempel_klasifikasi %}</p>
+  <h4>Kelengkapan Operasional &amp; Trigger Otomatis</h4>
+  <h5>Trigger Alur Lanjutan</h5>
+  <p data-l8-pemicu-teks aria-live="polite">Pilih klasifikasi untuk melihat alur lanjutan.</p>
+  <div class="poli-l8-aksi">
+    <div class="poli-l8-aksi" data-l8-tautan>
+      <a class="btn btn-sm btn-outline-secondary" href="?step=9&amp;lapis=123#poli-field-rencana_tindak_lanjut_bedah" data-poli-lapis-tetap>Rencana tindak lanjut (Langkah 9)</a>
+      <a class="btn btn-sm btn-outline-secondary" href="?step=9&amp;lapis=123#poli-field-edukasi_topik_bedah" data-poli-lapis-tetap>Edukasi (Langkah 9)</a>
+      {% for t in l8.tautan %}
+      <a class="btn btn-sm btn-outline-secondary" href="?step=9&amp;lapis=123#{{ t.jangkar }}" data-poli-lapis-tetap>{{ t.label }}</a>
+      {% endfor %}
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="#l8-lapis2" data-l8-ke-siki>Intervensi SIKI (Lapis 2)</a>
+  </div>
+  <p class="poli-status" data-l8-pemicu-status role="status" aria-live="polite"></p>
+</div>

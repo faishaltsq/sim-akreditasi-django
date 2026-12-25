@@ -684,10 +684,16 @@ def discharge_planning_set(request, kunjungan_pk):
 
 @login_required
 def api_icd10_master(request):
-    """Saran ICD-10 dari master untuk kolom kode diagnosis Langkah 8."""
-    from django.db.models import Q
+    """Saran ICD-10 dari master untuk kolom kode diagnosis Langkah 8.
+
+    Kelompok diagnosis kerja Bedah boleh ditelusuri tanpa kata kunci; awalannya dicocokkan
+    tanpa titik karena master menyimpan kode dengan atau tanpa titik.
+    """
+    from django.db.models import Q, Value
+    from django.db.models.functions import Replace
 
     from klinis.models import MasterIcd10
+    from .schemas_bedah import PINTASAN_DIAGNOSIS
 
     awalan_kategori = {
         'I10': ('I10',),
@@ -697,16 +703,24 @@ def api_icd10_master(request):
         'I34_I38': ('I34', 'I35', 'I36', 'I37', 'I38'),
     }
     q = request.GET.get('q', '').strip()
-    if len(q) < 2:
+    kategori = request.GET.get('kategori', '').strip()
+    kelompok_bedah = PINTASAN_DIAGNOSIS.get(kategori, ())
+    if len(q) < 2 and not kelompok_bedah:
         return JsonResponse([], safe=False)
-    awalan = awalan_kategori.get(request.GET.get('kategori', '').strip(), ())
+    awalan = awalan_kategori.get(kategori, ())
     rows = MasterIcd10.objects.filter(Q(kode__icontains=q) | Q(nama__icontains=q))
     if awalan:
         kode_q = Q()
         for prefix in awalan:
             kode_q |= Q(kode__istartswith=prefix)
         rows = rows.filter(kode_q)
-    hasil = [{'kode': row.kode, 'nama': row.nama} for row in rows.order_by('kode')[:10]]
+    elif kelompok_bedah:
+        kode_q = Q()
+        for prefix in kelompok_bedah:
+            kode_q |= Q(kode_polos__istartswith=prefix.replace('.', ''))
+        rows = rows.annotate(kode_polos=Replace('kode', Value('.'), Value(''))).filter(kode_q)
+    batas = 30 if kelompok_bedah else 10
+    hasil = [{'kode': row.kode, 'nama': row.nama} for row in rows.order_by('kode')[:batas]]
     return JsonResponse(hasil, safe=False)
 
 

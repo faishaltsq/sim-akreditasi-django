@@ -238,8 +238,9 @@ class SimpanPerawatTidakTertahanBedahTest(Langkah10Bedah):
         self.assertNotContains(self.halaman(self.nurse_b, 8), 'Simpan langkah 8')
         self.assertContains(self.halaman(self.dpjp_b, 8), 'Simpan langkah 8')
         self.assertContains(self.halaman(self.nurse_b, 10), 'Simpan langkah 10')
-        self.assertRegex(self.halaman(self.nurse_b, 8).content.decode(),
-                         r'data-poli-mode="MANUAL"[^>]*disabled')
+        # Metode input tetap dapat dipilih: perawat memakainya untuk formulir asuhannya.
+        self.assertNotRegex(self.halaman(self.nurse_b, 8).content.decode(),
+                            r'data-poli-mode="MANUAL"[^>]*disabled')
 
     def test_lima_isian_disposisi_terkunci_di_halaman_perawat(self):
         isi = self.halaman(self.nurse_b, 10).content.decode()

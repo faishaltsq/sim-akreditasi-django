@@ -1,0 +1,102 @@
+{% comment %}Panel asuhan satu profesi Langkah 8 Bedah: daftar catatan, lalu formulir bila berwenang. Param: ``p``.{% endcomment %}
+<div role="tabpanel" id="l8-panel-{{ p.kode }}" aria-labelledby="l8-tab-{{ p.kode }}" data-l8-panel="{{ p.kode }}" data-l8-luar-draf{% if p.kode != l8.tab_awal %} hidden{% endif %}>
+  <h4>{{ p.judul }}</h4>
+  {% if not p.bisa %}<p class="poli-hint">Hanya baca. Diisi oleh {{ p.pengisi }}.</p>{% endif %}
+  {% if p.petunjuk %}<p class="poli-hint">{{ p.petunjuk }}</p>{% endif %}
+
+  <div data-l8-daftar="{{ p.kode }}">
+    {% for b in p.butir %}
+    <article class="poli-l8-kartu"{% if not b.warisan %} data-l8-butir="{{ b.pk }}"{% endif %}>
+      <h5>{{ b.judul|default:"(tanpa nama)" }}{% if b.status_label %} <span class="badge bg-secondary">{{ b.status_label }}</span>{% endif %}</h5>
+      {% if b.warisan %}<p class="poli-hint">Data lama dari Langkah 9 (hanya baca).</p>{% endif %}
+      <dl>
+        {% for label, nilai in b.rincian %}
+        <dt>{{ label }}</dt>
+        <dd>{{ nilai }}</dd>
+        {% endfor %}
+      </dl>
+      <p class="poli-l8-stempel">Sumber: {{ b.sumber_label }}{% if b.dicatat_at %} · Dicatat: {{ b.dicatat_oleh }}, {{ b.dicatat_at|date:"d/m/Y H:i" }}{% endif %}{% if b.diubah_at %} · Diubah: {{ b.diubah_oleh }}, {{ b.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p>
+      {% if p.bisa and not b.warisan %}
+      {{ b.data|json_script:b.data_id }}
+      <div class="poli-l8-aksi">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-l8-ubah aria-label="Ubah catatan {{ b.judul }}">Ubah</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-l8-tarik-buka aria-label="Tarik catatan {{ b.judul }}">Tarik</button>
+      </div>
+      <div class="poli-l8-tarik" data-l8-tarik-isian hidden>
+        <label for="l8-alasan-{{ b.pk }}">Alasan penarikan</label>
+        <input type="text" id="l8-alasan-{{ b.pk }}" data-l8-alasan maxlength="500">
+        <div class="poli-l8-aksi">
+          <button type="button" class="btn btn-sm btn-danger" data-l8-tarik>Tarik catatan</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-tarik-batal>Batal</button>
+        </div>
+        <p class="poli-status" data-l8-tarik-status role="status" aria-live="polite"></p>
+      </div>
+      {% endif %}
+    </article>
+    {% empty %}
+    <p class="poli-hint">Belum ada catatan.</p>
+    {% endfor %}
+    {% if p.tercatat %}
+    <p class="poli-hint">Diagnosis tercatat sebelumnya (hanya baca):</p>
+    <ul class="poli-dx-list">
+      {% for dx in p.tercatat %}
+      <li><strong>{{ dx.kode|default:"-" }}</strong> {{ dx.nama }} <small class="text-muted">({{ dx.get_mode_display }})</small></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+
+  {% if p.bisa %}
+  <div class="poli-l8-form" data-l8-form="{{ p.kode }}" data-l8-label="Isian asuhan {{ p.pilihan }}">
+    <h5 data-l8-form-judul>Tambah catatan</h5>
+    <div class="pj-grid">
+      {% for f in p.isian %}
+      <div class="pj-field{% if f.lebar %} pj-field--wide{% endif %}">
+        {% if f.widget == 'siki' %}
+        <span class="pj-field__label">{{ f.label }}{% if f.wajib %} {{ f.wajib }}{% endif %}</span>
+        <div data-l8-siki data-l8-kunci="siki"></div>
+        <template data-l8-siki-baris>
+          <div class="poli-l8-siki">
+            <select data-l8-siki-jenis aria-label="Jenis intervensi">
+              <option value="">Jenis</option>
+              {% for kode, label in f.pilihan %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+            </select>
+            <input type="text" data-l8-ref="siki"{% if f.kosong %} data-l8-kosong="1"{% endif %} list="l8-list-{{ p.kode }}-siki" maxlength="300" autocomplete="off" aria-label="Intervensi (SIKI)">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-siki-hapus aria-label="Hapus baris intervensi">Hapus</button>
+            <span class="pj-field__hint" data-l8-terpilih></span>
+          </div>
+        </template>
+        <datalist id="l8-list-{{ p.kode }}-siki"></datalist>
+        <div class="poli-l8-usulan" data-l8-usulan="siki" hidden></div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-siki-tambah>Tambah intervensi</button>
+        {% else %}
+        <label class="pj-field__label" for="l8-{{ p.kode }}-{{ f.kunci }}">{{ f.label }}{% if f.wajib %} {{ f.wajib }}{% endif %}</label>
+        {% if f.widget == 'ref' %}
+        <input type="text" id="l8-{{ p.kode }}-{{ f.kunci }}" data-l8-kunci="{{ f.kunci }}" data-l8-ref="{{ f.master }}"{% if f.kosong %} data-l8-kosong="1"{% endif %} list="l8-list-{{ p.kode }}-{{ f.kunci }}" maxlength="300" autocomplete="off"{% if f.wajib == '(wajib)' %} aria-required="true"{% endif %}{% if f.contoh %} data-l8-ket="l8-{{ p.kode }}-{{ f.kunci }}-contoh" aria-describedby="l8-{{ p.kode }}-{{ f.kunci }}-contoh"{% endif %}>
+        <datalist id="l8-list-{{ p.kode }}-{{ f.kunci }}"></datalist>
+        {% if f.contoh %}<p class="pj-field__hint" id="l8-{{ p.kode }}-{{ f.kunci }}-contoh">{{ f.contoh }}</p>{% endif %}
+        <p class="pj-field__hint" data-l8-terpilih></p>
+        {% if f.kosong %}<p class="pj-field__hint">Master {{ f.nama_master }} belum diisi, tulis manual.</p>{% endif %}
+        {% if f.master == 'slki' %}<div class="poli-l8-usulan" data-l8-usulan="slki" hidden></div>{% endif %}
+        {% elif f.widget == 'pilih' %}
+        <select id="l8-{{ p.kode }}-{{ f.kunci }}" data-l8-kunci="{{ f.kunci }}"{% if f.wajib == '(wajib)' %} aria-required="true"{% endif %}>
+          {% for kode, label in f.pilihan %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+        </select>
+        {% elif f.widget == 'area' %}
+        <textarea id="l8-{{ p.kode }}-{{ f.kunci }}" data-l8-kunci="{{ f.kunci }}" rows="2" maxlength="2000"{% if f.wajib == '(wajib)' %} aria-required="true"{% endif %}></textarea>
+        {% else %}
+        <input type="text" id="l8-{{ p.kode }}-{{ f.kunci }}" data-l8-kunci="{{ f.kunci }}" maxlength="300"{% if f.wajib == '(wajib)' %} aria-required="true"{% endif %}>
+        {% endif %}
+        {% endif %}
+        <p class="poli-l8-galat" id="l8-{{ p.kode }}-{{ f.kunci }}-galat" data-l8-galat="{{ f.kunci }}" hidden></p>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="poli-l8-aksi">
+      <button type="button" class="btn btn-sm btn-primary" data-l8-simpan>Simpan catatan {{ p.tab }}</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-batal hidden>Batal ubah</button>
+    </div>
+    <p class="poli-status" data-l8-status role="status" aria-live="polite"></p>
+  </div>
+  {% endif %}
+</div>

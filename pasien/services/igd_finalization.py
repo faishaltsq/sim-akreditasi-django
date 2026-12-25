@@ -17,7 +17,7 @@ from pasien.workflow_schemas import (
 )
 from .igd_actions import validate, digest, require_doctor, DOCTORS, NURSES
 from pasien import poli_registry
-from pasien.services import poli_bedah_alur
+from pasien.services import asuhan_ppa, poli_bedah_alur
 from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation
 from .poli_completeness import data_wajib_kurang, step_hidden_only, step_minimally_filled
 from .poli_rbac import require_dpjp
@@ -65,6 +65,11 @@ def clinical_snapshot(visit, workflow):
         # snapshot IGD tetap schema_version 2 tanpa draft_payload.
         snapshot['schema_version'] = 3
         snapshot['draft_payload'] = workflow.draft_payload or {}
+    if _is_bedah(workflow):
+        # Kunci hanya ada bila ada catatan, supaya tanda tangan episode tanpa asuhan tetap berlaku.
+        asuhan = asuhan_ppa.salinan(visit)
+        if asuhan:
+            snapshot['asuhan_ppa'] = asuhan
     if getattr(settings,'IGD_PROFESSIONAL_CARE_ENABLED',False) or visit.cppt.exclude(status='LEGACY').exists():
         from .professional_presentation import snapshot_professional_care
         snapshot['professional_care']=snapshot_professional_care(visit)

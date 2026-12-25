@@ -15,7 +15,7 @@
   <div class="pj-grid">
     {% for item in isian %}
     {% if not item.hidden %}
-    {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
+    {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% if item.sisipan %}{% include item.sisipan %}{% endif %}
     {% endif %}
     {% endfor %}
   </div>

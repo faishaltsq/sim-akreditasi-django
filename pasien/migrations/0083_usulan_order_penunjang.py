@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('klinis', '0015_rls_nilai_rujukan'),
-        ('pasien', '0080_rls_paket_inacbg'),
+        ('pasien', '0082_rls_asuhan_ppa'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
