@@ -302,7 +302,10 @@ class PenjagaUsulanTest(LapisFixture):
                 usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
         self.assertEqual(OrderPenunjang.objects.count(), 1)
         self.assertFalse(BillingItem.objects.exists())
-        self.assertIn('Sudah ada order terbuka', self.buka(self.dpjp_b, self.visit_b).content.decode())
+        html = self.buka(self.dpjp_b, self.visit_b).content.decode()
+        self.assertIn('Sudah ada order terbuka', html)
+        self.assertNotIn('Setujui dan kirim order', html)
+        self.assertIn('Tolak usulan', html)
         OrderPenunjang.objects.filter(pk=order.pk).update(status='BATAL')
         usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
 

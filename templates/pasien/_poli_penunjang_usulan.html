@@ -18,11 +18,13 @@
         {% if u.alasan %}Alasan: {{ u.alasan }}{% endif %}</p>
       {% if u.status == 'MENUNGGU' %}
       {% if penunjang.can_putus %}
+      {% if not u.order_terbuka %}
       <form method="post" action="{% url 'pasien:poli_usulan_putus' kunjungan.pk u.pk %}">
         {% csrf_token %}
         <input type="hidden" name="aksi" value="setujui">
         <div class="pj-actions"><button type="submit" class="btn btn-primary">Setujui dan kirim order</button></div>
       </form>
+      {% endif %}
       <form method="post" action="{% url 'pasien:poli_usulan_putus' kunjungan.pk u.pk %}">
         {% csrf_token %}
         <input type="hidden" name="aksi" value="tolak">

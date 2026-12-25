@@ -21,12 +21,12 @@
   // Kotak berkategori tetap dimuat langsung; yang lain mengikuti dropdown kategori.
   var tetap = kotak.filter(function (k) { return k.kategori; });
   var pilihan = kotak.filter(function (k) { return !k.kategori; })[0] || null;
-  // Pesan keranjang: Bedah di baris status order, Jantung tetap di baris status katalog.
-  var statusPilih = brosurUrl ? orderStatus : (pilihan && pilihan.status);
   var cartBox = panel.querySelector('[data-poli-cart]');
   var cartList = panel.querySelector('[data-poli-cart-list]');
   var submitButton = panel.querySelector('[data-poli-order-submit]');
   var orderStatus = panel.querySelector('[data-poli-order-status]');
+  // Pesan keranjang: Bedah di baris status order, Jantung tetap di baris status katalog.
+  var statusPilih = brosurUrl ? orderStatus : (pilihan && pilihan.status);
 
   var branches = [];
   var cart = [];
