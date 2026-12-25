@@ -1,0 +1,334 @@
+# Kutipan "Lakukan pembenaran di menu polispesialis bedah" (docx, 2026-12-25)
+
+Teks dokumen permintaan, tanpa gambar. Nomor K-n dipakai plan sebagai rujukan baris.
+
+- K-1: Lakukan pembenaran di menu polispesialis bedah
+- K-2: Tampilan;
+- K-3: Menu penunjang
+- K-4: Masalah: Belum membedakan lapis 1 dan 2, di klik sama saja
+- K-5: (gambar layar)
+- K-6: Solusi perbaikan
+- K-7: Lapis 1. Order pemeriksaan laboratorium (dropdown); level 1, level 2 dan level 3
+- K-8: <<TABEL>>
+- K-9: Level 1: Kategori Order | Level 2: Kelompok Pemeriksaan | Level 3: Jenis Item Pemeriksaan (menyertakan nilai normal terletak disebelah kanan hasil/muncul saat kursor diletakan dinilai hasil)
+- K-10: 1. Laboratorium (Routing ke LIS) | Hematologi & Hemostasis (Pra-Bedah) | • Darah Lengkap (CBC) & Golongan Darah ABO/Rhesus / • Masa Perdarahan (BT) & Masa Pembekuan (CT) / • PT, INR, & APTT
+- K-11: 1. Laboratorium (Routing ke LIS) | Kimia Klinik, Ginjal & Elektrolit | • GDS / GDP / HbA1c (kendali gula darah pra-bedah) / • Ureum, Kreatinin (eGFR), SGOT, SGPT / • Elektrolit Lengkap (Na, K, Cl) & Albumin (status nutrisi luka)
+- K-12: 1. Laboratorium (Routing ke LIS) | Imunoserologi & Penanda Tumor | • HBsAg, Anti-HCV, Anti-HIV (skrining infeksi pra-operasi) / • CEA, AFP, CA 19-9, CA 125, PSA (sesuai indikasi onkologi)
+- K-13: <<AKHIR TABEL>>
+- K-14: Pecahan Komponen Tarif Otomatis (billing) (Real-Time ke Kasir & Jasa Medis):
+- K-15: Jasa Pelaksana / Expertise: Otomatis masuk ke akun jasa medis Dokter Spesialis / Patologi Anatomi / Pelaksana Tindakan.
+- K-16: Sewa Alat & BHP/Reagen: Otomatis masuk ke pendapatan sarana/alat rumah sakit di sistem kasir.
+- K-17: Pembebanan Tagihan: Otomatis menyesuaikan status penjamin pasien—masuk ke paket klaim INA-CBGs (dengan pencatatan shadow billing tarif riil) untuk pasien BPJS Kesehatan, atau masuk ke rincian tagihan kasir pasien untuk Umum / Asuransi Swasta.
+- K-18: Edukasi Pasien (Bantuan AI) & Persetujuan Tindakan (Bab KE & HPK 2):
+- K-19: Brosur Edukasi Penunjang (AI-Assisted): Tombol [Buat & Cetak Brosur Edukasi Penunjang] yang otomatis menyusun penjelasan sesuai jenis pemeriksaan terpilih meliputi: Definisi, Tujuan, Manfaat, Persiapan & Prosedur (misal: instruksi puasa/tahan kencing), Risiko/Efek Samping, serta Estimasi Biaya.
+- K-20: Lapis 2 ;
+- K-21: 1. Kategori Penunjang Utama (Dropdown Utama): level 1-level 3, . menu Order,  Jasa & Sinkronisasi Billing Otomatis
+- K-22: Radiologi dan Pencitraan
+- K-23: Patologi Anatomi
+- K-24: Penunjang Pra-Anestesi
+- K-25: Ada menu Sistem Alert & Pelaporan Nilai Kritis
+- K-26: Ada menu Input order Pemeriksaan Penunjang Bebas / Eksternal
+- K-27: <<TABEL>>
+- K-28: Level 1 | Level 2 | Level 3
+- K-29: 1. Radiologi & Pencitraan (RIS/PACS) | Radiologi Konvensional & Kontras | • Rontgen Thorax PA (evaluasi pra-anestesi) / • Foto Polos Abdomen 3 Posisi (BNO) / • Barium Enema / Appendicogram / Urografi Intravena (IVP)
+- K-30: 2. Radiologi & Pencitraan (RIS/PACS) | Ultrasonografi (USG) & CT-Scan / MRI | • USG Abdomen Atas-Bawah / USG Apendiks / • USG Soft Tissue / Mammae / Tiroid / Doppler Vaskular / • CT-Scan Abdomen / Kepala / Toraks (dengan atau tanpa kontras)
+- K-31: 3. Patologi Anatomi & Mikrobiologi | Sitologi, Histopatologi & Kultur | • FNAB (Biopsi Aspirasi Jarum Halus) / • Pemeriksaan Jaringan Biopsi / Operasi (Histopatologi) / • Kultur Pus / Swab Luka & Uji Sensitivitas Antibiotik
+- K-32: 4. Penunjang Pra-Anestesi | Evaluasi Kardiopolmonal | • EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid) / • Konsultasi Pra-Anestesi / Penyakit Dalam / Jantung
+- K-33: <<AKHIR TABEL>>
+- K-34: 2. menu Order,  Jasa & Sinkronisasi Billing Otomatis:
+- K-35: Routing & Timestamp Unit: Setiap order dikirim langsung ke unit pelaksana (RIS/PACS atau LIS/PA) lengkap dengan Prioritas (Reguler / Cito), Timestamp Order, Timestamp Sampel/Tindakan Diterima Unit, dan Timestamp Hasil Tervalidasi masuk dalam RM
+- K-36: Pecahan Komponen Tarif Otomatis (Real-Time ke Kasir & Jasa Medis):
+- K-37: Jasa Pelaksana / Expertise: Otomatis masuk ke akun jasa medis Dokter Spesialis Radiologi / Patologi Anatomi / Pelaksana Tindakan.
+- K-38: Sewa Alat & BHP/Reagen: Otomatis masuk ke pendapatan sarana/alat rumah sakit di sistem kasir.
+- K-39: Pembebanan Tagihan: Otomatis menyesuaikan status penjamin pasien—masuk ke paket klaim INA-CBGs (dengan pencatatan shadow billing tarif riil) untuk pasien BPJS Kesehatan, atau masuk ke rincian tagihan kasir pasien untuk Umum / Asuransi Swasta.
+- K-40: Edukasi Pasien (Bantuan AI) & Persetujuan Tindakan (Bab KE & HPK 2):
+- K-41: Brosur Edukasi Penunjang (AI-Assisted): Tombol [Buat & Cetak Brosur Edukasi Penunjang] yang otomatis menyusun penjelasan sesuai jenis pemeriksaan terpilih meliputi: Definisi, Tujuan, Manfaat, Persiapan & Prosedur (misal: instruksi puasa/tahan kencing), Risiko/Efek Samping, serta Estimasi Biaya.
+- K-42: Formulir Informed Consent Otomatis: Khusus pemeriksaan berisiko (misal: CT-Scan Kontras, FNAB, Biopsi), sistem mengaktifkan tombol [Cetak / TTE Informed Consent] yang otomatis terisi identitas pasien, jenis pemeriksaan, dan dokter pemberi informasi, dilengkapi Tanda Tangan Elektronik (TTE) / Barcode pasien, dokter, dan saksi.
+- K-43: Masalah 2; Langkah 8;
+- K-44: Menu yang ada tidak sesuai yang diharapkan  (gambar layar)
+- K-45: Solusi ; Ganti Langkah 8 dengan  yang baru ini;
+- K-46: LANGKAH 8. PENETAPAN DIAGNOSIS MEDIS, ASUHAN KEPERAWATAN & MULTIPROFESI
+- K-47: Langkah 8 adalah hasil analisis medis dari Langkah 1-langkah 7
+- K-48: Petunjuk untuk lapis 1, 2 dan 3, Diagnosis (sesuai hak akses/ login); pilih: dropdown; dokter, perawat, gizi, apoteker, fisioterpis, psikologi, Rohaniawan.
+- K-49: Manual:
+- K-50: Pengisian langsung oleh DPJP, Perawat/Ners, atau PPA lain sesuai kewenangan klinis (SPK/RKK).
+- K-51: Dilengkapi validasi format klinis (kelengkapan field wajib, format tanggal/angka/satuan baku, serta pencegahan entri kosong pada item inti) dan stempel identitas pencatat + timestamp.
+- K-52: Master (Dropdown):
+- K-53: Pemilihan cepat dari katalog terstandar: ICD-10 & ICD-9-CM Bedah, Katalog Diagnosis Keperawatan (SDKI), Luaran/Output Keperawatan (SLKI), Intervensi Keperawatan (SIKI), Diagnosis Gizi (IDNT), DRP, Formularium Obat RS / Fornas, Master Tindakan, dan Paket Edukasi.
+- K-54: Mendukung pencarian kata kunci maupun kode agar pemilihan cepat dan konsisten untuk pelaporan, asuhan, serta pengkodean klaim.
+- K-55: Bantuan AI (Clinical Decision Support):
+- K-56: Menyusun draf usulan diagnosis medis/diferensial, draf diagnosis keperawatan (SDKI), target luaran/output (SLKI), dan intervensi keperawatan (SIKI), rekomendasi jadwal/persiapan pra-operasi, materi edukasi perawatan luka, dan ringkasan SOAP secara otomatis berdasarkan data terverifikasi dari Langkah 1–7.
+- K-57: Aturan Keamanan & Kendali Klinis AI:
+- K-58: Selalu berstatus Draf Usulan dan wajib ditinjau/disetujui oleh DPJP/PPA/Perawat berwenang sebelum tersimpan sebagai catatan klinis resmi.
+- K-59: Menampilkan ringkasan rujukan data dari Langkah 1–7 yang digunakan untuk menyusun draf, serta peringatan bila ada data pendukung yang belum lengkap.
+- K-60: Jejak Mode Input (Input Provenance): Setiap isian mencatat sumber pengisian (Manual, Master, atau Bantuan AI [Disetujui PPA/Perawat]) untuk mendukung audit trail dan kendali mutu.
+- K-61: Lapis 1 — Penetapan Diagnosis Medis, Diagnosis Keperawatan & Diagnosis Pendamping
+- K-62: Lapis 1. Diagnosis Medis (ICD-10 Bedah):
+- K-63: Diagnosis Kerja Utama (Dropdown + Pencarian ICD-10):
+- K-64: Hernia Inguinalis / Femoralis / Umbilikalis (K40–K42)
+- K-65: Apendisitis Akut / Kronis (K35–K37)
+- K-66: Kolelitiasis / Kolesistitis (K80–K81)
+- K-67: Hemoroid / Fistula Ani / Abses Perianal (K64 / K60 / K61)
+- K-68: Tumor Jinak Kulit / Lipoma / Ateroma / Kista (D17 / L72)
+- K-69: Tumor / Neoplasma Mammae (D24 / C50)
+- K-70: Ulkus Diabetikum / Infeksi Jaringan Lunak / Selulitis (E11.6 / L03)
+- K-71: Diagnosis Lainnya (Pencarian Kode & Deskripsi ICD-10)
+- K-72: Atribut Tambahan Diagnosis Medis:
+- K-73: Sisi Anatomi (Laterality): Kanan (Dextra) | Kiri (Sinistra) | Bilateral | Tidak Berlaku.
+- K-74: Status Kepastian: Diagnosis Kerja | Diagnosis Banding.
+- K-75: Diagnosis Sekunder / Komorbid & Komplikasi: Multi-select / pencarian ICD-10 untuk kondisi penyerta (misal: Diabetes Melitus, Hipertensi, Anemia, Gangguan Koagulasi) yang memengaruhi risiko perioperatif dan pengelompokan kasus.
+- K-76: Lapis 2. Diagnosis Keperawatan, Luaran (Output) & Intervensi + PPA Pendamping:
+- K-77: Tab Diagnosis & Rencana Asuhan Keperawatan (SDKI – SLKI – SIKI):
+- K-78: Diagnosis Keperawatan (SDKI): Pemilihan diagnosis aktif (misal: Nyeri Akut, Gangguan Integritas Kulit/Jaringan, Ansietas Pra-Operasi, Risiko Infeksi, Risiko Perdarahan), disertai data mayor/minor penunjang yang ditarik dari pengkajian/hasil penunjang dan status diagnosis (Aktif / Baru / Teratasi / Berisiko).
+- K-79: Output / Luaran Keperawatan (SLKI): Penetapan luaran terukur beserta ekspektasi (Meningkat, Menurun, Membaik) dan kriteria hasil/target waktu (misal: Tingkat Nyeri menurun dalam 24 jam, Integritas Kulit dan Jaringan meningkat).
+- K-80: Intervensi Keperawatan (SIKI): Penyusunan tindakan keperawatan terstandar mencakup Observasi, Terapeutik (termasuk perawatan luka/persiapan tindakan), Edukasi, dan Kolaborasi, yang langsung terhubung ke CPPT Perawat (SOAP) dan Rencana Tata Laksana (Lapis 1).
+- K-81: Tab Diagnosis Gizi (IDNT):
+- K-82: Pencatatan masalah gizi terstandar dalam format PES (Problem, Etiology, Sign/Symptoms) yang terhubung ke asuhan gizi/ADIME.
+- K-83: Tab Masalah Terkait Obat / DRP (Drug-Related Problems):
+- K-84: Pencatatan potensi atau aktual masalah terapi obat (misal: interaksi obat, duplikasi terapi, risiko perdarahan akibat antikoagulan/antiplatelet, ketidaktepatan dosis atau alergi) yang terhubung ke telaah farmasi/PKPO.
+- K-85: Lapis 3 — Klasifikasi Kasus, Urgensi Bedah & Prioritas Asuhan Keperawatan
+- K-86: Klasifikasi Kasus / Urgensi Bedah (Dropdown):
+- K-87: Konservatif / Non-Operatif
+- K-88: Tindakan Bedah Minor di Poliklinik
+- K-89: Rencana Operasi Elektif (IBS)
+- K-90: Operasi Urgensi / Cito (Rawat Inap Segera)
+- K-91: Prioritas & Fokus Asuhan Keperawatan per Klasifikasi:
+- K-92: Menentukan fokus pengawasan perawat (misal: pemantauan nyeri/infeksi/kepatuhan terapi pada kasus konservatif; mini time-out, perawatan luka, dan edukasi rumah pada bedah minor; kesiapan puasa, edukasi pra-bedah, dan manajemen ansietas pada elektif; stabilisasi kondisi, serah terima cepat, dan persiapan darurat pada kasus urgensi/cito).
+- K-93: Kelengkapan Operasional & Trigger Otomatis:
+- K-94: Catatan Indikasi / Dasar Klasifikasi: Ringkasan alasan klinis penentuan tingkat urgensi, pilihan terapi konservatif, serta fokus asuhan keperawatan.
+- K-95: Trigger Alur Lanjutan:
+- K-96: Konservatif / Non-Operatif → Mengarahkan ke rencana terapi medikamentosa/perawatan konservatif, intervensi keperawatan (SIKI), edukasi, dan jadwal kontrol.
+- K-97: Tindakan Bedah Minor di Poliklinik → Mengaktifkan alur tindakan poli, penandaan lokasi bila perlu, informed consent tindakan minor, asuhan keperawatan peri-prosedural, dan pemakaian BMHP/tarif poli.
+- K-98: Rencana Operasi Elektif (IBS) → Mengaktifkan modul penjadwalan operasi elektif, persiapan pra-bedah/anestesi, rencana asuhan keperawatan pra-operasi, dan rencana rawat/masuk sesuai jadwal.
+- K-99: Operasi Urgensi / Cito (Rawat Inap Segera) → Mengaktifkan penanda Prioritas Tinggi / Cito, alur transfer/rawat inap segera, koordinasi IBS/anestesi darurat, serah terima asuhan keperawatan darurat, dan pencatatan persetujuan tindakan sesuai kondisi urgensi.
+- K-100: Langkah 9
+- K-101: LANGKAH 9. RENCANA DAN PELAKSANAAN ASUHAN — CPPT MULTIPROFESI, TINDAKAN POLI & BILLING
+- K-102: Lapis 1 — Rencana  dan Tata Laksana program dokter dan keperawatan
+- K-103: 1. Kategori Rencana Asuhan (Dropdown):
+- K-104: Rencana Tindak Lanjut Utama
+- K-105: Rencana Asuhan Keperawatan & PPA Pendamping (SDKI–SLKI–SIKI / ADIME / DRP)
+- K-106: Terapi Farmakologis / E-Resep
+- K-107: Penjadwalan Operasi (IBS)
+- K-108: Edukasi Pasien & Keluarga
+- K-109: Jadwal Kontrol & Penunjang Lanjutan
+- K-110: Dijelaskan sebagai berikut;
+- K-111: Rencana Tindak Lanjut Utama:
+- K-112: Dropdown Pilihan (otomatis tersinkronisasi dengan Klasifikasi Kasus & Urgensi Bedah dari Langkah 8):
+- K-113: Rawat Jalan / Kontrol Rawat Luka
+- K-114: Penjadwalan Operasi Elektif (Booking IBS)
+- K-115: Tindakan Operasi Cito / Segera (Transfer IGD / IBS)
+- K-116: Rawat Inap / Persiapan Pre-Op di Ruangan (memicu otomatis Surat Perintah Rawat Inap / SPRI)
+- K-117: Konsul / Rujuk Internal (Antar-Poli / Spesialis Lain)
+- K-118: Rujuk Eksternal (RS Jejaring / Faskes Lebih Tinggi) (memicu form Resume Rujukan & integrasi Sisrute/BPJS)
+- K-119: Selesai Perawatan / Sembuh (Tidak Perlu Kontrol)
+- K-120: Rencana Asuhan Keperawatan & PPA Pendamping (Integrasi Langkah 8):
+- K-121: Rencana Asuhan Keperawatan (SDKI – SLKI – SIKI): Menarik diagnosis keperawatan aktif dari Langkah 8, menetapkan luaran/output terukur (SLKI) beserta target waktu, dan menyusun tindakan keperawatan (SIKI: Observasi, Terapeutik, Edukasi, Kolaborasi) yang langsung muncul di form CPPT Perawat maupun lembar serah terima rawat inap/IBS.
+- K-122: Sinkronisasi Gizi & Farmasi Klinis: Menarik target preskripsi diet (ADIME) dan rencana penyelesaian masalah obat (DRP) agar selaras dengan instruksi medis dan e-Resep.
+- K-123: Terapi Farmakologis / E-Resep (Integrasi Bab PKPO):
+- K-124: Dropdown Status Terapi:
+- K-125: Diberikan Resep Rawat Jalan
+- K-126: Tindakan / Injeksi / Obat Habis Pakai di Poli
+- K-127: Instruksi Penghentian / Penyesuaian Obat Pra-Operasi (Misal: Stop Antikoagulan/Antiplatelet, Tunda OAD)
+- K-128: Tidak Diberikan Terapi Farmakologis
+- K-129: Fitur & Logika Sistem E-Resep:
+- K-130: Form Input Terstruktur: Pencarian Obat (Formularium RS / Fornas), Dosis, Rute, Signa (Frekuensi), Jumlah, Durasi, dan Instruksi Khusus (Sebelum/Sesudah Makan).
+- K-131: Clinical Decision Support System (CDSS): Pop-up alert otomatis untuk Interaksi Obat (Drug-Drug Interaction), Riwayat Alergi Pasien, Duplikasi Terapi, Penyesuaian Dosis/Fungsi Ginjal-Hati, serta penanda otomatis obat kategori High Alert / LASA.
+- K-132: Audit Trail & Integrasi Billing (PKPO 5 & 6): Rekaman timestamp order dokter, timestamp telaah resep oleh apoteker, timestamp serah terima obat ke pasien, tarif satuan otomatis, serta sinkronisasi langsung ke RME dan tagihan kasir/klaim (paket INA-CBGs untuk BPJS atau tagihan kasir/penjamin untuk Umum/Asuransi Swasta).
+- K-133: Modul Penjadwalan Operasi (Integrasi IBS — Bab PAB & SKP 4):
+- K-134: Muncul otomatis (conditional form) jika dipilih Rencana Operasi Elektif atau Cito:
+- K-135: Klasifikasi Urgensi & Ruang: Dropdown Elektif | Cito (Emergensi) dan Jenis Kamar Operasi (OK Bersih / Non-Infeksius | OK Infeksius).
+- K-136: Nama Rencana Tindakan Operasi: Pencarian terstandar kode ICD-9-CM + Free-text spesifikasi sisi/lokasi anatomi (Kanan / Kiri / Bilateral).
+- K-137: Perkiraan Durasi Operasi: Input angka dalam menit/jam (untuk mengunci slot jadwal kamar operasi secara otomatis).
+- K-138: Jenis Anestesi: Dropdown Lokal | Regional (Spinal/Epidural) | General Anestesi (GA) | Sedasi. (Jika Regional/GA/Sedasi, otomatis membuat tiket Konsul Pra-Anestesi untuk Dokter Sp.An — PAB 4).
+- K-139: Kebutuhan Darah (Integrasi Bank Darah): Dropdown Tidak Ada | Siapkan / Crossmatch (PRC / WB / TC — input jumlah kolf) (otomatis mengirim permintaan ke Unit Transfusi Darah).
+- K-140: Instruksi Persiapan Pra-Bedah: Input terstruktur Instruksi Puasa (jam mulai puasa makan padat & cairan jernih), Profilaksis Antibiotik, serta daftar obat rutin yang harus dihentikan/dilanjutkan.
+- K-141: Tombol Aksi & Dokumen Legal (PAB & SKP):
+- K-142: [Cetak / Kirim Surat Pengantar Operasi & Booking IBS]
+- K-143: [Form Asesmen Pra-Bedah & Penandaan Lokasi Operasi (Site Marking)] (SKP 4)
+- K-144: [TTE Informed Consent Tindakan Bedah & Anestesi] (PAB 7.1)
+- K-145: [Checklist Persiapan Pra-Bedah]
+- K-146: Edukasi Pasien & Keluarga (Standar Bab KE & PAB STARKES):
+- K-147: Auto-Pull Hambatan Edukasi (KE 2): Menampilkan ringkasan status bahasa, pendengaran, penglihatan, dan tingkat pendidikan dari pengkajian awal.
+- K-148: Multi-select Dropdown Topik Edukasi:
+- K-149: Perawatan Luka di Rumah & Pencegahan Infeksi
+- K-150: Informasi Prosedur Operasi, Risiko, Komplikasi & Alternatif Tindakan (PAB)
+- K-151: Persiapan Pra-Operasi (Puasa, Mandi Antiseptik / Chlorhexidine, Penghentian Obat)
+- K-152: Penggunaan Obat yang Aman & Efek Samping (PKPO)
+- K-153: Diet / Nutrisi Pemulihan Pasca-Tindakan
+- K-154: Tanda Bahaya (Red Flags) Kapan Harus Segera ke IGD
+- K-155: Metode & Media Edukasi (KE 4): Multi-select Penjelasan Lisan | Demonstrasi / Simulasi | Leaflet / Brosur | Video Edukasi.
+- K-156: Evaluasi Pemahaman / Teach-Back (KE 5): Dropdown wajib diisi: Pasien/Keluarga Mampu Menjelaskan Ulang | Mampu Mendemonstrasikan | Perlu Re-Edukasi.
+- K-157: Tombol Aksi & Repositori:
+- K-158: [Simpan & Ekspor PDF Bukti Edukasi] — dilengkapi Tanda Tangan Elektronik (TTE) Pasien/Keluarga (beserta nama & hubungan dengan pasien) dan Edukator (Dokter/Perawat), yang otomatis tersimpan ke repositori Dokumen Bukti Elemen Penilaian KE dengan timestamp valid.
+- K-159: Jadwal Kontrol & Penunjang Lanjutan (Integrasi Bab AKP):
+- K-160: Dropdown Waktu Kontrol:
+- K-161: 3 Hari (Evaluasi Luka / Kondisi Klinis)
+- K-162: 7 Hari (Angkat Jahitan / Evaluasi Terapi / Baca Hasil PA)
+- K-163: 14 Hari
+- K-164: 30 Hari (Kontrol Rutin / Penyakit Kronis)
+- K-165: Sesuai Jadwal Operasi
+- K-166: Pilih Tanggal Manual (Calendar Picker)
+- K-167: Order Penunjang Sebelum Kontrol (Opsional): Multi-select order Laboratorium / Radiologi yang dijadwalkan untuk H-1 atau hari-H sebelum pasien masuk ruang periksa saat kontrol berikutnya.
+- K-168: Otomatisasi Sistem (AKP 5):
+- K-169: Terhubung otomatis ke pembuatan Surat Kontrol / e-SKDP (BPJS/Umum).
+- K-170: Otomatis memesan slot antrean pada jadwal praktik dokter yang bersangkutan (terintegrasi Anjungan Pendaftaran Mandiri / APM dan Mobile JKN) serta mengirim notifikasi pengingat jadwal ke pasien.
+- K-171: Lapis 2 — Catatan Perkembangan Pasien Terintegrasi (CPPT — Format SOAP / ADIME) & Dukungan Input Multi-Perangkat
+- K-172: 1. Identitas Pelaksana (PPA) & Tata Kelola Verifikasi:
+- K-173: Dropdown Profesi PPA:
+- K-174: Dokter (DPJP Utama / DPJP Pendamping / Dokter Ruangan)
+- K-175: Perawat / Ners
+- K-176: Apoteker
+- K-177: Nutrisionis / Dietisien
+- K-178: Fisioterapis
+- K-179: Tenaga Kesehatan Lain sesuai SPK & RKK (misal: Bidan, Terapis Wicara, Okupasi Terapis, Penata Anestesi)
+- K-180: Identitas & Otoritas Pencatat: Otomatis terisi Nama PPA, NIP/NIK/ID Pegawai, Unit/Ruangan, dan peran saat pengisian (Pencatat Langsung vs Entri atas Instruksi/Delegasi sesuai kewenangan klinis).
+- K-181: Dropdown Status CPPT:
+- K-182: Draft (tersimpan sementara, belum masuk antrean verifikasi resmi atau masih dalam penyusunan)
+- K-183: Menunggu Verifikasi DPJP (batas waktu verifikasi kurang dari atau sama dengan 24 jam) (otomatis muncul di daftar tugas DPJP beserta hitung mundur / indikator SLA kurang dari atau sama dengan 24 jam)
+- K-184: Terverifikasi / Final (terkunci dari penghapusan/pengubahan langsung)
+- K-185: Autentikasi, Jejak Waktu & Aturan Koreksi:
+- K-186: Dilengkapi stempel tanggal-waktu otomatis (server timestamp) saat dibuat, diajukan, dan diverifikasi oleh DPJP.
+- K-187: Dilengkapi Tanda Tangan Elektronik (TTE) / QR / Barcode terverifikasi yang memuat identitas penandatangan dan status keabsahan dokumen.
+- K-188: Aturan Koreksi / Addendum Tanpa Menghapus Catatan Asli: Entri Terverifikasi / Final tidak dapat diedit atau dihapus. Koreksi dilakukan melalui fitur Tambah Addendum / Catatan Koreksi yang menambahkan blok baru terhubung ke catatan asal, mewajibkan Alasan Koreksi, mencatat identitas dan timestamp pengoreksi, serta menjaga catatan awal tetap utuh dan terbaca.
+- K-189: 2. Struktur Konten CPPT (Format SOAP & ADIME):
+- K-190: Mode SOAP (default untuk Dokter, Perawat/Ners, dan PPA klinis terkait):
+- K-191: S (Subjektif): Keluhan utama, riwayat gejala terbaru, respons nyeri/keluhan pasien.
+- K-192: O (Objektif): Tanda vital, pemeriksaan fisik terfokus, skor klinis/nyeri/risiko jatuh, kondisi luka/drain/balutan (untuk keperawatan), dan ringkasan hasil laboratorium/penunjang terbaru (dengan tombol tarik data otomatis).
+- K-193: A (Asesmen): Analisis kondisi klinis terkini, perkembangan masalah medis/keperawatan/PPA, dan evaluasi respons terapi. Untuk Perawat / Ners, memuat Diagnosa Keperawatan (SDKI) aktif beserta statusnya serta Output / Luaran Keperawatan (SLKI) yang ditargetkan/dievaluasi.
+- K-194: P (Plan / Tata Laksana & Instruksi PPA): Rencana lanjutan, penyesuaian terapi/asuhan, serta Instruksi / Rekomendasi PPA yang ditujukan ke tim asuhan atau DPJP. Untuk Perawat / Ners, memuat Intervensi Keperawatan (SIKI) (Observasi, Terapeutik, Edukasi, Kolaborasi) dan pelaporan/koordinasi lanjutan.
+- K-195: Mode ADIME (default untuk Nutrisionis / Dietisien, dengan opsi beralih format bila diperlukan sesuai kebijakan RS):
+- K-196: A (Assessment): Antropometri, biokimia/lab gizi, klinis/fisik terkait gizi, riwayat asupan diet, dan skrining/status gizi.
+- K-197: D (Diagnosis Gizi): Pernyataan masalah gizi terstandar (PES — Problem, Etiology, Sign/Symptoms).
+- K-198: I (Intervention): Preskripsi diet, bentuk makanan, kebutuhan energi/protein/cairan, rute pemberian, dan edukasi gizi.
+- K-199: M & E (Monitoring & Evaluation): Indikator pemantauan asupan, toleransi gastrointestinal, berat badan/lab, dan target evaluasi.
+- K-200: Riwayat Kronologis Terintegrasi: Tampilan feed kronologis lintas-PPA agar seluruh pemberi asuhan dapat membaca perkembangan pasien secara utuh dalam satu alur.
+- K-201: Lapis 3 (atau Sub-Bagian Operasional) — Tindakan Poliklinik Bedah, Sinkronisasi Billing & Panel Pendukung Kanan
+- K-202: 1. Tindakan Poliklinik Bedah & Kode ICD-9-CM (Integrasi KPS, SKP 4, SIKI & MRMIK):
+- K-203: Pelaksana & Validasi Kewenangan (SPK/RKK):
+- K-204: Dropdown Pelaksana: Dokter DPJP | Dokter Umum / Residen (dengan Supervisi) | Perawat / Ners.
+- K-205: Sistem memverifikasi kesesuaian tindakan dengan Rincian Kewenangan Klinis (RKK) pelaksana (misal: tindakan invasif/eksisi/insisi oleh dokter berwenang; perawatan luka/aff hecting/perawatan kateter atau drain sesuai RKK/delegasi keperawatan).
+- K-206: Master Tindakan Poli Bedah & Kode ICD-9-CM (Multi-entry):
+- K-207: Perawatan Luka Sederhana / Sedang / Kompleks [Necrotomy / Debridement]
+- K-208: Angkat Jahitan [Aff Hecting]
+- K-209: Insisi & Drainase Abses
+- K-210: Ekstirpasi / Eksisi Tumor Jinak [Lipoma / Ateroma / Klavus / Kista]
+- K-211: Ekstraksi Kuku [Rosser Plasty / Partial-Total Nail Avulsion]
+- K-212: Sirkumsisi / Biopsi Insisi-Eksisi / FNAB
+- K-213: Perawatan & Ganti Stoma / Kateter / Drain
+- K-214: Tidak Ada Tindakan Tambahan
+- K-215: Atribut Klinis & Keselamatan Tindakan:
+- K-216: Sisi Anatomi (Laterality): Kanan (Dextra) | Kiri (Sinistra) | Bilateral | Median / Tidak Terkait Sisi (sinkron dengan penetapan sisi diagnosis di Langkah 8) + free-text regio tubuh.
+- K-217: Jumlah Tindakan / Lesi: Input angka (default 1) untuk tindakan multipel.
+- K-218: Mini Time-Out Poli (SKP 4): Checklist verifikasi Benar Pasien, Benar Tindakan, Benar Sisi/Lokasi, dan Kesiapan Alat/BMHP sebelum tindakan invasif/prosedural dimulai.
+- K-219: Sinkronisasi Keperawatan & Spesimen PA: Tindakan keperawatan yang dilakukan otomatis dapat ditautkan ke Intervensi Keperawatan (SIKI) dan CPPT SOAP Perawat; untuk tindakan Eksisi / Ekstirpasi / Biopsi, tersedia pemicu cepat Kirim Jaringan ke Patologi Anatomi (PA).
+- K-220: 2. Sinkronisasi Tarif, Stok BMHP & Billing Kasir (Real-Time):
+- K-221: Penyesuaian Skema Penjamin Otomatis:
+- K-222: Pasien BPJS Kesehatan: Memetakan diagnosis (ICD-10) dan tindakan (ICD-9-CM) ke estimasi tarif paket klaim INA-CBGs, sekaligus menyimpan tarif riil RS (shadow billing) di latar belakang untuk kendali mutu dan analisis biaya (casemix).
+- K-223: Pasien Umum / Asuransi Swasta: Menarik tarif master rumah sakit yang terurai ke dalam Jasa Sarana, Jasa Medis Pelaksana, dan rincian Bahan Medis Habis Pakai (BMHP) sesuai tindakan (set steril, kassa, benang jahit, bisturi, anestesi lokal).
+- K-224: Kontrol Stok & Akumulasi Tagihan:
+- K-225: Pemakaian BMHP dapat disesuaikan jumlah aktualnya di poli dan otomatis mengurangi stok inventaris depo/ruang tindakan.
+- K-226: Seluruh biaya tindakan, pemeriksaan penunjang, dan e-Resep terakumulasi secara real-time ke sistem kasir/billing dengan status Draft / Berjalan selama kunjungan berlangsung, lalu berubah menjadi Siap Bayar / Final saat penutupan layanan poli.
+- K-227: 3. Panel Pendukung Sisi Kanan (Contextual Right-Sidebar: Regulasi, Informed Consent & Multi-Upload):
+- K-228: Konten panel sisi kanan menyesuaikan secara kontekstual berdasarkan tindakan dan klasifikasi kasus yang dipilih:
+- K-229: (1) Menu Regulasi & Panduan Klinis (PPK & SOP): Menampilkan Panduan Praktik Klinis (PPK) Bedah dan SOP Tindakan terkait dalam format PDF, dilengkapi Hover Preview (ringkasan indikasi, kontraindikasi, dan langkah utama saat kursor diarahkan ke judul dokumen).
+- K-230: (2) Formulir Informed Consent Otomatis (HPK 2 & PAB 7.1): Menyediakan draf Persetujuan Tindakan Kedokteran (serta opsi Penolakan Tindakan) yang otomatis terisi identitas pasien, dokter pemberi informasi, jenis tindakan, risiko, komplikasi, dan alternatif tindakan—mendukung cetak langsung maupun Tanda Tangan Elektronik (TTE) pasien/wali, dokter, dan saksi.
+- K-231: (3) Brosur Edukasi Perawatan Luka & Persiapan Operasi (Berbantuan AI): Menghasilkan brosur edukasi siap cetak/kirim yang selaras dengan topik edukasi di Lapis 1, dengan tombol Bantuan AI untuk menyesuaikan bahasa instruksi berdasarkan kondisi klinis pasien (misal: luka pasca-debridement pada pasien dengan komorbid diabetes).
+- K-232: (4) Menu Unggah Dokumen Pendukung Multi-File (MRMIK): Mendukung unggah banyak file sekaligus (foto klinis luka before-after serta hasil USG, CT-Scan, Rontgen, atau PA eksternal), menetapkan nama file otomatis sebagai judul dokumen, mencatat fase/metadata klinis, dan menyediakan fitur lihat, cetak, serta ekspor ke PDF untuk kebutuhan dokumentasi dan audit.
+- K-233: Tabel Master Tindakan Poliklinik Bedah (Langkah 9)
+- K-234: Berikut adalah master tindakan poliklinik bedah untuk konfigurasi katalog tindakan, pemetaan kode ICD-9-CM, hak akses pelaksana berdasarkan SPK/RKK, komponen Bahan Medis Habis Pakai (BMHP) utama untuk billing serta pemotongan stok, dan pemicu dokumen pendukung pada Panel Pendukung Sisi Kanan.
+- K-235: <<TABEL>>
+- K-236: Nama Tindakan Poli Bedah | Kode ICD-9-CM (Acuan) | Pelaksana Berwenang (SPK/RKK) | Komponen BMHP Utama (Billing & Stok) | Pemicu Dokumen Pendukung & Alur Sistem
+- K-237: Perawatan Luka Sederhana (irigasi & ganti balutan luka bersih/terkontrol) | 96.59 / 93.57 (irigasi/balutan luka) | Perawat / Ners (mandiri sesuai RKK) atau Dokter | Kassa steril, larutan pencuci luka (NaCl 0,9% / antiseptik), underpad, sarung tangan bersih/steril, plester/fiksasi | • PPK/SOP: SOP Perawatan Luka /  /  / • Edukasi: Brosur perawatan luka di rumah & tanda infeksi (AI) /  /  / • Multi-Upload: Foto klinis luka kontrol /  /  / • Sinkronisasi: Tautan intervensi keperawatan (SIKI) & CPPT SOAP
+- K-238: Perawatan Luka Sedang / Kompleks [Necrotomy / Debridement] | 86.22 (excisional debridement) atau 86.28 (non-excisional debridement) | Dokter (Sp.B / Dokter Berwenang); Perawat / Ners (asistensi / perawatan lanjutan sesuai RKK) | Set debridement/nekrotomi steril, pisau bedah/kuret steril, kassa steril, cairan irigasi/antiseptik, wound dressing khusus/kassa absorbent, sarung tangan steril, anestesi topikal/lokal (bila perlu), underpad | • PPK/SOP: PPK Ulkus/Infeksi Luka & SOP Debridement /  /  / • Persetujuan: Informed Consent tindakan bedah minor + Mini Time-Out (SKP 4) /  /  / • Edukasi: Perawatan luka, pencegahan infeksi & red flags IGD /  /  / • Multi-Upload: Foto luka before-after
+- K-239: Angkat Jahitan [Aff Hecting] | 97.83 (abdomen), 97.84 (trunk/badan), 97.38 (kepala/leher), 97.43 (thorax) | Perawat / Ners (mandiri sesuai RKK) atau Dokter | Set aff hecting steril (gunting angkat jahitan & pinset anatomis/chirurgis), kassa steril, antiseptik/NaCl 0,9%, plester/kassa penutup, sarung tangan steril | • PPK/SOP: SOP Pelepasan Jahitan (Aff Hecting) /  /  / • Edukasi: Perawatan pasca-angkat jahitan & red flags /  /  / • Multi-Upload: Foto kondisi luka pasca-angkat jahitan
+- K-240: Insisi & Drainase Abses | 86.04 (insisi & drainase kulit/subkutan); 49.01 (abses perianal) | Dokter (Sp.B / Dokter Berwenang); Perawat / Ners (asistensi & mini time-out) | Set bedah minor steril, bisturi/surgical blade, anestesi lokal (lidokain + spuit), kassa steril, gauze packing / penrose drain (bila dipasang), antiseptik, sarung tangan steril, underpad | • PPK/SOP: PPK Abses & SOP Insisi Drainase /  /  / • Persetujuan: Informed Consent tindakan bedah minor + Mini Time-Out (SKP 4) /  /  / • Edukasi: Perawatan luka drainase, jadwal ganti balutan & tanda infeksi /  /  / • Multi-Upload: Foto klinis pra/pasca-insisi
+- K-241: Ekstirpasi / Eksisi Tumor Jinak [Lipoma / Ateroma / Klavus / Kista] | 83.39 / 83.49 (eksisi lesi jaringan lunak) atau 86.21 (eksisi kista) | Dokter (Sp.B / Dokter Berwenang); Perawat / Ners (asistensi & mini time-out) | Set bedah minor steril, anestesi lokal (lidokain + spuit), benang jahit absorbable & non-absorbable dengan jarum, bisturi, kassa steril, antiseptik, sarung tangan steril, pot/formalin spesimen PA (bila dikirim) | • PPK/SOP: PPK Tumor Jinak Kulit/Jaringan Lunak & SOP Eksisi /  /  / • Persetujuan: Informed Consent tindakan + Mini Time-Out (SKP 4) /  /  / • Edukasi: Perawatan luka operasi & jadwal kontrol/baca hasil PA /  /  / • Trigger PA & Multi-Upload: Order Patologi Anatomi + foto spesimen/luka
+- K-242: Ekstraksi Kuku [Rosser Plasty / Partial-Total Nail Avulsion] | 86.23 (pencabutan kuku/bantalan kuku) atau 86.27 (debridement kuku) | Dokter (Sp.B / Dokter Berwenang); Perawat / Ners (asistensi) | Set ekstraksi kuku steril, anestesi lokal (digital block tanpa epinefrin sesuai protokol), kassa steril, antiseptik/NaCl 0,9%, tulle/dressing non-adheren, perban/fiksasi, sarung tangan steril | • PPK/SOP: SOP Ekstraksi Kuku / Rosser Plasty /  /  / • Persetujuan: Informed Consent tindakan bedah minor + Mini Time-Out (SKP 4) /  /  / • Edukasi: Elevasi jari/ekstremitas, perawatan luka & tanda infeksi /  /  / • Multi-Upload: Foto klinis pra/pasca-tindakan
+- K-243: Sirkumsisi / Biopsi Insisi-Eksisi / FNAB | 64.0 (sirkumsisi); 86.11 (biopsi tertutup kulit/subkutan) atau 85.12 (biopsi eksisi mammae) | Dokter (Sp.B / Dokter Berwenang); Perawat / Ners (asistensi) | Set sirkumsisi/biopsi/FNAB steril, anestesi lokal, spuit & jarum aspirasi/biopsi, benang jahit absorbable (untuk sirkumsisi/biopsi terbuka), kassa steril, antiseptik, slide kaca/wadah spesimen PA/sitologi | • PPK/SOP: SOP Tindakan / Biopsi / FNAB /  /  / • Persetujuan: Informed Consent tindakan + Mini Time-Out (SKP 4) /  /  / • Edukasi: Perawatan luka/area tindakan, pembatasan aktivitas & hasil PA /  /  / • Trigger PA & Multi-Upload: Order PA/Sitologi + dokumen penunjang
+- K-244: Perawatan & Ganti Stoma / Kateter / Drain | 57.95 (ganti kateter urin); 97.16 (ganti balutan/tampon/drain); 97.82 (aff drain abdomen) | Perawat / Ners (sesuai RKK/kompetensi) atau Dokter | Kateter/kantong stoma/kantong urin baru (sesuai kebutuhan), jelly lubrikan, aquades balon kateter, spuit, kassa steril, antiseptik/NaCl 0,9%, plester/fiksasi, sarung tangan | • PPK/SOP: SOP Perawatan Stoma / Kateter / Drain /  /  / • Edukasi: Kebersihan selang/stoma, pencegahan sumbatan/infeksi & red flags /  /  / • Multi-Upload: Foto kondisi stoma/lokasi insersi selang /  /  / • Sinkronisasi: Tautan intervensi keperawatan (SIKI) & CPPT SOAP
+- K-245: Tidak Ada Tindakan Tambahan | (Kosong / Tidak ada kode ICD-9-CM tindakan) | Dokter / Perawat / PPA (sesuai alur layanan) | Tidak ada BMHP tindakan (hanya bila ada pemakaian alat/bahan pemeriksaan rutin) | • Alur Lanjutan: Mengarah langsung ke rencana terapi/e-Resep, edukasi, jadwal kontrol, atau rujukan sesuai Lapis 1
+- K-246: <<AKHIR TABEL>>
+- K-247: Catatan Penerapan di Sistem RME
+- K-248: Fleksibilitas Kode ICD-9-CM: Daftar di atas menyajikan kode acuan umum yang digunakan pada pengkodean prosedur klinis; tim koder & unit rekam medis/casemix rumah sakit dapat menyesuaikan pemetaan sub-kode spesifik sesuai kebijakan internal dan aturan klaim yang berlaku.
+- K-249: Validasi RKK & Sisi Anatomi: Jika pengguna memilih pelaksana Perawat / Ners untuk tindakan yang mensyaratkan kewenangan dokter (seperti Eksisi Tumor atau Insisi Abses), sistem menampilkan peringatan validasi RKK dan mengarahkan ke peran Asistensi Tindakan bila memang mendampingi dokter.
+- K-250: Sinkronisasi Billing: Setiap item BMHP pada tabel ini dapat diatur kuantitas standarnya per tindakan, lalu disesuaikan jumlah pemakaian aktualnya sebelum masuk ke rincian kasir/billing atau dicatat dalam shadow billing untuk pasien penjamin paket.
+- K-251: 3. Dukungan Input Multi-Perangkat & Ketahanan Operasional:
+- K-252: Adaptasi Tampilan per Perangkat:
+- K-253: Desktop / Laptop: Tampilan split-view (panel kiri: ringkasan profil pasien, TTV, hasil lab & CPPT sebelumnya; panel kanan: form SOAP/ADIME lengkap, panel verifikasi DPJP, dan batch verification).
+- K-254: Tablet (Ronde Bangsal / Poli): Tata letak responsif dengan tombol aksi besar, quick-pick template/frasa klinis, dan input tanda tangan/verifikasi sentuh.
+- K-255: Smartphone: Fokus pada antrean verifikasi DPJP (peringatan SLA ≤ 24 jam), notifikasi real-time, pembacaan CPPT lintas-PPA, dan verifikasi cepat yang aman.
+- K-256: Dukungan Koneksi & Keamanan Perangkat:
+- K-257: Penyimpanan Draf & Sinkronisasi: Auto-save berkala serta antrean sinkronisasi lokal terenkripsi (local draft queue) bila jaringan bangsal/gedung tidak stabil, dengan penanda status sinkronisasi yang jelas.
+- K-258: Keamanan Akses: Sesi pengguna terikat akun individu (bukan akun bersama), auto-lock saat idle di perangkat bersama, dan log audit akses/perubahan.
+- K-259: 1. Spesifikasi Antarmuka & Dukungan Input Multi-Perangkat (Multi-Device Engine)
+- K-260: Perangkat memilih otomatis mode,
+- K-261: Modul CPPT SOAP Terintegrasi dirancang dengan prinsip Responsive Touch-First UI agar dapat dioperasikan secara optimal di PC/Desktop ruangan, Tablet (Android/iPad), maupun Ponsel Android petugas saat visite maupun pelayanan Poli Spesialis Bedah:
+- K-262: • Mode 1 — Pengetikan Standar (Keyboard & Auto-Complete Medis): Mendukung shortcut teks cepat (smart-phrases bedah & perawatan luka), kamus istilah medis otomatis, serta penarikan data langsung dari langkah sebelumnya (Langkah 1–8).
+- K-263: • Mode 2 — Layar Sentuh Tablet & Ponsel Android (Touch-Optimized UI): Tombol aksi minimal berukuran 48×48 px, tata letak 1 kolom adaptif pada layar vertikal, dukungan voice-to-text (dikte suara bahasa Indonesia/istilah medis), serta quick-tap chips untuk keluhan dan status lokalis rutin.
+- K-264: • Mode 3 — Input Tulisan Tangan Stylus / Pena Digital (ICR / Handwriting-to-Text): Menyediakan kanvas tulis bebas (Stylus Ink Canvas) di dalam setiap kolom S, O, A, P menggunakan Pointer Events API. Dilengkapi mesin pengenalan tulisan tangan (Intelligent Character Recognition / ICR) yang mengonversi coretan pena digital menjadi teks terstruktur secara real-time maupun on-demand (tombol 'Konversi ke Teks'), sambil tetap menyimpan salinan coretan asli di log audit bila diperlukan.
+- K-265: 2. Struktur Form CPPT Terintegrasi (Format SOAP & Tanda Tangan QR Code / Barcode Otomatis)
+- K-266: Setiap baris entri CPPT dirender dalam bentuk Tabel Terstruktur 2 Kolom dengan header identitas otomatis yang terkunci (immutable setelah final) untuk memenuhi standar akreditasi STARKES (PP 2.1 & KPS):
+- K-267: <<TABEL>>
+- K-268: Komponen / Kolom | Rincian Data, Fungsionalitas & Otomasi Sistem (Poli Spesialis Bedah)
+- K-269: Header Otomatis Entri CPPT | • Hari, Tanggal, Bulan, Tahun: Terisi otomatis dari server timestamp (format: Selasa, 01 Desember 2026). / • Waktu (Jam & Menit): Terisi otomatis saat mulai entri dan dikunci saat simpan (09:34 WIB). / • Identitas Petugas (PPA): Nama lengkap beserta gelar, Profesi (Dokter DPJP Sp.B / Perawat / Apoteker / Nutrisionis / Fisioterapis), dan Nomor SIP/STR aktif sesuai hak akses SPK/RKK. / • Status Verifikasi: Draft | Menunggu Verifikasi DPJP (Timer mundur 24 jam) | Terverifikasi.
+- K-270: S — Subjektif | • Keluhan Utama & Tambahan: Ditarik otomatis dari anamnesis awal (Langkah 3) dan dapat diperbarui (keluhan benjolan/massa, nyeri perut/luka, mual/muntah, gangguan BAB/BAK, demam, atau evaluasi pasca-operasi). / • Evaluasi Kepatuhan & Persiapan Pra-Bedah: Status kepatuhan minum obat (antibiotik/analgetik), kepatuhan penghentian obat pengencer darah (antikoagulan/antiplatelet), status puasa pra-operasi, dan kondisi balutan luka di rumah. / • Mode Input: Mendukung ketik manual, pilihan cepat (quick-chips), dikte suara, maupun tulisan tangan stylus.
+- K-271: O — Objektif | • Tanda-Tanda Vital (TTV) & Antropometri Otomatis: Ditarik otomatis dari Langkah 4 (TD, MAP, Nadi, RR, Suhu, SpO2, BB, TB, IMT, serta skor skala nyeri NRS). / • Pemeriksaan Fisik Bedah & Status Lokalis: Ringkasan pemeriksaan generalis, status lokalis (Look–Feel–Move, ukuran lesi dalam cm, klasifikasi luka bersih/terkontaminasi/infeksi), serta viewer diagram anatomi bertanda (Site Marking) dari Langkah 6. / • Ringkasan Penunjang Otomatis: Penarikan otomatis hasil terbaru dari Langkah 7 (Lab pra-bedah, USG, Rontgen, CT-Scan, Patologi Anatomi) beserta penanda merah jika terdapat Nilai Kritis.
+- K-272: A — Analisis | • Diagnosis Kerja Utama & Sekunder (ICD-10 Bedah): Diisi manual atau melalui master ICD-10, terintegrasi langsung dengan Langkah 8 dan dukungan bantuan AI. / • Evaluasi Klinis & Bantuan AI (CDSS): Penilaian perkembangan penyembuhan luka (membaik/menetap/infeksi), klasifikasi urgensi bedah (konservatif / bedah minor / operasi elektif / cito), kelayakan operasi, serta rekomendasi cerdas berbasis AI terkait penyesuaian terapi atau interaksi obat.
+- K-273: P — Plan (Rencana & Instruksi) | • Tindakan Poliklinik Bedah & Terapi Farmakologis: Tersinkronisasi langsung dengan Master Tindakan Poli (perawatan luka, aff hecting, insisi abses, eksisi tumor jinak), modul e-Resep, dan tagihan kasir. / • Penjadwalan Operasi (IBS) & Penunjang Lanjutan: Booking jadwal operasi elektif ke IBS, order lab/radiologi/PA lanjutan, atau konsultasi pra-anestesi. / • Edukasi Non-Farmakologis & Kontrol: Instruksi perawatan luka di rumah, diet TKTP, edukasi red flags ke IGD (terhubung ke tombol cetak PDF Bukti Edukasi KE), serta jadwal kontrol berikutnya (cetak formulir kontrol sesuai identitas pasien). Tersedia mode bantuan AI.
+- K-274: Kolom Pengesahan & Tanda Tangan Otomatis (QR Code / Barcode) | • Tanda Tangan Elektronik Otomatis (QR Code / Barcode): Saat petugas menekan tombol 'Simpan & Tanda Tangani', sistem membangkitkan QR Code / Barcode unik yang terenkripsi (memuat Hash ID dokumen, Nama Petugas, SIP/STR, Waktu Simpan, dan No. Kunjungan) sehingga keasliannya dapat dipindai (scan barcode) untuk verifikasi audit maupun klaim. / • Kolom Verifikasi DPJP (Maksimal 24 Jam): Khusus entri yang dibuat oleh PPA non-DPJP (Perawat, Apoteker, Dietisien, Fisioterapis), tersedia tombol 'Verifikasi & Tanda Tangan DPJP' yang membubuhkan QR Code/Barcode kedua beserta waktu verifikasi DPJP.
+- K-275: <<AKHIR TABEL>>
+- K-276: 3. Matriks Peran Profesional Pemberi Asuhan (PPA) dalam CPPT Poli Bedah
+- K-277: <<TABEL>>
+- K-278: Profesi PPA | Fokus Pencatatan dalam CPPT | Ketentuan Kewenangan & Akreditasi (KPS/PP/PAB)
+- K-279: Dokter (DPJP / Umum) | Asesmen bedah, status lokalis, indikasi operasi/tindakan, laporan tindakan bedah minor poli, serta rencana terapi. | Menulis pada format SOAP; melakukan verifikasi instruksi/asuhan PPA lain maksimal 24 jam sesuai kebijakan DPJP.
+- K-280: Perawat dan Ners | Asesmen/evaluasi keperawatan, observasi TTV & nyeri, pelaksanaan perawatan luka (wound care), asistensi tindakan minor, dan edukasi. | Mencatat sesuai kewenangan klinis keperawatan (SPK/RKK) secara tepat waktu dan objektif.
+- K-281: Apoteker | Telaah/rekonsiliasi obat, pemantauan terapi obat (PTO) khususnya antibiotik profilaksis/terapeutik, analgetik, dan antikoagulan. | Memastikan keamanan pengobatan pra- dan pasca-tindakan bedah.
+- K-282: Nutrisionis / Dietisien | Asesmen status gizi pra-bedah, diagnosis gizi, preskripsi diet tinggi kalori tinggi protein (TKTP) untuk penyembuhan luka. | Menggunakan format ADIME atau SOAP sesuai regulasi internal rumah sakit.
+- K-283: Fisioterapis / Nakes Lain | Asesmen mobilisasi dini pasca-operasi, latihan pernapasan pra-bedah, atau rehabilitasi fungsi gerak. | Hak akses CPPT diberikan sesuai Surat Penugasan Klinis (SPK) dan Rincian Kewenangan Klinis (RKK).
+- K-284: <<AKHIR TABEL>>
+- K-285: 4. Tindakan Poliklinik Bedah, Sinkronisasi Billing & Panel Pendukung Kanan
+- K-286: 1. Tindakan Poliklinik Bedah & Kode ICD-9-CM (Integrasi KPS, SKP 4 & MRMIK):
+- K-287: Dropdown Pelaksana & Validasi Kewenangan (SPK/RKK):
+- K-288: Pilihan Pelaksana: Dokter DPJP | Dokter Umum / Residen (dengan Supervisi) | Perawat / Ners.
+- K-289: Sistem memfilter atau memberi peringatan otomatis sesuai Rincian Kewenangan Klinis (RKK) masing-masing profesi.
+- K-290: Master Tindakan Poli Bedah & Kode ICD-9-CM (Multi-entry):
+- K-291: Perawatan Luka Sederhana / Sedang / Kompleks [Necrotomy / Debridement]
+- K-292: Angkat Jahitan [Aff Hecting]
+- K-293: Insisi & Drainase Abses
+- K-294: Ekstirpasi / Eksisi Tumor Jinak [Lipoma / Ateroma / Klavus / Kista]
+- K-295: Ekstraksi Kuku [Rosser Plasty / Partial-Total Nail Avulsion]
+- K-296: Sirkumsisi / Biopsi Insisi-Eksisi / FNAB
+- K-297: Perawatan & Ganti Stoma / Kateter / Drain
+- K-298: Tidak Ada Tindakan Tambahan
+- K-299: Atribut Wajib Tindakan Bedah:
+- K-300: Lokasi / Sisi Anatomi (Laterality): Dropdown Kanan (Dextra) | Kiri (Sinistra) | Bilateral | Median / Tidak Terkait Sisi + free-text regio tubuh.
+- K-301: Jumlah Tindakan / Lesi: Input angka (default 1) untuk tindakan multipel.
+- K-302: Mini Time-Out Poli (SKP 4): Centang cepat verifikasi Benar Pasien, Benar Tindakan, Benar Sisi/Lokasi sebelum tindakan invasif dimulai.
+- K-303: Trigger Spesimen Jaringan (Otomatis): Jika dipilih tindakan Eksisi / Ekstirpasi / Biopsi, muncul opsi cepat Kirim Jaringan ke Patologi Anatomi (PA) yang langsung membuat order laboratorium PA.
+- K-304: 2. Sinkronisasi Tarif, Stok BMHP & Billing Kasir (Real-Time):
+- K-305: Deteksi Otomatis Skema Penjamin:
+- K-306: Pasien BPJS Kesehatan: Sistem memetakan kombinasi diagnosis utama (ICD-10) dan tindakan (ICD-9-CM) ke estimasi tarif paket klaim INA-CBGs, sekaligus tetap merekam tarif riil RS (shadow billing) secara transparan di latar belakang untuk analisis efisiensi biaya (casemix).
+- K-307: Pasien Umum / Asuransi Swasta / Perusahaan: Sistem menarik tarif master rumah sakit yang dirinci otomatis ke dalam komponen Jasa Sarana, Jasa Medis Pelaksana, serta rincian Bahan Medis Habis Pakai (BMHP) sesuai paket tindakan (set bedah minor steril, kassa, benang jahit, bisturi, anestesi lokal).
+- K-308: Integrasi Stok & Rincian Tagihan:
+- K-309: Pemakaian BMHP dapat disesuaikan jumlah aktualnya di poli dan otomatis memotong stok inventaris depo poli.
+- K-310: Seluruh biaya tindakan, pemeriksaan penunjang, dan e-Resep terakumulasi secara real-time ke layar kasir/billing dengan indikator status Draft / Berjalan selama pelayanan, dan berubah menjadi Siap Bayar / Final saat dokter menutup kunjungan poli.
+- K-311: 3. Panel Pendukung Sisi Kanan (Contextual Right-Sidebar: Regulasi, Informed Consent & Multi-Upload):
+- K-312: Panel di sisi kanan layar otomatis menyesuaikan isi berdasarkan tindakan yang dipilih di kolom utama:
+- K-313: (1) Menu Regulasi & Panduan Klinis (PPK & SOP):
+- K-314: Menampilkan daftar Panduan Praktik Klinis (PPK) Bedah dan SOP Tindakan yang relevan dalam format PDF.
+- K-315: Dilengkapi fitur Hover Preview (ringkasan langkah kritis, indikasi, dan kontraindikasi muncul seketika saat kursor diarahkan ke judul dokumen tanpa perlu membuka tab baru).
+- K-316: (2) Formulir Informed Consent Otomatis (Standar HPK 2 & PAB 7.1):
+- K-317: Formulir Persetujuan Tindakan Kedokteran (maupun opsi Penolakan Tindakan) yang otomatis terisi identitas pasien, nama dokter pemberi informasi, jenis tindakan, tujuan, risiko, komplikasi, dan alternatif tindakan sesuai Master Tindakan.
+- K-318: Mendukung cetak langsung maupun Tanda Tangan Elektronik (TTE) di layar oleh pasien/wali, dokter, dan saksi, lalu otomatis terarsip di RME.
+- K-319: (3) Brosur Edukasi Perawatan Luka & Persiapan Operasi (Berbantuan AI):
+- K-320: Template brosur edukasi pasien siap cetak/kirim (PDF/WhatsApp) yang disesuaikan dengan tindakan hari itu.
+- K-321: Dilengkapi tombol Bantuan AI (Generate Instruksi Personal) untuk menyesuaikan bahasa instruksi perawatan di rumah berdasarkan usia pasien, lokasi luka, dan penyakit penyerta (misal: pasien diabetes dengan luka pasca-debridement).
+- K-322: (4) Menu Unggah Dokumen Pendukung Multi-File (MRMIK):
+- K-323: Mendukung unggah banyak file sekaligus (drag-and-drop / kamera tablet) untuk foto klinis perkembangan luka (before-after) maupun hasil pemeriksaan eksternal (USG, CT-Scan, Rontgen, hasil PA luar).
+- K-324: Nama file otomatis menjadi judul dokumen (dengan opsi sunting cepat), dilengkapi pilihan kategori/fase klinis (Foto Pra-Tindakan, Foto Pasca-Tindakan, Hasil Penunjang Luar), serta fitur Pratinjau (Viewer), Cetak, dan Ekspor Gabungan ke PDF untuk kebutuhan audit akreditasi maupun klaim asuransi.
+- K-325: Langkah 10
+- K-326: <<TABEL>>
+- K-327: LANGKAH 10. EVALUASI AKHIR KUNJUNGAN, DISPOSISI & MUTU STARKES
+- K-328: <<AKHIR TABEL>>
+- K-329: Masalah ; belum hidup
+- K-330: Solusi; hidupkan semua menu
