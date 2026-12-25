@@ -184,8 +184,11 @@ class AssessmentBillingReadersTest(AsesmenRekapBaseTest):
         self.assertIn(self.billing_tindakan, list(res.context['billing_asesmen']))
         self.assertEqual(res.context['total_tarif_asesmen'], Decimal('170000'))
 
-    def test_delete_assessment_removes_tindakan_billing(self):
+    def test_delete_assessment_keeps_tindakan_billing(self):
+        # Temuan audit #3: tagihan turunan tindakan adalah bukti penagihan dan
+        # tidak boleh dibuang lewat sapuan hapus asesmen. Koreksi hanya lewat
+        # jalur void beralasan.
         self.client.post(reverse('pasien:asesmen_hapus', kwargs={'pk': self.kunjungan.pk}),
                          {'konfirmasi': 'HAPUS'})
-        self.assertFalse(BillingItem.objects.filter(pk=self.billing_tindakan.pk).exists())
+        self.assertTrue(BillingItem.objects.filter(pk=self.billing_tindakan.pk).exists())
         self.assertTrue(BillingItem.objects.filter(pk=self.billing_manual.pk).exists())

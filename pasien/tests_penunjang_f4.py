@@ -18,7 +18,9 @@ from django.utils import timezone
 from accounts.models import UserProfile
 from akreditasi.models import UnitKerja
 from klinis.models import ItemPenunjang, KategoriPenunjang, TarifPenunjang
-from pasien.models import BillingItem, KunjunganPasien, OrderPenunjang, Pasien
+from pasien.models import (
+    BillingItem, KunjunganPasien, OrderPenunjang, Pasien, PenugasanDpjpEpisode,
+)
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from pasien.services.penunjang_results import record_result
 
@@ -56,6 +58,13 @@ class PenunjangF4Fixture(TestCase):
             pasien=cls.patient, no_kunjungan='QA-F4-001', jenis_kunjungan='RAJAL',
             tanggal_masuk=timezone.now(), unit_kerja=cls.unit_poli,
             poliklinik='POLI-JANTUNG', penjamin='UMUM',
+        )
+        today = timezone.localdate()
+        PenugasanDpjpEpisode.objects.create(
+            visit=cls.visit, doctor=cls.doctor, unit=cls.unit_poli,
+            assignment_type='PRIMARY', valid_from=today,
+            valid_until=today + timedelta(days=30), is_active=True,
+            source_version='QA-F4-DPJP', assigned_by=cls.admin,
         )
 
     @classmethod
@@ -217,8 +226,9 @@ class CriticalReportingTest(PenunjangF4Fixture):
             'critical_found_at': timezone.now(),
             'critical_reported_at': timezone.now(),
             'critical_reported_to': 'dr. Cynthia Maharani, Sp.JP',
-            'critical_readback_at': timezone.now(),
-            'critical_readback_by': self.doctor.pk,
+            # Identitas/jam read-back tidak lagi dikirim klien; checkbox ini
+            # hanya pernyataan bahwa read-back terjadi.
+            'readback_confirmed': True,
         }
         base.update(kwargs)
         return base
@@ -234,7 +244,8 @@ class CriticalReportingTest(PenunjangF4Fixture):
     def test_critical_without_readback_is_rejected(self):
         order = self.make_order()
         with self.assertRaises(WorkflowValidation) as ctx:
-            record_result(order.pk, self.analyst, self.critical_payload(critical_readback_by=None))
+            record_result(order.pk, self.analyst,
+                          self.critical_payload(readback_confirmed=False))
         self.assertIn('critical_readback_by', ctx.exception.errors)
 
     def test_complete_critical_report_is_stored(self):
@@ -244,15 +255,45 @@ class CriticalReportingTest(PenunjangF4Fixture):
         order.refresh_from_db()
         self.assertTrue(order.is_critical_value)
         self.assertEqual(order.critical_reported_to, 'dr. Cynthia Maharani, Sp.JP')
+        # Verifikator adalah DPJP penugasan episode, bukan aktor perekam.
         self.assertEqual(order.critical_readback_by, self.doctor)
         self.assertIsNotNone(order.critical_readback_at)
         self.assertEqual(order.critical_reporting_missing, [])
 
-    def test_unknown_readback_verifier_is_rejected(self):
+    def test_client_supplied_readback_verifier_is_ignored(self):
         order = self.make_order()
+        # Nama orang lain dikirim klien; server tidak boleh memakainya.
+        record_result(order.pk, self.analyst,
+                      self.critical_payload(critical_readback_by=999999))
+        order.refresh_from_db()
+        self.assertEqual(order.critical_readback_by, self.doctor)
+
+    def test_client_supplied_readback_time_cannot_be_backdated(self):
+        order = self.make_order()
+        lama = timezone.now() - timedelta(days=2)
+        sebelum = timezone.now()
+        record_result(order.pk, self.analyst,
+                      self.critical_payload(critical_readback_at=lama.isoformat()))
+        order.refresh_from_db()
+        self.assertGreaterEqual(order.critical_readback_at, sebelum)
+
+    def test_readback_without_active_dpjp_is_rejected(self):
+        order = self.make_order()
+        self.visit.dpjp_assignments.update(is_active=False)
         with self.assertRaises(WorkflowValidation) as ctx:
-            record_result(order.pk, self.analyst, self.critical_payload(critical_readback_by=999999))
+            record_result(order.pk, self.analyst, self.critical_payload())
         self.assertIn('critical_readback_by', ctx.exception.errors)
+        order.refresh_from_db()
+        self.assertFalse(order.is_critical_value)
+
+    def test_active_dpjp_actor_can_confirm_readback(self):
+        order = self.make_order()
+        before = timezone.now()
+        record_result(order.pk, self.doctor, self.critical_payload(),
+                      requesting=True)
+        order.refresh_from_db()
+        self.assertEqual(order.critical_readback_by, self.doctor)
+        self.assertGreaterEqual(order.critical_readback_at, before)
 
     def test_report_before_discovery_is_rejected(self):
         order = self.make_order()

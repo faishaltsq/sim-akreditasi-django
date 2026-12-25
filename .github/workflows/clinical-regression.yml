@@ -4,7 +4,7 @@ name: Clinical Regression Gate
 #
 # PENTING — suite ini HIJAU hari ini dan HARUS tetap hijau.
 # Baseline terukur (Python 3.12.10, Django 6.1, SQLite):
-#   Ran 613 tests
+#   Ran 820 tests
 #   OK (skipped=9)
 # 245 di antaranya adalah suite IGD/asuhan profesional yang sudah ada; 293
 # sisanya modul POLI-JANTUNG: F1 (pasien.tests_poli_workflow 33,
@@ -17,6 +17,9 @@ name: Clinical Regression Gate
 # F5 (pasien.tests_poli_langkah8_f5 28), F6 (pasien.tests_poli_langkah9_f6 42), dan
 # F7 (pasien.tests_poli_langkah10_f7 33), dan F8
 # (pasien.tests_poli_dashboard_f8 33).
+# Ditambah regresi audit keamanan item 6 (pasien.tests_security_item6,
+# akreditasi.tests_security_item6) dan nilai kritis Bedah dengan read-back
+# server-side (pasien.tests_bedah_kritis); koleksi kini 820 tes.
 # Tidak ada `continue-on-error` dan tidak ada `|| true` di berkas ini. Jalur
 # merah HARUS berarti regresi nyata, bukan tes yang dilewati diam-diam.
 #
@@ -115,6 +118,9 @@ jobs:
             pasien.tests_poli_admin_viewer \
             pasien.tests_poli_flag \
             pasien.tests_poli_v22 \
+            pasien.tests_security_item6 \
+            akreditasi.tests_security_item6 \
+            pasien.tests_bedah_kritis \
             --parallel 1 --verbosity 2 2>&1 | tee /tmp/clinical-regression.log
       # Django's test runner has no JUnit output and pytest is not a dependency,
       # so the honest structured artifact is the verbosity-2 log itself. Namun
@@ -140,7 +146,7 @@ jobs:
             echo "### Clinical regression gate"
             echo ""
             echo "- Koleksi: ${found_line}"
-            echo "- Baseline: 613 tes, OK (skipped=9)"
+            echo "- Baseline: 820 tes, OK (skipped=9)"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$found_count" -eq 0 ]; then
             echo "::error::0 tes terkoleksi. Label modul berubah atau hilang — gerbang tidak boleh hijau."

@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import UnitKerja
-from pasien.models import KunjunganPasien, OrderPenunjang
+from pasien.models import KunjunganPasien, OrderPenunjang, PenugasanDpjpEpisode
 from pasien.services import nilai_kritis as nk
 from pasien.services.igd_assessment_workflow import WorkflowValidation
 from pasien.services.penunjang_results import record_result
@@ -108,6 +108,13 @@ class BedahKritisFixture(PenunjangF4Fixture):
             pasien=cls.patient, no_kunjungan='QA-BDH-K1', jenis_kunjungan='RAJAL',
             tanggal_masuk=timezone.now(), unit_kerja=cls.unit_bedah,
             poliklinik='POLI_BEDAH', penjamin='UMUM')
+        # Temuan audit #1: verifikator read-back ditentukan server dari penugasan
+        # DPJP aktif pada episode ini, bukan dari isi POST.
+        cls.penugasan_bedah = PenugasanDpjpEpisode.objects.create(
+            visit=cls.visit_bedah, doctor=cls.doctor, unit=cls.unit_bedah,
+            assignment_type='PRIMARY', valid_from=timezone.localdate(),
+            valid_until=timezone.localdate() + timedelta(days=30), is_active=True,
+            source_version='QA-BDH-DPJP', assigned_by=cls.admin)
 
     def order_bedah(self):
         return self.make_order(kunjungan=self.visit_bedah)
@@ -120,7 +127,9 @@ class BedahKritisFixture(PenunjangF4Fixture):
             'critical_found_at': timezone.now(), 'critical_reported_at': timezone.now(),
             'critical_reporter': 'Analis Lab Bedah', 'critical_reported_to': 'dr. Bedah, Sp.B',
             'critical_instruction': 'Siapkan transfusi PRC dan puasakan pasien.',
-            'critical_readback_at': timezone.now(), 'critical_readback_by': self.doctor.pk,
+            # Read-back: hanya checkbox. Identitas dan jam diisi server dari
+            # penugasan DPJP aktif (temuan audit #1); nilai dari klien dibuang.
+            'readback_confirmed': True,
         }
         base.update(kwargs)
         return base
@@ -154,8 +163,27 @@ class KritisBedahOrderTest(BedahKritisFixture):
     def test_log_bedah_tanpa_readback_ditolak(self):
         order = self.order_bedah()
         with self.assertRaises(WorkflowValidation) as ctx:
-            record_result(order.pk, self.analyst, self.payload(critical_readback_by=None))
+            record_result(order.pk, self.analyst, self.payload(readback_confirmed=False))
         self.assertIn('critical_readback_by', ctx.exception.errors)
+
+    def test_readback_bedah_memakai_dpjp_server_dan_mengabaikan_klien(self):
+        order = self.order_bedah()
+        record_result(order.pk, self.analyst, self.payload(critical_readback_by=999999,
+                                                           critical_readback_at=None))
+        order.refresh_from_db()
+        self.assertEqual(order.critical_readback_by, self.doctor)
+        self.assertIsNotNone(order.critical_readback_at)
+
+    def test_readback_bedah_gagal_tertutup_tanpa_dpjp_aktif(self):
+        self.penugasan_bedah.is_active = False
+        self.penugasan_bedah.save(update_fields=['is_active'])
+        order = self.order_bedah()
+        with self.assertRaises(WorkflowValidation) as ctx:
+            record_result(order.pk, self.analyst, self.payload())
+        self.assertIn('critical_readback_by', ctx.exception.errors)
+        order.refresh_from_db()
+        self.assertIsNone(order.critical_readback_by)
+        self.assertFalse(order.is_critical_value)
 
     def test_nilai_normal_tidak_menandai_kritis(self):
         order = self.order_bedah()
