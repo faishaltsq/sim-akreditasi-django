@@ -1,6 +1,7 @@
 """Tes layar Tahap 7: kegiatan, jadwal, RAB, Gantt, usulan, dan TOR beserta buktinya."""
 import os
 import re
+from datetime import date
 from decimal import Decimal
 from unittest import mock
 
@@ -17,10 +18,11 @@ from akreditasi import unggah_langsung as ul
 from akreditasi.models import Category, Framework, IndikatorMutu, StandardItem, UnitKerja
 from akreditasi.proker_models import (
     BuktiProker, ItemRAB, KegiatanProker, MasalahUnit, PenugasanPMKP, ProgramIndikator, ProgramKerja,
-    SasaranBSC, TorKegiatan,
+    RencanaTindakLanjut, SasaranBSC, TorKegiatan,
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import kegiatan as layanan
+from akreditasi.proker_services.dokumen import Paragraf, susun_dokumen
 from akreditasi.proker_services.program import buat_program
 from akreditasi.tests_unggah_langsung import (
     BASIS, BUCKET, KUNCI, PDF as PDF_GUDANG, balasan_tanda_tangan, objek,
@@ -799,3 +801,136 @@ class AdminTests(TestCase):
     def test_sasaran_bsc_terdaftar(self):  # F5-R12
         model_admin = admin.site._registry[SasaranBSC]
         self.assertIn('aktif', model_admin.list_filter)
+
+
+class PeringatanCetakTests(Dasar):
+    """F8-R15: isian bebas yang ikut tercetak diberi peringatan nama pasien."""
+
+    KALIMAT = ('Isian ini ikut tercetak di dokumen program. '
+               'Jangan tulis nama pasien atau nomor rekam medis.')
+
+    def formulir(self, url, penanda):
+        html = self.client.get(url).content.decode()
+        ditemukan = [f for f in re.findall(r'<form\b.*?</form>', html, re.S) if penanda in f]
+        self.assertTrue(ditemukan, f'{penanda} tidak ada di {url}')
+        return ditemukan
+
+    def test_formulir_koreksi_rtl_memuat_peringatan(self):  # L8
+        rtl = RencanaTindakLanjut.objects.create(
+            program=self.prog_a, pemicu='MANUAL', tahun=2027, rtl_capa='Perbaiki')
+        for form in self.formulir(
+                f'{self.url("proker_program_layar")}?tahap=9&rtl={rtl.pk}', 'data-form-rtl '):
+            self.assertEqual(form.count(self.KALIMAT), 1)
+            self.assertIn('name="akar1"', form)
+            self.assertIn('name="rtl_capa"', form)
+
+    def test_formulir_pelaksanaan_indikator_dan_unggah_dokumen_memuat_peringatan(self):
+        layar = self.url('proker_program_layar')
+        masalah = MasalahUnit.objects.create(program=self.prog_a, judul='Masalah cetak')
+        indikator = self.imut('IMU-CETAK').indikator
+        daftar = [
+            (self.url('proker_indikator_dari_masalah', None, masalah.pk), 'data-form-isian'),
+            (self.url('proker_indikator_profil', None, indikator.pk), 'data-form-isian'),
+            (f'{layar}?tahap=4', 'value="dokumen"'),
+        ]
+        for url, penanda in daftar:
+            with self.subTest(url=url):
+                for form in self.formulir(url, penanda):
+                    self.assertEqual(form.count(self.KALIMAT), 1)
+        # Alasan kegiatan tidak dilakukan tercetak di laporan triwulan.
+        kegiatan = self.keg(jadwal_bulan=[1])
+        ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DISETUJUI')
+        with mock.patch('django.utils.timezone.localdate', return_value=date(2027, 3, 10)):
+            for form in self.formulir(
+                    f'{layar}?tahap=8&kegiatan={kegiatan.pk}&bulan=1', 'data-form-pelaksanaan'):
+                self.assertEqual(form.count(self.KALIMAT), 1)
+                self.assertIn('name="alasan"', form)
+
+    def test_setiap_formulir_isian_tercetak_memuat_peringatan(self):
+        kegiatan = self.keg()
+        layar = self.url('proker_program_layar')
+        daftar = [
+            (f'{layar}?tahap=5', 'data-form-masalah'),
+            (f'{layar}?tahap=7', 'name="mitigasi"'),
+            (f'{layar}?tahap=7', 'data-form-rab'),
+            (f'{layar}?tahap=9', 'data-form-rtl-manual'),
+            (self.url('proker_tor', None, kegiatan.pk), 'data-form-tor'),
+        ]
+        for url, penanda in daftar:
+            with self.subTest(url=url, penanda=penanda):
+                for form in self.formulir(url, penanda):
+                    self.assertEqual(form.count(self.KALIMAT), 1)
+        # Tahap 4 RK-UNIT tidak dicetak, jadi peringatannya hanya pada jenis program lain.
+        self.client.force_login(self.kepala_irin)
+        for form in self.formulir(
+                f'{self.url("proker_program_layar", self.prog_irin)}?tahap=4',
+                'name="pendahuluan"'):
+            self.assertEqual(form.count(self.KALIMAT), 1)
+
+
+class TeksDokumenTests(Dasar):
+    """F8-R39: Bab V, IX, X, dan XI diisi di Tahap 7."""
+
+    JUDUL = 'Teks dokumen: cara melaksanakan, evaluasi, pencatatan, dan penutup'
+    ISIAN = {
+        'cara_melaksanakan': ('Bab V.', 'Pendampingan di ruangan tiap pekan.'),
+        'evaluasi_pelaporan': ('Bab IX.', 'Temuan dibahas saat serah terima.'),
+        'pencatatan_pelaporan': ('Bab X.', 'Rekap disimpan kepala ruang.'),
+        'penutup': ('Bab XI.', 'Demikian program ini disusun.'),
+    }
+
+    def kirim(self, **data):
+        return self.client.post(self.url('proker_program_isian', self.prog_irin), data)
+
+    def test_diisi_di_tahap_7_lalu_tercetak_di_bab_yang_benar(self):
+        self.client.force_login(self.kepala_irin)
+        html = self.html(self.prog_irin)
+        self.assertIn(self.JUDUL, html)
+        for nama in self.ISIAN:
+            self.assertIn(f'name="{nama}"', html)
+        form = next(f for f in re.findall(r'<form\b.*?</form>', html, re.S) if 'name="penutup"' in f)
+        self.assertEqual(form.count(PeringatanCetakTests.KALIMAT), 1)
+        for bantuan in ('metode dan frekuensi', 'tanggal 5', 'bukti UANG', 'tanda tangan'):
+            self.assertIn(bantuan, html)
+
+        resp = self.kirim(tahap='7', **{n: teks for n, (_, teks) in self.ISIAN.items()})
+
+        self.assertRedirects(resp, self.ke_tahap_7(self.prog_irin), fetch_redirect_response=False)
+        html = self.html(self.prog_irin)
+        self.prog_irin.refresh_from_db()
+        dok = susun_dokumen(self.prog_irin)
+        for nama, (bab, teks) in self.ISIAN.items():
+            with self.subTest(nama=nama):
+                self.assertIn(f'>{teks}</textarea>', html)
+                bagian = next(b for b in dok.bagian if b.judul.startswith(bab))
+                self.assertIn(Paragraf(teks), bagian.blok)
+
+    def test_tahap_4_dan_tahap_7_tidak_saling_mengosongkan(self):
+        self.client.force_login(self.kepala_irin)
+        self.kirim(tahap='7', penutup='Penutup saya')
+        self.kirim(tahap='4', pendahuluan='Pendahuluan saya', latar_belakang='', tujuan_umum='',
+                   tujuan_khusus='')
+        self.prog_irin.refresh_from_db()
+        self.assertEqual(self.prog_irin.penutup, 'Penutup saya')
+        self.kirim(tahap='7', penutup='Penutup baru')
+        self.prog_irin.refresh_from_db()
+        self.assertEqual(self.prog_irin.pendahuluan, 'Pendahuluan saya')
+
+    def test_pembaca_dan_program_diajukan_hanya_membaca(self):
+        ProgramKerja.objects.filter(pk=self.prog_irin.pk).update(penutup='Sudah ditulis')
+        for user, status in ((make_user('t53_baca', 'STAF', unit=self.irin), 'DRAF'),
+                             (self.kepala_irin, 'DIAJUKAN')):
+            with self.subTest(status=status):
+                ProgramKerja.objects.filter(pk=self.prog_irin.pk).update(status=status)
+                self.client.force_login(user)
+                html = self.html(self.prog_irin)
+                self.assertIn(self.JUDUL, html)
+                self.assertIn('Sudah ditulis', html)
+                self.assertNotIn('name="penutup"', html)
+                self.assertEqual(self.kirim(tahap='7', penutup='Ubah').status_code, 403)
+
+    def test_rk_unit_tidak_menampilkan_blok_teks_dokumen(self):
+        html = self.html()
+        self.assertIn('data-tahap-kegiatan', html)
+        self.assertNotIn(self.JUDUL, html)
+        self.assertNotIn('name="penutup"', html)

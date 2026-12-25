@@ -1,6 +1,7 @@
 """Tes layar Tahap 1 dan 5 (data unit, masalah, prioritas) serta unduh bukti."""
 import html as html_lib
 import re
+from decimal import Decimal
 from unittest import mock
 
 from django.contrib.messages import get_messages
@@ -12,11 +13,11 @@ from django.utils.html import strip_tags
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import (
-    BuktiProker, DataUnitTahunan, MasalahUnit, PenugasanPMKP, ProgramKerja,
+    BuktiProker, CapaianTahunanManual, DataUnitTahunan, MasalahUnit, PenugasanPMKP, ProgramKerja,
 )
 from akreditasi.proker_services.data_unit import KELOMPOK_DATA, MANUAL_PER_KELOMPOK
 from akreditasi.proker_services.program import buat_program
-from akreditasi.risiko_models import RisikoUnit
+from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, RisikoUnit
 from akreditasi.tests_utils import make_unit, make_user
 
 PDF = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'
@@ -638,3 +639,22 @@ class TingkatRisikoLabelTests(DataViewDasar):
         self.assertIn('Sangat rendah', html)
         for kode in ('SANGAT_', '_RENDAH', '_TINGGI'):
             self.assertNotIn(kode, html)
+
+
+class CapaianManualTahap1Tests(DataViewDasar):
+    def test_capaian_dari_angka_manual_ditandai(self):  # F8-R11c
+        tahun = self.tahun - 1
+        manual = IndikatorMutu.objects.create(
+            nama_indikator='Dari manual', kode_indikator='T26-M', unit=self.unit_a, target_nilai=90)
+        CapaianTahunanManual.objects.create(
+            indikator=manual, tahun=tahun, nilai=Decimal('79'), sumber='Laporan lama',
+            dicatat_oleh=self.admin)
+        bulanan = IndikatorMutu.objects.create(
+            nama_indikator='Dari data', kode_indikator='T26-D', unit=self.unit_a, target_nilai=90)
+        CatatanIndikator.objects.create(
+            indikator=bulanan, tahun=tahun, bulan=1, nilai_numerator=50, nilai_denominator=100)
+        self.client.force_login(self.kepala_a)
+        self.client.post(self.url('proker_data_segarkan', self.prog_a))
+        html = self.layar(self.prog_a, 1).content.decode()
+        self.assertIn('T26-M Dari manual: 79,0 (manual)</li>', html)
+        self.assertIn('T26-D Dari data: 50,0</li>', html)

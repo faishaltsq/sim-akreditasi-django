@@ -22,15 +22,23 @@ def sidik_isi(obj, kolom) -> str:
     return hashlib.sha256(nilai.encode()).hexdigest()[:16]
 
 
+def sidik_teks(teks) -> str:
+    """Sidik satu isian teks; baris baru disamakan dulu."""
+    teks = teks.replace('\r\n', '\n').replace('\r', '\n')
+    return hashlib.sha256(teks.encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+
+
 def repr_log(sebutan, pk) -> str:
     """``AuditLog.object_repr`` berakhiran id, agar pengubah terakhir dapat dicari."""
     return f'{sebutan[:230]} (#{pk})'
 
 
-def nama_pengubah(obj, aksi=None) -> str:
-    """Pelaku entri AuditLog terbaru ``obj``; ``aksi`` membatasi ke satu jenis aksi."""
+def nama_pengubah(obj, aksi=None, kolom='') -> str:
+    """Pelaku entri AuditLog terbaru ``obj``; ``aksi`` membatasi ke satu jenis aksi, ``kolom``
+    ke entri yang sebutannya berakhir dengan nama kolom itu."""
+    akhiran = f' {kolom} (#{obj.pk})' if kolom else f'(#{obj.pk})'
     log = AuditLog.objects.filter(
-        model_name=type(obj).__name__, object_repr__endswith=f'(#{obj.pk})',
+        model_name=type(obj).__name__, object_repr__endswith=akhiran,
         **({'aksi': aksi} if aksi else {}),
     ).select_related('user__profile').order_by('-pk').first()
     return nama_tampil(log.user) if log and log.user else 'pengguna lain'

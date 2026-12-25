@@ -1,6 +1,8 @@
 from django.urls import path
 
-from . import proker_views, proker_views_analisis
+from . import (
+    proker_views, proker_views_analisis, proker_views_dokumen_wajib, proker_views_unduh,
+)
 
 urlpatterns = [
     path('', proker_views.program_daftar, name='proker_program_daftar'),
@@ -14,6 +16,8 @@ urlpatterns = [
     path('kapasitas/', proker_views.kapasitas_dasbor, name='proker_kapasitas'),
     path('unit/<int:uid>/kapasitas/segarkan/', proker_views.kapasitas_segarkan,
          name='proker_kapasitas_segarkan'),
+    path('unit/<int:uid>/dokumen-wajib/', proker_views_dokumen_wajib.dokumen_wajib,
+         name='proker_dokumen_wajib'),
     path('struktur/', proker_views.struktur, name='proker_struktur'),
     path('struktur/ubah/', proker_views.struktur_ubah, name='proker_struktur_ubah'),
     path('struktur/anak/', proker_views.struktur_anak, name='proker_struktur_anak'),
@@ -69,6 +73,21 @@ urlpatterns = [
          name='proker_benchmark_simpan'),
     path('program/<int:pk>/analisis/benchmark/<int:bid>/hapus/',
          proker_views_analisis.benchmark_hapus, name='proker_benchmark_hapus'),
+    path('program/<int:pk>/dokumen.pdf', proker_views_unduh.unduh_pdf, name='proker_unduh_pdf'),
+    path('program/<int:pk>/dokumen.docx', proker_views_unduh.unduh_docx,
+         name='proker_unduh_docx'),
+    path('program/<int:pk>/kamus.<str:ekstensi>', proker_views_unduh.unduh_kamus,
+         name='proker_unduh_kamus'),
+    path('program/<int:pk>/rab.xlsx', proker_views_unduh.unduh_rab, name='proker_unduh_rab'),
+    path('program/<int:pk>/renop.xlsx', proker_views_unduh.unduh_renop,
+         name='proker_unduh_renop'),
+    path('program/<int:pk>/triwulan/<int:tw>.pdf', proker_views_unduh.unduh_triwulan,
+         name='proker_unduh_triwulan'),
+    path('program/<int:pk>/paket-bukti/', proker_views_unduh.paket_bukti,
+         name='proker_paket_bukti'),
+    path('program/<int:pk>/paket-bukti.pdf', proker_views_unduh.unduh_paket_bukti,
+         name='proker_unduh_paket_bukti'),
+    path('kegiatan/<int:kid>/tor.docx', proker_views_unduh.unduh_tor, name='proker_unduh_tor'),
     path('program/<int:pk>/api/grafik/', proker_views_analisis.api_grafik,
          name='proker_api_grafik'),
     path('program/<int:pk>/monev/', proker_views.monev, name='proker_monev'),

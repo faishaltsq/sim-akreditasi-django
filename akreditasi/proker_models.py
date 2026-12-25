@@ -97,6 +97,9 @@ class ProgramKerja(models.Model):
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name='program_kerja_dibuat',
         verbose_name='Dibuat Oleh',
     )
+    # Nama pembuat saat program dibuat, untuk tanda tangan; kosong pada baris lama.
+    nama_penyusun = models.CharField(
+        'Nama Penyusun', max_length=200, blank=True, default='', db_default='')
     dibuat_at = models.DateTimeField('Dibuat', auto_now_add=True)
     diubah_at = models.DateTimeField('Diubah', auto_now=True)
 
@@ -128,6 +131,12 @@ class PersetujuanProker(models.Model):
         verbose_name='Oleh',
     )
     jenjang_pelaku = models.PositiveSmallIntegerField('Jenjang Pelaku', null=True, blank=True)
+    # Keadaan saat langkah terjadi, agar tanda tangan tidak ikut berubah bersama profil.
+    # Kosong pada baris lama (tanpa pengisian mundur).
+    nama_pelaku = models.CharField(
+        'Nama Pelaku', max_length=200, blank=True, default='', db_default='')
+    peran_pelaku = models.CharField(
+        'Peran Pelaku', max_length=30, blank=True, default='', db_default='')
     catatan = models.TextField('Catatan', blank=True)
     waktu = models.DateTimeField('Waktu', auto_now_add=True)
 

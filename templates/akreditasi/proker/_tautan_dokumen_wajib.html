@@ -1,0 +1,4 @@
+{# Pintu masuk layar dokumen wajib bangsal. Konteks: program, ada_dokumen_wajib. #}
+{% if ada_dokumen_wajib %}
+<p class="small mb-2"><a class="pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_dokumen_wajib' program.unit.pk %}">{% if program.unit.jenjang_proker == 4 %}Dokumen wajib bangsal (14 kategori){% else %}Ringkasan dokumen wajib bangsal di bawah unit ini{% endif %}</a></p>
+{% endif %}

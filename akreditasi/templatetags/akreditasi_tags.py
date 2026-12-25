@@ -1,6 +1,7 @@
 from django import template
 
 from akreditasi.instrumen_2024 import sort_standards
+from akreditasi.risiko_models import angka_target
 
 register = template.Library()
 
@@ -21,6 +22,9 @@ def get_item(dictionary, key):
     if isinstance(dictionary, dict):
         return dictionary.get(key)
     return None
+
+
+register.filter('angka_target', angka_target)
 
 
 @register.filter

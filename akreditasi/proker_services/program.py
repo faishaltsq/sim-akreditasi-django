@@ -7,8 +7,10 @@ from akreditasi.models import AuditLog, Framework, StandardItem
 from akreditasi.proker_models import (
     JENIS_PER_JENJANG, KegiatanProker, MasalahUnit, ProgramKerja,
 )
+from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
+from akreditasi.proker_services.perubahan import IsiDiubah, nama_pengubah, repr_log, sidik_teks
 
 
 def tahun_data(program):
@@ -54,6 +56,18 @@ BAB_FIELD = (
 )
 #: Bab yang diisi pada Tahap 4.
 BAB_TAHAP_4 = ('pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus')
+#: Bab yang diisi pada Tahap 7, hanya untuk dokumen 11 Bab: (field, apa yang sudah tercetak).
+BAB_TAHAP_7 = (
+    ('cara_melaksanakan',
+     'Bab V sudah mencetak tabel metode dan frekuensi tiap kegiatan; tulis tambahannya saja.'),
+    ('evaluasi_pelaporan',
+     'Bab IX sudah mencetak evaluasi bulanan tiap tanggal 5 dan evaluasi triwulanan lewat RTM; '
+     'tulis tambahannya saja.'),
+    ('pencatatan_pelaporan',
+     'Bab X sudah mencetak formulir pelaksanaan kegiatan beserta bukti UANG; tulis tambahannya '
+     'saja.'),
+    ('penutup', 'Bab XI sudah mencetak blok tanda tangan; tulis kalimat penutupnya saja.'),
+)
 
 
 def perbarui_sumber(program, field, nilai_baru):
@@ -64,6 +78,47 @@ def perbarui_sumber(program, field, nilai_baru):
         program.sumber_isian = sumber
         return True
     return False
+
+
+def simpan_isian(program, isian, sidik, user):
+    """Simpan isian bab yang benar-benar diubah pengguna; kembalikan daftar kolomnya.
+
+    ``sidik`` {kolom: sidik_teks yang dimuat formulir}; kolom tanpa sidik dianggap diubah.
+    Bila salah satu bab yang diubah juga sudah diubah orang lain, tidak ada yang disimpan dan
+    ``IsiDiubah`` menyebut bab serta namanya. Tiap bab yang berubah dicatat di AuditLog.
+    """
+    with transaction.atomic():
+        terkini = ProgramKerja.objects.select_for_update().get(pk=program.pk)
+        berubah, bentrok = {}, []
+        for kolom, nilai in isian.items():
+            tersimpan = sidik_teks(getattr(terkini, kolom))
+            dimuat, baru = sidik.get(kolom), sidik_teks(nilai)
+            if baru in (tersimpan, dimuat):
+                continue
+            if dimuat is not None and dimuat != tersimpan:
+                bentrok.append(kolom)
+            else:
+                berubah[kolom] = nilai
+        if bentrok:
+            raise IsiDiubah(' '.join(
+                f'{ProgramKerja._meta.get_field(k).verbose_name} baru saja diubah oleh '
+                f'{nama_pengubah(terkini, kolom=k)}.' for k in bentrok)
+                + ' Muat ulang untuk melihat isinya; isian Anda masih ada di bawah.')
+        if not berubah:
+            return []
+        bidang = ['diubah_at']
+        for kolom, nilai in berubah.items():
+            if perbarui_sumber(terkini, kolom, nilai):
+                bidang.append('sumber_isian')
+            setattr(terkini, kolom, nilai)
+            bidang.append(kolom)
+            AuditLog.objects.create(
+                user=user, aksi='UPDATE', model_name='ProgramKerja',
+                object_repr=repr_log(f'{terkini.nomor} {kolom}', terkini.pk),
+                detail=f'Isian {ProgramKerja._meta.get_field(kolom).verbose_name} program '
+                       f'{terkini.nomor} diubah.')
+        terkini.save(update_fields=list(dict.fromkeys(bidang)))
+    return list(berubah)
 
 
 def _ganda(jenis, unit, tahun):
@@ -83,11 +138,12 @@ def buat_program(unit, tahun, user):
     induk = None
     if unit.induk_proker_id:
         induk = ProgramKerja.objects.filter(unit_id=unit.induk_proker_id, tahun=tahun).first()
+    nama = nama_tampil(user) if user else ''
     try:
         with transaction.atomic():
             program = ProgramKerja.objects.create(
                 jenis=jenis, unit=unit, tahun=tahun, nomor=nomor_berikut(jenis, unit, tahun),
-                induk=induk, dibuat_oleh=user)
+                induk=induk, dibuat_oleh=user, nama_penyusun=nama[:200])
             # Program unit anak yang dibuat lebih dulu belum punya induk: adopsi.
             ProgramKerja.objects.filter(
                 unit__induk_proker=unit, tahun=tahun, induk__isnull=True,
@@ -124,11 +180,12 @@ def warisan(program, katalog=None):
     """Tampilan baca-saja warisan dari rantai program induk (L3 -> L2 -> L1).
 
     ``katalog`` (punya atribut ``framework``) menghindari membaca katalog aktif dua kali."""
-    tujuan, regulasi, terlihat = [], [], set()
+    tujuan, regulasi, rantai, terlihat = [], [], [], set()
     ids_regulasi = set()
     induk = _ambil(program.induk_id)
     while induk is not None and induk.pk not in terlihat:
         terlihat.add(induk.pk)
+        rantai.append(induk)
         if induk.tujuan_umum.strip():
             tujuan.append({'unit': induk.unit, 'teks': induk.tujuan_umum})
         for berkas in induk.regulasi_acuan.all():
@@ -138,6 +195,7 @@ def warisan(program, katalog=None):
         induk = _ambil(induk.induk_id)
     framework = katalog.framework if katalog is not None else Framework.active()
     return {
+        'induk': rantai,
         'tujuan_umum': tujuan,
         'regulasi': regulasi,
         'ep_terkait': _ep_terkait(terlihat | {program.pk}, framework),

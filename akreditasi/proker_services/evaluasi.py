@@ -3,12 +3,13 @@
 Semua lampu dihitung saat dibaca. Bulan yang dikunci validasi (PERLU_KOREKSI) tidak dinilai
 dan dikeluarkan dari jumlah numerator serta denominator periode yang lebih panjang.
 """
+import math
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
-from django.utils.formats import date_format
+from django.utils.formats import date_format, number_format
 
 from akreditasi.models import AuditLog
 from akreditasi.mutu_laporan import BULAN_NAMA
@@ -28,6 +29,9 @@ from akreditasi.proker_services.validasi import catatan_periode, matriks_validas
 WARNA = ('HIJAU', 'KUNING', 'MERAH', 'TANPA_DATA')
 _PANJANG_PERIODE = {'triwulan': 3, 'semester': 6}
 _TAHUN_SAH = range(2000, 2101)
+NAMA_LAMPU = {'HIJAU': 'Hijau', 'KUNING': 'Kuning', 'MERAH': 'Merah'}
+STATUS_WAJIB_RTL = {
+    'BELUM_DIBUAT': 'Belum dibuat', 'BELUM_LENGKAP': 'Belum lengkap', 'LENGKAP': 'Lengkap'}
 
 
 class RtlDitolak(Exception):
@@ -92,6 +96,40 @@ def evaluasi_periode(indikator, tahun, periode, nomor=None, *, data=None):
         'capaian': capaian, 'target': target, 'persen': persen, 'lampu': lampu(persen),
         'dikunci': capaian is None and bool(bulan_dikunci), 'bulan_dikunci': bulan_dikunci,
     }
+
+
+def sel_lampu(hasil, tahun, awal, akhir, hari_ini):
+    """Isi satu sel lampu (layar Tahap 9 dan laporan triwulan) dari ``evaluasi_periode``.
+
+    Selalu berteks; bulan terkunci, tanpa data, dan belum selesai ditandai.
+    """
+    bulan_ini = (hari_ini.year, hari_ini.month)
+    berjalan = (tahun, awal) <= bulan_ini <= (tahun, akhir)
+    sel = {'lampu': '', 'capaian': None, 'catatan': []}
+    # Periode gabungan menyebut bulan yang dikeluarkan dari jumlahnya (F6-R5).
+    tanpa = []
+    if awal != akhir and hasil['bulan_dikunci']:
+        dikunci = ', '.join(BULAN_NAMA[b - 1][:3] for b in hasil['bulan_dikunci'])
+        tanpa = [f'Tanpa {dikunci} (dikunci)']
+    if hasil['dikunci']:
+        sel.update(teks='Dikunci untuk koreksi', catatan=tanpa)
+        return sel
+    if hasil['lampu']:
+        # Dibulatkan ke bawah agar tidak tampil "Merah 85,0%" atau "Kuning 100,0%" (F6-R24).
+        persen = math.floor(round(hasil['persen'] * 10, 4)) / 10
+        angka = number_format(persen, 0 if persen == int(persen) else 1)
+        sel.update(lampu=hasil['lampu'].lower(), capaian=hasil['capaian'],
+                   teks=f'{NAMA_LAMPU[hasil["lampu"]]} {angka}%')
+    elif (tahun, awal) > bulan_ini:
+        sel['teks'] = 'Belum berjalan'
+    elif hasil['capaian'] is not None:
+        sel.update(teks='Tanpa target', capaian=hasil['capaian'])
+    else:
+        sel['teks'] = 'Tanpa data'
+    if berjalan:
+        sel['catatan'].append('Bulan berjalan' if awal == akhir else 'Periode berjalan')
+    sel['catatan'] += tanpa
+    return sel
 
 
 def capaian_tahunan_massal(indikator_list, tahun):
@@ -170,6 +208,11 @@ def _ada_akar(akar):
     return isinstance(akar, list) and any(isinstance(a, str) and a.strip() for a in akar)
 
 
+def rtl_lengkap(akar, capa):
+    """Akar masalah dan rencana tindak lanjut sudah terisi."""
+    return _ada_akar(akar) and bool(capa.strip())
+
+
 def _keadaan_rtl(program):
     """{kunci pemicu: (status, nomor program lain asalnya, id RTL program ini)} dari RTL unit ini.
 
@@ -181,7 +224,7 @@ def _keadaan_rtl(program):
             .values_list('pk', 'program_id', 'program__nomor', 'pemicu', 'indikator_id',
                          'insiden_id',
                          'tahun', 'bulan', 'akar_masalah', 'rtl_capa')):
-        lengkap = _ada_akar(akar) and bool(capa.strip())
+        lengkap = rtl_lengkap(akar, capa)
         sendiri = pk == program.pk
         if not (sendiri or lengkap):
             continue

@@ -87,7 +87,8 @@ def seed_tautan_regulasi(ambil=requests.get, url_kmk_1596='', tanpa_jaringan=Fal
 
 
 #: Kolom "Contoh Isi / Fungsi di Poli Bedah" (kutipan docx v2.3). Label diambil dari
-#: ``TautanKelengkapanUnit.KATEGORI_CHOICES`` agar tidak ada salinan kedua.
+#: ``TautanKelengkapanUnit.KATEGORI_CHOICES`` (hanya empat kategori Poli Bedah; kategori
+#: bangsal ada di ``proker_services/dokumen_wajib.py``) agar tidak ada salinan kedua.
 _CONTOH_KELENGKAPAN = {
     'KREDENSIAL': 'Bukti STR, SIP, SPK, dan RKK aktif bagi dokter spesialis bedah serta perawat pelaksana.',
     'FORMULIR_RM': ('Lembar skrining, asesmen awal, CPPT, lembar informed consent tindakan, '
@@ -104,29 +105,35 @@ KATEGORI_KELENGKAPAN = tuple(
 KODE_KELENGKAPAN = frozenset(k['kode'] for k in KATEGORI_KELENGKAPAN)
 
 
-def status_kelengkapan(unit_kode='POLI-BEDAH'):
-    """Status per kategori, hanya dari tautan manual.
+def status_dari(berkas):
+    """'ADA', 'DRAF', atau 'BELUM' dari berkas yang tertaut pada satu kategori."""
+    if not berkas:
+        return 'BELUM'
+    if any(b.status_metadata == 'DIKONFIRMASI' or b.status == 'VALID' for b in berkas):
+        return 'ADA'
+    return 'DRAF'
+
+
+def status_kelengkapan(unit_kode='POLI-BEDAH', daftar=KATEGORI_KELENGKAPAN, tautan=None):
+    """Status per kategori ``daftar``, hanya dari tautan manual.
+
+    ``tautan`` (opsional) adalah queryset tautan unit itu yang sudah disaring pemanggil.
 
     ADA: ada berkas tertaut yang metadatanya sudah dikonfirmasi lewat Sunting
     (``status_metadata == 'DIKONFIRMASI'``) atau berstatus ``VALID``.
     DRAF: ada berkas tertaut tetapi tidak satu pun memenuhi syarat itu.
     BELUM: tidak ada berkas tertaut.
     """
-    tautan = (TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
-              .select_related('berkas').order_by('ditautkan_at', 'pk'))
+    if tautan is None:
+        tautan = TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
+    tautan = tautan.select_related('berkas').order_by('ditautkan_at', 'pk')
     per_kategori = {}
     for t in tautan:
         per_kategori.setdefault(t.kategori, []).append(t.berkas)
     hasil = []
-    for k in KATEGORI_KELENGKAPAN:
+    for k in daftar:
         berkas = per_kategori.get(k['kode'], [])
-        if not berkas:
-            status = 'BELUM'
-        elif any(b.status_metadata == 'DIKONFIRMASI' or b.status == 'VALID' for b in berkas):
-            status = 'ADA'
-        else:
-            status = 'DRAF'
-        hasil.append({**k, 'status': status, 'berkas': berkas})
+        hasil.append({**k, 'status': status_dari(berkas), 'berkas': berkas})
     return hasil
 
 

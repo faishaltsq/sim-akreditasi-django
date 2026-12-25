@@ -129,17 +129,10 @@ def turunan_ids(unit):
     return ids
 
 
-def peta_cakupan(unit_ids, *, aktif_saja=False):
-    """{unit_id: id unit itu dan seluruh turunannya}; satu kueri.
-
-    Tiap unit punya SATU induk hitungan: ``induk_proker`` bila terisi, selain itu ``parent``
-    (ruangan yang belum punya induk perencanaan). Data satu unit tidak terhitung di dua cabang.
-    Rekursif tanpa batas kedalaman dan tahan siklus. ``aktif_saja`` membuang turunan
-    nonaktif (turunan aktif di bawahnya tetap ikut); unit yang ditanyakan selalu ikut.
-    """
+def _cakupan(baris, unit_ids, aktif_saja=False):
+    """``peta_cakupan`` atas baris (pk, induk_proker_id, parent_id, is_active) yang sudah dibaca."""
     anak, nonaktif = {}, set()
-    for pk, induk, organisasi, aktif in UnitKerja.objects.values_list(
-            'pk', 'induk_proker_id', 'parent_id', 'is_active'):
+    for pk, induk, organisasi, aktif in baris:
         if not aktif:
             nonaktif.add(pk)
         atas = organisasi if induk is None else induk
@@ -157,9 +150,80 @@ def peta_cakupan(unit_ids, *, aktif_saja=False):
     return hasil
 
 
+def peta_cakupan(unit_ids, *, aktif_saja=False):
+    """{unit_id: id unit itu dan seluruh turunannya}; satu kueri.
+
+    Tiap unit punya SATU induk hitungan: ``induk_proker`` bila terisi, selain itu ``parent``
+    (ruangan yang belum punya induk perencanaan). Data satu unit tidak terhitung di dua cabang.
+    Rekursif tanpa batas kedalaman dan tahan siklus. ``aktif_saja`` membuang turunan
+    nonaktif (turunan aktif di bawahnya tetap ikut); unit yang ditanyakan selalu ikut.
+    """
+    return _cakupan(UnitKerja.objects.values_list(
+        'pk', 'induk_proker_id', 'parent_id', 'is_active'), unit_ids, aktif_saja)
+
+
 def cakupan_ids(unit):
     """``peta_cakupan`` satu unit. Dipakai untuk semua agregasi per unit."""
     return peta_cakupan([unit.pk])[unit.pk]
+
+
+def _baris_unit():
+    """{pk: (kode, induk_proker_id, parent_id, is_active, jenjang)}; satu kueri."""
+    return {pk: sisa for pk, *sisa in UnitKerja.objects.values_list(
+        'pk', 'code', 'induk_proker_id', 'parent_id', 'is_active', 'jenjang_proker')}
+
+
+def _rawat_inap(peta, unit_ids):
+    """``unit_rawat_inap`` atas ``_baris_unit()``; paling banyak satu kueri tambahan."""
+    # impor malas: kapasitas mengimpor modul ini
+    from akreditasi.proker_services.kapasitas import JENIS_RANAP
+    from pasien.models import Bed
+
+    def di_irin(pk):
+        dilewati = set()
+        while pk in peta and pk not in dilewati:
+            kode, induk, organisasi = peta[pk][:3]
+            if kode == 'IRIN':
+                return True
+            dilewati.add(pk)
+            pk = organisasi if induk is None else induk
+        return False
+
+    calon = [pk for pk in unit_ids if pk in peta and peta[pk][4] == 4]
+    hasil = {pk for pk in calon if di_irin(pk)}
+    sisa = [pk for pk in calon if pk not in hasil]
+    if sisa:
+        cakupan = _cakupan([(pk, b[1], b[2], b[3]) for pk, b in peta.items()], sisa)
+        berbed = set(Bed.objects.filter(
+            ruangan__jenis__in=JENIS_RANAP,
+            ruangan__unit_kerja_id__in=set().union(*cakupan.values()),
+        ).exclude(status='TIDAK_AKTIF').values_list('ruangan__unit_kerja_id', flat=True))
+        hasil |= {pk for pk in sisa if cakupan[pk] & berbed}
+    return hasil
+
+
+def unit_rawat_inap(unit_ids):
+    """Bagian ``unit_ids`` yang merupakan unit rawat inap (F8-R41); paling banyak dua kueri.
+
+    Unit jenjang 4 yang rantai induk hitungannya (aturan ``peta_cakupan``) memuat IRIN, atau
+    yang cakupannya punya tempat tidur rawat inap aktif (penyaring yang sama dengan
+    ``kapasitas.py``).
+    """
+    return _rawat_inap(_baris_unit(), unit_ids)
+
+
+def ada_rawat_inap_di_cakupan(unit):
+    """Unit aktif itu sendiri (jenjang 4) atau unit jenjang 4 aktif di bawahnya ada yang rawat
+    inap; paling banyak dua kueri, tanpa kueri bila unit tidak berjenjang atau nonaktif."""
+    if unit.jenjang_proker is None or not unit.is_active:
+        return False
+    peta = _baris_unit()
+    if unit.jenjang_proker == 4:
+        calon = [unit.pk]
+    else:
+        baris = [(pk, b[1], b[2], b[3]) for pk, b in peta.items()]
+        calon = _cakupan(baris, [unit.pk], aktif_saja=True)[unit.pk] - {unit.pk}
+    return bool(_rawat_inap(peta, calon))
 
 
 def jalur_unit(unit):

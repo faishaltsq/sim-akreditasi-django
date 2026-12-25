@@ -96,7 +96,8 @@ def _baseline_indikator(S, tahun):
     daftar = list(IndikatorMutu.objects.filter(unit_id__in=S).order_by('kode_indikator'))
     capaian = capaian_tahunan_massal(daftar, tahun)
     return [
-        {'kode': i.kode_indikator, 'nama': i.nama_indikator, 'capaian': capaian[i.pk][0]}
+        {'kode': i.kode_indikator, 'nama': i.nama_indikator, 'capaian': capaian[i.pk][0],
+         **({'manual': True} if capaian[i.pk][1] == 'MANUAL' else {})}
         for i in daftar
     ]
 

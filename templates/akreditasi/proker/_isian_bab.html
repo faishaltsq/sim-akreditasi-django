@@ -1,20 +1,28 @@
-{# Tahap 4: isian bab Pendahuluan, Latar Belakang, dan Tujuan. Konteks: program, bab, bisa_tulis, tahap. #}
+{# Isian bab dokumen (Tahap 4 dan 7). Konteks: program, bab (field, label, nilai, bantuan, sidik), bisa_tulis, tahap. #}
 {% if bisa_tulis %}
 <form method="post" action="{% url 'akreditasi:proker_program_isian' program.pk %}">
     {% csrf_token %}
     <input type="hidden" name="tahap" value="{{ tahap }}">
-    {% for field, label, nilai in bab %}
+    {% if program.jenis == 'RK_UNIT' %}
+    <p class="form-text small mb-1">Isian ini tidak dicetak di Lembar Rencana Kerja Unit.</p>
+    {% else %}
+    {% include "akreditasi/proker/_peringatan_cetak.html" %}
+    {% endif %}
+    {% for field, label, nilai, bantuan, sidik in bab %}
         <div class="mb-3">
             <label class="form-label fw-semibold" for="bab-{{ field }}">{{ label }}</label>
-            <textarea class="form-control" id="bab-{{ field }}" name="{{ field }}" rows="5">{{ nilai }}</textarea>
+            {% if bantuan %}<div class="form-text small mt-0 mb-1" id="bantuan-{{ field }}">{{ bantuan }}</div>{% endif %}
+            <input type="hidden" name="sidik_{{ field }}" value="{{ sidik }}">
+            <textarea class="form-control" id="bab-{{ field }}" name="{{ field }}" rows="5"{% if bantuan %} aria-describedby="bantuan-{{ field }}"{% endif %}>{{ nilai }}</textarea>
         </div>
     {% endfor %}
     <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan isian</button>
 </form>
 {% else %}
-    {% for field, label, nilai in bab %}
+    {% for field, label, nilai, bantuan, sidik in bab %}
         <div class="mb-3">
             <h2 class="h6">{{ label }}</h2>
+            {% if bantuan %}<p class="form-text small mt-0 mb-1">{{ bantuan }}</p>{% endif %}
             <p class="mb-0" style="white-space: pre-wrap;">{{ nilai|default:"Belum diisi." }}</p>
         </div>
     {% endfor %}

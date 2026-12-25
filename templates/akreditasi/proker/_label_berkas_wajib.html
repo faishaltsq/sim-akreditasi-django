@@ -1,0 +1,3 @@
+{# Keterangan berkas pada dokumen wajib, searah dengan status kategori. Konteks: f (dengan f.kedaluwarsa). #}
+<span class="text-muted">{% if f.status_metadata == 'DIKONFIRMASI' %}Metadata dikonfirmasi{% elif f.status == 'VALID' %}Sudah disahkan{% else %}Belum dikonfirmasi{% endif %}</span>
+{% if f.kedaluwarsa %}<span class="badge text-bg-warning">Kedaluwarsa {{ f.berlaku_sampai|date:"d/m/Y" }}</span>{% endif %}

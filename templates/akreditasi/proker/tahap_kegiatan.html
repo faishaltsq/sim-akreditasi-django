@@ -1,5 +1,5 @@
 {% load akreditasi_tags %}
-{# Tahap 7: kegiatan, jadwal, dan RAB. Konteks: program, daftar_kegiatan, gantt, total_rab, konsolidasi, usulan, form_tambah, bisa_tulis. #}
+{# Tahap 7: kegiatan, jadwal, dan RAB. Konteks: program, daftar_kegiatan, gantt, total_rab, konsolidasi, usulan, form_tambah, bisa_tulis, bab_dokumen. #}
 {# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
 <div data-tahap-kegiatan{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
     {% if bisa_tulis %}
@@ -103,6 +103,7 @@
                     {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
                 </div>
                 {% endfor %}
+                <div class="col-12">{% include "akreditasi/proker/_peringatan_cetak.html" %}</div>
                 <p class="col-12 form-text small mb-0">Angka: titik untuk ribuan, koma untuk desimal volume (contoh 2,5). Harga satuan dalam rupiah utuh (contoh 1.500.000).</p>
                 <div class="col-12"><button type="submit" class="btn btn-sm pmkp-btn-primer">Tambah item</button></div>
             </form>
@@ -138,6 +139,13 @@
 
     {% include "akreditasi/proker/_gantt.html" %}
 
+    {% if daftar_kegiatan %}
+    <div class="d-flex flex-wrap gap-2 mb-3" data-unduhan>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_rab' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>RAB program ini (Excel)</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_renop' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Jadwal kegiatan 12 bulan (Excel)</a>
+    </div>
+    {% endif %}
+
     {% if ada_konsolidasi %}
     <section data-konsolidasi aria-labelledby="judul-konsolidasi">
         <h3 class="h6" id="judul-konsolidasi">Konsolidasi RAB unit di bawah, tahun {{ program.tahun }}</h3>
@@ -156,9 +164,17 @@
                 </tfoot>
             </table>
         </div>
+        <a class="btn btn-sm btn-outline-secondary mb-3" href="{% url 'akreditasi:proker_unduh_rab' program.pk %}?konsolidasi=1" data-unduh-konsolidasi><i class="bi bi-download me-1" aria-hidden="true"></i>RAB beserta unit di bawah (Excel)</a>
         {% else %}
         <p class="small text-muted">Belum ada program unit di bawah pada tahun {{ program.tahun }}.</p>
         {% endif %}
+    </section>
+    {% endif %}
+
+    {% if bab_dokumen %}
+    <section class="mt-3" data-teks-dokumen aria-labelledby="judul-teks-dokumen">
+        <h2 class="h6" id="judul-teks-dokumen">Teks dokumen: cara melaksanakan, evaluasi, pencatatan, dan penutup</h2>
+        {% include "akreditasi/proker/_isian_bab.html" with bab=bab_dokumen %}
     </section>
     {% endif %}
 </div>

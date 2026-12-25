@@ -1,0 +1,73 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{# Paket bukti telusur per EP. Tanpa JavaScript; judul per standar dan per EP agar mudah dicari. #}
+
+{% block title %}Paket bukti telusur {{ program.nomor }} | ARIMA{% endblock %}
+{% block page_title %}Paket bukti telusur{% endblock %}
+{% block page_subtitle %}{{ program.unit.name }} {{ program.tahun }}{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li><a href="{{ url_program }}">{{ program.nomor }}</a></li>
+<li class="current" aria-current="page">Paket bukti telusur</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3" data-paket-bukti>
+    <div class="pmkp-bar mb-3">
+        <h2 class="h5 mb-0">Paket bukti telusur per EP</h2>
+        <span>{{ program.nomor }} | {{ program.unit.name }} | {{ program.tahun }}</span>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_program }}">Kembali ke program</a>
+        <a class="btn btn-sm pmkp-btn-primer" href="{% url 'akreditasi:proker_unduh_paket_bukti' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Indeks bukti (PDF)</a>
+    </div>
+    <p class="mb-1" data-ringkasan>{{ paket.total }} bukti, {{ paket.jumlah_ep }} EP, {{ paket.tanpa_bukti }} EP belum ada bukti.</p>
+    {% if paket.tersembunyi %}<p class="mb-1" data-tersembunyi>{{ pesan_tersembunyi }}.</p>{% endif %}
+
+    {% if not daftar_ep %}
+        <p class="text-muted">Belum ada EP yang tertaut dan belum ada bukti pada program ini.</p>
+    {% else %}
+    <nav aria-label="Daftar EP" class="mb-3">
+        <ul class="list-unstyled small mb-0 pmkp-daftar-ep">
+        {% for k, hal in daftar_ep %}
+            <li><a href="{% if halaman.paginator.num_pages > 1 %}?hal={{ hal }}{% endif %}#{{ k.jangkar }}">{% if k.ep %}{{ k.ep.code }}{% else %}{{ label_belum_tertaut }}{% endif %}</a>
+                {% if k.kosong %}<span data-ep-kosong>{{ label_belum_ada }}</span>{% else %}<span class="text-muted">({{ k.jumlah }})</span>{% endif %}</li>
+        {% endfor %}
+        </ul>
+    </nav>
+    {% endif %}
+
+    {% for b in bagian %}
+        {% with k=b.kelompok %}
+        {% if b.judul_standar %}<h2 class="h6 mt-4">{{ k.ep.sub_standard }}: {{ k.ep.sub_title }}</h2>{% endif %}
+        <section class="mb-3" data-ep="{{ k.jangkar }}">
+            {% if k.ep %}
+                <h3 class="h6 mb-1" id="{{ k.jangkar }}">{{ k.ep.code }} <span class="visually-hidden">{{ k.ep.sub_title }}</span> {% if k.kosong %}<span data-ep-kosong>{{ label_belum_ada }}</span>{% endif %}</h3>
+                <p class="small text-muted mb-1">{{ k.ep.description }}</p>
+            {% else %}
+                <h2 class="h6 mt-4" id="{{ k.jangkar }}">{{ label_belum_tertaut }}</h2>
+            {% endif %}
+            {% if b.butir %}
+            <ul class="list-group">
+                {% for bukti in b.butir %}
+                <li class="list-group-item py-1" data-butir="{{ bukti.pk }}">
+                    {% if bukti.bisa_dibuka %}<a href="{% url 'akreditasi:proker_bukti_unduh' bukti.pk %}">{{ bukti.nama }}</a>{% else %}<span>{{ bukti.nama }}</span>{% endif %}
+                    <span class="small text-muted d-block">{{ bukti.jenis }} | {{ bukti.tanggal }}{% if bukti.sumber_dihapus %} | <strong>{{ label_sumber_dihapus }}</strong>{% elif not bukti.bisa_dibuka %} | Berkas tidak tersedia{% endif %}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if b.terakhir and k.tersembunyi %}<p class="small mb-0">{{ k.pesan }}.</p>{% endif %}
+        </section>
+        {% endwith %}
+    {% endfor %}
+
+    {% if halaman.paginator.num_pages > 1 %}
+    <nav class="d-flex flex-wrap align-items-center gap-2" aria-label="Halaman" data-halaman>
+        {% if halaman.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?hal={{ halaman.previous_page_number }}">Sebelumnya</a>{% endif %}
+        <span class="small">Halaman {{ halaman.number }} dari {{ halaman.paginator.num_pages }}. Pencarian peramban hanya mencakup halaman ini; daftar EP di atas dan PDF memuat semuanya.</span>
+        {% if halaman.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?hal={{ halaman.next_page_number }}">Berikutnya</a>{% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,318 @@
+/* Modul PMKP Program Kerja Unit.
+ *
+ * Palet hanya berlaku di dalam .modul-pmkp; tema global (style.css) tidak berubah.
+ * Kontras: teks putih di atas navy (11,5:1) dan teks navy di atas kuning (7,5:1).
+ * Teks kuning di atas putih dilarang.
+ */
+.modul-pmkp {
+  --pmkp-navy: #1E3A5F;
+  --pmkp-kuning: #FACC15;
+  --pmkp-kuning-muda: #FEF9C3;
+  --pmkp-lampu-hijau: #15803D;
+  --pmkp-lampu-kuning: #FACC15;
+  --pmkp-lampu-merah: #B91C1C;
+}
+
+/* Bilah judul modul */
+.modul-pmkp .pmkp-bar {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+/* style.css mewarnai h1-h6 dengan tinta gelap; di bilah navy judul mengikuti warna bilah. */
+.modul-pmkp .pmkp-bar h1,
+.modul-pmkp .pmkp-bar h2,
+.modul-pmkp .pmkp-bar h3,
+.modul-pmkp .pmkp-bar h4,
+.modul-pmkp .pmkp-bar h5,
+.modul-pmkp .pmkp-bar h6,
+.modul-pmkp .pmkp-bar .h1,
+.modul-pmkp .pmkp-bar .h2,
+.modul-pmkp .pmkp-bar .h3,
+.modul-pmkp .pmkp-bar .h4,
+.modul-pmkp .pmkp-bar .h5,
+.modul-pmkp .pmkp-bar .h6 { color: inherit; }
+
+/* Tombol utama: kuning dengan teks navy */
+.modul-pmkp .pmkp-btn-primer {
+  background: var(--pmkp-kuning);
+  color: var(--pmkp-navy);
+  border: 1px solid var(--pmkp-kuning);
+  font-weight: 600;
+}
+.modul-pmkp .pmkp-btn-primer:hover,
+.modul-pmkp .pmkp-btn-primer:focus-visible {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  border-color: var(--pmkp-navy);
+}
+
+/* Langkah aktif pada penanda tahap: kuning dengan teks navy */
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif {
+  background: var(--pmkp-kuning);
+  color: var(--pmkp-navy);
+  font-weight: 600;
+}
+
+/* Zona 1: pemilih unit berantai di atas latar navy */
+.modul-pmkp .pmkp-zona1 {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+}
+.modul-pmkp .pmkp-zona1 .form-label { color: #FFFFFF; }
+
+/* Zona 2: panel warisan 28% di kiri (mulai 992 px), stepper dan isi tahap di kanan */
+.modul-pmkp .pmkp-zona2 {
+  display: grid;
+  grid-template-columns: 28% minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+/* Anak grid tidak boleh melebihi lajurnya; tabel menggulir di dalam .table-responsive */
+.modul-pmkp .pmkp-zona2 > * { min-width: 0; }
+@media (max-width: 991.98px) {
+  .modul-pmkp .pmkp-zona2 { grid-template-columns: 1fr; }
+}
+
+/* Panel sempit: isian cari memakai satu baris penuh bila tombolnya tidak muat di sebelahnya */
+.modul-pmkp .pmkp-cari-berkas > input[type="search"] { flex: 1 1 8rem; width: auto; min-width: 0; }
+/* 992-1199 px: panel 28% hanya sekitar 150 px, jadi nama berkas terpilih di bawah tombol pilih */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .modul-pmkp .pmkp-panel-warisan input[type="file"]::file-selector-button {
+    display: block;
+    width: calc(100% + 1rem);
+    margin-bottom: 0.25rem;
+  }
+}
+
+/* Stepper 10 tahap */
+.modul-pmkp .pmkp-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.modul-pmkp .pmkp-langkah {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--pmkp-navy);
+  border-radius: 1rem;
+  color: var(--pmkp-navy);
+  background: #FFFFFF;
+  text-decoration: none;
+  font-size: 0.8125rem;
+}
+.modul-pmkp .pmkp-langkah:hover { background: var(--pmkp-kuning-muda); }
+.modul-pmkp .pmkp-langkah.pmkp-langkah-aktif:hover { background: var(--pmkp-kuning); }
+.modul-pmkp .pmkp-langkah-nomor { font-weight: 700; }
+
+/* Zona 3: bilah aksi */
+.modul-pmkp .pmkp-bilah-aksi {
+  border-top: 2px solid var(--pmkp-navy);
+  padding-top: 0.75rem;
+}
+
+/* Tombol unduh dokumen: sasaran sentuh pada tablet dan ponsel */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-unduhan] .btn,
+  .modul-pmkp [data-unduh-konsolidasi] { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Panel isian warisan dari tahun atau tingkat sebelumnya */
+.modul-pmkp .pmkp-panel-warisan {
+  background: var(--pmkp-kuning-muda);
+  color: var(--pmkp-navy);
+  border-left: 4px solid var(--pmkp-navy);
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+}
+
+/* Baris dokumen acuan: kotak centang di samping nama; nama membungkus di sebelahnya */
+.modul-pmkp .pmkp-baris-dokumen { display: flex; align-items: flex-start; gap: 0.375rem; }
+.modul-pmkp .pmkp-baris-dokumen > input[type="checkbox"] { flex: none; margin-top: 0.2rem; }
+.modul-pmkp .pmkp-baris-dokumen > span { min-width: 0; }
+
+/* Lampu capaian: titik berwarna disertai label teks pada markup */
+.modul-pmkp .pmkp-lampu-hijau,
+.modul-pmkp .pmkp-lampu-kuning,
+.modul-pmkp .pmkp-lampu-merah {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.modul-pmkp .pmkp-lampu-hijau { background: var(--pmkp-lampu-hijau); }
+.modul-pmkp .pmkp-lampu-kuning { background: var(--pmkp-lampu-kuning); }
+.modul-pmkp .pmkp-lampu-merah { background: var(--pmkp-lampu-merah); }
+
+/* Bingkai grafik Chart.js (tinggi tetap; disembunyikan bila Chart.js tidak termuat) */
+.modul-pmkp .pmkp-grafik { position: relative; height: 13rem; }
+
+/* Tahap 2: matriks validasi 12 bulan; menggulir di dalam .table-responsive, kolom indikator tetap */
+.modul-pmkp .pmkp-matriks { font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-matriks th,
+.modul-pmkp .pmkp-matriks td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-matriks tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-matriks .pmkp-matriks-indikator {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  text-align: left;
+  white-space: normal;
+  min-width: 7.5rem;
+  max-width: 10rem;
+}
+.modul-pmkp .pmkp-sel a { color: inherit; display: block; }
+/* Tabel insiden menggulir daripada memeras kolomnya */
+.modul-pmkp .pmkp-tabel-insiden { min-width: 34rem; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-tervalidasi { background: var(--pmkp-navy); color: #FFFFFF; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-menunggu_pengesahan { background: var(--pmkp-kuning); color: var(--pmkp-navy); font-weight: 600; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-belum_divalidasi { background: var(--pmkp-kuning-muda); color: var(--pmkp-navy); font-weight: 600; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-perlu_koreksi { background: #FFFFFF; color: var(--pmkp-lampu-merah); box-shadow: inset 0 0 0 2px var(--pmkp-lampu-merah); font-weight: 700; }
+.modul-pmkp .pmkp-matriks .pmkp-sel-belum_ada_data { color: #475569; }
+/* Isian yang disembunyikan skrip mengikuti pemicu ([hidden] kalah oleh .row dan .col) */
+.modul-pmkp [data-form-validasi] [hidden] { display: none !important; }
+
+/* Tahap 7: Gantt menggulir di dalam wadahnya; bulan terjadwal diarsir dan diberi teks "Ya" */
+.modul-pmkp .pmkp-gantt { min-width: 40rem; font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-gantt th,
+.modul-pmkp .pmkp-gantt td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-gantt tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-gantt .pmkp-gantt-kegiatan { text-align: left; white-space: normal; min-width: 8rem; max-width: 12rem; }
+.modul-pmkp .pmkp-gantt td.pmkp-gantt-on {
+  background: var(--pmkp-navy);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.modul-pmkp .pmkp-tabel-rab { min-width: 34rem; }
+.modul-pmkp .pmkp-bulan { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.modul-pmkp .pmkp-kegiatan { overflow-wrap: anywhere; }
+.modul-pmkp .pmkp-tor-teks { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Sasaran sentuh Tahap 7 dan TOR pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-kegiatan] .btn,
+  .modul-pmkp [data-tor] .btn,
+  .modul-pmkp [data-tahap-kegiatan] .form-control,
+  .modul-pmkp [data-tahap-kegiatan] .form-select,
+  .modul-pmkp [data-tor] .form-control,
+  .modul-pmkp [data-tor] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-kegiatan] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp .pmkp-bulan .form-check { display: flex; align-items: center; gap: 0.25rem; }
+  .modul-pmkp [data-tahap-kegiatan] .form-check-label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
+
+/* Tahap 9: tabel lampu menggulir di dalam wadahnya; kolom indikator tetap */
+.modul-pmkp .pmkp-tabel-lampu { font-size: 0.75rem; }
+.modul-pmkp .pmkp-tabel-lampu td { min-width: 6.5rem; }
+.modul-pmkp .pmkp-tabel-lampu tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-tabel-lampu .pmkp-lampu-indikator {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  white-space: normal;
+  min-width: 9rem;
+  max-width: 12rem;
+}
+.modul-pmkp .pmkp-lencana { font-weight: 600; white-space: nowrap; }
+.modul-pmkp [data-rollup] th { text-transform: none; letter-spacing: normal; }
+
+/* Tahap 8: matriks kegiatan x bulan menggulir di dalam wadahnya; kolom kegiatan tetap */
+.modul-pmkp .pmkp-matriks-pelaksanaan { font-size: 0.75rem; text-align: center; }
+.modul-pmkp .pmkp-matriks-pelaksanaan th,
+.modul-pmkp .pmkp-matriks-pelaksanaan td { padding: 0.25rem 0.125rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan td { min-width: 5rem; }
+.modul-pmkp .pmkp-matriks-pelaksanaan tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp .pmkp-matriks-pelaksanaan .pmkp-kolom-kegiatan {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #FFFFFF;
+  text-align: left;
+  white-space: normal;
+  min-width: 8rem;
+  max-width: 11rem;
+}
+.modul-pmkp .pmkp-matriks-pelaksanaan a { display: block; }
+.modul-pmkp .pmkp-matriks-pelaksanaan a[aria-current] { background: var(--pmkp-kuning); color: var(--pmkp-navy); font-weight: 700; }
+.modul-pmkp #catat { scroll-margin-top: 6rem; }
+
+/* Sasaran sentuh Tahap 8 dan 9 pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-pelaksanaan] .btn,
+  .modul-pmkp [data-tahap-monev] .btn,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-control,
+  .modul-pmkp [data-tahap-pelaksanaan] .form-select,
+  .modul-pmkp [data-tahap-monev] .form-control,
+  .modul-pmkp [data-tahap-monev] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-pelaksanaan] summary,
+  .modul-pmkp [data-tahap-monev] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-tahap-pelaksanaan] [data-daftar-bukti] a,
+  .modul-pmkp [data-tahap-monev] .alert a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .modul-pmkp .pmkp-matriks-pelaksanaan a { display: flex; flex-direction: column; justify-content: center; min-height: 44px; min-width: 44px; }
+}
+
+/* Daftar bukti, isian EP, dan pilihan kebutuhan bukti: sasaran sentuh pada tablet */
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-daftar-bukti] .btn,
+  .modul-pmkp [data-daftar-bukti] .form-control,
+  .modul-pmkp [data-form-unggah] .btn,
+  .modul-pmkp [data-form-unggah] .form-control,
+  .modul-pmkp [data-form-unggah] .form-select,
+  .modul-pmkp [data-pilih-requirement] .btn { min-height: 44px; }
+  .modul-pmkp [data-daftar-bukti] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-daftar-bukti] a,
+  .modul-pmkp [data-pilih-requirement] label { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
+
+/* Tahap 3 dan 10 */
+.modul-pmkp .pmkp-lampu-biru {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: #1D4ED8;
+}
+.modul-pmkp [data-tahap-analisis] th,
+.modul-pmkp [data-tahap-kinerja] th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp [data-tahap-analisis] tbody th,
+.modul-pmkp [data-tahap-kinerja] tbody th { vertical-align: middle; text-align: left; white-space: normal; }
+.modul-pmkp .pmkp-tabel-efisiensi tbody th { min-width: 10rem; }
+.modul-pmkp .pmkp-tabel-efisiensi { min-width: 40rem; }
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-tahap-analisis] .btn,
+  .modul-pmkp [data-tahap-analisis] .form-control,
+  .modul-pmkp [data-tahap-analisis] .form-select { min-height: 44px; }
+  .modul-pmkp [data-tahap-analisis] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp [data-tanpa-indikator] a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Dokumen wajib bangsal */
+.modul-pmkp .pmkp-pilihan-berkas { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.modul-pmkp [data-dokumen-wajib] tbody th { text-transform: none; letter-spacing: normal; }
+.modul-pmkp [data-dokumen-wajib] .pmkp-aksi-berkas { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+@media (max-width: 991.98px), (pointer: coarse) {
+  .modul-pmkp [data-dokumen-wajib] .btn,
+  .modul-pmkp [data-dokumen-wajib] .form-control,
+  .modul-pmkp [data-dokumen-wajib] .pmkp-pilihan-berkas { min-height: 44px; }
+  .modul-pmkp [data-dokumen-wajib] .btn { display: inline-flex; align-items: center; justify-content: center; }
+  .modul-pmkp [data-dokumen-wajib] summary { min-height: 44px; padding-top: 0.625rem; }
+  .modul-pmkp .pmkp-tautan-sentuh,
+  .modul-pmkp [data-dokumen-wajib] .pmkp-aksi-berkas a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}

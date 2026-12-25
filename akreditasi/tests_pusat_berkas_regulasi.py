@@ -54,7 +54,8 @@ class ModelRegulasiTest(TestCase):
             unit_kode='POLI-BEDAH', kategori='KREDENSIAL', berkas=berkas)
         self.assertEqual(berkas.kelengkapan_unit.count(), 2)
         self.assertEqual(
-            [k for k, _ in TautanKelengkapanUnit._meta.get_field('kategori').choices],
+            # Kategori bangsal (Task 8.7) menyusul sesudah empat kategori Poli Bedah.
+            [k for k, _ in TautanKelengkapanUnit._meta.get_field('kategori').choices][:4],
             ['KREDENSIAL', 'FORMULIR_RM', 'LOGBOOK_INVENTARIS', 'MUTU_KESELAMATAN'])
 
     def test_migrasi_aditif_berkas_lama_tidak_berubah(self):

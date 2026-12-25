@@ -1,7 +1,17 @@
 {# Tahap 6: penetapan indikator mutu. Konteks: program, baris_indikator, tahun_capaian, imut_unit_dipilih, jumlah_imut_unit, bisa_tulis, calon_indikator, masalah_pilihan. #}
-<div data-tahap-indikator>
+{% load akreditasi_tags %}<div data-tahap-indikator>
     <h2 class="h6">Penetapan indikator mutu (IMUT) tahun {{ program.tahun }}</h2>
     <p class="small mb-2" data-hitungan-imut>{{ imut_unit_dipilih }} dari {{ jumlah_imut_unit }} indikator mutu unit dipilih</p>
+
+    {% if ada_disetujui %}
+    <section class="mb-3" data-unduhan aria-labelledby="judul-kamus">
+        <h3 class="h6" id="judul-kamus">Kamus Indikator (indikator yang disetujui)</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_kamus' program.pk 'pdf' %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Kamus Indikator (PDF)</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_kamus' program.pk 'docx' %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Kamus Indikator (Word)</a>
+        </div>
+    </section>
+    {% endif %}
 
     {% if baris_indikator %}
     <div class="table-responsive">
@@ -21,8 +31,8 @@
                 <td data-status="{{ b.pi.status_penetapan }}">{{ b.pi.get_status_penetapan_display }}{% if b.pi.catatan %}<br><span class="small text-muted">{{ b.pi.catatan }}</span>{% endif %}</td>
                 <td data-kelengkapan>{{ b.terisi }}/{{ b.total }}</td>
                 <td class="small" data-target>
-                    Tahunan: {% if b.tahunan is not None %}{{ b.tahunan|floatformat:"-2" }}{% else %}-{% endif %}<br>
-                    {% for n, nilai in b.tw %}TW{{ n }}: {% if nilai is not None %}{{ nilai|floatformat:"-2" }}{% else %}-{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}
+                    Tahunan: {% if b.tahunan is not None %}{{ b.tahunan|angka_target }}{% else %}-{% endif %}<br>
+                    {% for n, nilai in b.tw %}TW{{ n }}: {% if nilai is not None %}{{ nilai|angka_target }}{% else %}-{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}
                 </td>
                 <td data-capaian="{{ b.sumber_capaian|default:'' }}">
                     {% if b.capaian is not None %}{{ b.capaian|floatformat:"-2" }}{% if b.sumber_capaian == 'MANUAL' %} <span class="small text-muted">(manual)</span><div class="small text-muted text-break">Sumber: {{ b.manual.sumber }}</div>{% endif %}{% else %}-{% endif %}

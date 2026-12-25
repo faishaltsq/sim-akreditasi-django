@@ -539,9 +539,28 @@ class TautanKelengkapanUnit(models.Model):
         ('LOGBOOK_INVENTARIS', 'Logbook & Daftar Inventaris'),
         ('MUTU_KESELAMATAN', 'Pencatatan Mutu & Keselamatan'),
     ]
+    #: Dokumen wajib bangsal (Bab 8); judul disalin dari kutipan proker v5.
+    KATEGORI_BANGSAL_CHOICES = [
+        ('BGS_REG_PENGORGANISASIAN', 'SK / Kebijakan Penetapan & Pengorganisasian Bangsal'),
+        ('BGS_REG_SDM', 'Kebijakan SDM, Kompetensi, & Kredensial di Unit'),
+        ('BGS_REG_MUTU_PPI', 'Kebijakan Mutu, Keselamatan Pasien, PPI, & MFK'),
+        ('BGS_REG_PROGRAM', 'Program Kerja Bangsal Rawat Inap'),
+        ('BGS_PDM_PELAYANAN', 'Pedoman / Panduan Pelayanan Rawat Inap & Asuhan Klinis'),
+        ('BGS_PDM_HAK_PASIEN', 'Panduan Hak Pasien, Komunikasi, & Pemulangan'),
+        ('BGS_PDM_OBAT_MUTU', 'Panduan Pengelolaan Obat, Mutu, PPI, & MFK'),
+        ('BGS_SPO_ALUR', 'SPO Alur Pasien & Administrasi Rawat Inap'),
+        ('BGS_SPO_SKP', 'SPO Sasaran Keselamatan Pasien (SKP) & Asuhan Keperawatan'),
+        ('BGS_SPO_PPI', 'SPO PPI, Keselamatan Kerja (K3), B3, & MFK'),
+        ('BGS_SPO_LOGISTIK', 'SPO Logistik, Alat Kesehatan, & Mutu Unit'),
+        ('BGS_REK_ASUHAN', 'Rekaman Asuhan Klinis & Rekam Medis'),
+        ('BGS_REK_MUTU', 'Rekaman Mutu, Keselamatan Pasien, & PPI'),
+        ('BGS_REK_OPERASIONAL', 'Rekaman Operasional, SDM, Sarpras, & Umpan Balik'),
+    ]
 
     unit_kode = models.CharField('Kode Unit', max_length=30)
-    kategori = models.CharField('Kategori Dokumen', max_length=40, choices=KATEGORI_CHOICES)
+    kategori = models.CharField(
+        'Kategori Dokumen', max_length=40,
+        choices=KATEGORI_CHOICES + KATEGORI_BANGSAL_CHOICES)
     berkas = models.ForeignKey(
         EvidenceFile, on_delete=models.CASCADE, related_name='kelengkapan_unit')
     ditautkan_oleh = models.ForeignKey(

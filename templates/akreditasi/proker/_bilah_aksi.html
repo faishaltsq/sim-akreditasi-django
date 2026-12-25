@@ -1,4 +1,4 @@
-{# Zona 3: bilah aksi alur. Konteks: program, aksi (kode, label), peringatan, kekurangan. #}
+{# Zona 3: bilah aksi alur dan unduhan dokumen. Konteks: program, aksi (kode, label), peringatan, kekurangan. #}
 <section class="pmkp-bilah-aksi mt-3" data-zona="3">
     <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="small">Status: <strong>{{ program.get_status_display }}</strong></span>
@@ -14,6 +14,16 @@
         {% else %}
             <span class="small text-muted">Tidak ada aksi yang tersedia untuk Anda pada status ini.</span>
         {% endif %}
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-2" data-unduhan>
+        {% if program.jenis == 'RK_UNIT' %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_pdf' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Lembar rencana kerja (PDF)</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_docx' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Lembar rencana kerja (Word)</a>
+        {% else %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_pdf' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Dokumen program (PDF)</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_docx' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Dokumen program (Word)</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_paket_bukti' program.pk %}"><i class="bi bi-folder-check me-1" aria-hidden="true"></i>Paket bukti telusur per EP</a>
     </div>
     {% for p in peringatan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ p }}</div>{% endfor %}
     {% for k in kekurangan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ k }}</div>{% endfor %}
