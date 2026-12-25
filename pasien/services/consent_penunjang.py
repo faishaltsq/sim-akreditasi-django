@@ -30,7 +30,7 @@ SALT = 'poli-consent-penunjang'
 #: Awalan ``pemberi`` pada consent yang diambil dari informed consent tindakan poli.
 AWALAN_TERCAKUP = 'Tercakup informed consent tindakan poli'
 TUTUP = 'Consent tidak dapat dicatat. Kunjungan ini sudah ditutup.'
-#: Pernyataan yang ditandatangani; teks yang sama di layar dan di cetakan.
+#: Pernyataan yang berlaku sekarang; salinannya disimpan pada tiap consent yang dicatat.
 PERNYATAAN = (
     'Saya telah menerima penjelasan dari dokter mengenai tujuan, tata cara, manfaat, risiko, dan '
     'pilihan lain dari pemeriksaan tersebut di atas, telah diberi kesempatan bertanya, dan memahami '
@@ -90,7 +90,7 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penola
     if order.status != 'DRAFT' or not order.can_transition_to('DIPROSES'):
         raise WorkflowConflict('Consent hanya dicatat untuk order yang menunggu consent.')
     data = {'pemberi': pemberi, 'hubungan': _teks(hubungan, 50), 'saksi': saksi, 'dicatat_oleh': actor,
-            'pemberi_info': header_cppt(actor, visit)['nama'][:150]}
+            'pemberi_info': header_cppt(actor, visit)['nama'][:150], 'pernyataan': PERNYATAAN}
     if penolakan:
         consent = ConsentPenunjang.objects.create(order=order, penolakan=True, **data)
         _batalkan(order, actor, ALASAN_TOLAK)
@@ -194,7 +194,8 @@ def hitung_sidik(consent):
         'order': consent.order_id, 'kunjungan': consent.order.kunjungan_id,
         'pemeriksaan': consent.order.nama_pemeriksaan, 'pemberi': consent.pemberi,
         'hubungan': consent.hubungan, 'saksi': consent.saksi, 'pemberi_info': consent.pemberi_info,
-        'penolakan': consent.penolakan, 'diberikan_at': consent.diberikan_at,
+        'penolakan': consent.penolakan, 'pernyataan': consent.pernyataan,
+        'diberikan_at': consent.diberikan_at,
         'dicatat_oleh': consent.dicatat_oleh_id,
         'ttd': sorted((t.penanda, hashlib.sha256(bytes(t.gambar)).hexdigest()) for t in consent.ttd.all()),
     })
@@ -226,7 +227,7 @@ def data_cetak(order, base_url):
         url = reverse('pasien:poli_consent_penunjang_verifikasi', args=[token])
         pengesahan = {'url': url, 'svg': qr_svg(base_url + url)}
     return {'consent': consent, 'dokter': consent.pemberi_info, 'ttd': ttd, 'pengesahan': pengesahan,
-            'pernyataan': PERNYATAAN}
+            'pernyataan': consent.pernyataan or PERNYATAAN}
 
 
 def verifikasi_token(token):

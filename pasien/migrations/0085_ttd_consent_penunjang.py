@@ -25,6 +25,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='consentpenunjang',
+            name='pernyataan',
+            field=models.TextField(blank=True, editable=False, verbose_name='Pernyataan yang Disetujui'),
+        ),
+        migrations.AddField(
+            model_name='consentpenunjang',
             name='sidik',
             field=models.CharField(blank=True, editable=False, max_length=64, verbose_name='Sidik Isi Bertanda Tangan'),
         ),

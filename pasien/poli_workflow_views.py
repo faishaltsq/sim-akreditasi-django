@@ -1772,9 +1772,13 @@ def poli_penunjang_consent(request, pk, order_pk):
     if resolve_role(request.user, visit) != DPJP:
         raise PermissionDenied
     order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
-    penolakan = request.POST.get('penolakan') == 'on'
+    keputusan = request.POST.get('keputusan')
+    penolakan = keputusan == 'menolak'
     ttd = {k: request.POST.get(k, '') for k in ('ttd_pasien_wali', 'ttd_penanda', 'ttd_saksi', 'ttd_dokter')}
     try:
+        if keputusan not in ('setuju', 'menolak'):
+            raise WorkflowValidation(
+                {'keputusan': ['Pilih keputusan pasien: setuju dilakukan pemeriksaan atau menolak.']})
         consent_penunjang.catat_consent(
             order, request.user, request.POST.get('pemberi'),
             request.POST.get('hubungan', ''), request.POST.get('saksi', ''), ttd=ttd, penolakan=penolakan)

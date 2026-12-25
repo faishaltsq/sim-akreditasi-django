@@ -37,8 +37,8 @@
   <p>{{ penunjang.pernyataan }}</p>
   <fieldset>
     <legend class="pj-field__label">Keputusan pasien</legend>
-    <label class="pj-penunjang__pilih"><input type="radio" name="penolakan" value="" required> <span>Setuju dilakukan pemeriksaan</span></label>
-    <label class="pj-penunjang__pilih"><input type="radio" name="penolakan" value="on" required> <span>Menolak (order dibatalkan dan tidak ditagih)</span></label>
+    <label class="pj-penunjang__pilih"><input type="radio" name="keputusan" value="setuju" required> <span>Setuju dilakukan pemeriksaan</span></label>
+    <label class="pj-penunjang__pilih"><input type="radio" name="keputusan" value="menolak" required> <span>Menolak (order dibatalkan dan tidak ditagih)</span></label>
   </fieldset>
   <div class="pj-ttd-consent" data-ttd-consent>
     <p class="poli-hint">{% if penunjang.ttd_wajib %}Tanda tangan pasien atau wali dan saksi wajib diisi.{% else %}Tanda tangan di layar bersifat opsional; kotak kosong tidak dikirim.{% endif %}</p>

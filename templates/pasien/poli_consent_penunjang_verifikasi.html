@@ -24,6 +24,7 @@
     <div><dt>No. Kunjungan</dt><dd>{{ kunjungan.no_kunjungan }}</dd></div>
     <div><dt>Digest</dt><dd><code>{{ digest|slice:":16" }}</code></dd></div>
   </dl>
+  {% if consent.pernyataan %}<p>{{ consent.pernyataan }}</p>{% endif %}
   {% endif %}
 </div>
 {% endblock %}

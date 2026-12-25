@@ -550,6 +550,7 @@ def isi(keluaran, laporan, base, browser):
         pd_.fill(f'#cs-pemberi-{order.pk}', 'Wali Uji Sembilan')
         pd_.fill(f'#cs-hubungan-{order.pk}', 'Suami')
         pd_.fill(f'#cs-saksi-{order.pk}', 'Saksi Uji')
+        pd_.check(f'[data-poli-consent][action$="/{order.pk}/consent/"] input[value="setuju"]')
         pd_.click(f'[data-poli-consent][action$="/{order.pk}/consent/"] button[type="submit"]')
         pd_.wait_for_load_state('networkidle')
         order.refresh_from_db()

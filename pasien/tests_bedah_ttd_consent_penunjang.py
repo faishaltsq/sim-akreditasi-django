@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import re
+from unittest import mock
 
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
@@ -161,20 +162,22 @@ class PenolakanTest(TtdPenunjangBase):
 
 
 class ConsentTtdEndpointTest(TtdPenunjangBase):
-    def post(self, user, order, **extra):
+    def post(self, user, order, keputusan='setuju', follow=False):
         self.client.force_login(user)
-        data = {'pemberi': 'Budi Santoso', 'hubungan': 'Suami', 'saksi': 'Ani', **self.ttd, **extra}
+        data = {'pemberi': 'Budi Santoso', 'hubungan': 'Suami', 'saksi': 'Ani', **self.ttd}
+        if keputusan is not None:
+            data['keputusan'] = keputusan
         return self.client.post(
-            reverse('pasien:poli_penunjang_consent', args=[self.visit_b.pk, order.pk]), data)
+            reverse('pasien:poli_penunjang_consent', args=[self.visit_b.pk, order.pk]), data, follow=follow)
 
     def test_tanda_tangan_dari_formulir_tersimpan(self):
         order = self.order_risiko()
         self.assertEqual(self.post(self.dpjp_b, order).status_code, 302)
         self.assertEqual(TandaTanganConsentPenunjang.objects.count(), 3)
 
-    def test_kotak_penolakan_membatalkan_order(self):
+    def test_pilihan_menolak_membatalkan_order(self):
         order = self.order_risiko()
-        self.assertEqual(self.post(self.dpjp_b, order, penolakan='on').status_code, 302)
+        self.assertEqual(self.post(self.dpjp_b, order, keputusan='menolak').status_code, 302)
         order.refresh_from_db()
         self.assertEqual(order.status, 'BATAL')
         self.assertTrue(order.consent.penolakan)
@@ -185,7 +188,16 @@ class ConsentTtdEndpointTest(TtdPenunjangBase):
         for user in (self.nurse_b, self.kasir_b, self.dokter_lain, self.nurse):
             with self.subTest(user.username):
                 self.assertEqual(self.post(user, order).status_code, 403)
+                self.assertEqual(self.post(user, order, keputusan=None).status_code, 403)
         self.tidak_berubah(order)
+
+    def test_tanpa_pilihan_keputusan_yang_jelas_ditolak_dengan_pesan(self):
+        order = self.order_risiko()
+        for nilai in (None, '', 'on', 'ya'):
+            with self.subTest(keputusan=nilai):
+                resp = self.post(self.dpjp_b, order, keputusan=nilai, follow=True)
+                self.assertContains(resp, 'Pilih keputusan pasien: setuju dilakukan pemeriksaan atau menolak.')
+                self.tidak_berubah(order)
 
 
 class CetakConsentPenunjangTest(TtdPenunjangBase):
@@ -288,6 +300,43 @@ class VerifikasiConsentPenunjangTest(TtdPenunjangBase):
                     consent.ttd.filter(penanda='SAKSI').update(gambar=self.raw_dr)
                 self.assertContains(self.client.get(self.tautan_cetak(order)), 'TIDAK cocok')
 
+    def test_pernyataan_disimpan_saat_dicatat(self):
+        for nama, kw in (('tanda tangan', {'ttd': self.ttd}), ('tanpa tanda tangan', {}),
+                         ('menolak', {'ttd': self.ttd, 'penolakan': True})):
+            with self.subTest(nama):
+                consent = self.catat(self.order_risiko(), **kw)
+                consent.refresh_from_db()
+                self.assertEqual(consent.pernyataan, consent_penunjang.PERNYATAAN)
+
+    def test_cetak_dan_verifikasi_memakai_teks_yang_tersimpan(self):
+        ditandatangani = consent_penunjang.PERNYATAAN
+        url = self.tautan()
+        with mock.patch.object(consent_penunjang, 'PERNYATAAN', 'Pernyataan versi baru.'):
+            cetak = self.client.get(reverse(
+                'pasien:poli_consent_penunjang_cetak', args=[self.visit_b.pk, self.consent.order_id]))
+            self.assertContains(cetak, ditandatangani)
+            self.assertNotContains(cetak, 'Pernyataan versi baru.')
+            resp = self.client.get(url)
+        self.assertContains(resp, ditandatangani)
+        self.assertNotContains(resp, 'Pernyataan versi baru.')
+        self.assertContains(resp, 'cocok dengan yang disahkan')
+        self.assertNotContains(resp, 'TIDAK cocok')
+
+    def test_teks_pernyataan_yang_diubah_terdeteksi(self):
+        url = self.tautan()
+        ConsentPenunjang.objects.filter(pk=self.consent.pk).update(pernyataan='Teks lain.')
+        self.assertContains(self.client.get(url), 'TIDAK cocok')
+
+    def test_consent_tanpa_teks_tersimpan_mencetak_pernyataan_yang_berlaku(self):
+        order = self.order_risiko()
+        consent = self.catat(order)
+        ConsentPenunjang.objects.filter(pk=consent.pk).update(pernyataan='')
+        self.client.force_login(self.dpjp_b)
+        with mock.patch.object(consent_penunjang, 'PERNYATAAN', 'Pernyataan yang berlaku.'):
+            resp = self.client.get(reverse(
+                'pasien:poli_consent_penunjang_cetak', args=[self.visit_b.pk, order.pk]))
+        self.assertContains(resp, 'Pernyataan yang berlaku.')
+
     def test_tautan_lama_tidak_cocok_walau_sidik_tersimpan_ikut_diganti(self):
         url = self.tautan()
         ConsentPenunjang.objects.filter(pk=self.consent.pk).update(pemberi='Orang Lain')
@@ -355,7 +404,7 @@ class LayarConsentPenunjangTest(TtdPenunjangBase):
             self.assertIn(f'data-ttd-consent-hapus="{nama}"', html)
             self.assertIn(f'name="ttd_{nama}"', html)
         self.assertIn('name="ttd_penanda"', html)
-        self.assertIn('name="penolakan"', html)
+        self.assertIn('name="keputusan"', html)
         self.assertIn('js/poli-ttd-consent.js', html)
         self.assertNotIn('Tanda tangan pasien atau wali dan saksi wajib diisi.', html)
 
@@ -387,8 +436,8 @@ class LayarConsentPenunjangTest(TtdPenunjangBase):
         kanvas = html.index('data-ttd-consent-kanvas')
         self.assertIn('Saya telah menerima penjelasan', html[:kanvas])
         self.assertIn(consent_penunjang.PERNYATAAN, html[:kanvas])
-        pilihan = re.findall(r'<input type="radio" name="penolakan"[^>]*>', html[:kanvas])
-        self.assertEqual(len(pilihan), 2)
+        pilihan = re.findall(r'<input type="radio" name="keputusan"[^>]*>', html[:kanvas])
+        self.assertEqual([re.search(r'value="([^"]*)"', t).group(1) for t in pilihan], ['setuju', 'menolak'])
         for tombol in pilihan:
             self.assertIn('required', tombol)
             self.assertNotIn('checked', tombol)
@@ -412,17 +461,17 @@ class LayarConsentPenunjangTest(TtdPenunjangBase):
             self.assertContains(resp, self.url_cetak(order))
 
         tersembunyi(atur('PULANG'))
-        self.assertEqual(self.client.post(url, {'pemberi': 'Budi'}).status_code, 403)
+        self.assertEqual(self.client.post(url, {'pemberi': 'Budi', 'keputusan': 'setuju'}).status_code, 403)
         tersembunyi(atur('BATAL', 'FINAL'))
         # follow: pesan penolakan dipakai habis di sini, tidak terbawa ke halaman berikutnya.
-        self.assertContains(self.client.post(url, {'pemberi': 'Budi'}, follow=True),
+        self.assertContains(self.client.post(url, {'pemberi': 'Budi', 'keputusan': 'setuju'}, follow=True),
                             'Kunjungan ini sudah ditutup.')
         self.assertFalse(ConsentPenunjang.objects.exists())
         # Asesmen final tanpa kunjungan batal: kiriman diterima (pemeriksaan terjadwal).
         resp = atur('PULANG', 'FINAL')
         self.assertContains(resp, 'data-poli-consent')
         self.assertNotContains(resp, 'Consent tidak dapat dicatat.')
-        self.assertEqual(self.client.post(url, {'pemberi': 'Budi'}).status_code, 302)
+        self.assertEqual(self.client.post(url, {'pemberi': 'Budi', 'keputusan': 'setuju'}).status_code, 302)
         order.refresh_from_db()
         self.assertEqual(order.status, 'DIPROSES')
 
@@ -437,6 +486,7 @@ class CetakConsentTercakupTest(TindakanBase):
     def test_consent_dari_tindakan_dicetak_sebagai_keterangan_tanpa_tanda_tangan(self):
         tindakan = self.catat(kirim_pa=True, **EKSISI)
         order = tindakan.pesanan_pa
+        self.assertEqual(order.consent.pernyataan, '')
         self.client.force_login(self.dpjp_b)
         resp = self.client.get(reverse(
             'pasien:poli_consent_penunjang_cetak', args=[self.visit_b.pk, order.pk]))
