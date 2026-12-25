@@ -127,9 +127,16 @@
                 <span class="text-muted">—</span>
               {% endif %}
             </td>
-            <td class="text-muted" style="font-size:0.75rem;">{{ o.created_at|date:"d/m H:i" }}</td>
+            <td class="text-muted" style="font-size:0.75rem;">{{ o.created_at|date:"d/m H:i" }}
+              <div>Diterima {{ o.diterima_at|date:"d/m H:i"|default:"-" }}</div></td>
             <td>
               {% with jumlah_berkas=o.lampiran.count %}{% if jumlah_berkas %}<div class="text-muted" style="font-size:0.72rem;">{{ jumlah_berkas }} berkas</div>{% endif %}{% endwith %}
+              {% if o.can_record_result and o.status == 'DIPROSES' and not o.diterima_at %}
+              <form method="post" action="{% url 'pasien:ancillary_receive' o.pk %}" class="mb-1">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-success" style="min-height:48px;min-width:48px;" aria-label="Terima {{ o.nama_pemeriksaan }}">Terima</button>
+              </form>
+              {% endif %}
               {% if o.can_record_result %}<button type="button" aria-label="Ubah hasil {{ o.nama_pemeriksaan }}" class="btn btn-xs btn-outline-primary py-0 px-2"
                       style="font-size:0.72rem;"
                       data-bs-toggle="modal" data-bs-target="#updateModal"

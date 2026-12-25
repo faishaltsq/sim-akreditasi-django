@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 from pasien.models import OrderPenunjang
 from .services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from .services.igd_attachments import store_attachment
-from .services.penunjang_results import service_orders,record_result
+from .services.penunjang_results import service_orders,record_result,terima_order
 
 
 @login_required
@@ -87,6 +87,20 @@ def update_result(request,pk,kind=None):
     return redirect(reverse('pasien:ancillary_worklist')+'?'+urlencode({'jenis':order.jenis}))
 
 
+
+
+@login_required
+@require_POST
+@never_cache
+def receive_order(request,pk):
+    order=get_object_or_404(service_orders(request.user),pk=pk)
+    try:
+        terima_order(order.pk,request.user)
+    except WorkflowConflict as exc:
+        messages.error(request,str(exc))
+    else:
+        messages.success(request,f'Order #{order.pk} dicatat diterima unit.')
+    return redirect(reverse('pasien:ancillary_worklist')+'?'+urlencode({'jenis':order.jenis}))
 
 
 @login_required

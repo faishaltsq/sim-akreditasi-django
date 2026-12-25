@@ -32,6 +32,17 @@ def _kunjungan_bedah(request, pk, *, tulis):
     return visit, workflow
 
 
+def _kunjungan_penunjang(request, pk):
+    """Kunjungan Poli Bedah untuk tulisan Langkah 7; peran dan status ditegakkan di layanan."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 7, 'fill')
+    return visit
+
+
 def _jadwal_aktif(visit):
     return get_object_or_404(JadwalOperasi, kunjungan=visit, status='TERJADWAL')
 

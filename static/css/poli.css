@@ -976,3 +976,22 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .poli-hambatan div { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
 .poli-hambatan dt { font-weight: 600; color: var(--ink-700); min-width: 9rem; }
 .poli-hambatan dd { margin: 0; color: var(--ink-900); overflow-wrap: anywhere; white-space: pre-line; }
+
+/* Langkah 7 Poli Bedah: dua lapis, usulan, jejak waktu. */
+.pj-penunjang--bedah { grid-template-columns: minmax(0, 1fr); }
+.pj-penunjang__lapis:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pj-penunjang--bedah .pj-penunjang__katalog { min-width: 0; }
+.pj-penunjang--bedah .pj-penunjang__katalog[hidden], .pj-penunjang__tingkat[hidden] { display: none; }
+/* Dua kelas supaya menang atas aturan 44px umum di bawah 992px. */
+.pj-penunjang.pj-penunjang--bedah select,
+.pj-penunjang.pj-penunjang--bedah input:not([type="checkbox"]),
+.pj-penunjang.pj-penunjang--bedah textarea,
+.pj-penunjang.pj-penunjang--bedah button,
+.pj-penunjang.pj-penunjang--bedah .pj-penunjang__tautan { min-height: 48px; min-width: 48px; max-width: 100%; }
+.pj-penunjang--bedah .pj-actions .btn { white-space: normal; }
+.pj-penunjang--bedah .pj-penunjang__tautan { justify-self: start; display: inline-flex; align-items: center; }
+.pj-penunjang__pilih { display: flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; }
+.pj-penunjang__pilih input { width: 20px; height: 20px; flex: none; }
+.pj-penunjang--bedah .pj-penunjang__table { min-width: 60rem; }
+.pj-penunjang__waktu { font-size: .8rem; }
+.pj-penunjang__usulan-baris { border: 1px solid var(--border); border-radius: 8px; padding: 8px; min-width: 0; overflow-wrap: anywhere; }

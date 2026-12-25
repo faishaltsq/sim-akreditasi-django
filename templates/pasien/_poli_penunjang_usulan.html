@@ -1,0 +1,39 @@
+{% if penunjang.usulan %}
+<div class="pj-penunjang__usulan" data-poli-usulan>
+  <h4 class="pj-penunjang__subtitle">Usulan order dari perawat</h4>
+  <ul class="pj-cart">
+    {% for u in penunjang.usulan %}
+    <li class="pj-penunjang__usulan-baris">
+      <p class="pj-cart__nama">{{ u.item.nama }} ({{ u.get_prioritas_display }})
+        <strong class="pj-badge pj-badge--neutral">{{ u.get_status_display }}</strong></p>
+      <p class="pj-field__hint">Indikasi: {{ u.indikasi }}</p>
+      <p class="pj-field__hint">Diusulkan {{ u.diusulkan_oleh.get_full_name|default:u.diusulkan_oleh.username }}, {{ u.diusulkan_at|date:"d/m/Y H:i" }}.
+        {% if u.diputus_at %}Diputus {{ u.diputus_oleh.get_full_name|default:u.diputus_oleh.username }}, {{ u.diputus_at|date:"d/m/Y H:i" }}.{% endif %}
+        {% if u.alasan %}Alasan: {{ u.alasan }}{% endif %}</p>
+      {% if u.status == 'MENUNGGU' %}
+      {% if penunjang.can_putus %}
+      <form method="post" action="{% url 'pasien:poli_usulan_putus' kunjungan.pk u.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="aksi" value="setujui">
+        <div class="pj-actions"><button type="submit" class="btn btn-primary">Setujui dan kirim order</button></div>
+      </form>
+      <form method="post" action="{% url 'pasien:poli_usulan_putus' kunjungan.pk u.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="aksi" value="tolak">
+        <label class="pj-field__label" for="us-alasan-{{ u.pk }}">Alasan penolakan</label>
+        <input class="form-control" id="us-alasan-{{ u.pk }}" name="alasan" minlength="8" maxlength="500" required>
+        <div class="pj-actions"><button type="submit" class="btn btn-secondary">Tolak usulan</button></div>
+      </form>
+      {% elif penunjang.can_propose and u.diusulkan_oleh_id == request.user.pk %}
+      <form method="post" action="{% url 'pasien:poli_usulan_putus' kunjungan.pk u.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="aksi" value="batal">
+        <div class="pj-actions"><button type="submit" class="btn btn-secondary">Batalkan usulan</button></div>
+      </form>
+      {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

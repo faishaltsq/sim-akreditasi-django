@@ -9,15 +9,18 @@
   var actionUrl = panel.getAttribute('data-action-url') || root.getAttribute('data-action-url') || '';
   var canOrder = panel.getAttribute('data-poli-can-order') === '1';
   var prefix = panel.getAttribute('data-poli-prefix') || 'kardio-';
+  // Poli Bedah: perawat mengusulkan, keranjang merinci tarif dan bisa mencetak brosur.
+  var canPropose = panel.getAttribute('data-poli-can-propose') === '1';
+  var usulanUrl = panel.getAttribute('data-poli-usulan-url') || '';
+  var brosurUrl = panel.getAttribute('data-poli-brosur-url') || '';
   // Task 7.3: tanggal rencana (order pra-kontrol) hanya untuk Poli Bedah.
   var tanggalRencanaAktif = panel.getAttribute('data-poli-tanggal-rencana-aktif') === '1';
 
   var kategori = panel.querySelector('[data-poli-kategori]');
-  var katalogBox = panel.querySelector('[data-poli-katalog]');
-  var kelompok = panel.querySelector('[data-poli-katalog-kelompok]');
-  var sub = panel.querySelector('[data-poli-katalog-sub]');
-  var itemSelect = panel.querySelector('[data-poli-katalog-item]');
-  var katalogStatus = panel.querySelector('[data-poli-katalog-status]');
+  var kotak = Array.prototype.map.call(panel.querySelectorAll('[data-poli-katalog]'), pasangKatalog);
+  // Kotak berkategori tetap dimuat langsung; yang lain mengikuti dropdown kategori.
+  var tetap = kotak.filter(function (k) { return k.kategori; });
+  var pilihan = kotak.filter(function (k) { return !k.kategori; })[0] || null;
   var cartBox = panel.querySelector('[data-poli-cart]');
   var cartList = panel.querySelector('[data-poli-cart-list]');
   var submitButton = panel.querySelector('[data-poli-order-submit]');
@@ -153,7 +156,7 @@
     if (!row || !row.id) return;
     var itemId = Number(row.id);
     if (findCart(itemId)) {
-      setStatus(katalogStatus, 'Pemeriksaan sudah ada di keranjang.', true);
+      setStatus(orderStatus, 'Pemeriksaan sudah ada di keranjang.', true);
       return;
     }
     cart.push({
@@ -163,7 +166,8 @@
       indication: '',
       tanggal_rencana: '',
       preparation: {},
-      specimen: needsSpecimen(row)
+      specimen: needsSpecimen(row),
+      estimasi: row.estimasi || null
     });
     renderCart();
   }
@@ -177,7 +181,31 @@
       preparation_schema: card.getAttribute('data-item-specimen') === '1' ? { required: ['specimen'] } : {}
     });
     if (kategori) kategori.value = '';
-    if (katalogBox) katalogBox.hidden = true;
+    if (pilihan) pilihan.box.hidden = true;
+  }
+
+  function beriLabel(node, teks) {
+    if (brosurUrl) node.setAttribute('aria-label', teks);
+  }
+
+  function rupiah(nilai) {
+    if (nilai === null || nilai === undefined) return 'belum ditetapkan';
+    return 'Rp ' + Number(nilai).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+  }
+
+  function barisEstimasi(estimasi) {
+    var box = document.createElement('div');
+    box.className = 'pj-field__hint';
+    [
+      'Jasa pelaksana: ' + rupiah(estimasi.jasa),
+      'Sewa alat dan BHP: ' + rupiah(estimasi.alat),
+      'Pembebanan: ' + estimasi.pembebanan
+    ].forEach(function (teks) {
+      var baris = document.createElement('div');
+      baris.textContent = teks;
+      box.appendChild(baris);
+    });
+    return box;
   }
 
   function isoHari(tambah) {
@@ -199,12 +227,14 @@
       judul.className = 'pj-cart__nama';
       judul.textContent = row.nama;
       li.appendChild(judul);
+      if (brosurUrl && row.estimasi) li.appendChild(barisEstimasi(row.estimasi));
 
       var indikasi = document.createElement('textarea');
       indikasi.className = 'form-control';
       indikasi.rows = 2;
       indikasi.placeholder = 'Indikasi klinis (wajib)';
       indikasi.value = row.indication;
+      beriLabel(indikasi, 'Indikasi klinis ' + row.nama);
       indikasi.addEventListener('input', function () {
         row.indication = indikasi.value;
       });
@@ -219,6 +249,7 @@
         prioritas.appendChild(option);
       });
       prioritas.value = row.prioritas;
+      beriLabel(prioritas, 'Prioritas ' + row.nama);
       prioritas.addEventListener('change', function () {
         row.prioritas = prioritas.value;
       });
@@ -230,13 +261,14 @@
         spesimen.className = 'form-control';
         spesimen.placeholder = 'Jenis spesimen (wajib)';
         spesimen.value = row.preparation.specimen || '';
+        beriLabel(spesimen, 'Jenis spesimen ' + row.nama);
         spesimen.addEventListener('input', function () {
           row.preparation.specimen = spesimen.value.trim();
         });
         li.appendChild(spesimen);
       }
 
-      if (tanggalRencanaAktif) {
+      if (tanggalRencanaAktif && canOrder) {
         var tanggalLabel = document.createElement('label');
         tanggalLabel.className = 'pj-field__label';
         tanggalLabel.textContent = 'Tanggal rencana (kosong = hari ini)';
@@ -286,26 +318,33 @@
         return;
       }
     }
-    var body = {
-      operation: 'order_batch',
-      fields: {
-        items: cart.map(function (row) {
-          var entri = {
-            item_id: row.item_id,
-            prioritas: row.prioritas,
-            indication: row.indication.trim(),
-            preparation: row.preparation
-          };
-          if (tanggalRencanaAktif && row.tanggal_rencana) entri.tanggal_rencana = row.tanggal_rencana;
-          return entri;
-        })
-      },
-      version: currentVersion(),
-      request_id: newRequestId()
-    };
+    var daftar = cart.map(function (row) {
+      var entri = {
+        item_id: row.item_id,
+        prioritas: row.prioritas,
+        indication: row.indication.trim(),
+        preparation: row.preparation
+      };
+      if (canOrder && tanggalRencanaAktif && row.tanggal_rencana) entri.tanggal_rencana = row.tanggal_rencana;
+      return entri;
+    });
     submitButton.disabled = true;
-    setStatus(orderStatus, 'Mengirim order...', false);
-    requestJson(actionUrl, {
+    if (canOrder) {
+      setStatus(orderStatus, 'Mengirim order...', false);
+      kirimJson(actionUrl, {
+        operation: 'order_batch',
+        fields: { items: daftar },
+        version: currentVersion(),
+        request_id: newRequestId()
+      });
+    } else {
+      setStatus(orderStatus, 'Mengirim usulan...', false);
+      kirimJson(usulanUrl, { items: daftar });
+    }
+  }
+
+  function kirimJson(url, body) {
+    requestJson(url, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
@@ -322,76 +361,117 @@
     });
   }
 
+  function cetakBrosurKeranjang() {
+    var query = cart.map(function (row) { return 'item=' + encodeURIComponent(row.item_id); });
+    if (query.length) window.open(brosurUrl + '?' + query.join('&'), '_blank', 'noopener');
+  }
+
   function muatCabang() {
-    if (!katalogUrl || !kategori) return;
+    if (!katalogUrl || !kotak.length) return;
     getKatalog(null).then(function (data) {
       branches = (data.results || []).filter(function (row) {
         return String(row.kode || '').indexOf(prefix) === 0;
       });
       if (!branches.length) {
-        setStatus(katalogStatus, 'Katalog penunjang poli ini belum dimuat.', true);
-      }
-    }).catch(function (error) {
-      setStatus(katalogStatus, error.message, true);
-    });
-  }
-
-  function muatTingkat(select, parentId, label) {
-    if (!select) return;
-    setStatus(katalogStatus, 'Memuat pilihan...', false);
-    getKatalog(parentId).then(function (data) {
-      fillSelect(select, data.results || [], label);
-      setStatus(katalogStatus, '', false);
-    }).catch(function (error) {
-      setStatus(katalogStatus, error.message, true);
-    });
-  }
-
-  if (canOrder && kategori) {
-    kategori.addEventListener('change', function () {
-      var nilai = kategori.value;
-      resetSelect(kelompok, 'Pilih kelompok');
-      resetSelect(sub, 'Pilih subkelompok');
-      resetSelect(itemSelect, 'Pilih pemeriksaan');
-      if (katalogBox) katalogBox.hidden = true;
-      setStatus(katalogStatus, '', false);
-      if (!nilai) return;
-      if (nilai === 'EKG' || nilai === 'TTE') {
-        var kartu = panel.querySelector('[data-poli-kartu="' + nilai.toLowerCase() + '"]');
-        if (kartu) addCard(kartu);
-        else setStatus(katalogStatus, 'Item katalog untuk kartu ini belum tersedia.', true);
+        setStatus(kotak[0].status, 'Katalog penunjang poli ini belum dimuat.', true);
         return;
       }
-      var cabang = branchFor(nilai);
+      tetap.forEach(function (k) { k.muat(k.kategori); });
+    }).catch(function (error) {
+      setStatus(kotak[0].status, error.message, true);
+    });
+  }
+
+  /* Satu rangkaian dropdown katalog: kategori, kelompok, pemeriksaan. */
+  function pasangKatalog(box) {
+    var kelompok = box.querySelector('[data-poli-katalog-kelompok]');
+    var sub = box.querySelector('[data-poli-katalog-sub]');
+    var itemSelect = box.querySelector('[data-poli-katalog-item]');
+    var status = box.querySelector('[data-poli-katalog-status]');
+    // Poli Bedah: tingkat yang hanya punya satu pilihan dilewati.
+    var tingkat = box.querySelector('[data-poli-tingkat]');
+    var labelKelompok = kelompok.options[0].textContent;
+    var labelSub = sub.options[0].textContent;
+
+    function muatTingkat(select, parentId, label) {
+      setStatus(status, 'Memuat pilihan...', false);
+      return getKatalog(parentId).then(function (data) {
+        fillSelect(select, data.results || [], label);
+        setStatus(status, '', false);
+        return data.results || [];
+      }).catch(function (error) {
+        setStatus(status, error.message, true);
+        return [];
+      });
+    }
+
+    function pilihKelompok() {
+      resetSelect(sub, labelSub);
+      resetSelect(itemSelect, 'Pilih pemeriksaan');
+      if (kelompok.value) muatTingkat(sub, kelompok.value, labelSub);
+    }
+
+    function kosong() {
+      resetSelect(kelompok, labelKelompok);
+      resetSelect(sub, labelSub);
+      resetSelect(itemSelect, 'Pilih pemeriksaan');
+      if (tingkat) tingkat.hidden = false;
+      setStatus(status, '', false);
+    }
+
+    function muat(kategoriKode) {
+      var cabang = branchFor(kategoriKode);
       if (!cabang) {
-        setStatus(katalogStatus, 'Cabang katalog tidak ditemukan.', true);
+        setStatus(status, 'Cabang katalog tidak ditemukan.', true);
         return;
       }
-      if (katalogBox) katalogBox.hidden = false;
-      muatTingkat(kelompok, cabang.id, 'Pilih kelompok');
-    });
+      muatTingkat(kelompok, cabang.id, labelKelompok).then(function (rows) {
+        if (!tingkat || rows.length !== 1) return;
+        kelompok.value = String(rows[0].id);
+        tingkat.hidden = true;
+        pilihKelompok();
+      });
+    }
 
-    kelompok.addEventListener('change', function () {
-      resetSelect(sub, 'Pilih subkelompok');
-      resetSelect(itemSelect, 'Pilih pemeriksaan');
-      if (kelompok.value) muatTingkat(sub, kelompok.value, 'Pilih subkelompok');
-    });
-
+    kelompok.addEventListener('change', pilihKelompok);
     sub.addEventListener('change', function () {
       resetSelect(itemSelect, 'Pilih pemeriksaan');
       if (sub.value) muatTingkat(itemSelect, sub.value, 'Pilih pemeriksaan');
     });
-
     itemSelect.addEventListener('change', function () {
       var baris = itemSelect._rows || [];
-      var dipilih = itemSelect.value;
       for (var i = 0; i < baris.length; i += 1) {
-        if (String(baris[i].id) === dipilih) {
+        if (String(baris[i].id) === itemSelect.value) {
           addItem(baris[i]);
           break;
         }
       }
       itemSelect.value = '';
+    });
+
+    return {
+      box: box,
+      status: status,
+      kategori: box.getAttribute('data-poli-katalog-kategori') || '',
+      kosong: kosong,
+      muat: muat
+    };
+  }
+
+  if ((canOrder || canPropose) && kategori && pilihan) {
+    kategori.addEventListener('change', function () {
+      var nilai = kategori.value;
+      pilihan.kosong();
+      pilihan.box.hidden = true;
+      if (!nilai) return;
+      if (nilai === 'EKG' || nilai === 'TTE') {
+        var kartu = panel.querySelector('[data-poli-kartu="' + nilai.toLowerCase() + '"]');
+        if (kartu) addCard(kartu);
+        else setStatus(orderStatus, 'Item katalog untuk kartu ini belum tersedia.', true);
+        return;
+      }
+      pilihan.box.hidden = false;
+      pilihan.muat(nilai);
     });
   }
 
@@ -412,6 +492,7 @@
         addItem({
           id: row.id,
           nama: row.nama,
+          estimasi: row.estimasi,
           preparation_schema: row.specimen ? { required: ['specimen'] } : {}
         });
         ditambah += 1;
@@ -421,6 +502,17 @@
   });
 
   if (submitButton) submitButton.addEventListener('click', kirimOrder);
+
+  var brosurKeranjang = panel.querySelector('[data-poli-brosur-keranjang]');
+  if (brosurKeranjang) brosurKeranjang.addEventListener('click', cetakBrosurKeranjang);
+
+  var brosurOrder = panel.querySelector('[data-poli-brosur-order]');
+  if (brosurOrder) brosurOrder.addEventListener('submit', function (event) {
+    if (!panel.querySelector('input[form="poli-brosur-order"]:checked')) {
+      event.preventDefault();
+      setStatus(brosurOrder.querySelector('.pj-field__hint'), 'Centang minimal satu pemeriksaan pada tabel.', true);
+    }
+  });
 
   muatCabang();
 })();

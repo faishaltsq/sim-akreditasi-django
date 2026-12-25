@@ -215,7 +215,7 @@ def poli_workflow(request, pk):
         'clinical': clinical,
         'step7': step == 7,
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
-        'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
+        'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
         **_step8_context(request, visit, workflow, step, values),
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, visit, step, values, can_fill, role),
@@ -1567,7 +1567,7 @@ def _data_wajib_kurang_context(workflow, poli):
 
 
 
-def _konteks_penunjang(user, visit, can_fill):
+def _konteks_penunjang(user, visit, can_fill, request):
     """Konteks layar order penunjang Langkah 7, dihitung hanya saat step == 7."""
     from .services.poli_penunjang import daftar_order, kartu_penunjang, kategori_lapis1
 
@@ -1583,14 +1583,31 @@ def _konteks_penunjang(user, visit, can_fill):
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
     if poli.service_line == 'RAJAL_BEDAH':
-        konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
-        konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
-        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in fill_roles(7, visit)
-        konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
-            non_katalog=True, status='DIPROSES', hasil_eksternal=False)
-        from klinis.services.poli_bedah_seed import bundel_bedah
-        konteks['bundel'] = bundel_bedah()
+        _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request)
     return konteks
+
+
+def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
+    """Konteks tambahan panel Langkah 7 Poli Bedah: usulan, nilai kritis, paket."""
+    from klinis.services.poli_bedah_seed import bundel_bedah
+    from .services import eskalasi_kritis
+    from .services.poli_penunjang import bundel_berestimasi
+
+    role = resolve_role(user, visit)
+    konteks['can_non_katalog'] = role == DPJP
+    konteks['can_consent'] = role == DPJP and getattr(user.profile, 'profesi', None) in (
+        'DOKTER_UMUM', 'DOKTER_SPESIALIS')
+    konteks['can_hasil_eksternal'] = role in fill_roles(7, visit)
+    konteks['can_propose'] = bool(can_fill) and role == PERAWAT
+    konteks['can_putus'] = bool(can_fill) and konteks['can_consent']
+    konteks['kategori_lapis2'] = konteks['kategori'][1:]
+    konteks['usulan'] = visit.usulan_penunjang.select_related('item', 'diusulkan_oleh', 'diputus_oleh')
+    konteks['menunggu_consent'] = [o for o in konteks['orders'] if o['menunggu_consent']]
+    konteks['kritis'] = visit.order_penunjang.filter(is_critical_value=True).exclude(status='BATAL').order_by('pk')
+    konteks['bisa_buka_peringatan'] = eskalasi_kritis.mungkin_penerima(user, request)
+    konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
+        non_katalog=True, status='DIPROSES', hasil_eksternal=False)
+    konteks['bundel'] = bundel_berestimasi(bundel_bedah(), visit.penjamin)
 
 
 def _kembali_penunjang(request, pk):
@@ -1601,6 +1618,62 @@ def _pesan_validasi(request, exc):
     for pesan in exc.errors.values():
         for baris in pesan:
             messages.error(request, baris)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_usulan_buat(request, pk):
+    """Perawat mengusulkan order penunjang (JSON ``{"items": [...]}``)."""
+    from .ibs_views import _kunjungan_penunjang
+    from .services import usulan_penunjang
+
+    visit = _kunjungan_penunjang(request, pk)
+    try:
+        body = json.loads(request.body)
+        if not isinstance(body, dict) or set(body) != {'items'}:
+            raise ValueError('Gunakan daftar pemeriksaan.')
+        dibuat = usulan_penunjang.usulkan(visit, request.user, body['items'])
+    except WorkflowValidation as exc:
+        pesan = ' '.join(str(p) for daftar in exc.errors.values() for p in daftar)
+        return JsonResponse({'success': False, 'error': pesan}, status=400)
+    except WorkflowConflict as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=409)
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    messages.success(request, f'{len(dibuat)} usulan order dikirim ke DPJP.')
+    return JsonResponse({'success': True, 'jumlah': len(dibuat)})
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_usulan_putus(request, pk, usulan_pk):
+    """Setujui atau tolak (DPJP), atau batalkan (pengusul) satu usulan order."""
+    from .ibs_views import _kunjungan_penunjang
+    from .services import usulan_penunjang
+
+    visit = _kunjungan_penunjang(request, pk)
+    aksi = request.POST.get('aksi')
+    try:
+        if aksi == 'setujui':
+            usulan_penunjang.setujui(usulan_pk, visit, request.user)
+            pesan = 'Usulan disetujui; order dikirim atas nama DPJP.'
+        elif aksi == 'tolak':
+            usulan_penunjang.tolak(usulan_pk, visit, request.user, request.POST.get('alasan'))
+            pesan = 'Usulan ditolak.'
+        elif aksi == 'batal':
+            usulan_penunjang.batalkan(usulan_pk, visit, request.user)
+            pesan = 'Usulan dibatalkan.'
+        else:
+            return HttpResponseBadRequest('Aksi tidak dikenal.')
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except (WorkflowConflict, ValueError) as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, pesan)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required

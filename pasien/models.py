@@ -1329,6 +1329,9 @@ class OrderPenunjang(models.Model):
     #: Task 7.3 (Poli Bedah): order pra-kontrol. Sebelum tanggal ini order tidak tampil
     #: di daftar kerja unit penunjang dan tidak ditagih; ditagih saat hasil dicatat.
     tanggal_rencana        = models.DateField('Tanggal Rencana Pemeriksaan', null=True, blank=True)
+    #: Langkah 7 Poli Bedah: kapan unit pelaksana menerima sampel atau pasien.
+    diterima_at            = models.DateTimeField('Diterima Unit', null=True, blank=True)
+    diterima_oleh          = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     created_at             = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1385,6 +1388,33 @@ class OrderPenunjang(models.Model):
             'critical_readback_by': self.critical_readback_by_id,
         }
         return [name for name, value in required.items() if not value]
+
+class UsulanOrderPenunjang(models.Model):
+    """Usulan order penunjang dari perawat Poli Bedah yang menunggu keputusan DPJP."""
+    STATUS_CHOICES = [('MENUNGGU', 'Menunggu DPJP'), ('DISETUJUI', 'Disetujui'), ('DITOLAK', 'Ditolak')]
+
+    kunjungan = models.ForeignKey(KunjunganPasien, on_delete=models.CASCADE, related_name='usulan_penunjang')
+    item = models.ForeignKey('klinis.ItemPenunjang', on_delete=models.PROTECT, related_name='+')
+    prioritas = models.CharField(max_length=10, choices=OrderPenunjang.PRIORITAS_CHOICES, default='RUTIN')
+    indikasi = models.TextField(max_length=4000)
+    persiapan = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='MENUNGGU')
+    diusulkan_oleh = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    diusulkan_at = models.DateTimeField(auto_now_add=True)
+    diputus_oleh = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    diputus_at = models.DateTimeField(null=True, blank=True)
+    alasan = models.CharField(max_length=500, blank=True)
+    order = models.OneToOneField(OrderPenunjang, null=True, blank=True, on_delete=models.RESTRICT,
+                                 related_name='usulan')
+
+    class Meta:
+        verbose_name = 'Usulan Order Penunjang'
+        verbose_name_plural = 'Usulan Order Penunjang'
+        ordering = ['pk']
+
+    def __str__(self):
+        return f'Usulan #{self.pk} ({self.get_status_display()})'
+
 
 # ── 8. E-Prescribing & Farmasi ────────────────────────────────────────────────
 
