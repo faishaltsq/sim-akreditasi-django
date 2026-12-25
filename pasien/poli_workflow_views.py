@@ -1744,7 +1744,57 @@ def poli_penunjang_katalog(request, pk):
             row for row in data['results']
             if str(row.get('kode', '')).startswith(prefix)
         ]
+    if poli_for_pk(pk).service_line == 'RAJAL_BEDAH':
+        _lengkapi_katalog_bedah(data, visit, induk if parent_id else None, prefix)
     return JsonResponse(data)
+
+
+def _lengkapi_katalog_bedah(data, visit, induk, prefix):
+    """Tambah ``lapis`` (1 cabang laboratorium, 2 lainnya) dan estimasi tarif per item.
+
+    Lapis diturunkan dari kode akar cabang, sehingga katalog lama tetap terbaca.
+    """
+    from .services.poli_penunjang import estimasi_massal
+
+    akar = induk
+    while akar is not None and akar.parent_id:
+        akar = akar.parent
+    estimasi = estimasi_massal([r['id'] for r in data['results']], visit.penjamin) if data['leaf'] else {}
+    for row in data['results']:
+        kode_akar = akar.kode if akar else row['kode']
+        row['lapis'] = 1 if kode_akar == f'{prefix}lab' else 2
+        if data['leaf']:
+            row['estimasi'] = estimasi[row['id']]
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_brosur_penunjang(request, pk):
+    """Brosur edukasi penunjang siap cetak untuk satu atau beberapa item katalog Bedah."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 7, 'read')
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    from klinis.models import ItemPenunjang
+    from .services import bedah_dokumen, brosur_penunjang
+
+    mentah = list(dict.fromkeys(request.GET.getlist('item')))
+    if not 1 <= len(mentah) <= 50 or not all(re.fullmatch(r'[0-9]{1,12}', m) for m in mentah):
+        raise Http404
+    ada = {i.pk: i for i in ItemPenunjang.objects.select_related('group__parent__parent').filter(
+        pk__in=mentah, kode__startswith=poli.katalog_prefix)}
+    if len(ada) != len(mentah):
+        raise Http404
+    return render(request, 'pasien/cetak_brosur_penunjang.html', {
+        'kunjungan': visit,
+        'pasien': visit.pasien,
+        'rs': bedah_dokumen.profil_rs_bedah(visit),
+        'brosur': brosur_penunjang.susun([ada[int(m)] for m in mentah], visit.penjamin),
+        'tertinjau': brosur_penunjang.TERTINJAU,
+    })
 
 
 @login_required

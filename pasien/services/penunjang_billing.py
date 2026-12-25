@@ -60,6 +60,23 @@ def tarif_aktif(item, penjamin, hari=None):
     return baris
 
 
+def tarif_aktif_massal(item_ids, penjamin, hari=None):
+    """``{item_id: baris}`` dengan aturan pilih yang sama seperti ``tarif_aktif``, satu query."""
+    hari = hari or timezone.localdate()
+    kode = penjamin if penjamin in PENJAMIN_DIKENAL else PENJAMIN_DASAR
+    hasil = {}
+    for baris in (TarifPenunjang.objects
+                  .filter(item_id__in=item_ids, penjamin__in={kode, PENJAMIN_DASAR},
+                          valid_from__lte=hari)
+                  .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=hari))
+                  .order_by('-valid_from')):
+        lama = hasil.get(baris.item_id)
+        # Terbaru lebih dulu; baris penjamin sendiri mengalahkan baris dasar.
+        if lama is None or (lama.penjamin != kode and baris.penjamin == kode):
+            hasil[baris.item_id] = baris
+    return hasil
+
+
 def nominal_order(order, hari=None):
     """Nominal tagihan satu order, atau ``None`` bila tarif belum ditetapkan."""
     item = order.catalogue_item

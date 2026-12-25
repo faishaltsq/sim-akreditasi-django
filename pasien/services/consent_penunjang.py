@@ -45,12 +45,42 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
         raise WorkflowConflict('Consent penunjang sudah tercatat.')
     if order.status != 'DRAFT' or not order.can_transition_to('DIPROSES'):
         raise WorkflowConflict('Consent hanya dicatat untuk order yang menunggu consent.')
-    consent = ConsentPenunjang.objects.create(
-        order=order, pemberi=pemberi, hubungan=_teks(hubungan, 50), saksi=_teks(saksi, 150),
-        dicatat_oleh=actor)
+    return _proses(order, actor, pemberi=pemberi, hubungan=_teks(hubungan, 50),
+                   saksi=_teks(saksi, 150), dicatat_oleh=actor)
+
+
+def _proses(order, actor, **data):
+    """Simpan consent, pindahkan order ke DIPROSES, tagih."""
+    consent = ConsentPenunjang.objects.create(order=order, **data)
     order.status = 'DIPROSES'
     order.save(update_fields=['status'])
     charge_order(order, user=actor)
+    return consent
+
+
+@transaction.atomic
+def consent_dari_tindakan(tindakan, actor):
+    """Informed consent tindakan poli yang sudah tercatat berlaku untuk pesanan PA-nya.
+
+    Dasarnya hanya rekaman tindakan di basis data, bukan isian pemanggil. Tanpa consent
+    tindakan, order tetap menunggu consent DPJP (``catat_consent``).
+    """
+    from pasien.tindakan_models import TindakanBedahPoli
+
+    tindakan = TindakanBedahPoli.objects.select_related('master').get(pk=tindakan.pk)
+    if not tindakan.informed_consent or not tindakan.pesanan_pa_id:
+        return None
+    order = OrderPenunjang.objects.select_for_update(of=('self',)).select_related(
+        'kunjungan', 'catalogue_item').get(pk=tindakan.pesanan_pa_id, kunjungan_id=tindakan.kunjungan_id)
+    item = order.catalogue_item
+    if order.status != 'DRAFT' or item is None or not item.butuh_consent:
+        return None
+    consent = _proses(
+        order, actor, dicatat_oleh=tindakan.dicatat_oleh, diberikan_at=tindakan.informed_consent_at,
+        pemberi=f'Tercakup informed consent tindakan poli #{tindakan.pk}: {tindakan.master.nama}'[:150])
+    AuditLog.objects.create(
+        user=actor, aksi='CREATE', model_name='ConsentPenunjang', object_repr=f'Order #{order.pk}',
+        detail=consent.pemberi)
     return consent
 
 

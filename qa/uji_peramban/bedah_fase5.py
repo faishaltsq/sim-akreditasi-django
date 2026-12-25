@@ -138,6 +138,7 @@ def siapkan_data(laporan, keluaran):
     unit_lab = unit('LAB-BDRS', 'Laboratorium')
     unit('RAD', 'Radiologi')
     unit('PATOLOGI-MIKRO', 'Patologi')
+    unit('KSM-PD', 'KSM Penyakit Dalam')
     induk_lab = unit('INST-LAB', 'Instalasi Laboratorium')
     sub_lab = unit('HEMA', 'Hematologi', induk_lab)
     call_command('siapkan_akun_uji_bedah', stdout=io.StringIO())

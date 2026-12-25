@@ -286,6 +286,9 @@ def _kirim_pa(visit, tindakan, actor, kode_item):
         'preparation': persiapan}]})
     tindakan.pesanan_pa = OrderPenunjang.objects.get(pk=hasil['order_ids'][0])
     tindakan.save(update_fields=['pesanan_pa'])
+    from .consent_penunjang import consent_dari_tindakan
+    if consent_dari_tindakan(tindakan, actor):
+        tindakan.pesanan_pa.refresh_from_db()
     return tindakan.pesanan_pa
 
 
