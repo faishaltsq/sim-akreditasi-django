@@ -11,6 +11,7 @@ from klinis.models import MasterIcd10
 from pasien import poli_registry
 from pasien.models import DiagnosisKunjungan
 from .igd_assessment_workflow import WorkflowValidation
+from .poli_rbac import RANAH_DIAGNOSIS_LABELS
 
 
 def invalid(message):
@@ -67,7 +68,7 @@ def set_diagnoses(visit, workflow, user, data):
         if row.pk and change.get('ranah', row.ranah) != row.ranah:
             invalid('Ranah diagnosis tersimpan tidak dapat diubah.')
         ranah = row.ranah if row.pk else change.get('ranah', 'MEDIS')
-        if ranah not in {'MEDIS', 'KEPERAWATAN', 'GIZI', 'FARMASI'}:
+        if ranah not in RANAH_DIAGNOSIS_LABELS:
             invalid('Ranah diagnosis tidak dikenal.')
         if ranah not in allowed_ranah:
             raise PermissionDenied('Ranah diagnosis ini bukan kewenangan akun Anda.')
