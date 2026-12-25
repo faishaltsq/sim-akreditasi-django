@@ -23,6 +23,7 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_pdf' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Dokumen program (PDF)</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_unduh_docx' program.pk %}"><i class="bi bi-download me-1" aria-hidden="true"></i>Dokumen program (Word)</a>
         {% endif %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'akreditasi:proker_paket_bukti' program.pk %}"><i class="bi bi-folder-check me-1" aria-hidden="true"></i>Paket bukti telusur per EP</a>
     </div>
     {% for p in peringatan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ p }}</div>{% endfor %}
     {% for k in kekurangan %}<div class="alert alert-warning small py-1 mt-2 mb-0">{{ k }}</div>{% endfor %}

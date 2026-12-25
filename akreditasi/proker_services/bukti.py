@@ -201,8 +201,16 @@ def unit_pemilik(bukti):
     return bukti.data_unit.unit
 
 
+def penyaring_akses(user):
+    """Satu-satunya aturan siapa yang boleh membuka bukti; lingkup baca dibaca sekali.
+
+    Dipakai rute unduh (lewat ``bisa_akses_bukti``) dan daftar bukti dalam jumlah banyak."""
+    lingkup = proker_akses.unit_lingkup_baca(user)
+    return lambda bukti: lingkup is None or unit_pemilik(bukti).pk in lingkup
+
+
 def bisa_akses_bukti(user, bukti):
-    return proker_akses.bisa_baca(user, unit_pemilik(bukti))
+    return penyaring_akses(user)(bukti)
 
 
 # ------------------------------------------------------------------ pencerminan ke halaman EP

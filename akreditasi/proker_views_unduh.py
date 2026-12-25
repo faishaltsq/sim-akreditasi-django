@@ -1,4 +1,4 @@
-"""Unduhan dokumen Program Kerja: PDF, Word, dan Excel.
+"""Unduhan dokumen Program Kerja: PDF, Word, dan Excel, serta halaman paket bukti telusur.
 
 Semua rute hanya GET, cukup hak baca, dan tidak menulis data. Hak baca diperiksa sebelum
 dokumen disusun. Penyusunan yang gagal tidak mengirim berkas: pengguna dikembalikan ke layar
@@ -8,8 +8,9 @@ import logging
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.views.decorators.cache import never_cache
@@ -23,6 +24,9 @@ from akreditasi.proker_services.dokumen import susun_dokumen
 from akreditasi.proker_services.dokumen_kamus import susun_kamus_indikator
 from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
 from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
+from akreditasi.proker_services.paket_bukti import (
+    kumpulkan_bukti, pesan_tersembunyi, susun_paket_bukti,
+)
 from akreditasi.proker_services.render_docx import render_docx, render_tor_docx
 from akreditasi.proker_services.render_pdf import render_pdf
 
@@ -32,6 +36,7 @@ PDF = 'application/pdf'
 DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 PESAN_GAGAL = 'Berkas belum dapat dibuat. Coba lagi; bila tetap gagal, hubungi admin.'
+BUKTI_PER_HALAMAN = 200
 
 
 def _berkas(request, program, susun, tipe, awalan, akhiran, kembali):
@@ -122,6 +127,60 @@ def unduh_triwulan(request, pk, tw):
     return _berkas(
         request, program, lambda: render_pdf(susun_laporan_triwulan(program, tw)), PDF,
         f'Laporan-TW{tw}-', '.pdf', inti._url_layar(program, tahap=9))
+
+
+def _halaman_paket(paket, nomor):
+    """Bagian EP pada halaman ``nomor``; dibagi hanya bila bukti lebih dari 200 (F8-R38).
+
+    Satu baris per bukti per EP; EP tanpa baris tetap menempati satu baris agar tidak hilang.
+    Kembalikan (halaman, bagian di halaman itu, daftar (kelompok, halaman awalnya)).
+    """
+    baris, awal = [], []
+    for kelompok in paket.kelompok:
+        awal.append((kelompok, len(baris)))
+        baris += [(kelompok, butir) for butir in kelompok.butir or [None]]
+    per = BUKTI_PER_HALAMAN if paket.total > BUKTI_PER_HALAMAN else max(len(baris), 1)
+    halaman = Paginator(baris, per).get_page(nomor)
+    bagian = []
+    for posisi, (kelompok, butir) in enumerate(halaman.object_list, halaman.start_index() - 1):
+        if not bagian or bagian[-1]['kelompok'] is not kelompok:
+            ep = kelompok.ep
+            standar = ep.sub_standard if ep else ''
+            bagian.append({
+                'kelompok': kelompok, 'butir': [],
+                'judul_standar': bool(ep) and (
+                    not bagian or bagian[-1]['standar'] != standar),
+                'standar': standar,
+            })
+        if butir:
+            bagian[-1]['butir'].append(butir)
+        sisa = baris[posisi + 1] if posisi + 1 < len(baris) else None
+        bagian[-1]['terakhir'] = sisa is None or sisa[0] is not kelompok
+    return halaman, bagian, [(k, i // per + 1) for k, i in awal]
+
+
+@login_required
+@require_GET
+@never_cache
+def paket_bukti(request, pk):
+    program = inti._program_atau_403(request, pk)
+    paket = kumpulkan_bukti(program, request.user)
+    halaman, bagian, daftar_ep = _halaman_paket(paket, request.GET.get('hal'))
+    return render(request, 'akreditasi/proker/paket_bukti.html', {
+        'program': program, 'paket': paket, 'halaman': halaman, 'bagian': bagian,
+        'daftar_ep': daftar_ep, 'url_program': inti._url_layar(program),
+        'pesan_tersembunyi': pesan_tersembunyi(paket.tersembunyi),
+    })
+
+
+@login_required
+@require_GET
+@never_cache
+def unduh_paket_bukti(request, pk):
+    program = inti._program_atau_403(request, pk)
+    return _berkas(
+        request, program, lambda: render_pdf(susun_paket_bukti(program, request.user)), PDF,
+        'Paket-bukti-', '.pdf', reverse('akreditasi:proker_paket_bukti', args=[program.pk]))
 
 
 @login_required
