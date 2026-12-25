@@ -715,13 +715,15 @@ def isi(keluaran, laporan, base, browser):
                 'l4a', rute('proker_indikator_target', pka, data['ind_a_inm'].pk), {'tahunan': '50'}).status,
         }
         status = {k: v.status for k, v in {**b_ke_a, **a_ke_b}.items()}
-        ok = (all(s == 403 for s in status.values()) and sebelum == sesudah
+        # Keputusan atas baris usulan milik program lain dijawab 404; selebihnya 403.
+        harapan = {k: 404 if k == 'POST putus PI B di URL A' else 403 for k in status}
+        ok = (status == harapan and sebelum == sesudah
               and all(s == 404 for s in tidak_ada.values())
               and not TargetIndikator.objects.filter(indikator=data['ind_a_inm']).exists())
         return ok, (f'status Kepala B ke program A dan Kepala A dengan id unit B={status}; id tidak ada={tidak_ada}; '
                     f'data tidak berubah (hitungan, status usulan, target, profil)={sebelum == sesudah}')
     uji('r1 RF-1 Kepala B terhadap indikator program A: profil GET/POST, target, putus, usul, dari-masalah semuanya 403; '
-        'Kepala A dengan id indikator unit B pada URL program A 403 (F16), id tidak ada dan indikator dalam lingkup tanpa baris usulan 404; data tetap',
+        'Kepala A dengan id indikator unit B pada URL program A 403 (F16), baris usulan unit B pada URL itu 404, id tidak ada dan indikator dalam lingkup tanpa baris usulan 404; data tetap',
         pg('l4b'), r1)
 
     # ---- r2
