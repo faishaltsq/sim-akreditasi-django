@@ -45,6 +45,11 @@ def proker_ai_aktif():
 
 
 @register.filter
+def ai_peringatan(jenis):
+    return layanan_ai.peringatan(jenis)
+
+
+@register.filter
 def ai_jenis_bab(field):
     """Jenis saran untuk satu isian bab, atau ''."""
     return next((j for j in ('pendahuluan', 'latar_belakang', 'tujuan')

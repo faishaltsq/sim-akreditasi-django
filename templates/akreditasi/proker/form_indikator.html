@@ -36,7 +36,7 @@
                 <div class="mb-2">
                     <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>
                     {{ field }}
-                    {% if mode == 'profil' and field.name|ai_bidang_profil %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="profil_indikator" bidang=field.name objek=indikator.pk %}{% endif %}
+                    {% if ai_boleh and field.name|ai_bidang_profil %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="profil_indikator" bidang=field.name objek=indikator.pk %}{% endif %}
                     {% for galat in field.errors %}<div class="text-danger small">{{ galat }}</div>{% endfor %}
                 </div>
             {% endfor %}

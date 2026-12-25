@@ -4,9 +4,12 @@ Ruang, akun, program, dan tautan dibuat sendiri (kode UJI9-). Sandi acak hanya d
 tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2 (keyboard),
 3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
 6 (rekap), 11 (tombol Kembali lalu kirim isian lain), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
-AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil).
+AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil), 12 (skrip Saran AI:
+gerbang menyala dengan kunci palsu di basis data uji, rute saran dijawab buatan oleh Playwright).
 """
 import io
+import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -16,6 +19,9 @@ from qa.uji_peramban import _dasar as d
 from qa.uji_peramban.pmkp_fase3 import Uji
 
 LEBAR_PONSEL, LEBAR_UTAMA, TINGGI = 360, 1366, 800
+#: Aset halaman (CSS dan skrip) yang boleh diambil peramban selain dari server uji.
+HOST_ASET = 'cdn.jsdelivr.net'
+USULAN = 'Usulan baris pertama.\n<img src=x onerror="window.__xss=1"><b>tebal</b> & selesai.'
 
 
 def siapkan_data(sandi):
@@ -258,6 +264,147 @@ def isi(keluaran, laporan, base, browser):
         d.screenshot(staf, keluaran, '10-tanpa-saran-ai')
         return jumlah == [0, 0, 0], f'tombol atau wadah Saran AI di tahap 4, 5, 7: {jumlah}'
 
+    def b12():
+        from urllib.parse import parse_qs, urlsplit
+
+        from akreditasi.models import AuditLog
+        from akreditasi.system_models import SystemConfig
+
+        cfg = SystemConfig.get_solo()
+        semula = (cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key)
+        panggilan_server = AuditLog.objects.filter(model_name='AI_DEEPSEEK').count()
+        asing, tertahan, dialog, terima = [], [], [], []
+        server_uji = urlsplit(base).netloc
+
+        def saring(route):
+            alamat = urlsplit(route.request.url)
+            if alamat.netloc == server_uji or (
+                    alamat.netloc == HOST_ASET and route.request.method == 'GET'):
+                route.fallback()
+            else:
+                asing.append(route.request.url)
+                route.abort()
+
+        def jawab_buatan(isi=None, status=200):
+            batas = time.time() + 10
+            while not tertahan and time.time() < batas:
+                staf.wait_for_timeout(50)
+            route = tertahan.pop()
+            kirim = parse_qs(route.request.post_data or '', keep_blank_values=True)
+            if status == 200:
+                route.fulfill(status=200, content_type='application/json', body=json.dumps(isi))
+            else:
+                route.fulfill(status=status, content_type='text/html', body='<p>ditolak</p>')
+            return kirim
+
+        def nyalakan(aktif):
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = (
+                (True, True, 'sk-palsu-uji') if aktif else semula)
+            cfg.save()
+
+        berhasil = {'success': True, 'teks': USULAN, 'hash': 'a' * 64, 'error': ''}
+        hasil = {}
+        staf.context.route('**/*', saring)
+        staf.context.route('**/ai/saran/', lambda route: tertahan.append(route))
+        try:
+            nyalakan(True)
+            time.sleep(11)  # server menyimpan SystemConfig paling lama 10 detik
+            staf.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+            layar = reverse('akreditasi:proker_program_layar', args=[data['program'].pk])
+            buka(staf, layar + '?tahap=4')
+            isian = staf.locator('#bab-pendahuluan')
+            kotak = staf.locator('[data-ai][data-bidang="pendahuluan"]')
+            tombol = kotak.locator('[data-ai-minta]')
+            panel = kotak.locator('[data-ai-panel]')
+            pakai = kotak.locator('[data-ai-pakai]')
+            hasil['peringatan'] = 'serta nama unit, jenis program, dan tahun program' in kotak.inner_text()
+
+            tombol.click()
+            staf.wait_for_timeout(300)
+            hasil['tombol mati saat menunggu'] = tombol.is_disabled() and not panel.is_visible()
+            kirim = jawab_buatan(berhasil)
+            panel.wait_for()
+            teks = panel.locator('[data-ai-teks]')
+            hasil['panel tampil'] = teks.text_content() == USULAN and tombol.is_enabled()
+            hasil['HTML jadi teks'] = (
+                teks.locator('img, b').count() == 0 and not staf.evaluate('window.__xss'))
+            hasil['isian belum berubah'] = isian.input_value() == ''
+            hasil['kirim jenis'] = kirim.get('jenis') == ['pendahuluan']
+            kotak.scroll_into_view_if_needed()
+            staf.screenshot(path=str(keluaran / '12a-panel-usulan.png'))
+
+            def jawab_dialog(dlg):
+                dialog.append(dlg.message)
+                dlg.accept() if terima else dlg.dismiss()
+
+            staf.on('dialog', jawab_dialog)
+            pakai.click()
+            hasil['pakai pada isian kosong tanpa konfirmasi'] = (
+                not dialog and isian.input_value() == USULAN
+                and kotak.locator('[data-ai-hash]').input_value() == 'a' * 64
+                and not panel.is_visible())
+            staf.screenshot(path=str(keluaran / '12b-dipakai.png'))
+
+            isian.fill('Tulisan sendiri')
+            tombol.click()
+            kirim = jawab_buatan(berhasil)
+            panel.wait_for()
+            hasil['teks sendiri ikut dikirim'] = kirim.get('teks') == ['Tulisan sendiri']
+            pakai.click()
+            hasil['konfirmasi ditolak, isian tetap'] = (
+                len(dialog) == 1 and isian.input_value() == 'Tulisan sendiri')
+            terima.append(True)
+            pakai.click()
+            hasil['konfirmasi diterima, isian diganti'] = (
+                len(dialog) == 2 and isian.input_value() == USULAN)
+
+            tombol.click()
+            jawab_buatan({'success': False, 'teks': '', 'hash': '', 'error': 'Pesan galat buatan.'})
+            status = kotak.locator('[data-ai-status]')
+            staf.wait_for_function(
+                "document.querySelector('[data-bidang=pendahuluan] [data-ai-status]')"
+                ".textContent.includes('galat')")
+            hasil['galat tampil'] = (
+                status.inner_text() == 'Pesan galat buatan.' and not panel.is_visible()
+                and tombol.is_enabled())
+            staf.screenshot(path=str(keluaran / '12c-galat.png'))
+
+            tombol.click()
+            jawab_buatan(status=403)
+            staf.wait_for_function(
+                "document.querySelector('[data-bidang=pendahuluan] [data-ai-status]')"
+                ".textContent.includes('Sesi')")
+            hasil['sesi berakhir'] = (
+                status.inner_text()
+                == 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.'
+                and isian.input_value() == USULAN)
+            staf.screenshot(path=str(keluaran / '12d-sesi.png'))
+
+            buka(staf, layar + '?tahap=5')
+            formulir = staf.locator('form[data-form-masalah]')
+            formulir.locator('[name="judul"]').fill('Judul yang baru diketik')
+            formulir.locator('[data-ai-minta]').click()
+            kirim = jawab_buatan(berhasil)
+            formulir.locator('[data-ai-panel]').wait_for()
+            hasil['formulir tambah mengirim judul'] = (
+                kirim.get('judul') == ['Judul yang baru diketik'] and kirim.get('objek') in (None, ['']))
+            staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})
+            formulir.locator('[data-ai]').scroll_into_view_if_needed()
+            hasil['360 px tanpa gulir samping'] = staf.evaluate(
+                'document.documentElement.scrollWidth') <= LEBAR_PONSEL
+            staf.screenshot(path=str(keluaran / '12e-ponsel.png'))
+        finally:
+            nyalakan(False)
+            staf.context.unroute('**/ai/saran/')
+            staf.context.unroute('**/*')
+        for p in galat_konsol:  # peramban mencatat status 403 buatan sebagai galat konsol
+            p.galat = [g for g in p.galat if '403' not in g]
+        hasil['tidak ada host lain'] = not asing
+        hasil['server tidak memanggil AI'] = (
+            AuditLog.objects.filter(model_name='AI_DEEPSEEK').count() == panggilan_server)
+        gagal = [nama for nama, ok in hasil.items() if not ok]
+        return not gagal, f'{len(hasil)} periksa, gagal {gagal}, host lain {asing}'
+
     def b9():
         sisa = [g for p in galat_konsol for g in p.galat]
         return not sisa and not galat_5xx, f'galat konsol {sisa}, 5xx {galat_5xx}'
@@ -268,9 +415,12 @@ def isi(keluaran, laporan, base, browser):
             ('11 Kembali lalu kirim isian lain', ponsel, b11), ('5 kelola dan QR', staf, b5),
             ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
             ('10 tanpa tombol Saran AI', staf, b10),
+            ('12 skrip Saran AI', staf, b12),
             ('9 konsol', None, b9)):
         uji(nama, page, fungsi)
 
 
 if __name__ == '__main__':
+    # Server uji mewarisi ini: panggilan https keluar dari server gagal di proxy yang tidak ada.
+    os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:9'
     sys.exit(d.jalankan('Uji peramban Fase 9: survei kepuasan', isi))

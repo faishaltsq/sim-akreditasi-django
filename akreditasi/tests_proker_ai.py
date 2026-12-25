@@ -2,6 +2,8 @@
 import json
 import os
 import socket
+import threading
+import time
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -11,9 +13,9 @@ from django.urls import reverse
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_models import (
-    BenchmarkIndikator, BuktiProker, DataUnitTahunan, InstrumenSurvei, KegiatanProker,
-    MasalahUnit, PersetujuanProker, ProgramIndikator, RencanaTindakLanjut, ResponSurvei,
-    TorKegiatan,
+    BenchmarkIndikator, BuktiProker, DataUnitTahunan, InstrumenSurvei, ItemRAB, KegiatanProker,
+    MasalahUnit, PelaksanaanKegiatan, PersetujuanProker, ProgramIndikator, RencanaTindakLanjut,
+    ResponSurvei, TorKegiatan, ValidasiDataIndikator,
 )
 from akreditasi.proker_services import ai
 from akreditasi.proker_services.program import perbarui_sumber
@@ -125,12 +127,10 @@ class GerbangTest(AiDasar):
                  ('profil_indikator',))):
             resp = self.client.get(url)
             self.assertContains(resp, 'Saran AI')
-            self.assertContains(
-                resp, 'Teks isian ini dikirim ke layanan AI di luar rumah sakit. Jangan menulis '
-                      'nama pasien atau nomor rekam medis.')
             self.assertContains(resp, 'js/proker_ai')
             for satu in jenis:
                 self.assertContains(resp, f'data-jenis="{satu}"')
+                self.assertContains(resp, ai.peringatan(satu))
 
     def test_baris_praktik_terbaik_memakai_jenisnya(self):
         self.gerbang()
@@ -139,6 +139,27 @@ class GerbangTest(AiDasar):
             catatan='Lama')
         resp = self.layar(self.prog_a, tahap=3, indikator=self.indikator.pk)
         self.assertContains(resp, 'data-jenis="praktik_terbaik"')
+
+    def test_profil_usulan_ditolak_tanpa_tombol(self):
+        self.gerbang()
+        ProgramIndikator.objects.filter(pk=self.pi.pk).update(status_penetapan='DITOLAK')
+        resp = self.client.get(reverse(
+            'akreditasi:proker_indikator_profil', args=[self.prog_a.pk, self.indikator.pk]))
+        self.assertContains(resp, 'data-form-isian')
+        self.assertNotContains(resp, 'Saran AI')
+
+    def test_peringatan_menyebut_semua_yang_dikirim(self):
+        for jenis in ai.JENIS_SARAN:
+            kalimat = ai.peringatan(jenis)
+            self.assertTrue(kalimat.startswith('Teks isian ini serta '), kalimat)
+            self.assertTrue(kalimat.endswith(
+                ' dikirim ke layanan AI di luar rumah sakit. Jangan menulis nama pasien, nomor '
+                'rekam medis, atau rincian insiden.'), kalimat)
+            for kunci in ai.DAFTAR_PUTIH[jenis]:
+                if kunci not in ('teks', 'bagian'):
+                    self.assertIn(ai.SEBUTAN[kunci], kalimat, (jenis, kunci))
+        self.assertIn('nama unit, jenis program, tahun program, judul masalah, dan sumber data',
+                      ai.peringatan('masalah_dokumen'))
 
     def test_skrip_tanpa_innerhtml(self):
         skrip = (Path(settings.BASE_DIR) / 'static/js/proker_ai.js').read_text(encoding='utf-8')
@@ -250,6 +271,155 @@ class RuteTest(AiDasar):
         self.assertEqual(panggil.call_count, 10)
 
 
+class TeksPanjangTest(AiDasar):
+    """Teks yang sedang disunting tidak pernah dipotong diam-diam."""
+
+    def setUp(self):
+        super().setUp()
+        self.gerbang()
+
+    def test_teks_terlalu_panjang_ditolak_sebelum_memanggil(self):
+        for jenis, batas, tampil, data in (
+                ('pendahuluan', 4000, '4.000', {}),
+                ('narasi_benchmark', 2000, '2.000', {'objek': self.indikator.pk})):
+            with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+                hasil = self.minta(jenis, teks='a' * (batas + 1), **data).json()
+                panggil.assert_not_called()
+                self.assertEqual(
+                    hasil['error'], f'Teks ini lebih dari {tampil} huruf. Saran AI hanya untuk '
+                                    'teks yang lebih pendek.')
+                # Tepat di batas (baris baru CRLF dihitung satu huruf) dikirim utuh.
+                teks = 'b\r\n' * (batas // 2)
+                self.assertTrue(self.minta(jenis, teks=teks, **data).json()['success'])
+                data_kirim = json.loads(panggil.call_args.args[0].split('DATA:\n', 1)[1])
+                self.assertEqual(data_kirim['teks'], ('b\n' * (batas // 2)).strip())
+
+    def test_penyamaran_yang_memanjangkan_tidak_memotong(self):
+        teks = 'Ny. Al, ' + 'x ' * 1990 + 'akhir'  # di bawah 4000, lewat 4000 sesudah disamarkan
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            self.minta('pendahuluan', teks=teks)
+        kirim = json.loads(panggil.call_args.args[0].split('DATA:\n', 1)[1])['teks']
+        self.assertGreater(len(kirim), 4000)
+        self.assertTrue(kirim.endswith('akhir'))
+
+    def test_konteks_lain_dipotong_per_butir(self):
+        KegiatanProker.objects.filter(pk=self.kegiatan.pk).update(rincian='r' * 5000)
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            self.assertTrue(self.minta('mitigasi', objek=self.kegiatan.pk).json()['success'])
+        data = json.loads(panggil.call_args.args[0].split('DATA:\n', 1)[1])
+        self.assertEqual(len(data['rincian_kegiatan']), 4000)
+
+    def test_jawaban_lebih_panjang_dari_isian_ditolak(self):
+        with mock.patch(PANGGIL, return_value=jawaban('a' * 2001)):
+            hasil = self.minta('narasi_benchmark', objek=self.indikator.pk).json()
+        self.assertEqual((hasil['teks'], hasil['error']), ('', ai.PESAN_GAGAL))
+
+
+class PenyamaranTest(AiDasar):
+    def kirim(self, teks):
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            ai.saran_ai(self.kepala_a, 'pendahuluan', {'teks': teks})
+        return json.loads(panggil.call_args.args[0].split('DATA:\n', 1)[1])['teks']
+
+    def test_frasa_pasien_biasa_utuh(self):
+        self.gerbang()
+        for teks in ('Meningkatkan keselamatan pasien di ruang rawat inap',
+                     'Kepatuhan identifikasi pasien sebelum pemberian obat belum tercapai',
+                     'Risiko Pasien Jatuh', 'Keselamatan Pasien Rawat Inap', 'Pasien IGD dan ICU',
+                     'Kepatuhan Identifikasi Pasien Sebelum Pemberian Obat'):
+            self.assertEqual(self.kirim(teks), teks)
+
+    def test_nama_disamarkan(self):
+        self.gerbang()
+        tanda = '[NAMA_PASIEN_DISAMARKAN]'
+        self.assertEqual(self.kirim('Pasien Budi Santoso jatuh'), f'Pasien {tanda} jatuh')
+        for teks in ('tn. budi santoso', 'TN. BUDI SANTOSO', 'Ny.Siti', 'Sdr. budi', 'by. ani',
+                     'An. Budi', 'pasien Tn. Budi Santoso'):
+            hasil = self.kirim(teks)
+            self.assertIn(tanda, hasil, teks)
+            for nama in ('budi', 'santoso', 'siti', 'ani,'):
+                self.assertNotIn(nama, hasil.lower(), teks)
+
+    def test_pola_lapisan_bersama_tetap_jalan(self):
+        self.gerbang()
+        hasil = self.kirim('Pasien jatuh, No. RM 00123456, telepon 081234567890.')
+        self.assertIn('Pasien jatuh', hasil)
+        for bocor in ('00123456', '081234567890'):
+            self.assertNotIn(bocor, hasil)
+
+    def test_jawaban_bertanda_samaran_ditolak(self):
+        self.gerbang()
+        with mock.patch(PANGGIL, return_value=jawaban('Kepada [NAMA_PASIEN_DISAMARKAN] disarankan')):
+            hasil = self.minta('pendahuluan').json()
+        self.assertEqual((hasil['success'], hasil['teks'], hasil['error']),
+                         (False, '', ai.PESAN_GAGAL))
+
+
+class TenggatTest(AiDasar):
+    def setUp(self):
+        super().setUp()
+        self.gerbang()
+
+    def test_tenggat_total_tidak_menunggu_panggilan_lambat(self):
+        lepas = threading.Event()
+        self.addCleanup(lepas.set)
+
+        def lambat(*args, **kwargs):
+            lepas.wait(20)
+            return jawaban()
+
+        with mock.patch.object(ai, 'BATAS_WAKTU', 0.2), mock.patch(PANGGIL, side_effect=lambat):
+            mulai = time.monotonic()
+            hasil = self.minta('pendahuluan').json()
+            lama = time.monotonic() - mulai
+        self.assertEqual((hasil['success'], hasil['teks'], hasil['error']),
+                         (False, '', ai.PESAN_WAKTU))
+        self.assertLess(lama, 5)
+
+    def test_panggilan_bersama_berjalan_di_dalam_tenggat(self):
+        respons = mock.Mock()
+        respons.json.return_value = {'choices': [{'message': {'content': '{"teks": "Usulan"}'}}]}
+        SystemConfig.get_solo()  # thread memakai salinan cache, seperti sesudah cek gerbang
+        with mock.patch('akreditasi.ai_service.requests.post', return_value=respons) as post:
+            hasil = ai.saran_ai(self.kepala_a, 'pendahuluan', {'unit': 'Unit X'})
+        self.assertEqual((hasil['success'], hasil['teks']), (True, 'Usulan'))
+        self.assertEqual(post.call_args.kwargs['timeout'], 45)
+
+
+class FormulirTambahTest(AiDasar):
+    def setUp(self):
+        super().setUp()
+        self.gerbang()
+
+    def data(self, jenis, **isi):
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            self.assertTrue(self.minta(jenis, objek='', **isi).json()['success'])
+        return json.loads(panggil.call_args.args[0].split('DATA:\n', 1)[1])
+
+    def test_ketikan_formulir_tambah_ikut(self):
+        self.assertEqual(
+            self.data('masalah_dokumen', judul=' Obat tertukar Tn. Budi ')['judul_masalah'],
+            'Obat tertukar Tn. [NAMA_PASIEN_DISAMARKAN]')
+        self.assertEqual(
+            self.data('mitigasi', rincian='Telusur obat')['rincian_kegiatan'], 'Telusur obat')
+        self.assertEqual(self.data('rincian_kegiatan', teks='Telusur')['teks'], 'Telusur')
+
+    def test_formulir_tambah_kosong_diberi_pesan(self):
+        for jenis, isi, pesan in (
+                ('masalah_dokumen', {'judul': '  ', 'teks': 'a'}, 'Isi judul masalah dulu.'),
+                ('mitigasi', {'teks': 'a'}, 'Isi rincian kegiatan dulu.'),
+                ('rincian_kegiatan', {'teks': ' '}, 'Isi rincian kegiatan dulu.')):
+            with mock.patch(PANGGIL) as panggil:
+                hasil = self.minta(jenis, objek='', **isi).json()
+            panggil.assert_not_called()
+            self.assertEqual((hasil['success'], hasil['error']), (False, pesan))
+
+    def test_isian_lama_memakai_data_tersimpan(self):
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            self.minta('masalah_dokumen', objek=self.masalah.pk, judul='Kiriman lain')
+        self.assertNotIn('Kiriman lain', panggil.call_args.args[0])
+
+
 class DaftarPutihTest(AiDasar):
     """F9-R27: penanda di isian terlarang tidak pernah sampai ke prompt, untuk tiap jenis."""
 
@@ -282,6 +452,23 @@ class DaftarPutihTest(AiDasar):
             jenis_risiko='RAHASIA-risiko', deskripsi_risiko='RAHASIA-deskripsi', dampak=2,
             probabilitas=2, strategi_mitigasi='KURANGI', rencana_aksi='RAHASIA-aksi',
             pj_mitigasi='RAHASIA-pj', akar_masalah_rca='RAHASIA-rca')
+        IndikatorMutu.objects.filter(pk=cls.indikator.pk).update(**{
+            f: f'RAHASIA-profil-{f}' for f in (
+                'dasar_pemikiran', 'tujuan', 'definisi_operasional', 'kriteria_inklusi',
+                'kriteria_eksklusi', 'metode_pengumpulan', 'sumber_data', 'instrumen',
+                'populasi_sampel', 'periode_pengumpulan', 'periode_analisis', 'penyajian_data',
+                'rujukan_regulasi')})
+        cls.masalah.risiko = RisikoUnit.objects.get(jenis_risiko='RAHASIA-risiko')
+        cls.masalah.save(update_fields=['risiko'])
+        PelaksanaanKegiatan.objects.create(
+            kegiatan=cls.kegiatan, bulan=1, status='TIDAK_DILAKUKAN',
+            alasan='RAHASIA-alasan', catatan='RAHASIA-catatan-pelaksanaan')
+        ValidasiDataIndikator.objects.create(
+            indikator=cls.indikator, tahun=tahun - 1, bulan=1, pemicu='BARU', metode='REABSTRAKSI',
+            populasi=10, sampel=10, sesuai=10, status='TERVALIDASI', catatan='RAHASIA-validasi')
+        ItemRAB.objects.create(
+            kegiatan=cls.kegiatan, uraian='RAHASIA-rab', volume=1, satuan='RAHASIA-sat',
+            harga_satuan=1)
         ResponSurvei.objects.create(
             unit=cls.bangsal_a, instrumen=InstrumenSurvei.objects.create(
                 kode='T94-S', judul='Survei Uji', jenis='RANAP'),

@@ -7,7 +7,10 @@ tanpa sapaan lolos dari polanya. Tidak pernah menyimpan isian.
 """
 import json
 import logging
+import re
+import threading
 
+from django.db import connections
 from django.http import Http404
 
 from akreditasi.ai_service import _call_deepseek, _log_ai_call, sanitize_hospital_prompt
@@ -73,9 +76,20 @@ TUGAS = {
     'narasi_benchmark': 'Susun catatan analisis benchmarking untuk satu indikator.',
     'perspektif_bsc': 'Sarankan satu perspektif Balanced Scorecard beserta alasan singkatnya.',
 }
+#: Sebutan tiap kunci daftar putih pada kalimat peringatan (F9-R37).
+SEBUTAN = {
+    'unit': 'nama unit', 'jenis_program': 'jenis program', 'tahun_program': 'tahun program',
+    'masalah': 'judul masalah', 'judul_masalah': 'judul masalah', 'sumber_data': 'sumber data',
+    'indikator': 'nama indikator', 'nama_indikator': 'nama indikator', 'numerator': 'numerator',
+    'denominator': 'denominator', 'satuan': 'satuan', 'rincian_kegiatan': 'rincian kegiatan',
+    'sasaran_bsc': 'sasaran BSC', 'metode_kegiatan': 'metode kegiatan',
+    'jadwal': 'jadwal kegiatan', 'tahun_data': 'tahun data', 'capaian': 'capaian indikator',
+    'capaian_sebelumnya': 'capaian tahun sebelumnya', 'metode_benchmark': 'metode pembanding',
+    'pilihan_perspektif': 'pilihan perspektif',
+}
 BATAS_TEKS = 4000  # karakter; sama untuk isian kiriman dan jawaban
 _BATAS_BENCHMARK = 2000  # maxlength catatan benchmark
-BATAS_WAKTU = 45  # detik, di bawah batas fungsi 60 detik (F9-R29)
+BATAS_WAKTU = 45  # detik seluruh panggilan, di bawah batas fungsi 60 detik (F9-R29, F9-R42)
 PESAN_MATI = 'Bantuan AI belum diaktifkan.'
 PESAN_GAGAL = 'Usulan AI tidak dapat dibuat. Coba lagi sebentar atau tulis sendiri.'
 PESAN_WAKTU = f'AI tidak menjawab dalam {BATAS_WAKTU} detik. Coba lagi sebentar atau tulis sendiri.'
@@ -160,11 +174,61 @@ def konteks_saran(program, jenis, bidang, objek='', metode='') -> dict:
     return konteks
 
 
+def peringatan(jenis) -> str:
+    """Kalimat di dekat tombol, dibangun dari daftar putih agar sama dengan yang dikirim."""
+    data = list(dict.fromkeys(
+        SEBUTAN[k] for k in DAFTAR_PUTIH[jenis] if k not in ('teks', 'bagian')))
+    return (f'Teks isian ini serta {", ".join(data[:-1])}, dan {data[-1]} dikirim ke layanan AI '
+            'di luar rumah sakit. Jangan menulis nama pasien, nomor rekam medis, atau rincian '
+            'insiden.')
+
+
+#: Penyamaran nama sendiri (F9-R41): pola bersama tidak membedakan huruf besar, sehingga
+#: "keselamatan pasien di ruang" ikut tersamar.
+_TANDA_NAMA = '[NAMA_PASIEN_DISAMARKAN]'
+_KATA = r"[A-Za-z][A-Za-z'\-]*"
+_SESUDAH_SAPAAN = re.compile(
+    rf'\b((?i:tn|ny|nn|an|sdr|by)\.[ \t\xa0]*)({_KATA}(?:[ \t\xa0]+{_KATA}){{0,3}})')
+_SESUDAH_PASIEN = re.compile(
+    rf'\b((?i:pasien)[ \t\xa0]+)((?=[A-Z]){_KATA}(?:[ \t\xa0]+(?=[A-Z]){_KATA}){{0,3}})')
+_BUKAN_NAMA = frozenset(
+    'rawat inap jalan jatuh igd icu bpjs dan atau di ke dari yang dengan untuk pada dalam '
+    'sebelum sesudah saat'.split())
+
+
+def _samar_sapaan(cocok):
+    kata = cocok[2].split()
+    if kata[0][0].isupper():  # nama berhuruf besar: berhenti di kata kecil pertama
+        n = next((i for i, k in enumerate(kata) if not k[0].isupper()), len(kata))
+    else:
+        n = len(kata)
+    return ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
+
+
+def _samar_pasien(cocok):
+    kata = cocok[2].split()
+    n = next((i for i, k in enumerate(kata)
+              if k.lower() in _BUKAN_NAMA or (k.isupper() and len(k) <= 5)), len(kata))
+    return cocok[0] if not n else ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
+
+
+def _samarkan(teks):
+    teks = teks.replace('\x00', '').replace('\x01', '')
+    teks = _SESUDAH_PASIEN.sub(_samar_pasien, _SESUDAH_SAPAAN.sub(_samar_sapaan, teks))
+    # Pola bersama tetap dijalankan (No. RM, NIK, tanggal lahir, telepon); kata "pasien"
+    # disembunyikan dulu agar pola namanya tidak mengenai frasa biasa.
+    asli = []
+    teks = re.sub(
+        r'(?i)\bpasien\b', lambda m: asli.append(m[0]) or '\x01', teks)
+    bagian = sanitize_hospital_prompt(teks).split('\x01')
+    return bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
+
+
 def _bersih(nilai):
     if isinstance(nilai, (list, tuple)):
         return [_bersih(n) for n in nilai]
     # Disamarkan sebelum dipotong, agar pola tidak terbelah di batas.
-    return sanitize_hospital_prompt(str(nilai).replace('\x00', ''))[:BATAS_TEKS]
+    return _samarkan(str(nilai))[:BATAS_TEKS]
 
 
 def _teks_sah(hasil, batas):
@@ -173,7 +237,41 @@ def _teks_sah(hasil, batas):
     if not isinstance(teks, str):
         return None
     teks = teks.replace('\x00', '').replace('\r\n', '\n').replace('\r', '\n').strip()
-    return teks if 0 < len(teks) <= batas else None
+    return teks if 0 < len(teks) <= batas and '_DISAMARKAN' not in teks else None
+
+
+def _panggil(prompt):
+    """``_call_deepseek`` dengan tenggat total (F9-R42).
+
+    ``timeout`` requests berlaku per pembacaan, sedangkan penyedia mengirim baris kosong selama
+    antre. Hasil yang terlambat dibuang; thread daemon tidak ditunggu.
+    """
+    hasil, selesai = {}, threading.Event()
+
+    def kerja():
+        try:
+            hasil.update(_call_deepseek(prompt, system_prompt=_SISTEM, timeout=BATAS_WAKTU))
+        finally:
+            connections.close_all()
+            selesai.set()
+
+    threading.Thread(target=kerja, daemon=True).start()
+    if not selesai.wait(BATAS_WAKTU):
+        return {'success': False, 'error': 'timeout'}
+    return hasil
+
+
+def isian_tambah(jenis, konteks, post):
+    """Formulir tambah belum punya objek: pakai ketikan formulir itu. Pesan bila masih kosong."""
+    if jenis == 'masalah_dokumen':
+        konteks['judul_masalah'] = post.get('judul', '').strip()
+        return None if konteks['judul_masalah'] else 'Isi judul masalah dulu.'
+    if jenis == 'mitigasi':
+        konteks['rincian_kegiatan'] = post.get('rincian', '').strip()
+        return None if konteks['rincian_kegiatan'] else 'Isi rincian kegiatan dulu.'
+    if jenis == 'rincian_kegiatan' and not post.get('teks', '').strip():
+        return 'Isi rincian kegiatan dulu.'
+    return None
 
 
 def _gagal(pesan):
@@ -188,12 +286,19 @@ def saran_ai(user, jenis, konteks) -> dict:
     if not ai_proker_aktif():
         _log_ai_call(user, 'PROKER', catatan, False)
         return _gagal(PESAN_MATI)
-    data = {k: _bersih(konteks[k]) for k in DAFTAR_PUTIH[jenis]
-            if konteks.get(k) not in (None, '', [])}
     batas = _BATAS_BENCHMARK if BIDANG[jenis] == ('catatan',) else BATAS_TEKS
+    teks = str(konteks.get('teks') or '').replace('\r\n', '\n').replace('\r', '\n')
+    if len(teks) > batas:  # tidak dipotong: usulan atas teks terpotong bisa menimpa aslinya
+        angka = f'{batas:,}'.replace(',', '.')
+        return _gagal(f'Teks ini lebih dari {angka} huruf. Saran AI hanya untuk teks yang lebih '
+                      'pendek.')
+    data = {k: _bersih(konteks[k]) for k in DAFTAR_PUTIH[jenis]
+            if k != 'teks' and konteks.get(k) not in (None, '', [])}
+    if teks:
+        data['teks'] = _samarkan(teks)
     prompt = (f'{TUGAS[jenis]} Paling banyak {batas} karakter. Bila "teks" sudah berisi, '
               'sempurnakan teks itu.\nDATA:\n' + json.dumps(data, ensure_ascii=False))
-    hasil = _call_deepseek(prompt, system_prompt=_SISTEM, timeout=BATAS_WAKTU)
+    hasil = _panggil(prompt)
     teks = _teks_sah(hasil, batas)
     _log_ai_call(user, 'PROKER', catatan, teks is not None)
     if teks is None:

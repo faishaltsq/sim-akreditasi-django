@@ -22,4 +22,8 @@ def ai_saran(request, pk):
     konteks = ai.konteks_saran(
         program, jenis, bidang, objek=post.get('objek', ''), metode=post.get('metode', ''))
     konteks['teks'] = post.get('teks', '')
+    if not post.get('objek'):
+        pesan = ai.isian_tambah(jenis, konteks, post)
+        if pesan:
+            return JsonResponse({'success': False, 'teks': '', 'hash': '', 'error': pesan})
     return JsonResponse(ai.saran_ai(request.user, jenis, konteks))

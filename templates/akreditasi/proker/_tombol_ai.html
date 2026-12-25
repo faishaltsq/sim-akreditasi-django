@@ -2,7 +2,7 @@
 {# Usulan AI satu isian; tampil hanya lewat js/proker_ai.js. Konteks: program, jenis, bidang, objek, hash. #}
 <div class="mt-1 mb-1" data-ai data-url="{% url 'akreditasi:proker_ai_saran' program.pk %}" data-jenis="{{ jenis }}" data-bidang="{{ bidang }}" data-objek="{{ objek|default_if_none:'' }}" hidden>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-ai-minta>Saran AI</button>
-    <p class="form-text small mb-0">Teks isian ini dikirim ke layanan AI di luar rumah sakit. Jangan menulis nama pasien atau nomor rekam medis.</p>
+    <p class="form-text small mb-0">{{ jenis|ai_peringatan }}</p>
     <p class="small mb-0" role="status" data-ai-status></p>
     <div class="border rounded p-2 mt-1" data-ai-panel hidden>
         <p class="small fw-semibold mb-1">Usulan AI. Periksa dan sesuaikan sebelum dipakai.</p>

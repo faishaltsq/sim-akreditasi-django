@@ -1772,6 +1772,7 @@ def indikator_profil(request, pk, iid):
     return render(request, 'akreditasi/proker/form_indikator.html', {
         'program': program, 'indikator': indikator, 'form': form, 'mode': 'profil',
         'bisa_tulis': bisa_tulis, 'profil': indikator.profil_20_elemen(program.tahun),
+        'ai_boleh': pi.status_penetapan != 'DITOLAK',
         'url_kembali': _url_layar(program, tahap=6)})
 
 
