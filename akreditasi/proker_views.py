@@ -1860,8 +1860,8 @@ def indikator_capaian(request, pk, iid):
 @require_POST
 def indikator_putus(request, pk, piid):
     program = _program_atau_403(request, pk)
-    pi = get_object_or_404(ProgramIndikator.objects.select_related('indikator'), pk=piid)
-    akses.wajib(pi.program_id == program.pk)
+    pi = get_object_or_404(
+        ProgramIndikator.objects.select_related('indikator'), pk=piid, program=program)
     akses.wajib(akses.indikator_dalam_lingkup(request.user, program, pi.indikator))
     try:
         layanan_indikator.putuskan_indikator(

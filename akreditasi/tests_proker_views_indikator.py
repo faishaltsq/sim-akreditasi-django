@@ -85,7 +85,7 @@ class AksesTests(IndikatorViewDasar):
         # piid milik program lain lewat program sendiri
         self.assertEqual(self.client.post(
             self.url('proker_indikator_putus', self.prog_a, pi_b.pk),
-            {'keputusan': 'SETUJUI'}).status_code, 403)
+            {'keputusan': 'SETUJUI'}).status_code, 404)
         pi_b.refresh_from_db()
         self.assertEqual(pi_b.status_penetapan, 'USULAN')
         self.assertFalse(TargetIndikator.objects.exists())
