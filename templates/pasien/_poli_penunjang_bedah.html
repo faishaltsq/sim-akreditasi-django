@@ -8,7 +8,7 @@
          data-poli-brosur-url="{% url 'pasien:poli_brosur_penunjang' kunjungan.pk %}"
          data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}">
   <h3 class="pj-penunjang__title">Order penunjang {{ penunjang.poli.noun }}</h3>
-  <p class="pj-field__hint">Lapis 1 berisi order laboratorium. Tekan "Lapis 1 + 2" untuk radiologi, patologi anatomi, pra-anestesi, dan lainnya.</p>
+  <p class="pj-field__hint">Lapis 1 berisi order laboratorium. Tekan "Lapis 1 + 2" untuk order cepat (paket), radiologi, patologi anatomi, pra-anestesi, dan lainnya.</p>
 
   {% include 'pasien/_poli_penunjang_usulan.html' %}
 
@@ -22,6 +22,8 @@
   <p class="pj-field__hint">Order penunjang dikirim oleh dokter.</p>
   {% endif %}
 
+  <!--lapis2-->
+  <div class="pj-penunjang__lapis" data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}>
   <div class="pj-penunjang__bundel" data-poli-bundel-box>
     <h4 class="pj-penunjang__subtitle">Order cepat (paket)</h4>
     {% for b in penunjang.bundel %}
@@ -41,10 +43,7 @@
     </div>
     <p class="pj-field__hint">Paket mengisi keranjang. Indikasi klinis tetap wajib diisi per pemeriksaan, dan item yang tidak perlu dapat dihapus.</p>
   </div>
-
-  {% if penunjang.can_order or penunjang.can_propose %}
-  <!--lapis2-->
-  <div class="pj-penunjang__lapis" data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}>
+    {% if penunjang.can_order or penunjang.can_propose %}
     <label class="pj-field__label" for="poli-penunjang-kategori">Kategori penunjang lain</label>
     <select class="form-select" id="poli-penunjang-kategori" data-poli-kategori>
       <option value="">Pilih kategori</option>
@@ -56,9 +55,11 @@
       <legend class="pj-penunjang__legend">Pilih pemeriksaan</legend>
       {% include 'pasien/_poli_penunjang_katalog.html' with awalan='poli-lain' %}
     </fieldset>
+    {% endif %}
   </div>
   <!--/lapis2-->
 
+  {% if penunjang.can_order or penunjang.can_propose %}
   <p class="pj-status" data-poli-order-status role="status" aria-live="polite"></p>
   <div class="pj-penunjang__keranjang" data-poli-cart hidden>
     <h4 class="pj-penunjang__subtitle">Keranjang order</h4>
@@ -104,18 +105,18 @@
           <div>Diterima unit: {{ order.diterima_at|date:"d/m/Y H:i"|default:"-" }}</div>
           <div>Hasil tervalidasi: {{ order.tervalidasi_at|date:"d/m/Y H:i"|default:"-" }}</div>
         </td>
-        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0" }}{% elif order.terjadwal %}<span data-poli-terjadwal="{{ order.terjadwal|date:'Y-m-d' }}">terjadwal {{ order.terjadwal|date:"d/m/Y" }}</span>{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0g" }}{% elif order.terjadwal %}<span data-poli-terjadwal="{{ order.terjadwal|date:'Y-m-d' }}">terjadwal {{ order.terjadwal|date:"d/m/Y" }}</span>{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
         <td>
           {% for baris in order.tarif_per_penjamin %}
-          <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0" }}</div>
+          <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0g" }}</div>
           {% empty %}
           tarif belum ditetapkan
           {% endfor %}
         </td>
         <td class="pj-penunjang__waktu">
           {% if order.item_id %}
-          <div>Jasa pelaksana: {% if order.jasa is None %}belum ditetapkan{% else %}Rp {{ order.jasa|floatformat:"0" }}{% endif %}</div>
-          <div>Sewa alat dan BHP: {% if order.alat is None %}belum ditetapkan{% else %}Rp {{ order.alat|floatformat:"0" }}{% endif %}</div>
+          <div>Jasa pelaksana: {% if order.jasa is None %}belum ditetapkan{% else %}Rp {{ order.jasa|floatformat:"0g" }}{% endif %}</div>
+          <div>Sewa alat dan BHP: {% if order.alat is None %}belum ditetapkan{% else %}Rp {{ order.alat|floatformat:"0g" }}{% endif %}</div>
           <div>Pembebanan: {{ order.pembebanan }}</div>
           {% else %}-{% endif %}
         </td>

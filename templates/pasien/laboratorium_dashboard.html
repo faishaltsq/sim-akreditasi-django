@@ -127,11 +127,11 @@
                 <span class="text-muted">—</span>
               {% endif %}
             </td>
-            <td class="text-muted" style="font-size:0.75rem;">{{ o.created_at|date:"d/m H:i" }}
-              <div>Diterima {{ o.diterima_at|date:"d/m H:i"|default:"-" }}</div></td>
+            <td class="text-muted" style="font-size:0.75rem;">{{ o.created_at|date:"d/m H:i" }}{% if o.jejak_terima %}
+              <div>Diterima {{ o.diterima_at|date:"d/m H:i"|default:"-" }}</div>{% endif %}</td>
             <td>
               {% with jumlah_berkas=o.lampiran.count %}{% if jumlah_berkas %}<div class="text-muted" style="font-size:0.72rem;">{{ jumlah_berkas }} berkas</div>{% endif %}{% endwith %}
-              {% if o.can_record_result and o.status == 'DIPROSES' and not o.diterima_at %}
+              {% if o.jejak_terima and o.can_record_result and o.status == 'DIPROSES' and not o.diterima_at %}
               <form method="post" action="{% url 'pasien:ancillary_receive' o.pk %}" class="mb-1">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-sm btn-outline-success" style="min-height:48px;min-width:48px;" aria-label="Terima {{ o.nama_pemeriksaan }}">Terima</button>

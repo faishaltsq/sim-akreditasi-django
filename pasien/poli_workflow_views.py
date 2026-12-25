@@ -1592,6 +1592,7 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     from klinis.services.poli_bedah_seed import bundel_bedah
     from .services import eskalasi_kritis
     from .services.poli_penunjang import bundel_berestimasi
+    from .services.usulan_penunjang import usulan_untuk_layar
 
     role = resolve_role(user, visit)
     konteks['can_non_katalog'] = role == DPJP
@@ -1601,7 +1602,7 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     konteks['can_propose'] = bool(can_fill) and role == PERAWAT
     konteks['can_putus'] = bool(can_fill) and konteks['can_consent']
     konteks['kategori_lapis2'] = konteks['kategori'][1:]
-    konteks['usulan'] = visit.usulan_penunjang.select_related('item', 'diusulkan_oleh', 'diputus_oleh')
+    konteks['usulan'] = usulan_untuk_layar(visit)
     konteks['menunggu_consent'] = [o for o in konteks['orders'] if o['menunggu_consent']]
     konteks['kritis'] = visit.order_penunjang.filter(is_critical_value=True).exclude(status='BATAL').order_by('pk')
     konteks['bisa_buka_peringatan'] = eskalasi_kritis.mungkin_penerima(user, request)

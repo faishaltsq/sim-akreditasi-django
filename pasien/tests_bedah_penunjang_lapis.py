@@ -8,7 +8,8 @@ from django.urls import reverse
 
 from akreditasi.models import AuditLog, UnitKerja
 from klinis.models import ItemPenunjang, KategoriPenunjang, TarifPenunjang
-from pasien.models import BillingItem, OrderPenunjang, UsulanOrderPenunjang
+from pasien.models import (BillingItem, IgdAssessmentWorkflow, KunjunganPasien, OrderPenunjang,
+                           UsulanOrderPenunjang)
 from pasien.services import usulan_penunjang
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from pasien.services.penunjang_results import terima_order
@@ -81,7 +82,21 @@ class PanelDuaLapisTest(LapisFixture):
 
     def test_lapis_2_perawat_dilipat_bawaan(self):
         html = self.buka(self.nurse_b, self.visit_b).content.decode()
-        self.assertRegex(html, r'<!--lapis2-->\s*<div class="pj-penunjang__lapis" data-poli-layer="2" hidden>')
+        pembungkus = re.findall(r'<div class="pj-penunjang__lapis"[^>]*>', html)
+        self.assertEqual(pembungkus, ['<div class="pj-penunjang__lapis" data-poli-layer="2" hidden>'] * 2)
+
+    def test_paket_order_cepat_hanya_di_lapis_2(self):
+        html = self.buka(self.nurse_b, self.visit_b).content.decode()
+        self.assertEqual(html.count('<button type="button" class="btn btn-outline-secondary" data-poli-bundle'), 4)
+        self.assertEqual(lapis2(html).count('data-poli-bundel-box'), 1)
+        self.assertEqual(html.count('data-poli-bundel-box'), 1)
+
+    def test_nominal_tabel_memakai_pemisah_ribuan(self):
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan='Darah uji', catalogue_item=self.lab)
+        html = self.buka(self.dpjp_b, self.visit_b).content.decode()
+        self.assertIn('Rp 50.000', html)
+        self.assertNotIn('Rp 50000', html)
 
     def test_nilai_kritis_dirangkum(self):
         OrderPenunjang.objects.create(
@@ -99,13 +114,56 @@ class PanelDuaLapisTest(LapisFixture):
 
     def test_jantung_tanpa_usulan(self):
         html = self.buka(self.dpjp_user, self.visit).content.decode()
-        for teks in ('Usulkan', 'Usulan order', 'data-poli-usulan-url', 'data-poli-layer="2" hidden><!--'):
+        for teks in ('Usulkan', 'Usulan order', 'data-poli-usulan-url', 'pj-penunjang__lapis"'):
             self.assertNotIn(teks, html)
 
-    def test_katalog_lama_tanpa_kelompok_baru_tetap_terender(self):
-        KategoriPenunjang.objects.filter(kode__startswith='bedah-rad').update(active=False)
-        KategoriPenunjang.objects.filter(kode__startswith='bedah-pa').update(active=False)
+    def katalog_lama(self):
+        """Ganti katalog Bedah dengan bentuk seed v2.3 (kelompok dan nama lama)."""
+        contoh = self.lab
+        TarifPenunjang.objects.filter(item__kode__startswith='bedah-').delete()
+        ItemPenunjang.objects.filter(kode__startswith='bedah-').delete()
+        for tingkat in (3, 2, 1):
+            KategoriPenunjang.objects.filter(kode__startswith='bedah-', level=tingkat).delete()
+        KategoriPenunjang.objects.filter(kode__startswith='bedah-').delete()
+
+        def kategori(kode, nama, induk=None):
+            return KategoriPenunjang.objects.create(
+                kode=kode, nama=nama, parent=induk, level=induk.level + 1 if induk else 1, active=True)
+
+        def item(kelompok, kode, nama, jenis):
+            ItemPenunjang.objects.create(
+                group=kelompok, kode=kode, nama=nama, jenis_order=jenis, destination=contoh.destination,
+                reviewed_by=contoh.reviewed_by, source_version='SPEC-2026-12-06-POLI-BEDAH-V2.3', active=True)
+
+        lab = kategori('bedah-lab', 'Laboratorium')
+        lis = kategori('bedah-lab-lis', 'Routing ke LIS', lab)
+        item(kategori('bedah-lab-hemostasis', 'Hemostasis / Koagulasi', lis), 'bedah-pt-aptt-inr',
+             'PT / APTT / INR', 'LAB')
+        rad = kategori('bedah-rad', 'Radiologi & Pencitraan')
+        ris = kategori('bedah-rad-ris', 'Routing ke RIS/PACS', rad)
+        item(kategori('bedah-rad-ct', 'CT-Scan (Non-Kontras / Kontras)', ris), 'bedah-ct-scan-non-kontras',
+             'CT-Scan Non-Kontras', 'RADIOLOGI')
+
+    def test_katalog_lama_tetap_melayani_cabang_kelompok_dan_item(self):
+        self.katalog_lama()
         self.assertEqual(self.buka(self.nurse_b, self.visit_b).status_code, 200)
+        url = reverse('pasien:poli_penunjang_katalog', args=[self.visit_b.pk])
+
+        def ambil(induk=None):
+            return self.client.get(url, {'parent': induk['id']} if induk else {}).json()['results']
+
+        cabang = {r['kode']: r for r in ambil()}
+        self.assertEqual({k: r['lapis'] for k, r in cabang.items()}, {'bedah-lab': 1, 'bedah-rad': 2})
+        for kode, routing, kelompok, nama, lapis in (
+                ('bedah-lab', 'Routing ke LIS', 'Hemostasis / Koagulasi', 'PT / APTT / INR', 1),
+                ('bedah-rad', 'Routing ke RIS/PACS', 'CT-Scan (Non-Kontras / Kontras)', 'CT-Scan Non-Kontras', 2)):
+            (tingkat,) = ambil(cabang[kode])
+            self.assertEqual(tingkat['nama'], routing)
+            (grup,) = ambil(tingkat)
+            self.assertEqual(grup['nama'], kelompok)
+            (baris,) = ambil(grup)
+            self.assertEqual((baris['nama'], baris['lapis']), (nama, lapis))
+            self.assertIn('estimasi', baris)
 
 
 class UsulanOrderTest(LapisFixture):
@@ -190,12 +248,70 @@ class UsulanOrderTest(LapisFixture):
 
     def test_workflow_final_ditolak(self):
         usulan = self.usul()
-        from pasien.models import IgdAssessmentWorkflow
         IgdAssessmentWorkflow.objects.update_or_create(
             kunjungan=self.visit_b, defaults={'status': 'FINAL', 'service_line': 'RAJAL_BEDAH',
                                               'origin_unit': self.unit_b})
         with self.assertRaises(WorkflowConflict):
             usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
+
+
+class PenjagaUsulanTest(LapisFixture):
+    def test_hanya_item_katalog_bedah_yang_diusulkan(self):
+        kardio = ItemPenunjang.objects.filter(
+            kode__startswith='kardio-', active=True, destination__isnull=False, reviewed_by__isnull=False).first()
+        with self.assertRaises(WorkflowValidation):
+            usulan_penunjang.usulkan(self.visit_b, self.nurse_b, [self.entri(kardio)])
+        self.assertFalse(UsulanOrderPenunjang.objects.exists())
+
+    def test_persetujuan_menaikkan_versi_dan_menggugurkan_tanda_tangan(self):
+        usulan = self.usul()
+        IgdAssessmentWorkflow.objects.create(
+            kunjungan=self.visit_b, service_line='RAJAL_BEDAH', origin_unit=self.unit_b,
+            version=3, signatures={'DPJP': 'lama'})
+        usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
+        alur = IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b)
+        self.assertEqual((alur.version, alur.signatures), (4, {}))
+
+    def test_kunjungan_ditutup_menolak_usul_dan_setuju(self):
+        usulan = self.usul()
+        KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(status='PULANG')
+        with self.assertRaises(PermissionDenied):
+            usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
+        with self.assertRaises(PermissionDenied):
+            usulan_penunjang.usulkan(self.visit_b, self.nurse_b, [self.entri(self.consent)])
+        self.assertEqual(UsulanOrderPenunjang.objects.count(), 1)
+        self.assertFalse(OrderPenunjang.objects.exists())
+
+    def test_dokter_bukan_dpjp_tidak_menyetujui_atau_menolak(self):
+        usulan = self.usul()
+        lain = self._account('dokter_bedah_2', 'DOKTER_SPESIALIS', self.unit_b)
+        with self.assertRaises(PermissionDenied):
+            usulan_penunjang.setujui(usulan.pk, self.visit_b, lain)
+        with self.assertRaises(PermissionDenied):
+            usulan_penunjang.tolak(usulan.pk, self.visit_b, lain, 'tidak diperlukan lagi')
+        usulan.refresh_from_db()
+        self.assertEqual(usulan.status, 'MENUNGGU')
+
+    def test_order_terbuka_item_yang_sama_menahan_persetujuan(self):
+        usulan = self.usul()
+        order = OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan=self.lab.nama, catalogue_item=self.lab)
+        for status in ('DIPROSES', 'DRAFT'):
+            OrderPenunjang.objects.filter(pk=order.pk).update(status=status)
+            with self.assertRaisesMessage(WorkflowConflict, self.lab.nama):
+                usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
+        self.assertEqual(OrderPenunjang.objects.count(), 1)
+        self.assertFalse(BillingItem.objects.exists())
+        self.assertIn('Sudah ada order terbuka', self.buka(self.dpjp_b, self.visit_b).content.decode())
+        OrderPenunjang.objects.filter(pk=order.pk).update(status='BATAL')
+        usulan_penunjang.setujui(usulan.pk, self.visit_b, self.dpjp_b)
+
+    def test_dpjp_melihat_persiapan_yang_diisi_perawat(self):
+        usulan_penunjang.usulkan(self.visit_b, self.nurse_b, [
+            self.entri(preparation={'specimen': 'Darah vena uji', 'fasting': 'YES'})])
+        html = self.buka(self.dpjp_b, self.visit_b).content.decode()
+        self.assertIn('Spesimen: Darah vena uji', html)
+        self.assertIn('Puasa: Ya', html)
 
 
 class TerimaOrderTest(LapisFixture):
@@ -214,6 +330,24 @@ class TerimaOrderTest(LapisFixture):
         self.assertTrue(AuditLog.objects.filter(model_name='OrderPenunjang', detail__startswith='Diterima').exists())
         with self.assertRaises(WorkflowConflict):
             terima_order(order.pk, self.analis)
+
+    def test_hanya_order_diproses_yang_diterima(self):
+        order = self.order()
+        for status in ('DRAFT', 'SELESAI', 'BATAL'):
+            OrderPenunjang.objects.filter(pk=order.pk).update(status=status)
+            with self.assertRaises(WorkflowConflict):
+                terima_order(order.pk, self.analis)
+
+    def test_order_bukan_bedah_tidak_punya_terima(self):
+        order = OrderPenunjang.objects.create(
+            kunjungan=self.visit, jenis='LAB', nama_pemeriksaan='Darah jantung', destination=self.lab.destination)
+        with self.assertRaises(WorkflowConflict):
+            terima_order(order.pk, self.analis)
+        self.client.force_login(self.analis)
+        daftar = self.client.get(reverse('pasien:ancillary_worklist'), {'jenis': 'LAB'})
+        self.assertContains(daftar, 'Darah jantung')
+        self.assertNotContains(daftar, reverse('pasien:ancillary_receive', args=[order.pk]))
+        self.assertNotContains(daftar, 'Diterima ')
 
     def test_bukan_unit_tujuan_ditolak(self):
         order = self.order()

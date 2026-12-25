@@ -21,6 +21,8 @@
   // Kotak berkategori tetap dimuat langsung; yang lain mengikuti dropdown kategori.
   var tetap = kotak.filter(function (k) { return k.kategori; });
   var pilihan = kotak.filter(function (k) { return !k.kategori; })[0] || null;
+  // Pesan keranjang: Bedah di baris status order, Jantung tetap di baris status katalog.
+  var statusPilih = brosurUrl ? orderStatus : (pilihan && pilihan.status);
   var cartBox = panel.querySelector('[data-poli-cart]');
   var cartList = panel.querySelector('[data-poli-cart-list]');
   var submitButton = panel.querySelector('[data-poli-order-submit]');
@@ -156,7 +158,7 @@
     if (!row || !row.id) return;
     var itemId = Number(row.id);
     if (findCart(itemId)) {
-      setStatus(orderStatus, 'Pemeriksaan sudah ada di keranjang.', true);
+      setStatus(statusPilih, 'Pemeriksaan sudah ada di keranjang.', true);
       return;
     }
     cart.push({
@@ -467,7 +469,7 @@
       if (nilai === 'EKG' || nilai === 'TTE') {
         var kartu = panel.querySelector('[data-poli-kartu="' + nilai.toLowerCase() + '"]');
         if (kartu) addCard(kartu);
-        else setStatus(orderStatus, 'Item katalog untuk kartu ini belum tersedia.', true);
+        else setStatus(pilihan.status, 'Item katalog untuk kartu ini belum tersedia.', true);
         return;
       }
       pilihan.box.hidden = false;

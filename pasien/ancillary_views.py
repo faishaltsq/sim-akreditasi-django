@@ -10,10 +10,10 @@ from django.shortcuts import get_object_or_404,redirect,render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
-from pasien.models import OrderPenunjang
+from pasien.models import IgdAssessmentWorkflow,OrderPenunjang
 from .services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from .services.igd_attachments import store_attachment
-from .services.penunjang_results import service_orders,record_result,terima_order
+from .services.penunjang_results import service_orders,record_result,terima_order,is_bedah_episode
 
 
 @login_required
@@ -23,7 +23,7 @@ def worklist(request,kind=None):
     status=request.GET.get('status','')
     if kind not in ('LAB','RADIOLOGI','EKG','LAINNYA') or status not in ('','DRAFT','DIPROSES','SELESAI','BATAL'):
         return HttpResponseBadRequest('Jenis/status penunjang tidak valid.')
-    base=service_orders(request.user,read_only=True).filter(jenis=kind).select_related('kunjungan__pasien').order_by('-created_at','-pk')
+    base=service_orders(request.user,read_only=True).filter(jenis=kind).select_related('kunjungan__pasien','kunjungan__unit_kerja').order_by('-created_at','-pk')
     qs=base.filter(status=status) if status else base
     page=Paginator(qs,50).get_page(request.GET.get('page'))
     critical=list(base.filter(is_critical_value=True).exclude(status='SELESAI')[:50])
@@ -32,8 +32,11 @@ def worklist(request,kind=None):
         editable=set(service_orders(request.user).filter(pk__in=[order.pk for order in records]).values_list('pk',flat=True))
     except PermissionDenied:
         editable=set()
+    alur={w.kunjungan_id:w for w in IgdAssessmentWorkflow.objects.filter(
+        kunjungan_id__in=[order.kunjungan_id for order in records])}
     for order in records:
         order.can_record_result=order.pk in editable
+        order.jejak_terima=is_bedah_episode(order.kunjungan,alur.get(order.kunjungan_id))
     return render(request,'pasien/laboratorium_dashboard.html',{'orders':page,'page_obj':page,'kind':kind,
         'critical_orders':critical,
         'total_draft':base.filter(status='DRAFT').count(),

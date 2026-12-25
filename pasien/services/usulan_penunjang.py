@@ -40,6 +40,32 @@ def _menunggu(usulan_id, visit):
     return usulan
 
 
+def item_berorder_terbuka(visit):
+    """Item yang masih punya order DRAFT atau DIPROSES pada kunjungan ini."""
+    return set(visit.order_penunjang.filter(status__in=('DRAFT', 'DIPROSES'), catalogue_item__isnull=False)
+               .values_list('catalogue_item_id', flat=True))
+
+
+LABEL_PERSIAPAN = {
+    'fasting': 'Puasa', 'pregnancy': 'Kehamilan', 'contrast_allergy': 'Alergi kontras', 'specimen': 'Spesimen',
+    'site': 'Lokasi', 'region': 'Regio', 'side': 'Sisi', 'contrast': 'Kontras',
+    'external_destination': 'Tujuan luar',
+}
+NILAI_PERSIAPAN = {'YES': 'Ya', 'NO': 'Tidak', 'UNKNOWN': 'Belum diketahui', 'NA': 'Tidak berlaku'}
+
+
+def usulan_untuk_layar(visit):
+    """Usulan kunjungan beserta teks persiapan dan penanda order terbuka."""
+    terbuka = item_berorder_terbuka(visit)
+    daftar = list(visit.usulan_penunjang.select_related('item', 'diusulkan_oleh', 'diputus_oleh'))
+    for usulan in daftar:
+        usulan.persiapan_teks = [
+            f'{LABEL_PERSIAPAN.get(kunci, kunci)}: {NILAI_PERSIAPAN.get(nilai, nilai)}'
+            for kunci, nilai in usulan.persiapan.items() if nilai]
+        usulan.order_terbuka = usulan.status == 'MENUNGGU' and usulan.item_id in terbuka
+    return daftar
+
+
 def _putuskan(usulan, actor, status, alasan='', order=None):
     usulan.status = status
     usulan.alasan = alasan
@@ -88,6 +114,9 @@ def setujui(usulan_id, visit, actor):
     """Jadikan satu usulan order DPJP; sekali saja."""
     visit, workflow = _buka(visit, actor, DPJP, 'Usulan disetujui oleh dokter DPJP episode.')
     usulan = _menunggu(usulan_id, visit)
+    if usulan.item_id in item_berorder_terbuka(visit):
+        raise WorkflowConflict(f'{usulan.item.nama} sudah punya order yang masih terbuka. '
+                               'Tolak usulan ini atau selesaikan order itu lebih dulu.')
     if workflow is None:
         # order_batch mengenali alur Bedah (order menunggu consent) dari workflow.
         from .. import poli_registry

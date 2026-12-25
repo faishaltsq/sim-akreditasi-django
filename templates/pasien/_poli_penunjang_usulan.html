@@ -7,6 +7,12 @@
       <p class="pj-cart__nama">{{ u.item.nama }} ({{ u.get_prioritas_display }})
         <strong class="pj-badge pj-badge--neutral">{{ u.get_status_display }}</strong></p>
       <p class="pj-field__hint">Indikasi: {{ u.indikasi }}</p>
+      {% for teks in u.persiapan_teks %}
+      <p class="pj-field__hint">{{ teks }}</p>
+      {% endfor %}
+      {% if u.order_terbuka %}
+      <p class="pj-field__hint"><strong class="pj-badge pj-badge--warning">Sudah ada order terbuka</strong> untuk {{ u.item.nama }}; usulan ini tidak dapat disetujui.</p>
+      {% endif %}
       <p class="pj-field__hint">Diusulkan {{ u.diusulkan_oleh.get_full_name|default:u.diusulkan_oleh.username }}, {{ u.diusulkan_at|date:"d/m/Y H:i" }}.
         {% if u.diputus_at %}Diputus {{ u.diputus_oleh.get_full_name|default:u.diputus_oleh.username }}, {{ u.diputus_at|date:"d/m/Y H:i" }}.{% endif %}
         {% if u.alasan %}Alasan: {{ u.alasan }}{% endif %}</p>
