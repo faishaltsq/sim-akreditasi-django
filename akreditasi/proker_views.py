@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from akreditasi import proker_akses as akses
 from akreditasi import pusat_berkas, unggah_langsung
@@ -60,6 +60,8 @@ from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber,
     simpan_isian, warisan,
     tahun_data as _tahun_data,
+    PESAN_BELUM_DISETUJUI, STATUS_BISA_DILANJUTKAN, program_tahun_berikut_ada, rencana_siklus,
+    siapkan_tahun_berikut,
 )
 from akreditasi.proker_services.struktur import (
     JENJANG_NAMA, ada_rawat_inap_di_cakupan, cakupan_ids, jalur_unit, ubah_struktur,
@@ -414,6 +416,83 @@ def program_buat(request):
     return redirect(_url_layar(program, tahap=4))
 
 
+def _konteks_siklus(user, program):
+    """Bilah aksi: tautan program tahun berikutnya, atau tombol untuk menyiapkannya."""
+    unit = program.unit
+    if program.status not in STATUS_BISA_DILANJUTKAN:
+        return {}
+    berikut = program_tahun_berikut_ada(program)
+    return {
+        'program_berikut': berikut,
+        'bisa_siapkan': berikut is None and unit.is_active and unit.jenjang_proker is not None
+        and akses.bisa_sunting(user, unit, 'DRAF'),
+    }
+
+
+def _pesan_berikut_ada(request, pk):
+    messages.info(request, format_html(
+        'Program kerja tahun berikutnya untuk unit ini sudah ada. <a href="{}">Buka program itu</a>.',
+        reverse('akreditasi:proker_program_layar', args=[pk])))
+
+
+def _pesan_dibawa(program):
+    dibawa = program.dibawa
+    pesan = [f'Draf {program.nomor} dibuat: {len(dibawa["masalah"])} masalah dan '
+             f'{len(dibawa["indikator"])} indikator dibawa.']
+    if dibawa['belum_disetujui']:
+        pesan.append(f'{dibawa["belum_disetujui"]} indikator belum disetujui (usulan atau '
+                     'ditolak) tidak dibawa.')
+    if dibawa['masalah_tanpa_rtl']:
+        pesan.append(f'{dibawa["masalah_tanpa_rtl"]} masalah tanpa rencana tindak lanjut yang '
+                     'belum selesai tidak dibawa.')
+    if dibawa['nonaktif']:
+        pesan.append(f'{dibawa["nonaktif"]} indikator nonaktif dilewati.')
+    if dibawa['luar_cakupan']:
+        pesan.append(f'{dibawa["luar_cakupan"]} indikator di luar cakupan unit dilewati.')
+    if dibawa['rtl_lepas']:
+        pesan.append(
+            f'{dibawa["rtl_lepas"]} rencana tindak lanjut yang belum selesai tidak terhubung ke '
+            'masalah dan tidak dibawa; periksa kandidat masalah di Tahap 5 atau tambahkan '
+            'sendiri sebagai masalah.')
+    return ' '.join(pesan)
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def program_tahun_berikut(request, pk):
+    """Konfirmasi (GET, tanpa menulis) lalu pembuatan draf tahun berikutnya (POST)."""
+    program = _program_atau_403(request, pk)
+    unit = program.unit
+    akses.wajib(akses.bisa_sunting(request.user, unit, 'DRAF'))
+    if not unit.is_active or unit.jenjang_proker is None:
+        return HttpResponseBadRequest('Pilih unit aktif yang sudah berjenjang perencanaan.')
+    if program.status not in STATUS_BISA_DILANJUTKAN:
+        messages.error(request, PESAN_BELUM_DISETUJUI)
+        return redirect(_url_layar(program))
+    ada = program_tahun_berikut_ada(program)
+    if ada is not None:
+        _pesan_berikut_ada(request, ada.pk)
+        return redirect(_url_layar(program))
+    if request.method == 'GET':
+        return render(request, 'akreditasi/proker/siklus_konfirmasi.html', {
+            'program': program, 'tahun_baru': program.tahun + 1,
+            'rencana': rencana_siklus(program)})
+    try:
+        baru = siapkan_tahun_berikut(program, request.user)
+    except ValidationError as exc:
+        ada_pk = (getattr(exc, 'params', None) or {}).get('pk')
+        if exc.code == 'ganda' and ada_pk:
+            _pesan_berikut_ada(request, ada_pk)
+        else:
+            for pesan in exc.messages:
+                messages.error(request, pesan)
+        return redirect(_url_layar(program))
+    except ValueError as exc:  # unit berubah sesudah pemeriksaan di atas
+        return HttpResponseBadRequest(str(exc))
+    messages.success(request, _pesan_dibawa(baru))
+    return redirect(_url_layar(baru, tahap=4))
+
+
 def _berkas_panel(program, kode_filter, cari=''):
     """Berkas Pusat Berkas untuk panel kiri: yang sudah dipilih lebih dulu, lalu hasil filter.
 
@@ -524,6 +603,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'maks_berkas': MAKS_BERKAS_UNGGAH,
     }
     konteks.update(_konteks_zona1(request.user, program))
+    konteks.update(_konteks_siklus(request.user, program))
     if tahap in TAHAP_BERBUKTI:
         konteks.update(_konteks_bukti_ep(request.user, program, katalog))
     if tahap == 1:
@@ -1763,11 +1843,12 @@ def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_
         if lain:
             _audit_indikator(
                 request, 'UPDATE', indikator,
-                f'Indikator juga dipakai program yang sudah ditetapkan: {lain}. '
+                f'Indikator juga dipakai program yang sudah disetujui atau ditetapkan: {lain}. '
                 f'Diubah lewat program {program.nomor}.')
     if lain:
         messages.warning(
-            request, f'Indikator ini juga dipakai program yang sudah ditetapkan: {lain}. '
+            request, 'Indikator ini juga dipakai program yang sudah disetujui atau '
+                     f'ditetapkan: {lain}. '
                      'Dokumen program itu ikut memakai isi yang baru.')
     if kembali:
         messages.info(request, 'Perubahan disimpan. Indikator kembali menjadi usulan dan perlu '

@@ -433,13 +433,46 @@ class PenyamaranBerlapisTest(SimpleTestCase):
         '3273 0123 4567 8901', '0812 3456 7890', '62 812 3456 7890', '01/02/1980', '92,5%')
 
     def test_hanya_menambah_samaran(self):
+        """Tidak ada huruf yang disamarkan lapis 1 terbaca lagi (menurut letak, bukan kata)."""
         acak = random.Random(59)
-        kata = lambda t: Counter(re.findall(r'[A-Za-z]+|\d+', re.sub(r'\[[A-Z_]+\]', ' ', t)))
         for _ in range(3000):
             teks = ''.join(acak.choice(self.POTONGAN) + acak.choice((' ', ' ', '. ', ', ', '-', '\n', ''))
                            for _ in range(acak.randint(2, 9)))
-            muncul_lagi = kata(ai._samarkan(teks)) - kata(ai._lapis1(teks))
-            self.assertEqual(muncul_lagi, Counter(), repr(teks))
+            muncul_lagi = set(ai._samar(teks)[1]) - set(ai._lapis1(teks)[1])
+            self.assertEqual(muncul_lagi - {None}, set(), repr(teks))
+
+    def test_temuan_tidak_menyebar_ke_kemunculan_lain(self):
+        """Hanya letak yang ditemukan yang disamarkan; kata dan tahun yang sama di tempat lain utuh."""
+        n, tgl = '[NAMA_PASIEN_DISAMARKAN]', '[TGL_LAHIR_DISAMARKAN]'
+        angka = '[ANGKA_DISAMARKAN]'
+        for teks, hasil in (
+                ('Angka lahir hidup periode 01/01/2025 s.d. 31/12/2025. Program kerja 2025 target 2025',
+                 f'Angka lahir hidup periode {tgl} s.d. 31/12/2025. Program kerja 2025 target 2025'),
+                ('Berat Lahir Rendah (BBLR) per 01-01-2026. Rencana 2026: target 2026 naik',
+                 f'Berat Lahir Rendah (BBLR) per {tgl}. Rencana 2026: target 2026 naik'),
+                ('Kendali reg 2026. Rencana 2026', f'Kendali reg {angka}. Rencana 2026'),
+                ('0812 2025 2026. Program 2025 dan 2026', f'{angka}. Program 2025 dan 2026'),
+                ('Pendaftaran Pasien\nMutu pelayanan dinilai. Indikator mutu',
+                 f'Pendaftaran Pasien\n{n} pelayanan dinilai. Indikator mutu'),
+                ('Keselamatan Pasien\nIndikator mutu dipantau. Indikator yang belum tercapai',
+                 f'Keselamatan Pasien\n{n} mutu dipantau. Indikator yang belum tercapai'),
+                ('Identifikasi Pasien Benar dilakukan dan harus benar',
+                 f'Identifikasi Pasien {n} dilakukan dan harus benar'),
+                ('Ibu Ketua Komite Mutu. Komite Mutu rapat; mutu dijaga',
+                 f'Ibu {n}. Komite Mutu rapat; mutu dijaga'),
+                ('Keselamatan Pasien (SKP) dinilai. SKP 1 sampai SKP 6',
+                 f'Keselamatan Pasien ({n}) dinilai. SKP 1 sampai SKP 6'),
+                ('Ibu Indah melapor cuaca yang indah', f'Ibu {n} melapor cuaca yang indah'),
+                ('Pasien Sehat Walafiat. Ibu hamil harus sehat', f'Pasien {n}. Ibu hamil harus sehat'),
+                ('Ibu Al-Amin dan Sutrisno et al.', f'Ibu {n} dan Sutrisno et al.')):
+            self.assertEqual(ai._samarkan(teks), hasil, teks)
+
+    def test_inisial_sesudah_istilah_tersamar(self):
+        for teks, hasil in (('Pasien JKN A', 'Pasien JKN [NAMA_PASIEN_DISAMARKAN]'),
+                            ('pasien Gagal A', 'pasien Gagal [NAMA_PASIEN_DISAMARKAN]'),
+                            ('Pasien Stroke A dirawat',
+                             'Pasien Stroke [NAMA_PASIEN_DISAMARKAN] dirawat')):
+            self.assertEqual(ai._samarkan(teks), hasil, teks)
 
     def test_bentuk_yang_disamarkan(self):
         for teks, bocor in (

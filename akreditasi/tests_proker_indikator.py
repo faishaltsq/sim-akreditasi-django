@@ -214,3 +214,15 @@ class LayananIndikatorTests(TestCase):
         self.assertFalse(akses.indikator_dalam_lingkup(self.kepala_bangsal, self.program, lain))
         self.assertFalse(akses.indikator_dalam_lingkup(self.kepala_bangsal, self.program, tanpa_unit))
         self.assertFalse(akses.indikator_dalam_lingkup(self.kepala_lain, self.program, milik))
+
+    def test_program_disetujui_lain_ikut_diperingatkan(self):
+        ind = self._ind()
+        for status, ikut in (('DRAF', False), ('DIAJUKAN', False), ('DISETUJUI', True),
+                             ('DITETAPKAN', True)):
+            with self.subTest(status=status):
+                ProgramKerja.objects.filter(pk=self.program_inst.pk).update(status=status)
+                svc.ProgramIndikator.objects.get_or_create(
+                    program=self.program_inst, indikator=ind)
+                self.assertEqual(
+                    svc.program_ditetapkan_lain(self.program, ind),
+                    [self.program_inst.nomor] if ikut else [])

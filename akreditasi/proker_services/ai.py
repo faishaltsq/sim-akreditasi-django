@@ -15,7 +15,7 @@ import time
 from django.db import connections
 from django.http import Http404
 
-from akreditasi.ai_service import _call_deepseek, _log_ai_call, sanitize_hospital_prompt
+from akreditasi.ai_service import _SANITIZE_PATTERNS, _call_deepseek, _log_ai_call
 from akreditasi.dokumen_parser import BATAS_HURUF_PDF, PdfDitolak, teks_pdf
 from akreditasi.file_security import validate_uploaded_file
 from akreditasi.mutu_laporan import BULAN_NAMA
@@ -193,6 +193,7 @@ def peringatan(jenis) -> str:
 
 
 #: Penyamaran berlapis (F9-R59). Lapis 2 hanya menambah samaran atas hasil lapis 1.
+#: Keduanya bekerja menurut letak pada teks asli, tidak menurut nilai yang ditemukan.
 # Lapis 1: pola dan urutan langkah disalin dari versi 950a781; satu-satunya tambahan _ISTILAH.
 #: Penyamaran nama sendiri (F9-R41): pola bersama tidak membedakan huruf besar, sehingga
 #: "keselamatan pasien di ruang" ikut tersamar.
@@ -231,33 +232,72 @@ _ANGKA = re.compile(
 _TANDA_ANGKA = '[ANGKA_DISAMARKAN]'
 
 
+def _ganti(pola, isi, teks, asal):
+    """``re.sub`` yang membawa letak asli tiap huruf (None untuk huruf baru).
+
+    ``isi(cocok)`` memberi daftar potongan: teks baru, atau rentang (awal, akhir) teks lama.
+    """
+    hasil, letak, ujung = [], [], 0
+
+    def salin(awal, akhir):
+        hasil.append(teks[awal:akhir])
+        letak.extend(asal[awal:akhir])
+
+    for cocok in pola.finditer(teks):
+        salin(ujung, cocok.start())
+        for potongan in isi(cocok):
+            if isinstance(potongan, str):
+                hasil.append(potongan)
+                letak.extend([None] * len(potongan))
+            else:
+                salin(*potongan)
+        ujung = cocok.end()
+    salin(ujung, len(teks))
+    return ''.join(hasil), letak
+
+
+def _sisa(cocok, kata):
+    """Kata sesudah nama yang dipertahankan, dipisah satu spasi."""
+    for k in kata:
+        yield ' '
+        yield cocok.start(2) + k.start(), cocok.start(2) + k.end()
+
+
 def _samar_sapaan(cocok):
-    kata = cocok[2].split()
-    if kata[0][0].isupper():  # nama berhuruf besar: berhenti di kata kecil pertama
-        n = next((i for i, k in enumerate(kata) if not k[0].isupper()), len(kata))
+    kata = list(re.finditer(r'\S+', cocok[2]))
+    if cocok[2][0].isupper():  # nama berhuruf besar: berhenti di kata kecil pertama
+        n = next((i for i, k in enumerate(kata) if not k[0][0].isupper()), len(kata))
     else:
         n = len(kata)
-    return ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
+    return [cocok.span(1), _TANDA_NAMA, *_sisa(cocok, kata[n:])]
 
 
 def _samar_pasien(cocok):
-    kata = cocok[2].split()
-    n = next((i for i, k in enumerate(kata) if k.lower().rstrip('-') in _BUKAN_NAMA), len(kata))
-    return cocok[0] if not n else ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
+    kata = list(re.finditer(r'\S+', cocok[2]))
+    n = next((i for i, k in enumerate(kata) if k[0].lower().rstrip('-') in _BUKAN_NAMA), len(kata))
+    return [cocok.span(1), _TANDA_NAMA, *_sisa(cocok, kata[n:])] if n else [cocok.span()]
 
 
-def _lapis1(teks):
-    """Pola bersama dulu (No. RM, NIK, tanggal lahir, telepon), baru nama: kebalikannya menelan
-    kata "RM" atau "Lahir" sehingga nomornya terkirim."""
-    teks = teks.replace('\x00', '').replace('\x01', '')
-    # Kata "pasien" disembunyikan agar pola nama bersama tidak mengenai frasa biasa.
-    asli = []
-    teks = re.sub(
-        r'(?i)\bpasien\b', lambda m: asli.append(m[0]) or '\x01', teks)
-    bagian = sanitize_hospital_prompt(teks).split('\x01')
-    teks = bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
-    teks = _SESUDAH_PASIEN.sub(_samar_pasien, _SESUDAH_SAPAAN.sub(_samar_sapaan, teks))
-    return _ANGKA.sub(_TANDA_ANGKA, teks)
+_PASIEN = re.compile(r'(?i)\bpasien\b')
+
+
+def _lapis1(asli):
+    """(teks tersamar, letak asli tiap hurufnya).
+
+    Pola bersama dulu (No. RM, NIK, tanggal lahir, telepon), baru nama: kebalikannya menelan
+    kata "RM" atau "Lahir" sehingga nomornya terkirim.
+    """
+    # Kata "pasien" disembunyikan (sama panjang) agar pola nama bersama tidak mengenai frasa biasa.
+    teks = _PASIEN.sub(lambda m: '\x01' * len(m[0]), asli)
+    asal = list(range(len(asli)))
+    for pola, tanda in _SANITIZE_PATTERNS:
+        teks, asal = _ganti(pola, lambda m, tanda=tanda: [tanda], teks, asal)
+    awal, akhir = len(teks) - len(teks.lstrip()), len(teks.rstrip())
+    teks, asal = teks[awal:akhir], asal[awal:akhir]
+    teks = ''.join(asli[i] if huruf == '\x01' else huruf for huruf, i in zip(teks, asal))
+    teks, asal = _ganti(_SESUDAH_SAPAAN, _samar_sapaan, teks, asal)
+    teks, asal = _ganti(_SESUDAH_PASIEN, _samar_pasien, teks, asal)
+    return _ganti(_ANGKA, lambda m: [_TANDA_ANGKA], teks, asal)
 
 
 # Lapis 2: tiap pola hanya MENCARI. Semua pencarian berjalan atas teks yang sama, sehingga satu
@@ -318,25 +358,17 @@ _BUKAN_NAMA_2 = _BUKAN_NAMA | frozenset(
     'post partum error'.split())
 
 
-def _kata_nama(asli):
-    """Kata nama sesudah sapaan dan "pasien". Dicari pada teks ASLI, karena tanda dari lapis 1
-    dapat sudah menggantikan sapaannya. Tiap pemicu diperiksa sendiri, sehingga rangkaian sapaan
-    tidak perlu pola khusus."""
-    ditemukan = set()
+def _nama(asli):
+    """Rentang (awal, akhir, tanda) kata nama sesudah sapaan dan "pasien". Tiap pemicu diperiksa
+    sendiri, sehingga rangkaian sapaan tidak perlu pola khusus."""
     for cocok in _PEMICU.finditer(asli):
         bebas = cocok['titik'] and cocok['sapaan'].lower() in _BERTITIK
         deret = (_DERET_BEBAS if bebas else _DERET_KAPITAL).match(asli, cocok.end())
         if deret:
-            ditemukan.update(_SATU_KATA.findall(deret[0]))
-    nama = set()
-    for kata in ditemukan:
-        kata = kata.lower().rstrip('-')
-        if kata.endswith('.') or kata in _BUKAN_NAMA_2:
-            continue
-        # Bagian kata ikut dicari: lapis 1 dapat berhenti di apostrof atau tanda hubung.
-        nama.update(b for b in (kata, *re.split("['-]", kata))
-                    if len(b) > 1 and b not in _BUKAN_NAMA_2)
-    return nama
+            # Termasuk inisial satu huruf ("Pasien JKN A").
+            for kata in _SATU_KATA.finditer(asli, deret.start(), deret.end()):
+                if kata[0].lower().rstrip('-') not in _BUKAN_NAMA_2:
+                    yield (*kata.span(), _TANDA_NAMA)
 
 
 def _nomor(teks):
@@ -352,34 +384,9 @@ def _nomor(teks):
             yield (*cocok.span('isi'), tanda)
 
 
-def _nomor_asli(asli):
-    """Nomor yang dikenali pada teks asli tetapi kata kuncinya sudah tertelan tanda lapis 1."""
-    temuan = {asli[awal:akhir] for awal, akhir, _ in _nomor(asli)
-              if not _TANDA.search(asli, awal, akhir)}
-    # Kelompok empat angka atau lebih ikut dicari: lapis 1 dapat memotong nomornya.
-    return temuan.union(*(re.findall(r'\d{4,}', t) for t in temuan))
-
-
-def _letak(teks, nomor_asli):
-    """Tempat nomor-nomor itu masih terbaca, bukan sebagai potongan angka yang lebih panjang."""
-    for nomor in nomor_asli:
-        awal = teks.find(nomor)
-        while awal >= 0:
-            akhir = awal + len(nomor)
-            if not (teks[awal - 1:awal].isdigit() or teks[akhir:akhir + 1].isdigit()):
-                yield awal, akhir, _TANDA_ANGKA
-            awal = teks.find(nomor, akhir)
-
-
-def _lapis2(teks, nama, nomor_asli):
-    """Menambahkan samaran pada hasil lapis 1. Tanda yang sudah ada tidak pernah disentuh."""
-    tanda_di = [None] * len(teks)
-    for awal, akhir, tanda in itertools.chain(_nomor(teks), _letak(teks, nomor_asli)):
-        tanda_di[awal:akhir] = [lama or tanda for lama in tanda_di[awal:akhir]]
-    for cocok in re.finditer(_KATA, teks):
-        kata = cocok[0].lower()
-        if nama.intersection((kata.rstrip('-'), *re.split("['-]", kata))):
-            tanda_di[cocok.start():cocok.end()] = [_TANDA_NAMA] * len(kata)
+def _tutup(teks, asal, temuan):
+    """Menyamarkan huruf yang letak aslinya ada di ``temuan``. Tanda lama tidak disentuh."""
+    tanda_di = [temuan.get(i) for i in asal]
     for cocok in _TANDA.finditer(teks):
         tanda_di[cocok.start():cocok.end()] = [None] * len(cocok[0])
     # Nama yang hanya terpisah spasi atau titik dijadikan satu tanda.
@@ -387,26 +394,47 @@ def _lapis2(teks, nama, nomor_asli):
         sisi = tanda_di[cocok.start() - 1:cocok.start()] + tanda_di[cocok.end():cocok.end() + 1]
         if sisi == [_TANDA_NAMA, _TANDA_NAMA]:
             tanda_di[cocok.start():cocok.end()] = [_TANDA_NAMA] * len(cocok[0])
-    hasil = []
-    for tanda, kelompok in itertools.groupby(zip(teks, tanda_di), key=lambda pasangan: pasangan[1]):
-        potongan = ''.join(huruf for huruf, _ in kelompok)
-        # Potongan tanpa huruf atau angka (sisa tanda baca) dibiarkan.
+    hasil, letak = [], []
+    for tanda, kelompok in itertools.groupby(range(len(teks)), key=tanda_di.__getitem__):
+        kelompok = list(kelompok)
+        awal, akhir = kelompok[0], kelompok[-1] + 1
+        potongan = teks[awal:akhir]
         isi = potongan.strip()
-        hasil.append(potongan.replace(isi, tanda) if tanda and re.search(r'[^\W_]', isi)
-                     else potongan)
-    return ''.join(hasil)
+        # Potongan tanpa huruf atau angka (sisa tanda baca) dibiarkan.
+        if tanda and re.search(r'[^\W_]', isi):
+            depan = awal + potongan.index(isi)
+            hasil += [teks[awal:depan], tanda, teks[depan + len(isi):akhir]]
+            letak += asal[awal:depan] + [None] * len(tanda) + asal[depan + len(isi):akhir]
+        else:
+            hasil.append(potongan)
+            letak += asal[awal:akhir]
+    return ''.join(hasil), letak
 
 
 #: Deretan spasi panjang membuat beberapa pola sangat lambat.
 _RUANG = re.compile(r'\s{3,}')
 
 
-def _samarkan(teks):
+def _samar(teks):
+    """(teks tersamar, letak tiap hurufnya pada teks yang sudah dirapatkan)."""
     teks = teks.replace('\x00', '').replace('\x01', '')
     teks = _RUANG.sub(lambda m: '\n\n' if '\n' in m[0] else '  ', teks)
-    nama, nomor = _kata_nama(teks), _nomor_asli(teks)
-    # Dua putaran: tanda dari putaran pertama memperlihatkan sisa nomor di sebelahnya.
-    return _lapis2(_lapis2(_lapis1(teks), nama, nomor), nama, nomor)
+    temuan = {}
+    for awal, akhir, tanda in itertools.chain(_nomor(teks), _nama(teks)):
+        for i in range(awal, akhir):
+            temuan.setdefault(i, tanda)
+    hasil, asal = _lapis1(teks)
+    # Dua putaran: tanda yang sudah ada memperlihatkan sisa nomor di sebelahnya.
+    for _ in range(2):
+        for awal, akhir, tanda in _nomor(hasil):
+            for i in asal[awal:akhir]:
+                temuan.setdefault(i, tanda)
+        hasil, asal = _tutup(hasil, asal, temuan)
+    return hasil, asal
+
+
+def _samarkan(teks):
+    return _samar(teks)[0]
 
 
 def _bersih(nilai):

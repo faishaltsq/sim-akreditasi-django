@@ -1,6 +1,7 @@
 """Dokumen wajib bangsal: 14 kategori per unit jenjang 4 (Task 8.7)."""
 import datetime as dt
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.db import connection
@@ -248,6 +249,14 @@ class RingkasanTest(Dasar):
                          {'ada': 1, 'draf': 1, 'belum': 12})
         self.assertEqual(hasil[self.ruang.pk]['status']['BGS_REG_SDM'], 'ADA')
         self.assertEqual(hasil[self.ruang2.pk]['belum'], 14)
+
+    def test_layar_hanya_mengirim_unit_aktif_ke_ringkasan(self):
+        UnitKerja.objects.filter(pk=self.ruang2.pk).update(is_active=False)
+        with mock.patch.object(layanan, 'ringkasan_dokumen_wajib',
+                               wraps=layanan.ringkasan_dokumen_wajib) as ringkasan:
+            jawab = self.get(self.kepala3, self.irin)
+        self.assertEqual(list(ringkasan.call_args.args[0]), [self.ruang.pk])
+        self.assertNotContains(jawab, 'Bangsal Mawar')
 
     def test_jenjang_di_atas_melihat_ringkasan_dengan_kueri_tetap(self):
         r = self.get(self.kepala3, self.irin)

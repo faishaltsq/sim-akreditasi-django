@@ -44,6 +44,8 @@ urlpatterns = [
     path('program/<int:pk>/dokumen/unggah/', proker_views.dokumen_unggah,
          name='proker_dokumen_unggah'),
     path('program/<int:pk>/aksi/', proker_views.program_aksi, name='proker_program_aksi'),
+    path('program/<int:pk>/tahun-berikutnya/', proker_views.program_tahun_berikut,
+         name='proker_program_tahun_berikut'),
     path('kapasitas/', proker_views.kapasitas_dasbor, name='proker_kapasitas'),
     path('unit/<int:uid>/kapasitas/segarkan/', proker_views.kapasitas_segarkan,
          name='proker_kapasitas_segarkan'),

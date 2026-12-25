@@ -242,4 +242,9 @@ def indikator_dalam_lingkup(user, program, indikator):
         return False
     if ProgramIndikator.objects.filter(program=program, indikator=indikator).exists():
         return True
-    return indikator.unit_id is not None and indikator.unit_id in cakupan_ids(program.unit)
+    return indikator_dalam_cakupan(indikator, cakupan_ids(program.unit))
+
+
+def indikator_dalam_cakupan(indikator, cakupan):
+    """Batas usulan baru: indikator milik unit di dalam ``cakupan`` (id unit program)."""
+    return indikator.unit_id is not None and indikator.unit_id in cakupan
