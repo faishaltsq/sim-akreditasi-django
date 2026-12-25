@@ -1,0 +1,22 @@
+{% comment %}Satu lapis isian: ringkasan "sudah terisi" saat dilipat, lalu fieldset-nya.{% endcomment %}
+<section class="pj-layer{{ nomor }}-read" aria-labelledby="pj-layer{{ nomor }}-read-heading" data-poli-layer{{ nomor }}-read{% if lapis_aktif >= nomor or not terisi %} hidden{% endif %}>
+  <h3 id="pj-layer{{ nomor }}-read-heading" class="pj-legend">Lapis {{ nomor }} sudah terisi</h3>
+  <dl>
+    {% for row in terisi %}
+    <dt>{{ row.label }}</dt>
+    <dd>{{ row.text }}</dd>
+    {% endfor %}
+  </dl>
+  <p class="pj-field__hint" data-poli-layer{{ nomor }}-hint>Pilih "Lapis 1 + 2{% if nomor == 3 %} + 3{% endif %}" untuk menyunting isian ini.</p>
+</section>
+
+<fieldset class="pj-layer{{ nomor }}" data-poli-layer="{{ nomor }}"{% if lapis_aktif < nomor %} hidden{% endif %}>
+  <legend>Lapis {{ nomor }}: {{ judul }}</legend>
+  <div class="pj-grid">
+    {% for item in isian %}
+    {% if not item.hidden %}
+    {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
+    {% endif %}
+    {% endfor %}
+  </div>
+</fieldset>

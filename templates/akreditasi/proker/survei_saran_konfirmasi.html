@@ -1,0 +1,17 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block title %}Kosongkan Saran | ARIMA{% endblock %}
+{% block page_title %}Kosongkan saran{% endblock %}
+{% block page_subtitle %}Untuk teks yang memuat identitas{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <p>Kedua saran pada respons tanggal {{ respons.tanggal_periode|date:'d-m-Y' }} di {{ unit.name }} akan dihapus. Tindakan ini tidak bisa dibatalkan. Nilai jawabannya tetap dihitung.</p>
+    <form method="post" action="{% url 'akreditasi:proker_survei_kosongkan_saran' respons.pk %}" class="d-flex flex-wrap gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="konfirmasi" value="1">
+        <button type="submit" class="btn btn-sm btn-outline-danger pmkp-tautan-sentuh">Ya, kosongkan</button>
+        <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_respons' unit.pk %}?tahun={{ respons.tanggal_periode|date:'Y' }}&amp;bulan={{ respons.tanggal_periode|date:'n' }}">Batal</a>
+    </form>
+</div>
+{% endblock %}

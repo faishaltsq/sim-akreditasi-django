@@ -110,6 +110,7 @@
 .pj-main > fieldset,
 .pj-grid > fieldset,
 fieldset.pj-layer2,
+fieldset.pj-layer3,
 fieldset.pj-multi { min-inline-size: 0; }
 .pj-grid > * { min-width: 0; }
 
@@ -186,22 +187,30 @@ fieldset.pj-multi { min-inline-size: 0; }
   color: var(--ink-500);
   margin: .5rem 0 .15rem;
 }
-fieldset.pj-layer2 {
+fieldset.pj-layer2,
+fieldset.pj-layer3 {
   border: 1px dashed var(--line-strong);
   border-radius: 8px;
   padding: .75rem;
   margin: 0;
 }
-fieldset.pj-layer2 > legend {
+fieldset.pj-layer2 > legend,
+fieldset.pj-layer3 > legend {
   font-size: .8rem;
   font-weight: 600;
   color: var(--ink-700);
   padding: 0 .3rem;
 }
-.pj-layer2-read { border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem; background: var(--subtle); }
-.pj-layer2-read dl { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .2rem .6rem; margin: .3rem 0; font-size: .82rem; }
-.pj-layer2-read dt { font-weight: 600; color: var(--ink-700); }
-.pj-layer2-read dd { margin: 0; overflow-wrap: anywhere; }
+.pj-layer2-read,
+.pj-layer3-read { border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem; background: var(--subtle); }
+.pj-layer2-read dl,
+.pj-layer3-read dl { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .2rem .6rem; margin: .3rem 0; font-size: .82rem; }
+.pj-layer2-read dt,
+.pj-layer3-read dt { font-weight: 600; color: var(--ink-700); }
+.pj-layer2-read dd,
+.pj-layer3-read dd { margin: 0; overflow-wrap: anywhere; }
+/* Lipatan lapis menang atas aturan display panel. */
+[data-poli-layer][hidden] { display: none !important; }
 .pj-registrasi { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .35rem .75rem; margin: 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
 .pj-registrasi dt { font-weight: 600; color: var(--ink-700); }
 .pj-registrasi dd { margin: 0; overflow-wrap: anywhere; }
@@ -538,6 +547,10 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   /* Header identitas setinggi 147px pada 768px. */
   html:has(.pj-id) { scroll-padding-top: 10rem; }
 }
+/* Poli Bedah: sampai tiga tombol lapis, boleh turun baris, target 48px. */
+.pj-toggle.pj-toggle--bedah { flex-wrap: wrap; }
+.pj-toggle.pj-toggle--bedah button { min-width: 48px; min-height: 48px; }
+
 @media (max-width: 767px) {
   /* Bilah aplikasi ponsel sticky di atas, bilah aksi sticky di bawah. */
   html:has(.pj-shell) { scroll-padding-top: 4.5rem; }

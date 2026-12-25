@@ -138,11 +138,10 @@
     return box ? labelText(box) : '';
   }
 
-  // Mode tampilan Lapis. Fieldset Lapis 2 dilipat (tidak dibuang) dan isinya
-  // diringkas dari kontrol yang ada di layar, sehingga ringkasan tidak pernah
-  // basi. Pilihan ditulis ke URL dan ke setiap tautan langkah.
-  var layerFieldset = root.querySelector('[data-poli-layer="2"]');
-  var layerRead = root.querySelector('[data-poli-layer2-read]');
+  // Mode tampilan Lapis (kumulatif). Setiap bagian bertanda data-poli-layer
+  // dilipat (tidak dibuang) bila nomornya di atas mode, di dalam maupun di luar
+  // formulir. Isian yang dilipat diringkas dari kontrol di layar, sehingga
+  // ringkasan tidak pernah basi. Pilihan ditulis ke URL dan ke setiap tautan.
   var layerToggle = root.querySelector('[data-poli-layer-toggle]');
 
   function labelText(box) {
@@ -174,11 +173,17 @@
     }).join(', ');
   }
 
-  // Mengembalikan true bila ada isian Lapis 2 yang diringkas.
-  function renderLayerRead() {
-    var list = layerRead.querySelector('dl');
+  function modeLabel(mode) {
+    var button = layerToggle.querySelector('[data-poli-layer-mode="' + mode + '"]');
+    return button ? button.textContent.trim() : '';
+  }
+
+  // Mengembalikan true bila ada isian lapis ``nomor`` yang diringkas.
+  function renderLayerRead(read, nomor) {
+    var list = read.querySelector('dl');
     list.textContent = '';
-    Array.prototype.forEach.call(layerFieldset.querySelectorAll(':scope > .pj-grid > .pj-field'), function (box) {
+    var boxes = root.querySelectorAll('fieldset[data-poli-layer="' + nomor + '"] > .pj-grid > .pj-field');
+    Array.prototype.forEach.call(boxes, function (box) {
       var text = fieldSummary(box);
       if (!text) return;
       var term = document.createElement('dt');
@@ -188,42 +193,66 @@
       list.appendChild(term);
       list.appendChild(detail);
     });
-    var hint = layerRead.querySelector('[data-poli-layer2-hint]');
+    var hint = read.querySelector('[data-poli-layer' + nomor + '-hint]');
     if (hint) {
       hint.textContent = (isDirty() ? 'Ada perubahan yang belum disimpan. ' : '') +
-        'Pilih "Lapis 1 + 2" untuk menyunting isian ini.';
+        'Pilih "' + modeLabel(nomor === 2 ? 'L12' : 'L123') + '" untuk menyunting isian ini.';
     }
     return list.children.length > 0;
   }
 
-  if (layerToggle) {
-    function setLayer(mode, persist) {
-      var collapsed = mode === 'L1';
-      if (layerFieldset) {
-        layerFieldset.hidden = collapsed;
-        if (layerRead) layerRead.hidden = !(collapsed && renderLayerRead());
-      }
-      Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
-        button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
-      });
-      root.setAttribute('data-layer', mode);
-      Array.prototype.forEach.call(root.querySelectorAll('a[href^="?"][href*="lapis="]'), function (link) {
-        var query = new URLSearchParams(link.getAttribute('href').slice(1));
-        query.set('lapis', mode);
-        link.setAttribute('href', '?' + query.toString());
-      });
-      if (persist && window.history && window.history.replaceState) {
-        var url = new URL(window.location.href);
-        url.searchParams.set('lapis', mode === 'L1' ? '1' : '12');
-        window.history.replaceState({}, '', url);
-      }
+  // "L1" = 1, "L12" = 2, "L123" = 3.
+  function layerCount(mode) { return mode.length - 1; }
+
+  function setLayer(mode, persist) {
+    var shown = layerCount(mode);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-layer]'), function (node) {
+      node.hidden = Number(node.getAttribute('data-poli-layer')) > shown;
+    });
+    [2, 3].forEach(function (nomor) {
+      var read = root.querySelector('[data-poli-layer' + nomor + '-read]');
+      if (read) read.hidden = !(nomor > shown && renderLayerRead(read, nomor));
+    });
+    Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
+    });
+    root.setAttribute('data-layer', mode);
+    // "Semua lapis" tetap berarti semua lapis di langkah tujuan. Tautan
+    // bertanda data-poli-lapis-tetap selalu membuka semua lapis: tidak diubah.
+    var all = shown === layerToggle.querySelectorAll('[data-poli-layer-mode]').length;
+    // Poli Bedah: tautan baru membawa lapis setelah pengguna menekan tombol;
+    // sebelumnya bawaan peran di langkah tujuan yang berlaku.
+    var bedah = layerToggle.classList.contains('pj-toggle--bedah');
+    var links = persist || !bedah
+      ? root.querySelectorAll('a[href^="?step="]:not([data-poli-lapis-tetap])') : [];
+    Array.prototype.forEach.call(links, function (link) {
+      var maks = Number(link.getAttribute('data-poli-lapis-maks'));
+      var query = new URLSearchParams(link.getAttribute('href').slice(1));
+      query.set('lapis', all && maks ? 'L' + '123'.slice(0, maks) : mode);
+      link.setAttribute('href', '?' + query.toString());
+    });
+    if (persist && window.history && window.history.replaceState) {
+      var url = new URL(window.location.href);
+      url.searchParams.set('lapis', mode.slice(1));
+      window.history.replaceState({}, '', url);
     }
+  }
+
+  // Buka lapis yang memuat ``node`` supaya galat tidak tersembunyi di lipatan.
+  function revealLayer(node) {
+    var box = node && node.closest('[data-poli-layer]');
+    if (!box || !box.hidden || !layerToggle) return;
+    var nomor = Number(box.getAttribute('data-poli-layer'));
+    setLayer(nomor === 3 ? 'L123' : 'L12', false);
+  }
+
+  if (layerToggle) {
     Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
       button.addEventListener('click', function () {
         setLayer(button.getAttribute('data-poli-layer-mode'), true);
       });
     });
-    setLayer(root.getAttribute('data-layer') === 'L1' ? 'L1' : 'L12', false);
+    setLayer(root.getAttribute('data-layer'), false);
   }
 
   // Pemilih langkah ponsel: tutup setelah memilih, dan Escape menutupnya.
@@ -316,6 +345,8 @@
       source.addEventListener('change', sync);
       sync();
     });
+    // Galat bawaan peramban (mis. angka di luar batas) pada lapis terlipat.
+    stepForm.addEventListener('invalid', function (event) { revealLayer(event.target); }, true);
     stepForm.addEventListener('submit', function (event) {
       event.preventDefault();
       var node = stepForm.querySelector('[data-poli-status]');
@@ -341,6 +372,10 @@
           return;
         }
         var fields = result.data.fields || {};
+        Object.keys(fields).forEach(function (name) {
+          revealLayer(stepForm.querySelector(
+            '[name="' + name + '"], [name^="' + name + '."], #poli-field-' + name));
+        });
         var first = Object.keys(fields)[0];
         var label = first ? fieldLabel(first) : '';
         var reason = first && fields[first].join ? fields[first].join(' ') : '';

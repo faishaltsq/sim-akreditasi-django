@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
@@ -134,7 +135,10 @@ def poli_workflow(request, pk):
         from .services.poli_rencana import nilai_rencana
 
         values = nilai_rencana(workflow.draft_payload) if workflow else {}
-    layer_mode = _layer_mode(request, role)
+    lapis_maks = lapis_maksimum(poli, step)
+    layer_mode = _layer_mode(request, role, lapis_maks, step)
+    dipilih = _lapis_diminta(request.GET.get('lapis')) is not None
+    tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n, dipilih) for n in steps_schema}
     # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
@@ -159,7 +163,7 @@ def poli_workflow(request, pk):
         'version': workflow.version if workflow else 0,
         'steps': [
             {'number': number, 'title': steps_schema[number].title,
-             'current': number == step,
+             'current': number == step, **tujuan[number],
              'filled': bool((workflow.draft_payload or {}).get(str(number))) if workflow else False}
             for number in sorted(steps_schema)
         ],
@@ -174,7 +178,13 @@ def poli_workflow(request, pk):
              if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical),
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
-        'layer2_filled': _layer2_filled(spec, values, dipanel),
+        'layer2_filled': _layer_filled(spec, values, 2, dipanel),
+        'fields_l3': _with_derived(
+            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
+             if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical),
+        'layer3_filled': _layer_filled(spec, values, 3, dipanel),
+        # Poli Bedah Langkah 7 sampai 10 memakai panel berlapis, bukan hanya isian.
+        'sebut_tanpa_lapis2': not (poli.service_line == 'RAJAL_BEDAH' and step >= 7),
         'can_fill': can_fill,
         'bisa_simpan': bisa_simpan,
         # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
@@ -189,13 +199,17 @@ def poli_workflow(request, pk):
         # K1: menulis e-resep adalah kewenangan DPJP, bukan semua pengisi.
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),
-        'missing_sections': _missing_step_numbers(visit, workflow, steps_schema),
-        'data_wajib_kurang': _data_wajib_kurang_context(workflow),
+        'missing_sections': [{**item, **tujuan[item['number']]}
+                             for item in _missing_step_numbers(visit, workflow, steps_schema)],
+        'data_wajib_kurang': _data_wajib_kurang_context(workflow, poli),
         'layer_mode': layer_mode,
-        'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
-                        {'value': 'L12', 'label': 'Lapis 1 + 2'}],
+        'layer_modes': [{'value': mode, 'label': label}
+                        for mode, label in LAYER_MODES[:lapis_maks]],
+        # Angka lapis tertinggi yang tampil; dipakai penanda data-poli-layer di template.
+        'lapis_aktif': len(layer_mode) - 1,
         'step_total': len(steps_schema),
         'next_step': step + 1 if step + 1 in steps_schema else None,
+        'next_tujuan': tujuan.get(step + 1),
         'rollout_enabled': poli.enabled(),
         'poli': poli,
         'clinical': clinical,
@@ -286,30 +300,72 @@ def _dpjp_display(visit, workflow=None):
     return names[0]
 
 
-def _layer_mode(request, role):
-    """Mode tampilan Lapis: ``L1`` (isian cepat) atau ``L12`` (mendalam).
+LAYER_MODES = (('L1', 'Lapis 1'), ('L12', 'Lapis 1 + 2'), ('L123', 'Lapis 1 + 2 + 3'))
 
-    Default mengikuti peran menurut matriks: perawat memulai dari Lapis 1,
-    DPJP dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan
-    saat berpindah langkah.
+
+def lapis_maksimum(poli, step):
+    """Jumlah lapis layar satu langkah: Poli Bedah Langkah 8 dan 9 tiga, lainnya dua."""
+    return 3 if poli.service_line == 'RAJAL_BEDAH' and step in (8, 9) else 2
+
+
+def _lapis_diminta(raw):
+    """Jumlah lapis yang diminta ``?lapis=``, atau ``None`` bila kosong atau tidak dikenal."""
+    return {'1': 1, '12': 2, '2': 2, '123': 3}.get((raw or '').upper().removeprefix('L'))
+
+
+def lapis_dari_asal(request):
+    """``&lapis=..`` pilihan pada halaman pengirim formulir, untuk redirect setelah simpan."""
+    asal = urlsplit(request.META.get('HTTP_REFERER', '')).query
+    jumlah = _lapis_diminta(parse_qs(asal).get('lapis', [''])[0])
+    return f'&lapis={"123"[:jumlah]}' if jumlah else ''
+
+
+def _tautan_lapis(poli, mode, lapis_maks, tujuan, dipilih):
+    """``lapis`` sebuah tautan langkah: mode "semua lapis" tetap berarti semua lapis
+    di langkah tujuan, mode yang lebih rendah dibawa apa adanya.
+
+    Poli Bedah tanpa pilihan pengguna: tautan tidak membawa ``lapis``, sehingga
+    bawaan peran di langkah tujuan yang berlaku. ``lapis_maks`` (untuk
+    JavaScript) juga hanya diisi pada Poli Bedah.
     """
-    raw = (request.GET.get('lapis') or '').upper()
-    if raw in ('1', 'L1'):
-        return 'L1'
-    if raw in ('12', 'L12', '2'):
-        return 'L12'
-    return 'L1' if role == PERAWAT else 'L12'
+    maks = lapis_maksimum(poli, tujuan)
+    bedah = poli.service_line == 'RAJAL_BEDAH'
+    lapis = LAYER_MODES[maks - 1][0] if len(mode) - 1 == lapis_maks else mode
+    return {
+        'lapis': lapis if dipilih or not bedah else '',
+        'lapis_maks': maks if bedah else None,
+    }
 
 
-def _layer2_filled(spec, values, kecuali=()):
-    """``[{'label','text'}]`` nilai Lapis 2 yang sudah terisi.
+def _layer_mode(request, role, lapis_maks, step):
+    """Mode tampilan Lapis: ``L1``, ``L12``, atau ``L123`` (kumulatif).
 
-    Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
+    Default mengikuti peran: DPJP dari mode tertinggi, perawat dari Lapis 1,
+    peran lain dari Lapis 1 + 2. Pada langkah tiga lapis (Poli Bedah), Langkah 9
+    terbuka penuh untuk semua peran dan perawat memulai Langkah 8 dari Lapis
+    1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan saat berpindah
+    langkah.
+    """
+    jumlah = _lapis_diminta(request.GET.get('lapis'))
+    if jumlah is None:
+        if role == DPJP or (lapis_maks == 3 and step == 9):
+            jumlah = lapis_maks
+        elif role == PERAWAT and lapis_maks == 2:
+            jumlah = 1
+        else:
+            jumlah = 2
+    return LAYER_MODES[min(jumlah, lapis_maks) - 1][0]
+
+
+def _layer_filled(spec, values, lapis, kecuali=()):
+    """``[{'label','text'}]`` nilai satu lapis yang sudah terisi.
+
+    Dipakai saat lapis itu dilipat, supaya isian yang sudah ada tetap terbaca
     sebagai teks (bukan hilang bersama fieldset yang dilipat).
     """
     out = []
     for item in spec.fields:
-        if item.layer != 2 or item.tersembunyi or item.name in kecuali:
+        if item.layer != lapis or item.tersembunyi or item.name in kecuali:
             continue
         text = _readable(item, values.get(item.name))
         if text:
@@ -1498,13 +1554,15 @@ def _mark_locked(view, item, role, poli):
 
 
 
-def _data_wajib_kurang_context(workflow):
+def _data_wajib_kurang_context(workflow, poli):
     """K5: kelompokkan isian wajib yang kurang per langkah untuk Layar Langkah 8."""
     from .services.poli_completeness import data_wajib_kurang
     grouped = {}
     for number, label in data_wajib_kurang(workflow):
         grouped.setdefault(number, []).append(label)
-    return [{'number': number, 'items': items} for number, items in sorted(grouped.items())]
+    # Tautan membuka semua lapis langkah tujuan supaya isian yang kurang terlihat.
+    return [{'number': number, 'items': items, 'lapis': '123'[:lapis_maksimum(poli, number)]}
+            for number, items in sorted(grouped.items())]
 
 
 
@@ -1535,8 +1593,8 @@ def _konteks_penunjang(user, visit, can_fill):
     return konteks
 
 
-def _kembali_penunjang(pk):
-    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7')
+def _kembali_penunjang(request, pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7{lapis_dari_asal(request)}')
 
 
 def _pesan_validasi(request, exc):
@@ -1564,7 +1622,7 @@ def poli_penunjang_non_katalog(request, pk):
         _pesan_validasi(request, exc)
     else:
         messages.success(request, 'Order non-katalog tersimpan dan tidak ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1591,7 +1649,7 @@ def poli_penunjang_eksternal(request, pk):
             order = None
         if order is None:
             messages.error(request, 'Order rujukan luar tidak ditemukan.')
-            return _kembali_penunjang(pk)
+            return _kembali_penunjang(request, pk)
     try:
         penunjang_eksternal.catat_hasil_eksternal(
             visit, request.user, request.POST.get('nama'), request.POST.get('asal'), tanggal,
@@ -1600,7 +1658,7 @@ def poli_penunjang_eksternal(request, pk):
         _pesan_validasi(request, exc)
     else:
         messages.success(request, 'Hasil eksternal tercatat dan tidak ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1626,7 +1684,7 @@ def poli_penunjang_consent(request, pk, order_pk):
         messages.error(request, str(exc))
     else:
         messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1650,7 +1708,7 @@ def poli_penunjang_batal(request, pk, order_pk):
         messages.error(request, str(exc))
     else:
         messages.success(request, 'Order dibatalkan.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required

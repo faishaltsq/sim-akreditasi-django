@@ -17,6 +17,7 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services import alur
 from akreditasi.proker_services.indikator import indikator_disetujui
 from akreditasi.proker_services.kesiapan import nama_tampil
+from akreditasi.proker_services.program import perbarui_sumber
 from akreditasi.proker_services.struktur import cakupan_ids
 
 # [konfirmasi] Bulan bawaan tiap metode pada usulan kegiatan.
@@ -181,10 +182,24 @@ def _simpan(program, data, user):
     return kegiatan
 
 
-def buat_kegiatan(program, data, user):
+#: Isian naratif yang asalnya (AI atau manual) dicatat.
+_NARASI_KEGIATAN = ('rincian', 'mitigasi')
+_NARASI_TOR = ('latar_belakang', 'tujuan', 'sasaran', 'metode')
+
+
+def _catat_sumber(objek, data, kolom, hash_ai):
+    for f in kolom:
+        if f in data:
+            perbarui_sumber(objek, f, data[f], (hash_ai or {}).get(f))
+
+
+def buat_kegiatan(program, data, user, hash_ai=None):
     """Tambah kegiatan di urutan terakhir; ``data`` memakai nama field model."""
+    baru = KegiatanProker()
+    _catat_sumber(baru, data, _NARASI_KEGIATAN, hash_ai)
     with transaction.atomic():
-        return _simpan(_kunci_program(program, user), data, user)
+        return _simpan(
+            _kunci_program(program, user), {**data, 'sumber_isian': baru.sumber_isian}, user)
 
 
 def _ambil_kegiatan(program, kegiatan_id):
@@ -213,13 +228,14 @@ def _periksa_bulan_tercatat(kegiatan, jadwal_baru):
             'jadwal.')})
 
 
-def ubah_kegiatan(program, kegiatan_id, data, user):
+def ubah_kegiatan(program, kegiatan_id, data, user, hash_ai=None):
     """Simpan suntingan; kegiatan dari usulan tidak lagi ditandai usulan setelah disunting."""
     with transaction.atomic():
         terkini = _kunci_program(program, user)
         kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
         if 'jadwal_bulan' in data:
             _periksa_bulan_tercatat(kegiatan, data['jadwal_bulan'])
+        _catat_sumber(kegiatan, data, _NARASI_KEGIATAN, hash_ai)  # sebelum nilai lama tertimpa
         for f in FIELD_ISIAN:
             if f in data:
                 setattr(kegiatan, f, data[f])
@@ -294,11 +310,14 @@ def atur_mode_anggaran(program, mode, user):
                f'Mode anggaran diubah menjadi {terkini.get_mode_anggaran_display()}.')
 
 
-def simpan_tor(program, kegiatan_id, data, user):
+def simpan_tor(program, kegiatan_id, data, user, hash_ai=None):
     with transaction.atomic():
         terkini = _kunci_program(program, user)
         kegiatan = _ambil_kegiatan(terkini, kegiatan_id)
-        tor, _ = TorKegiatan.objects.update_or_create(kegiatan=kegiatan, defaults=data)
+        lama = TorKegiatan.objects.filter(kegiatan=kegiatan).first() or TorKegiatan()
+        _catat_sumber(lama, data, _NARASI_TOR, hash_ai)
+        tor, _ = TorKegiatan.objects.update_or_create(
+            kegiatan=kegiatan, defaults={**data, 'sumber_isian': lama.sumber_isian})
         _catat(terkini, user, 'UPDATE', 'TorKegiatan', f'TOR kegiatan {kegiatan.urutan}',
                f'TOR kegiatan {kegiatan.urutan} disimpan pada program {terkini.nomor}.')
     return tor

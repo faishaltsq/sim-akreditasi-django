@@ -1,0 +1,77 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load l10n %}
+
+{% block title %}Rekap Survei | ARIMA{% endblock %}
+{% block page_title %}Rekap Survei Kepuasan{% endblock %}
+{% block page_subtitle %}Indeks dan persentase puas (nilai 4 dan 5){% endblock %}
+{% block breadcrumb %}
+<li>{% if bisa_kelola %}<a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a>{% else %}Survei {{ unit.name }}{% endif %}</li>
+<li class="current" aria-current="page">Rekap</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">{{ unit.name }}</h2></div>
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <div>
+            <label class="form-label small mb-1" for="rekap-bulan">Bulan</label>
+            <select class="form-select form-select-sm" id="rekap-bulan" name="bulan">
+                <option value="">Setahun penuh</option>
+                {% for n, nama in pilihan_bulan %}<option value="{{ n }}"{% if n == bulan %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="rekap-tahun">Tahun</label>
+            <input type="number" class="form-control form-control-sm" id="rekap-tahun" name="tahun" value="{{ tahun|unlocalize }}" min="2000" max="2100">
+        </div>
+        <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Tampilkan</button>
+    </form>
+
+    {% if galat %}<div class="alert alert-danger">{{ galat }}</div>{% endif %}
+
+    {% if rekap %}
+    <p class="small mb-2" data-komposisi>{{ komposisi.sendiri }} diisi sendiri, {{ komposisi.petugas }} bersama petugas, {{ komposisi.dikeluarkan }} dikeluarkan.</p>
+    {% if susulan %}<div class="alert {% if susulan == 'valid' %}alert-secondary{% else %}alert-warning{% endif %} small" data-susulan>{% if susulan == 'valid' %}Bulan ini sudah divalidasi; jawaban susulan tidak mengubah capaian.{% elif susulan == 'kosong' %}Tidak ada respons yang tersisa. Perbaiki capaian bulan ini lewat Indikator Mutu.{% else %}Jawaban bulan ini berubah sejak capaian dicatat.{% if ajakan %} Tekan Catat lagi.{% endif %}{% endif %}</div>{% endif %}
+    {% if bisa_kelola %}<p><a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Kelola tautan survei</a></p>{% endif %}
+    {% if bisa_daftar %}<p><a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_respons' unit.pk %}?tahun={{ tahun|unlocalize }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}">Daftar respons</a></p>{% endif %}
+    {% if not rekap.jumlah_respons %}
+    <p data-rekap-kosong>Belum ada respons pada {{ periode }}.</p>
+    {% elif not tampil %}
+    <p data-rekap-sedikit>{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons. Hasil tampil setelah sedikitnya {{ minimal }} respons.</p>
+    {% if indikator %}{% include "akreditasi/proker/_survei_catat.html" %}{% endif %}
+    {% else %}
+    <div data-rekap-total class="mb-3">
+        <p class="mb-1">{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons.</p>
+        <p class="mb-0">Indeks kepuasan <strong>{{ rekap.total.indeks|floatformat:1 }}</strong> dari 100; jawaban puas <strong>{{ rekap.total.puas_persen|floatformat:1 }}%</strong>.</p>
+    </div>
+
+    <h3 class="h6 mt-4">Per variabel</h3>
+    <div class="table-responsive">
+    <table class="table table-sm">
+        <thead><tr><th>Variabel</th><th>Indeks</th><th>Rerata (1-5)</th><th>Puas</th></tr></thead>
+        <tbody>{% for nama, v in variabel %}<tr><td>{{ nama }}</td><td>{{ v.indeks|floatformat:1 }}</td><td>{{ v.rerata|floatformat:2 }}</td><td>{{ v.puas_persen|floatformat:1 }}%</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+
+    <h3 class="h6 mt-4">Per butir</h3>
+    <div class="table-responsive">
+    <table class="table table-sm">
+        <thead><tr><th>Kode</th><th>Butir</th><th>Rerata (1-5)</th><th>Puas</th></tr></thead>
+        <tbody>{% for b, v in butir %}<tr><td>{{ b.kode }}</td><td>{{ b.teks }}</td><td>{{ v.rerata|floatformat:2 }}</td><td>{{ v.puas_persen|floatformat:1 }}%</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+
+    {% if bisa_catat %}
+    <h3 class="h6 mt-4">Saran responden</h3>
+    <p class="small text-muted">Hanya untuk perbaikan di unit ini; bisa memuat nama orang. Paling banyak 100 terbaru per pertanyaan.</p>
+    <h4 class="small fw-bold">Hal terbaik yang paling dirasakan</h4>
+    <ul class="small text-break">{% for s in saran_1 %}<li>{{ s|linebreaksbr }}</li>{% empty %}<li class="text-muted">Belum ada.</li>{% endfor %}</ul>
+    <h4 class="small fw-bold">Yang perlu segera diperbaiki</h4>
+    <ul class="small text-break">{% for s in saran_2 %}<li>{{ s|linebreaksbr }}</li>{% empty %}<li class="text-muted">Belum ada.</li>{% endfor %}</ul>
+
+    {% include "akreditasi/proker/_survei_catat.html" %}
+    {% endif %}
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

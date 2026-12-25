@@ -3,8 +3,6 @@ from io import BytesIO
 from unittest import mock
 
 import pdfplumber
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -16,6 +14,7 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services import bukti as layanan
 from akreditasi.proker_services.paket_bukti import kumpulkan_bukti, susun_paket_bukti
 from akreditasi.tests_proker_bukti_ep import AWAN, BuktiEpDasar
+from akreditasi.tests_utils import hitung_kueri
 
 LAIN_1 = '1 bukti lain tidak ditampilkan karena hak akses'
 
@@ -210,14 +209,13 @@ class PaketBesarTests(PaketDasar):
 
     def test_jumlah_kueri_tetap(self):
         self.tautkan()
-        self.halaman()  # pemanasan cache
         jumlah = []
         for tambahan in (3, 120):
             self.isi_banyak(tambahan, mulai=len(jumlah) * 500)
-            with CaptureQueriesContext(connection) as halaman:
-                self.assertEqual(self.halaman().status_code, 200)
-            with CaptureQueriesContext(connection) as pdf:
-                self.assertEqual(self.pdf().status_code, 200)
+            resp, halaman = hitung_kueri(self.halaman)
+            self.assertEqual(resp.status_code, 200)
+            resp, pdf = hitung_kueri(self.pdf)
+            self.assertEqual(resp.status_code, 200)
             jumlah.append((len(halaman), len(pdf)))
         self.assertEqual(jumlah[0], jumlah[1])
 
@@ -255,14 +253,13 @@ class PaketBesarTests(PaketDasar):
                 layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
 
         def ukur():
-            with CaptureQueriesContext(connection) as halaman:
-                self.assertEqual(self.halaman().status_code, 200)
-            with CaptureQueriesContext(connection) as pdf:
-                self.assertEqual(self.pdf().status_code, 200)
+            resp, halaman = hitung_kueri(self.halaman)
+            self.assertEqual(resp.status_code, 200)
+            resp, pdf = hitung_kueri(self.pdf)
+            self.assertEqual(resp.status_code, 200)
             return len(halaman), len(pdf)
 
         isi(1)
-        self.halaman()  # pemanasan cache
         sedikit = ukur()
         for putaran in range(2, 7):
             isi(putaran)

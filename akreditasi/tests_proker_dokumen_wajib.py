@@ -1,6 +1,7 @@
 """Dokumen wajib bangsal: 14 kategori per unit jenjang 4 (Task 8.7)."""
 import datetime as dt
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.db import connection
@@ -17,7 +18,7 @@ from akreditasi.proker_models import PenugasanPMKP
 from akreditasi.proker_services import dokumen_wajib as layanan
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_services.struktur import unit_rawat_inap
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 from pasien.models import Bed, Ruangan
 
 SUMBER = Path(settings.BASE_DIR) / 'docs' / 'sumber' / '2026-12-12-kutipan-proker-v5.md'
@@ -195,11 +196,9 @@ class LayarTest(Dasar):
     def test_pilihan_berkas_dicari_dan_berhalaman_dengan_kueri_tetap(self):
         for n in range(25):
             self.berkas(f'spo-{n:02d}.pdf', kelompok='SOP')
-        self.get(self.kepala)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                r = self.get(self.kepala, pilih='BGS_SPO_ALUR')
+            r, q = hitung_kueri(lambda: self.get(self.kepala, pilih='BGS_SPO_ALUR'))
             return r, len(q)
 
         r, awal = ukur()
@@ -219,12 +218,9 @@ class LayarTest(Dasar):
                                'name="berkas" value=')
 
     def test_kueri_layar_tetap(self):
-        self.get(self.kepala)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                self.get(self.kepala)
-            return len(q)
+            return len(hitung_kueri(lambda: self.get(self.kepala))[1])
 
         self.taut(self.berkas('a.pdf'))
         awal = ukur()
@@ -254,6 +250,14 @@ class RingkasanTest(Dasar):
         self.assertEqual(hasil[self.ruang.pk]['status']['BGS_REG_SDM'], 'ADA')
         self.assertEqual(hasil[self.ruang2.pk]['belum'], 14)
 
+    def test_layar_hanya_mengirim_unit_aktif_ke_ringkasan(self):
+        UnitKerja.objects.filter(pk=self.ruang2.pk).update(is_active=False)
+        with mock.patch.object(layanan, 'ringkasan_dokumen_wajib',
+                               wraps=layanan.ringkasan_dokumen_wajib) as ringkasan:
+            jawab = self.get(self.kepala3, self.irin)
+        self.assertEqual(list(ringkasan.call_args.args[0]), [self.ruang.pk])
+        self.assertNotContains(jawab, 'Bangsal Mawar')
+
     def test_jenjang_di_atas_melihat_ringkasan_dengan_kueri_tetap(self):
         r = self.get(self.kepala3, self.irin)
         self.assertContains(r, 'Bangsal Melati')
@@ -262,9 +266,7 @@ class RingkasanTest(Dasar):
         self.assertEqual(self.get(self.asing, self.irin).status_code, 403)
 
         def ukur():
-            with CaptureQueriesContext(connection) as q:
-                self.client.get(self.url(self.irin))
-            return len(q)
+            return len(hitung_kueri(lambda: self.client.get(self.url(self.irin)))[1])
 
         # Masuk kembali sesudah percobaan 403, di luar pengukuran.
         self.get(self.kepala3, self.irin)

@@ -1,7 +1,7 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 {% load static %}
 
-{% block extra_js %}<script src="{% static 'js/proker_unggah.js' %}" defer></script>{% if tahap == 3 %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4" defer></script><script src="{% static 'js/proker_grafik.js' %}" defer></script>{% endif %}{% endblock %}
+{% block extra_js %}<script src="{% static 'js/proker_unggah.js' %}" defer></script><script src="{% static 'js/proker_ai.js' %}" defer></script>{% if tahap == 3 %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4" defer></script><script src="{% static 'js/proker_grafik.js' %}" defer></script>{% endif %}{% endblock %}
 
 {% block title %}{{ program.nomor }} | ARIMA{% endblock %}
 {% block page_title %}{{ program.nomor }}{% endblock %}

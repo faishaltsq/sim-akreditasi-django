@@ -28,6 +28,17 @@ def sidik_teks(teks) -> str:
     return hashlib.sha256(teks.encode('utf-8', 'surrogatepass')).hexdigest()[:16]
 
 
+def sidik_ai(teks) -> str:
+    """SHA-256 penuh satu usulan AI; baris baru dan spasi tepi disamakan dulu."""
+    teks = teks.replace('\r\n', '\n').replace('\r', '\n').strip()
+    return hashlib.sha256(teks.encode('utf-8', 'surrogatepass')).hexdigest()
+
+
+def hash_ai_kiriman(post) -> dict:
+    """{isian: hash usulan} dari isian ``ai_hash_<isian>`` satu formulir."""
+    return {k[len('ai_hash_'):]: v for k, v in post.items() if k.startswith('ai_hash_') and v}
+
+
 def repr_log(sebutan, pk) -> str:
     """``AuditLog.object_repr`` berakhiran id, agar pengubah terakhir dapat dicari."""
     return f'{sebutan[:230]} (#{pk})'

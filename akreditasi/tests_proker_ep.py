@@ -1,8 +1,6 @@
 """Tes EP terkait pada masalah: isian kode, kandidat EP_SKOR_0, dan panel warisan (Task 3C.3)."""
 from unittest import mock
 
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from akreditasi.models import Category, Framework, QualityRecord, StandardItem
@@ -11,6 +9,7 @@ from akreditasi.proker_services.kandidat import kandidat_masalah
 from akreditasi.proker_services.program import warisan
 from akreditasi.system_models import SystemConfig
 from akreditasi.tests_proker_views_data import DataViewDasar
+from akreditasi.tests_utils import hitung_kueri
 
 DESKRIPSI_PANJANG = 'Rumah sakit menetapkan tata kelola ' + 'yang baik ' * 20
 
@@ -183,16 +182,10 @@ class LayarTests(EpDasar):
             self.tambah(kode_ep='XXX 1')
             self.assertEqual(aktif.call_count, 1)
         self.masalah(self.prog_a, judul='Satu').ep_terkait.add(self.ep_a)
-        SystemConfig._solo_cache = None
-        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
-        with CaptureQueriesContext(connection) as satu:
-            self.layar(self.prog_a, 5)
+        _, satu = hitung_kueri(lambda: self.layar(self.prog_a, 5))
         for i in range(3):
             self.masalah(self.prog_a, judul=f'M{i}').ep_terkait.add(self.ep_b)
-        SystemConfig._solo_cache = None
-        SystemConfig.get_solo()  # singgahan 10 detik: jangan sampai terhitung
-        with CaptureQueriesContext(connection) as empat:
-            self.layar(self.prog_a, 5)
+        _, empat = hitung_kueri(lambda: self.layar(self.prog_a, 5))
         kueri_ep = [[q for q in k.captured_queries if 'akreditasi_standarditem' in q['sql']]
                     for k in (satu, empat)]
         self.assertEqual(len(kueri_ep[0]), len(kueri_ep[1]))

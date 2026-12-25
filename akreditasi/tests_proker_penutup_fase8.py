@@ -15,6 +15,8 @@ from openpyxl import load_workbook
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import CapaianTahunanManual, ProgramIndikator, ProgramKerja, TargetIndikator
+from akreditasi.proker_services.program import simpan_isian
+from akreditasi.proker_services.perubahan import IsiDiubah
 from akreditasi.proker_services.dokumen import Paragraf, Tabel, susun_dokumen, susun_tor
 from akreditasi.proker_services.dokumen_kamus import susun_kamus_indikator
 from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
@@ -250,6 +252,21 @@ class KeputusanSesudahDitetapkanTests(DasarUnit):
         self.assertTrue(any(self.rk.nomor in p for p in self.pesan(resp)), self.pesan(resp))
         self.assertEqual(self.catatan_bersama().count(), 1)
 
+    def test_profil_memperingatkan_program_ditetapkan_tahun_lain(self):  # N2
+        indikator = self.bersama()
+        ProgramKerja.objects.filter(pk=self.rk.pk).update(tahun=2028)
+        self.client.force_login(self.k3)
+        url = reverse('akreditasi:proker_indikator_profil', args=[self.program.pk, indikator.pk])
+        form = self.client.get(url).context['form']
+        data = {nama: ('' if form[nama].value() is None else form[nama].value())
+                for nama in form.fields}
+        data.update(dimensi_mutu='AMAN', numerator='Patuh', denominator='Semua',
+                    tujuan='Tujuan lintas tahun')
+        resp = self.client.post(url, data)
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(any(self.rk.nomor in p for p in self.pesan(resp)), self.pesan(resp))
+        self.assertEqual(self.catatan_bersama().count(), 1)
+
     def test_program_lain_belum_ditetapkan_atau_tahun_lain_tanpa_peringatan(self):
         indikator = self.bersama(status_lain='DIAJUKAN')
         resp = self.kirim_target(indikator)
@@ -456,8 +473,8 @@ class IsianBabTests(DasarUnit):
             resp = self.client.post(self.url(), kirim)
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(self.pesan(resp), [
-                'Pendahuluan baru saja diubah oleh Siti Rahma. Muat ulang untuk melihat isinya; '
-                'isian Anda masih ada di bawah.'])
+                'Pendahuluan baru saja diubah oleh Siti Rahma. Tidak ada bab yang disimpan. '
+                'Salin isian Anda di bawah, lalu buka lagi tahap ini untuk melihat isi terbaru.'])
             kirim = self.form(resp)
             self.assertEqual(
                 (kirim['pendahuluan'], kirim['latar_belakang']), ('Teks admin', 'Latar admin'))
@@ -470,3 +487,40 @@ class IsianBabTests(DasarUnit):
             self.assertEqual(self.client.post(self.url(), data).status_code, 302)
         self.program.refresh_from_db()
         self.assertEqual(self.program.pendahuluan, 'Sekali\nsaja')
+
+    def test_formulir_yang_ditolak_membawa_alamat_layar(self):  # N1
+        for tahap, bab in ((4, 'pendahuluan'), (7, 'penutup')):
+            with self.subTest(tahap=tahap):
+                dua = self.buka(self.kedua, tahap)
+                satu = self.buka(self.k3, tahap)
+                self.client.post(self.url(), {**satu, bab: 'Teks pertama'}, follow=True)
+                self.client.force_login(self.kedua)
+                resp = self.client.post(self.url(), {**dua, bab: 'Teks kedua'})
+                layar = reverse('akreditasi:proker_program_layar', args=[self.program.pk])
+                self.assertContains(
+                    resp, f'<div data-isian-bab data-url-layar="{layar}?tahap={tahap}">')
+                self.assertNotContains(
+                    self.client.get(f'{layar}?tahap={tahap}'), 'data-url-layar')
+
+    def test_status_diperiksa_lagi_pada_baris_terkunci(self):  # N3
+        basi = ProgramKerja.objects.get(pk=self.program.pk)
+        ProgramKerja.objects.filter(pk=basi.pk).update(status='DIAJUKAN')
+        with self.assertRaisesMessage(IsiDiubah, 'Tidak ada bab yang disimpan.'):
+            simpan_isian(basi, {'pendahuluan': 'Terlambat'}, {}, self.k3)
+        self.program.refresh_from_db()
+        self.assertEqual(self.program.pendahuluan, '')
+        self.assertFalse(AuditLog.objects.filter(detail__startswith='Isian ').exists())
+
+    def test_status_berubah_sebelum_kunci_teks_tetap_tampil(self):  # N3
+        data = {**self.buka(self.k3, 4), 'pendahuluan': 'Ketikan yang terlambat'}
+
+        def berubah_dulu(program, *args):
+            ProgramKerja.objects.filter(pk=program.pk).update(status='DIAJUKAN')
+            return simpan_isian(program, *args)
+
+        with mock.patch('akreditasi.proker_views.simpan_isian', berubah_dulu):
+            resp = self.client.post(self.url(), data)
+        self.assertContains(resp, 'Ketikan yang terlambat')
+        self.assertIn('statusnya', ' '.join(self.pesan(resp)))
+        self.program.refresh_from_db()
+        self.assertEqual(self.program.pendahuluan, '')

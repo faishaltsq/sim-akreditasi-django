@@ -79,3 +79,24 @@ def make_kunjungan(pasien, no_kunjungan, *, jenis='RANAP', **kwargs):
     return KunjunganPasien.objects.create(
         pasien=pasien, no_kunjungan=no_kunjungan, jenis_kunjungan=jenis, **defaults,
     )
+
+
+def hitung_kueri(aksi, pemanas=None):
+    """(hasil ``aksi``, kuerinya) sesudah cache dikosongkan lalu dipanaskan.
+
+    Cache bilah sisi (60 detik dan 5 menit) serta ``SystemConfig`` (10 detik) yang habis di antara
+    dua hitungan menambah kueri; di sini keduanya selalu baru. ``pemanas`` menggantikan ``aksi``
+    sebagai pemanas bila ``aksi`` menulis data.
+    """
+    from django.core.cache import cache
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from akreditasi.system_models import SystemConfig
+
+    cache.clear()
+    SystemConfig._solo_cache = None
+    (pemanas or aksi)()
+    with CaptureQueriesContext(connection) as kueri:
+        hasil = aksi()
+    return hasil, kueri

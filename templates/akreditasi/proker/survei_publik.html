@@ -1,0 +1,13 @@
+{% extends "akreditasi/proker/survei_base_publik.html" %}
+{% load static %}
+
+{% block isi %}
+<header class="survei-judul">
+    <h1>{{ instrumen.judul }}</h1>
+    <p><strong>{{ nama_unit }}</strong></p>
+    <p>Jawaban Anda tidak memuat nama Anda.</p>
+    <p>Hasilnya dibaca pengelola mutu ruangan ini setelah sedikitnya 5 jawaban terkumpul.</p>
+</header>
+{% include "akreditasi/proker/_survei_isian.html" %}
+<script src="{% static 'js/proker_survei.js' %}" defer></script>
+{% endblock %}
