@@ -625,6 +625,8 @@ class Sapuan(TestCase):
             self.assertFalse(data.get('error'), data)
 
     def harus_ditolak(self, pengguna, metode, url, isian, status, kode=403):
+        for tiruan in self.luar:  # hanya panggilan milik permintaan ini yang dinilai
+            tiruan.reset_mock()
         jawab, tulisan = self.minta(pengguna, metode, url, isian, status)
         self.assertEqual(jawab.status_code, kode)
         self.assertEqual(tulisan, [], 'permintaan yang ditolak tidak boleh menulis')
@@ -718,8 +720,6 @@ class Sapuan(TestCase):
                     with self.subTest(f'{metode} {nama}', pengguna=pengguna):
                         self.harus_berhasil(
                             self.minta(pengguna, metode, milik_a, isi(), status)[0])
-                        for tiruan in self.luar:
-                            tiruan.reset_mock()
                         self.harus_ditolak(
                             pengguna, metode, asing, isi(), status,
                             kode=KODE_ANAK_ASING.get(nama, 404))
@@ -737,8 +737,6 @@ class Sapuan(TestCase):
             with self.subTest(f'{nama} #{nomor} {bidang}', pengguna=pengguna):
                 jawab, tulisan = self.minta(pengguna, 'post', url, milik_a, status)
                 self.harus_berhasil(jawab)
-                for tiruan in self.luar:
-                    tiruan.reset_mock()
                 isian = {**r.post[nomor](self.o['A']), bidang: self.o['B'][kunci]}
                 if kode in (403, 404):
                     self.harus_ditolak(pengguna, 'post', url, isian, status, kode=kode)
