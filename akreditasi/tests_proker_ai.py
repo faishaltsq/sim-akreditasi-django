@@ -1,0 +1,432 @@
+"""Tes bantuan AI isian naratif Program Kerja (Task 9.4). Layanan luar tidak pernah dipanggil."""
+import json
+import os
+import socket
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+from django.conf import settings
+from django.urls import reverse
+
+from akreditasi.models import AuditLog
+from akreditasi.proker_models import (
+    BenchmarkIndikator, BuktiProker, DataUnitTahunan, InstrumenSurvei, KegiatanProker,
+    MasalahUnit, PersetujuanProker, ProgramIndikator, RencanaTindakLanjut, ResponSurvei,
+    TorKegiatan,
+)
+from akreditasi.proker_services import ai
+from akreditasi.proker_services.program import perbarui_sumber
+from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan, RisikoUnit
+from akreditasi.system_models import SystemConfig
+from akreditasi.tests_proker_views_program import ProgramViewsDasar
+from akreditasi.tests_utils import make_user, reset_rate_limit
+
+TEKS = 'Draf usulan pertama.\nDraf usulan kedua.'
+PANGGIL = 'akreditasi.proker_services.ai._call_deepseek'
+
+
+def jawaban(teks=TEKS):
+    return {'success': True, 'data': {'teks': teks}, 'error': None}
+
+
+class AiDasar(ProgramViewsDasar):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.indikator = IndikatorMutu.objects.create(
+            kode_indikator='IMU-T94-001', nama_indikator='IZIN-nama-indikator', jenis='IMU',
+            unit=cls.bangsal_a, numerator='IZIN-numerator', denominator='IZIN-denominator',
+            target_nilai=90, satuan='%', pj='RAHASIA-pj-indikator')
+        cls.masalah = MasalahUnit.objects.create(
+            program=cls.prog_a, judul='IZIN-judul-masalah', uraian='RAHASIA-uraian',
+            data_pendukung='RAHASIA-pendukung', sumber_data='1')
+        cls.pi = ProgramIndikator.objects.create(
+            program=cls.prog_a, indikator=cls.indikator, masalah=cls.masalah,
+            status_penetapan='DISETUJUI', catatan='RAHASIA-catatan-penetapan')
+        cls.kegiatan = KegiatanProker.objects.create(
+            program=cls.prog_a, urutan=1, rincian='IZIN-rincian', mitigasi='RAHASIA-mitigasi',
+            program_indikator=cls.pi, masalah=cls.masalah, pj_teks='RAHASIA-pj-kegiatan')
+
+    def setUp(self):
+        reset_rate_limit('proker_ai')
+        log = mock.patch.object(ai.logger, 'warning')  # galat yang sengaja dipicu tidak tercetak
+        self.log = log.start()
+        self.addCleanup(log.stop)
+        SystemConfig._solo_cache = None
+        self.addCleanup(setattr, SystemConfig, '_solo_cache', None)
+        env = mock.patch.dict(os.environ, {'DEEPSEEK_API_KEY': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.client.force_login(self.kepala_a)
+
+    def gerbang(self, enabled=True, proker=True, kunci='sk-uji'):
+        cfg = SystemConfig.get_solo()
+        cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = enabled, proker, kunci
+        cfg.save()
+
+    def minta(self, jenis, program=None, **data):
+        program = program or self.prog_a
+        data.setdefault('bidang', (ai.BIDANG.get(jenis) or ('',))[0])
+        return self.client.post(
+            reverse('akreditasi:proker_ai_saran', args=[program.pk]), {'jenis': jenis, **data},
+            HTTP_ACCEPT='application/json')
+
+
+class GerbangTest(AiDasar):
+    def test_gerbang_mati_bawaan(self):
+        self.assertFalse(ai.ai_proker_aktif())
+        self.gerbang(proker=False)
+        self.assertFalse(ai.ai_proker_aktif())
+        self.gerbang(enabled=False)
+        self.assertFalse(ai.ai_proker_aktif())
+        self.gerbang(kunci='')
+        self.assertFalse(ai.ai_proker_aktif())
+        self.gerbang()
+        self.assertTrue(ai.ai_proker_aktif())
+
+    def test_saran_tidak_memanggil_api_bila_gerbang_mati(self):
+        self.gerbang(proker=False)  # AI umum menyala, modul ini tidak
+        with mock.patch(PANGGIL) as panggil:
+            hasil = self.minta('pendahuluan').json()
+        panggil.assert_not_called()
+        self.assertEqual((hasil['success'], hasil['teks'], hasil['hash']), (False, '', ''))
+
+    def test_tidak_ada_permintaan_jaringan_selagi_gerbang_mati(self):
+        galat = AssertionError('permintaan jaringan selagi gerbang mati')
+        with mock.patch('requests.sessions.Session.request', side_effect=galat) as http, \
+                mock.patch.object(socket.socket, 'connect', side_effect=galat) as soket, \
+                mock.patch('socket.create_connection', side_effect=galat) as sambung:
+            ai.ai_proker_aktif()
+            for jenis in ai.JENIS_SARAN:
+                self.assertFalse(ai.saran_ai(self.kepala_a, jenis, {'teks': 'a'})['success'])
+            self.minta('pendahuluan')
+            self.layar(self.prog_a, tahap=4)
+        for tiruan in (http, soket, sambung):
+            tiruan.assert_not_called()
+
+    def test_tombol_ai_tidak_dirender_bila_mati(self):
+        for tahap in (4, 5, 7):
+            resp = self.layar(self.prog_a, tahap=tahap)
+            self.assertNotContains(resp, 'Saran AI')
+            self.assertNotContains(resp, 'ai_hash_')
+
+    def test_tombol_ai_di_tiap_formulir_bila_menyala(self):
+        self.gerbang()
+        a, k = self.prog_a.pk, self.kegiatan.pk
+        layar = reverse('akreditasi:proker_program_layar', args=[a])
+        for url, jenis in (
+                (f'{layar}?tahap=4', ('pendahuluan', 'latar_belakang', 'tujuan')),
+                (f'{layar}?tahap=5', ('masalah_dokumen',)),
+                (f'{layar}?tahap=7', ('rincian_kegiatan', 'mitigasi')),
+                (f'{layar}?tahap=3', ('narasi_benchmark',)),
+                (reverse('akreditasi:proker_tor', args=[a, k]), ('tor',)),
+                (reverse('akreditasi:proker_indikator_profil', args=[a, self.indikator.pk]),
+                 ('profil_indikator',))):
+            resp = self.client.get(url)
+            self.assertContains(resp, 'Saran AI')
+            self.assertContains(
+                resp, 'Teks isian ini dikirim ke layanan AI di luar rumah sakit. Jangan menulis '
+                      'nama pasien atau nomor rekam medis.')
+            self.assertContains(resp, 'js/proker_ai')
+            for satu in jenis:
+                self.assertContains(resp, f'data-jenis="{satu}"')
+
+    def test_baris_praktik_terbaik_memakai_jenisnya(self):
+        self.gerbang()
+        BenchmarkIndikator.objects.create(
+            indikator=self.indikator, tahun=self.tahun - 1, metode='PRAKTIK_TERBAIK',
+            catatan='Lama')
+        resp = self.layar(self.prog_a, tahap=3, indikator=self.indikator.pk)
+        self.assertContains(resp, 'data-jenis="praktik_terbaik"')
+
+    def test_skrip_tanpa_innerhtml(self):
+        skrip = (Path(settings.BASE_DIR) / 'static/js/proker_ai.js').read_text(encoding='utf-8')
+        self.assertNotIn('innerHTML', skrip)
+        self.assertNotIn('insertAdjacentHTML', skrip)
+
+
+class RuteTest(AiDasar):
+    def setUp(self):
+        super().setUp()
+        self.gerbang()
+
+    def test_saran_berhasil_dengan_hash(self):
+        with mock.patch(PANGGIL, return_value=jawaban('  Baris 1\r\nBaris 2  ')) as panggil:
+            hasil = self.minta('pendahuluan').json()
+        self.assertEqual(hasil['teks'], 'Baris 1\nBaris 2')
+        self.assertEqual(
+            hasil['hash'], __import__('hashlib').sha256(b'Baris 1\nBaris 2').hexdigest())
+        self.assertEqual(panggil.call_args.kwargs['timeout'], 45)
+
+    def test_konteks_disanitasi(self):
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            self.minta('pendahuluan', teks='Keluhan Tn. Budi Santoso, No. RM 00123456.')
+        prompt = panggil.call_args.args[0]
+        self.assertIn('Keluhan', prompt)
+        for bocor in ('Budi', 'Santoso', '00123456'):
+            self.assertNotIn(bocor, prompt)
+
+    def test_audit_log_ai_tercatat_tanpa_isi(self):
+        with mock.patch(PANGGIL, return_value=jawaban()):
+            self.minta('pendahuluan', teks='IZIN-teks-sunting')
+        baris = AuditLog.objects.get(model_name='AI_DEEPSEEK')
+        self.assertEqual(baris.user, self.kepala_a)
+        self.assertIn('[SUKSES]', baris.detail)
+        self.assertIn(f'jenis=pendahuluan program={self.prog_a.pk}', baris.detail)
+        self.assertNotIn('IZIN', baris.detail + baris.object_repr)
+        self.assertNotIn('Draf usulan', baris.detail + baris.object_repr)
+
+    def test_saran_tidak_menyimpan_isian(self):
+        sebelum = AuditLog.objects.exclude(model_name='AI_DEEPSEEK').count()
+        with mock.patch(PANGGIL, return_value=jawaban()):
+            self.assertTrue(self.minta('pendahuluan', teks='x').json()['success'])
+        self.prog_a.refresh_from_db()
+        self.assertEqual((self.prog_a.pendahuluan, self.prog_a.sumber_isian), ('', {}))
+        self.assertEqual(AuditLog.objects.exclude(model_name='AI_DEEPSEEK').count(), sebelum)
+
+    def test_saran_ai_unit_lain_403(self):
+        with mock.patch(PANGGIL) as panggil:
+            self.assertEqual(self.minta('pendahuluan', program=self.prog_b).status_code, 403)
+        panggil.assert_not_called()
+
+    def test_bukan_penyunting_403(self):
+        self.client.force_login(self.kepala_irin)  # boleh membaca, tidak boleh menyunting
+        with mock.patch(PANGGIL) as panggil:
+            self.assertEqual(self.minta('pendahuluan').status_code, 403)
+        panggil.assert_not_called()
+
+    def test_anak_milik_program_lain_404(self):
+        asing = MasalahUnit.objects.create(program=self.prog_b, judul='RAHASIA-unit-b')
+        keg = KegiatanProker.objects.create(program=self.prog_b, urutan=1, rincian='RAHASIA')
+        ind = IndikatorMutu.objects.create(
+            kode_indikator='IMU-T94-009', nama_indikator='RAHASIA', jenis='IMU',
+            unit=self.bangsal_b, target_nilai=1)
+        with mock.patch(PANGGIL) as panggil:
+            for jenis, objek in (('masalah_dokumen', asing.pk), ('mitigasi', keg.pk),
+                                 ('tor', keg.pk), ('profil_indikator', ind.pk),
+                                 ('narasi_benchmark', ind.pk), ('tor', ''),
+                                 ('profil_indikator', 'abc')):
+                self.assertEqual(self.minta(jenis, objek=objek).status_code, 404, jenis)
+        panggil.assert_not_called()
+
+    def test_jenis_tak_dikenal_400(self):
+        with mock.patch(PANGGIL) as panggil:
+            self.assertEqual(self.minta('insiden').status_code, 400)
+            self.assertEqual(self.minta('pendahuluan', bidang='penutup').status_code, 400)
+        panggil.assert_not_called()
+        self.assertFalse(ai.saran_ai(self.kepala_a, 'insiden', {})['success'])
+
+    def test_hanya_post(self):
+        url = reverse('akreditasi:proker_ai_saran', args=[self.prog_a.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+    def test_galat_penyedia_tidak_diteruskan(self):
+        for galat in ('Error API: PENYEDIA-rahasia', 'Error tidak terduga: PENYEDIA'):
+            with mock.patch(PANGGIL, return_value={'success': False, 'error': galat}):
+                hasil = self.minta('pendahuluan').json()
+            self.assertFalse(hasil['success'])
+            self.assertNotIn('PENYEDIA', hasil['error'])
+        self.assertNotIn('PENYEDIA', str(self.log.call_args_list))
+
+    def test_waktu_habis_disebut(self):
+        galat = {'success': False, 'error': 'Koneksi ke AI timeout (45s). Coba lagi sebentar.'}
+        with mock.patch(PANGGIL, return_value=galat):
+            hasil = self.minta('pendahuluan').json()
+        self.assertEqual(hasil['error'], ai.PESAN_WAKTU)
+
+    def test_bentuk_jawaban_salah_ditolak(self):
+        for data in (None, [], 'teks', {}, {'teks': 5}, {'teks': ['a']}, {'teks': '   '},
+                     {'lain': 'a'}, {'teks': 'a' * (ai.BATAS_TEKS + 1)}):
+            with mock.patch(PANGGIL, return_value={'success': True, 'data': data, 'error': None}):
+                hasil = self.minta('pendahuluan').json()
+            self.assertEqual((hasil['success'], hasil['teks'], hasil['error']),
+                             (False, '', ai.PESAN_GAGAL), data)
+
+    def test_dibatasi_sepuluh_per_menit(self):
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            status = [self.minta('pendahuluan').status_code for _ in range(11)]
+        self.assertEqual(status, [200] * 10 + [429])
+        self.assertEqual(panggil.call_count, 10)
+
+
+class DaftarPutihTest(AiDasar):
+    """F9-R27: penanda di isian terlarang tidak pernah sampai ke prompt, untuk tiap jenis."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        a, tahun = cls.prog_a, cls.tahun
+        penyusun = make_user('rahasia_pengguna', 'KEPALA_UNIT', unit=cls.bangsal_b,
+                             full_name='RAHASIA Nama Lengkap')
+        a.dibuat_oleh, a.nama_penyusun = penyusun, 'RAHASIA-penyusun'
+        for bidang in ('pendahuluan', 'latar_belakang', 'tujuan_umum', 'tujuan_khusus',
+                       'cara_melaksanakan', 'evaluasi_pelaporan', 'pencatatan_pelaporan',
+                       'penutup'):
+            setattr(a, bidang, f'RAHASIA-bab-{bidang}')
+        a.save()
+        cls.kepala_a.profile.full_name = 'RAHASIA Kepala'
+        cls.kepala_a.profile.save()
+        PersetujuanProker.objects.create(
+            program=a, aksi='KEMBALIKAN', oleh=penyusun, catatan='RAHASIA-persetujuan',
+            nama_pelaku='RAHASIA-pelaku')
+        insiden = InsidenKeselamatan.objects.create(
+            unit=cls.bangsal_a, tanggal_kejadian=date(tahun - 1, 3, 1), jenis_insiden='KTD',
+            tingkat_keparahan='MINOR', lokasi_kejadian='RAHASIA-lokasi',
+            deskripsi_kejadian='RAHASIA-insiden', tindakan_segera='RAHASIA-tindakan')
+        RencanaTindakLanjut.objects.create(
+            program=a, tahun=tahun, insiden=insiden, indikator=cls.indikator, pemicu='MANUAL',
+            akar_masalah=['RAHASIA-akar'], rtl_capa='RAHASIA-capa', pj='RAHASIA-pj-rtl')
+        RisikoUnit.objects.create(
+            unit=cls.bangsal_a, tahun=tahun, periode='TAHUNAN', kategori_risiko='KLINIS',
+            jenis_risiko='RAHASIA-risiko', deskripsi_risiko='RAHASIA-deskripsi', dampak=2,
+            probabilitas=2, strategi_mitigasi='KURANGI', rencana_aksi='RAHASIA-aksi',
+            pj_mitigasi='RAHASIA-pj', akar_masalah_rca='RAHASIA-rca')
+        ResponSurvei.objects.create(
+            unit=cls.bangsal_a, instrumen=InstrumenSurvei.objects.create(
+                kode='T94-S', judul='Survei Uji', jenis='RANAP'),
+            mode='PETUGAS', no_rm='RAHASIA-rm', identitas={'nama': 'RAHASIA-responden'},
+            saran_1='RAHASIA-saran-1', saran_2='RAHASIA-saran-2')
+        DataUnitTahunan.objects.create(
+            unit=cls.bangsal_a, tahun=tahun - 1, manual={'catatan': 'RAHASIA-data'})
+        tor = TorKegiatan.objects.create(
+            kegiatan=cls.kegiatan, latar_belakang='RAHASIA-tor', pj='RAHASIA-pj-tor')
+        BuktiProker.objects.create(
+            jenis='LAINNYA', nama='RAHASIA-berkas.pdf', path='RAHASIA/path', program=a)
+        BuktiProker.objects.create(jenis='TOR', nama='RAHASIA-berkas-tor.pdf', tor=tor)
+        for metode in ('INTERNAL', 'PRAKTIK_TERBAIK'):
+            BenchmarkIndikator.objects.create(
+                indikator=cls.indikator, tahun=tahun - 1, metode=metode,
+                sumber='RAHASIA-sumber', catatan='RAHASIA-catatan-bm')
+
+    def test_setiap_jenis_hanya_mengirim_daftar_putih(self):
+        self.gerbang()
+        objek = {
+            'masalah_dokumen': self.masalah.pk, 'mitigasi': self.kegiatan.pk,
+            'rincian_kegiatan': self.kegiatan.pk, 'tor': self.kegiatan.pk,
+            'perspektif_bsc': self.kegiatan.pk, 'profil_indikator': self.indikator.pk,
+            'narasi_benchmark': self.indikator.pk, 'praktik_terbaik': self.indikator.pk}
+        self.assertEqual(set(ai.DAFTAR_PUTIH), set(ai.JENIS_SARAN))
+        self.assertEqual(set(ai.BIDANG), set(ai.JENIS_SARAN))
+        for jenis in ai.JENIS_SARAN:
+            for bidang in ai.BIDANG[jenis] or ('',):
+                reset_rate_limit('proker_ai')
+                with self.subTest(jenis=jenis, bidang=bidang), \
+                        mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+                    hasil = self.minta(
+                        jenis, bidang=bidang, objek=objek.get(jenis, ''),
+                        teks='IZIN-teks-sunting',
+                        # Kunci tambahan dari peramban tidak boleh ikut terkirim.
+                        unit='RAHASIA-kiriman', masalah='RAHASIA-kiriman').json()
+                    self.assertTrue(hasil['success'])
+                    prompt = panggil.call_args.args[0]
+                    kirim = prompt + panggil.call_args.kwargs['system_prompt']
+                    self.assertNotIn('rahasia', kirim.lower())
+                    data = json.loads(prompt.split('DATA:\n', 1)[1])
+                    self.assertLessEqual(set(data), set(ai.DAFTAR_PUTIH[jenis]))
+                    self.assertEqual(data['unit'], 'Bangsal A Uji')
+                    self.assertEqual(data['teks'], 'IZIN-teks-sunting')
+
+    def test_isian_yang_diizinkan_ikut(self):
+        self.assertEqual(
+            ai.konteks_saran(self.prog_a, 'latar_belakang', 'latar_belakang')['masalah'],
+            ['IZIN-judul-masalah'])
+        konteks = ai.konteks_saran(
+            self.prog_a, 'profil_indikator', 'tujuan', objek=str(self.indikator.pk))
+        self.assertEqual(
+            (konteks['nama_indikator'], konteks['numerator']),
+            ('IZIN-nama-indikator', 'IZIN-numerator'))
+
+    def test_saran_ai_menyaring_kunci_asing(self):
+        self.gerbang()
+        with mock.patch(PANGGIL, return_value=jawaban()) as panggil:
+            ai.saran_ai(self.kepala_a, 'pendahuluan', {
+                'unit': 'Unit X', 'masalah': ['RAHASIA'], 'nama_penyusun': 'RAHASIA'})
+        self.assertNotIn('RAHASIA', panggil.call_args.args[0])
+
+
+class SumberIsianTest(AiDasar):
+    """Label AI hanya bila teks yang disimpan sama persis dengan usulan."""
+
+    def setUp(self):
+        super().setUp()
+        self.hash = __import__('hashlib').sha256(TEKS.encode()).hexdigest()
+        self.crlf = TEKS.replace('\n', '\r\n')
+
+    def test_perbarui_sumber(self):
+        program = self.prog_a
+        program.sumber_isian = {}
+        self.assertTrue(perbarui_sumber(program, 'pendahuluan', TEKS, self.hash))
+        self.assertEqual(program.sumber_isian['pendahuluan'], 'AI')
+        self.assertTrue(perbarui_sumber(program, 'pendahuluan', TEKS + '.', self.hash))
+        self.assertEqual(program.sumber_isian['pendahuluan'], 'MANUAL')
+
+    def test_sumber_isian_ai_lalu_manual(self):
+        self.isian(self.prog_a, tahap=4, pendahuluan=self.crlf, ai_hash_pendahuluan=self.hash)
+        self.prog_a.refresh_from_db()
+        self.assertEqual(self.prog_a.pendahuluan, TEKS)
+        self.assertEqual(self.prog_a.sumber_isian, {'pendahuluan': 'AI'})
+        self.isian(self.prog_a, tahap=4, pendahuluan=self.crlf + '!', ai_hash_pendahuluan=self.hash)
+        self.prog_a.refresh_from_db()
+        self.assertEqual(self.prog_a.sumber_isian, {'pendahuluan': 'MANUAL'})
+
+    def test_hash_saja_bukan_isian(self):
+        url = reverse('akreditasi:proker_program_isian', args=[self.prog_a.pk])
+        self.assertEqual(self.client.post(url, {'ai_hash_pendahuluan': self.hash}).status_code, 400)
+
+    def test_masalah(self):
+        isian = dict(judul='Masalah AI', uraian=self.crlf, sumber_data='1', u=1, s=1, g=1,
+                     dampak=1, probabilitas=1, ai_hash_uraian=self.hash)
+        self.client.post(
+            reverse('akreditasi:proker_masalah_tambah', args=[self.prog_a.pk]), isian)
+        m = MasalahUnit.objects.get(judul='Masalah AI')
+        self.assertEqual(m.sumber_isian, {'uraian': 'AI'})
+        ubah = reverse('akreditasi:proker_masalah_ubah', args=[self.prog_a.pk, m.pk])
+        # Kirim ulang tanpa ubahan pada uraian (CRLF) tidak menghapus label.
+        del isian['ai_hash_uraian']
+        self.client.post(ubah, {**isian, 'judul': 'Judul baru'})
+        m.refresh_from_db()
+        self.assertEqual(m.sumber_isian, {'uraian': 'AI'})
+        self.client.post(ubah, {**isian, 'uraian': 'Diketik sendiri'})
+        m.refresh_from_db()
+        self.assertEqual(m.sumber_isian, {'uraian': 'MANUAL'})
+
+    def test_kegiatan(self):
+        isian = dict(rincian=self.crlf, mitigasi='Manual', kelompok='MUTU', metode='LAINNYA',
+                     ai_hash_rincian=self.hash)
+        self.client.post(
+            reverse('akreditasi:proker_kegiatan_tambah', args=[self.prog_a.pk]), isian)
+        k = self.prog_a.kegiatan.get(urutan=2)
+        self.assertEqual(k.sumber_isian, {'rincian': 'AI'})
+        url = reverse('akreditasi:proker_kegiatan_ubah', args=[self.prog_a.pk, k.pk])
+        self.client.post(url, {**isian, 'mitigasi': self.crlf, 'ai_hash_mitigasi': self.hash,
+                               'ai_hash_rincian': ''})
+        k.refresh_from_db()
+        self.assertEqual(k.sumber_isian, {'rincian': 'AI', 'mitigasi': 'AI'})
+        self.client.post(url, {**isian, 'rincian': 'Diketik sendiri', 'mitigasi': self.crlf})
+        k.refresh_from_db()
+        self.assertEqual(k.sumber_isian, {'rincian': 'MANUAL', 'mitigasi': 'AI'})
+
+    def test_tor(self):
+        url = reverse('akreditasi:proker_tor', args=[self.prog_a.pk, self.kegiatan.pk])
+        self.client.post(url, {'latar_belakang': self.crlf, 'ai_hash_latar_belakang': self.hash})
+        tor = TorKegiatan.objects.get(kegiatan=self.kegiatan)
+        self.assertEqual(tor.sumber_isian, {'latar_belakang': 'AI'})
+        self.client.post(url, {'latar_belakang': 'Diketik sendiri'})
+        tor.refresh_from_db()
+        self.assertEqual(tor.sumber_isian, {'latar_belakang': 'MANUAL'})
+
+    def test_benchmark(self):
+        url = reverse('akreditasi:proker_benchmark_simpan', args=[self.prog_a.pk])
+        isian = dict(indikator=self.indikator.pk, tahun=self.tahun - 1, metode='PRAKTIK_TERBAIK',
+                     sidik='', catatan=self.crlf, ai_hash_catatan=self.hash)
+        self.client.post(url, isian)
+        baris = BenchmarkIndikator.objects.get(indikator=self.indikator)
+        self.assertEqual(baris.sumber_isian, {'catatan': 'AI'})
+
+    def test_hash_bertahan_pada_formulir_ditolak(self):
+        self.gerbang()
+        resp = self.client.post(
+            reverse('akreditasi:proker_masalah_tambah', args=[self.prog_a.pk]),
+            {'uraian': TEKS, 'ai_hash_uraian': self.hash})  # judul kosong: ditolak
+        self.assertContains(resp, f'name="ai_hash_uraian" value="{self.hash}"')

@@ -1,4 +1,5 @@
-{# Isian bab dokumen (Tahap 4 dan 7). Konteks: program, bab (field, label, nilai, bantuan, sidik), bisa_tulis, tahap. #}
+{# Isian bab dokumen (Tahap 4 dan 7). Konteks: program, bab (field, label, nilai, bantuan, sidik, hash), bisa_tulis, tahap. #}
+{% load proker_tags %}
 {# data-url-layar: isian ditolak dirender dari POST; proker_unggah.js mengembalikan alamat ke layar. #}
 <div data-isian-bab{% if url_layar %} data-url-layar="{{ url_layar }}"{% endif %}>
 {% if bisa_tulis %}
@@ -10,18 +11,19 @@
     {% else %}
     {% include "akreditasi/proker/_peringatan_cetak.html" %}
     {% endif %}
-    {% for field, label, nilai, bantuan, sidik in bab %}
+    {% for field, label, nilai, bantuan, sidik, hash in bab %}
         <div class="mb-3">
             <label class="form-label fw-semibold" for="bab-{{ field }}">{{ label }}</label>
             {% if bantuan %}<div class="form-text small mt-0 mb-1" id="bantuan-{{ field }}">{{ bantuan }}</div>{% endif %}
             <input type="hidden" name="sidik_{{ field }}" value="{{ sidik }}">
             <textarea class="form-control" id="bab-{{ field }}" name="{{ field }}" rows="5"{% if bantuan %} aria-describedby="bantuan-{{ field }}"{% endif %}>{{ nilai }}</textarea>
+            {% with jenis=field|ai_jenis_bab %}{% if jenis %}{% include "akreditasi/proker/_tombol_ai.html" with jenis=jenis bidang=field hash=hash %}{% endif %}{% endwith %}
         </div>
     {% endfor %}
     <button type="submit" class="btn btn-sm pmkp-btn-primer">Simpan isian</button>
 </form>
 {% else %}
-    {% for field, label, nilai, bantuan, sidik in bab %}
+    {% for field, label, nilai, bantuan, sidik, hash in bab %}
         <div class="mb-3">
             <h2 class="h6">{{ label }}</h2>
             {% if bantuan %}<p class="form-text small mt-0 mb-1">{{ bantuan }}</p>{% endif %}

@@ -11,7 +11,9 @@ from akreditasi.proker_akses import bisa_sunting
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.proker_services.pelaksanaan import ringkasan_uang
 from akreditasi.proker_services.penomoran import nomor_berikut
-from akreditasi.proker_services.perubahan import IsiDiubah, nama_pengubah, repr_log, sidik_teks
+from akreditasi.proker_services.perubahan import (
+    IsiDiubah, nama_pengubah, repr_log, sidik_ai, sidik_teks,
+)
 
 
 def tahun_data(program):
@@ -71,14 +73,28 @@ BAB_TAHAP_7 = (
 )
 
 
-def perbarui_sumber(program, field, nilai_baru):
-    """Isian bersumber AI yang diubah pengguna menjadi MANUAL. True bila sumber berubah."""
-    sumber = dict(program.sumber_isian or {})
-    if sumber.get(field) == 'AI' and nilai_baru != getattr(program, field):
-        sumber[field] = 'MANUAL'
-        program.sumber_isian = sumber
-        return True
-    return False
+def perbarui_sumber(objek, field, nilai_baru, hash_ai=None, lama=None):
+    """Catat asal satu isian yang berubah. True bila ``sumber_isian`` berubah.
+
+    ``hash_ai`` = sidik usulan AI yang dikirim formulir: 'AI' hanya bila sama dengan nilai yang
+    disimpan, selain itu 'MANUAL'. Tanpa hash, hanya isian bersumber AI yang menjadi 'MANUAL'.
+    ``lama`` untuk pemanggil yang ``objek``-nya sudah terisi nilai baru.
+    """
+    lama = getattr(objek, field) if lama is None else lama
+    if sidik_ai(nilai_baru) == sidik_ai(lama):
+        return False
+    sumber = dict(objek.sumber_isian or {})
+    if hash_ai and nilai_baru.strip() and sidik_ai(nilai_baru) == hash_ai:
+        baru = 'AI'
+    elif hash_ai or sumber.get(field) == 'AI':
+        baru = 'MANUAL'
+    else:
+        return False
+    if sumber.get(field) == baru:
+        return False
+    sumber[field] = baru
+    objek.sumber_isian = sumber
+    return True
 
 
 #: Penutup pesan penolakan isian bab: muat ulang menghapus ketikan, jadi disalin dulu.
@@ -86,7 +102,7 @@ SALIN_DULU = (' Tidak ada bab yang disimpan. Salin isian Anda di bawah, lalu buk
               'untuk melihat isi terbaru.')
 
 
-def simpan_isian(program, isian, sidik, user):
+def simpan_isian(program, isian, sidik, user, hash_ai=None):
     """Simpan isian bab yang benar-benar diubah pengguna; kembalikan daftar kolomnya.
 
     ``sidik`` {kolom: sidik_teks yang dimuat formulir}; kolom tanpa sidik dianggap diubah.
@@ -118,7 +134,7 @@ def simpan_isian(program, isian, sidik, user):
             return []
         bidang = ['diubah_at']
         for kolom, nilai in berubah.items():
-            if perbarui_sumber(terkini, kolom, nilai):
+            if perbarui_sumber(terkini, kolom, nilai, (hash_ai or {}).get(kolom)):
                 bidang.append('sumber_isian')
             setattr(terkini, kolom, nilai)
             bidang.append(kolom)

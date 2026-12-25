@@ -3,7 +3,8 @@
 Ruang, akun, program, dan tautan dibuat sendiri (kode UJI9-). Sandi acak hanya di memori; token
 tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2 (keyboard),
 3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
-6 (rekap), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server).
+6 (rekap), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
+AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil).
 """
 import io
 import sys
@@ -210,6 +211,21 @@ def isi(keluaran, laporan, base, browser):
         ok = r.status == 404 and ruang.name not in ponsel.inner_text('body')
         return ok, f'status {r.status}'
 
+    def b10():
+        from akreditasi.proker_services.ai import ai_proker_aktif
+
+        if ai_proker_aktif():
+            return False, 'gerbang AI Program Kerja menyala di basis data uji; butir tidak dijalankan'
+        staf.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        jumlah = []
+        for tahap in (4, 5, 7):
+            buka(staf, reverse('akreditasi:proker_program_layar', args=[data['program'].pk])
+                 + f'?tahap={tahap}')
+            jumlah.append(staf.locator('[data-ai]').count()
+                          + staf.get_by_text('Saran AI').count())
+        d.screenshot(staf, keluaran, '10-tanpa-saran-ai')
+        return jumlah == [0, 0, 0], f'tombol atau wadah Saran AI di tahap 4, 5, 7: {jumlah}'
+
     def b9():
         sisa = [g for p in galat_konsol for g in p.galat]
         return not sisa and not galat_5xx, f'galat konsol {sisa}, 5xx {galat_5xx}'
@@ -218,6 +234,7 @@ def isi(keluaran, laporan, base, browser):
             ('1 formulir publik 360 px', ponsel, b1), ('2 keyboard dan fieldset', ponsel, b2),
             ('3 galat validasi', ponsel, b3), ('4 kirim', ponsel, b4), ('5 kelola dan QR', staf, b5),
             ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
+            ('10 tanpa tombol Saran AI', staf, b10),
             ('9 konsol', None, b9)):
         uji(nama, page, fungsi)
 

@@ -45,7 +45,7 @@ from akreditasi.proker_services import kegiatan as layanan_kegiatan
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services import rtl as layanan_rtl
-from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi, sidik_teks
+from akreditasi.proker_services.perubahan import IsiDiubah, hash_ai_kiriman, sidik_isi, sidik_teks
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
@@ -56,7 +56,8 @@ from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
-    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, simpan_isian, warisan,
+    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber,
+    simpan_isian, warisan,
     tahun_data as _tahun_data,
 )
 from akreditasi.proker_services.struktur import (
@@ -442,19 +443,20 @@ def _konteks_bukti_ep(user, program, katalog):
 
 
 def _isian_bab(program, daftar, kiriman=None):
-    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan, sidik).
+    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan, sidik, hash usulan AI).
 
-    ``kiriman`` (isian, sidik) formulir yang ditolak: teks yang diubah pengguna dipertahankan
+    ``kiriman`` (isian, sidik, hash) formulir yang ditolak: teks yang diubah pengguna dipertahankan
     bersama sidik lamanya; bab yang tidak disentuh menampilkan isi terkini.
     """
-    isian, sidik = kiriman or ({}, {})
+    isian, sidik, hash_ai = kiriman or ({}, {}, {})
     hasil = []
     for f, bantuan in daftar:
         nilai = getattr(program, f)
         tanda = sidik_teks(nilai)
         if f in isian and sidik_teks(isian[f]) != sidik.get(f):
             nilai, tanda = isian[f], sidik.get(f, tanda)
-        hasil.append((f, program._meta.get_field(f).verbose_name, nilai, bantuan, tanda))
+        hasil.append((
+            f, program._meta.get_field(f).verbose_name, nilai, bantuan, tanda, hash_ai.get(f, '')))
     return hasil
 
 
@@ -559,6 +561,8 @@ def program_isian(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
     data = {k: v for k, v in request.POST.items() if k not in ('csrfmiddlewaretoken', 'tahap')}
     sidik = {f: data.pop(f'sidik_{f}') for f in BAB_FIELD if f'sidik_{f}' in data}
+    hash_ai = hash_ai_kiriman(data)
+    data = {k: v for k, v in data.items() if not k.startswith('ai_hash_')}
     asing = [k for k in data if k not in BAB_FIELD]
     if asing or not data:
         return HttpResponseBadRequest('Isian tidak dikenal atau kosong.')
@@ -566,13 +570,13 @@ def program_isian(request, pk):
     data = {k: v.replace('\r\n', '\n').replace('\r', '\n') for k, v in data.items()}
     tahap = _int_atau_none(request.POST.get('tahap')) or 4
     try:
-        berubah = simpan_isian(program, data, sidik, request.user)
+        berubah = simpan_isian(program, data, sidik, request.user, hash_ai)
     except IsiDiubah as exc:
         messages.error(request, str(exc))
         tahap = tahap if tahap == 7 else 4
         return _render_layar(
             request, program, tahap, url_layar=_url_layar(program, tahap=tahap),
-            isian_bab=(data, sidik))
+            isian_bab=(data, sidik, hash_ai))
     if berubah:
         messages.success(request, 'Isian berhasil disimpan.')
     else:
@@ -842,6 +846,8 @@ def masalah_tambah(request, pk):
     with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.program = program
+        perbarui_sumber(
+            masalah, 'uraian', masalah.uraian, request.POST.get('ai_hash_uraian'), lama='')
         masalah.save()
         form.save_m2m()
     messages.success(request, 'Masalah berhasil ditambahkan.')
@@ -859,11 +865,14 @@ def masalah_ubah(request, pk, mid):
         return _tolak_masalah(request, program, form, katalog=katalog, form_ubah=form)
     sumber = dict(masalah.sumber_isian or {})
     for kolom in form.changed_data:
-        if sumber.get(kolom) == 'AI':
+        if kolom != 'uraian' and sumber.get(kolom) == 'AI':
             sumber[kolom] = 'MANUAL'
     with transaction.atomic():
         masalah = form.save(commit=False)
         masalah.sumber_isian = sumber
+        perbarui_sumber(
+            masalah, 'uraian', masalah.uraian, request.POST.get('ai_hash_uraian'),
+            lama=form.initial.get('uraian') or '')
         masalah.save()
         form.save_m2m()
     messages.success(request, 'Masalah berhasil diubah.')
@@ -2151,7 +2160,8 @@ def kegiatan_tambah(request, pk):
         return _tolak_kegiatan(request, program, form, katalog=katalog, form_tambah=form)
     return _tulis_kegiatan(
         request, program,
-        lambda: layanan_kegiatan.buat_kegiatan(program, form.data_layanan(), request.user),
+        lambda: layanan_kegiatan.buat_kegiatan(
+            program, form.data_layanan(), request.user, hash_ai_kiriman(request.POST)),
         'Kegiatan berhasil ditambahkan.', form, katalog=katalog, form_tambah=form)
 
 
@@ -2180,7 +2190,8 @@ def kegiatan_ubah(request, pk, kid):
     return _tulis_kegiatan(
         request, program,
         lambda: layanan_kegiatan.ubah_kegiatan(
-            program, kegiatan.pk, form.data_layanan(), request.user),
+            program, kegiatan.pk, form.data_layanan(), request.user,
+            hash_ai_kiriman(request.POST)),
         'Kegiatan berhasil diubah.', form, katalog=katalog, form_ubah=form)
 
 
@@ -2245,7 +2256,9 @@ def tor(request, pk, kid):
     if request.method == 'POST':
         if form.is_valid():
             try:
-                layanan_kegiatan.simpan_tor(program, kegiatan.pk, form.cleaned_data, request.user)
+                layanan_kegiatan.simpan_tor(
+                    program, kegiatan.pk, form.cleaned_data, request.user,
+                    hash_ai_kiriman(isian))
             except layanan_kegiatan.KegiatanDitolak as exc:
                 messages.error(request, str(exc))
                 return _ke_tahap(program, 7)
