@@ -49,9 +49,9 @@ def tindakan_simpan(request, pk):
         tindakan = tindakan_poli.catat_tindakan(visit, request.user, _data_dari_post(request.POST))
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, f'Tindakan {tindakan.master.nama} tersimpan ({tindakan_poli.status_tagihan(tindakan).lower()}).')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -64,9 +64,9 @@ def tindakan_pa(request, pk, tid):
         tindakan_poli.kirim_jaringan_pa(tindakan, request.user, request.POST.get('pa_item') or None)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Pesanan patologi anatomi dibuat.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -80,9 +80,9 @@ def tindakan_batal(request, pk, tid):
                                        request.POST.get('alasan', ''))
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     except WorkflowConflict as exc:
         messages.error(request, str(exc))
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Tagihan tindakan dibatalkan; baris tagihan dipertahankan sebagai jejak audit.')
-    return _kembali(pk)
+    return _kembali(request, pk)

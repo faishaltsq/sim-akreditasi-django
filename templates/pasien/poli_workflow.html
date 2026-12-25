@@ -177,7 +177,7 @@
         <button type="submit" class="btn btn-primary">Simpan langkah {{ step }}</button>
         {% endif %}
         {% if next_step %}
-        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}&amp;lapis={{ next_tujuan.lapis }}"{% if next_tujuan.lapis_maks %} data-poli-lapis-maks="{{ next_tujuan.lapis_maks }}"{% endif %}>Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
+        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}{% if next_tujuan.lapis %}&amp;lapis={{ next_tujuan.lapis }}{% endif %}"{% if next_tujuan.lapis_maks %} data-poli-lapis-maks="{{ next_tujuan.lapis_maks }}"{% endif %}>Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
         {% endif %}
         {% if can_fill %}
         <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
@@ -994,7 +994,7 @@
       <dt>Belum lengkap</dt>
       <dd class="pj-panel__links">
         {% for item in missing_sections %}
-        <a class="pj-chip" href="?step={{ item.number }}&amp;lapis={{ item.lapis }}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %}>{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
+        <a class="pj-chip" href="?step={{ item.number }}{% if item.lapis %}&amp;lapis={{ item.lapis }}{% endif %}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %}>{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
         {% endfor %}
       </dd>
       {% endif %}

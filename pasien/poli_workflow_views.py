@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
@@ -136,7 +137,8 @@ def poli_workflow(request, pk):
         values = nilai_rencana(workflow.draft_payload) if workflow else {}
     lapis_maks = lapis_maksimum(poli, step)
     layer_mode = _layer_mode(request, role, lapis_maks, step)
-    tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n) for n in steps_schema}
+    dipilih = _lapis_diminta(request.GET.get('lapis')) is not None
+    tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n, dipilih) for n in steps_schema}
     # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
@@ -306,16 +308,32 @@ def lapis_maksimum(poli, step):
     return 3 if poli.service_line == 'RAJAL_BEDAH' and step in (8, 9) else 2
 
 
-def _tautan_lapis(poli, mode, lapis_maks, tujuan):
+def _lapis_diminta(raw):
+    """Jumlah lapis yang diminta ``?lapis=``, atau ``None`` bila kosong atau tidak dikenal."""
+    return {'1': 1, '12': 2, '2': 2, '123': 3}.get((raw or '').upper().removeprefix('L'))
+
+
+def lapis_dari_asal(request):
+    """``&lapis=..`` pilihan pada halaman pengirim formulir, untuk redirect setelah simpan."""
+    asal = urlsplit(request.META.get('HTTP_REFERER', '')).query
+    jumlah = _lapis_diminta(parse_qs(asal).get('lapis', [''])[0])
+    return f'&lapis={"123"[:jumlah]}' if jumlah else ''
+
+
+def _tautan_lapis(poli, mode, lapis_maks, tujuan, dipilih):
     """``lapis`` sebuah tautan langkah: mode "semua lapis" tetap berarti semua lapis
     di langkah tujuan, mode yang lebih rendah dibawa apa adanya.
 
-    ``lapis_maks`` (untuk JavaScript) hanya diisi pada Poli Bedah.
+    Poli Bedah tanpa pilihan pengguna: tautan tidak membawa ``lapis``, sehingga
+    bawaan peran di langkah tujuan yang berlaku. ``lapis_maks`` (untuk
+    JavaScript) juga hanya diisi pada Poli Bedah.
     """
     maks = lapis_maksimum(poli, tujuan)
+    bedah = poli.service_line == 'RAJAL_BEDAH'
+    lapis = LAYER_MODES[maks - 1][0] if len(mode) - 1 == lapis_maks else mode
     return {
-        'lapis': LAYER_MODES[maks - 1][0] if len(mode) - 1 == lapis_maks else mode,
-        'lapis_maks': maks if poli.service_line == 'RAJAL_BEDAH' else None,
+        'lapis': lapis if dipilih or not bedah else '',
+        'lapis_maks': maks if bedah else None,
     }
 
 
@@ -328,8 +346,7 @@ def _layer_mode(request, role, lapis_maks, step):
     1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan saat berpindah
     langkah.
     """
-    raw = (request.GET.get('lapis') or '').upper().removeprefix('L')
-    jumlah = {'1': 1, '12': 2, '2': 2, '123': 3}.get(raw)
+    jumlah = _lapis_diminta(request.GET.get('lapis'))
     if jumlah is None:
         if role == DPJP or (lapis_maks == 3 and step == 9):
             jumlah = lapis_maks
@@ -1576,8 +1593,8 @@ def _konteks_penunjang(user, visit, can_fill):
     return konteks
 
 
-def _kembali_penunjang(pk):
-    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7')
+def _kembali_penunjang(request, pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=7{lapis_dari_asal(request)}')
 
 
 def _pesan_validasi(request, exc):
@@ -1605,7 +1622,7 @@ def poli_penunjang_non_katalog(request, pk):
         _pesan_validasi(request, exc)
     else:
         messages.success(request, 'Order non-katalog tersimpan dan tidak ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1632,7 +1649,7 @@ def poli_penunjang_eksternal(request, pk):
             order = None
         if order is None:
             messages.error(request, 'Order rujukan luar tidak ditemukan.')
-            return _kembali_penunjang(pk)
+            return _kembali_penunjang(request, pk)
     try:
         penunjang_eksternal.catat_hasil_eksternal(
             visit, request.user, request.POST.get('nama'), request.POST.get('asal'), tanggal,
@@ -1641,7 +1658,7 @@ def poli_penunjang_eksternal(request, pk):
         _pesan_validasi(request, exc)
     else:
         messages.success(request, 'Hasil eksternal tercatat dan tidak ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1667,7 +1684,7 @@ def poli_penunjang_consent(request, pk, order_pk):
         messages.error(request, str(exc))
     else:
         messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -1691,7 +1708,7 @@ def poli_penunjang_batal(request, pk, order_pk):
         messages.error(request, str(exc))
     else:
         messages.success(request, 'Order dibatalkan.')
-    return _kembali_penunjang(pk)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required

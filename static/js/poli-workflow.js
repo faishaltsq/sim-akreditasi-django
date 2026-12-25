@@ -220,7 +220,11 @@
     // "Semua lapis" tetap berarti semua lapis di langkah tujuan. Tautan
     // bertanda data-poli-lapis-tetap selalu membuka semua lapis: tidak diubah.
     var all = shown === layerToggle.querySelectorAll('[data-poli-layer-mode]').length;
-    var links = root.querySelectorAll('a[href^="?"][href*="lapis="]:not([data-poli-lapis-tetap])');
+    // Poli Bedah: tautan baru membawa lapis setelah pengguna menekan tombol;
+    // sebelumnya bawaan peran di langkah tujuan yang berlaku.
+    var bedah = layerToggle.classList.contains('pj-toggle--bedah');
+    var links = persist || !bedah
+      ? root.querySelectorAll('a[href^="?step="]:not([data-poli-lapis-tetap])') : [];
     Array.prototype.forEach.call(links, function (link) {
       var maks = Number(link.getAttribute('data-poli-lapis-maks'));
       var query = new URLSearchParams(link.getAttribute('href').slice(1));
@@ -239,7 +243,7 @@
     var box = node && node.closest('[data-poli-layer]');
     if (!box || !box.hidden || !layerToggle) return;
     var nomor = Number(box.getAttribute('data-poli-layer'));
-    setLayer(nomor === 3 ? 'L123' : 'L12', true);
+    setLayer(nomor === 3 ? 'L123' : 'L12', false);
   }
 
   if (layerToggle) {

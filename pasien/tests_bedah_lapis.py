@@ -123,7 +123,7 @@ class LapisBedahTest(Langkah8Bedah):
     def tautan(self, res):
         """Nilai ``lapis`` pada setiap tautan langkah, per langkah tujuan."""
         hasil = {}
-        for nomor, lapis in re.findall(r'href="\?step=(\d+)&amp;lapis=(\w+)"(?! data-poli-lapis-tetap)', res.content.decode()):
+        for nomor, lapis in re.findall(r'href="\?step=(\d+)(?:&amp;lapis=(\w+))?"(?! data-poli-lapis-tetap)', res.content.decode()):
             hasil.setdefault(int(nomor), set()).add(lapis)
         return hasil
 
@@ -136,6 +136,32 @@ class LapisBedahTest(Langkah8Bedah):
         self.assertEqual(self.tautan(self.buka(self.dpjp_b, 8, '12'))[9], {'L12'})
         self.assertEqual(self.tautan(self.buka(self.dpjp_b, 7, '1'))[8], {'L1'})
         self.assertContains(self.buka(self.dpjp_b, 7, '12'), 'data-poli-lapis-maks="3"')
+
+    def test_tanpa_pilihan_tautan_memakai_bawaan_langkah_tujuan(self):
+        for query in (None, 'entah'):
+            tautan = self.tautan(self.buka(self.nurse_b, 7, query))
+            self.assertEqual((tautan[8], tautan[9]), ({''}, {''}), query)
+        for step, harap in ((8, 'L12'), (9, 'L123')):
+            res = self.client.get(
+                reverse('pasien:poli_workflow', args=[self.visit_b.pk]) + f'?step={step}')
+            self.assertEqual(res.context['layer_mode'], harap, step)
+
+    def test_pilihan_dibawa_tautan_langkah(self):
+        self.assertEqual(self.tautan(self.buka(self.nurse_b, 7, '1'))[8], {'L1'})
+        self.assertEqual(self.tautan(self.buka(self.nurse_b, 7, '12'))[8], {'L123'})
+
+    def test_redirect_setelah_simpan_mempertahankan_pilihan(self):
+        self.client.force_login(self.dpjp_b)
+        halaman = reverse('pasien:poli_workflow', args=[self.visit_b.pk])
+        for nama, step in (('ibs_simpan', 9), ('poli_penunjang_non_katalog', 7)):
+            url = reverse(f'pasien:{nama}', args=[self.visit_b.pk])
+            for asal, ekor in (
+                (f'?step={step}&lapis=1', '&lapis=1'), (f'?step={step}', ''),
+                (f'?step={step}&lapis=%22x', ''),
+            ):
+                with self.subTest(nama=nama, asal=asal):
+                    res = self.client.post(url, {}, HTTP_REFERER=f'http://testserver{halaman}{asal}')
+                    self.assertEqual(res['Location'], f'{halaman}?step={step}{ekor}')
 
     def test_tautan_data_wajib_tidak_ikut_mode(self):
         self.simpan({'klasifikasi_urgensi_bedah': 'KONSERVATIF'})

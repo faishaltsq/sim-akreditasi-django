@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from akreditasi.models import RumahSakitProfile
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
-from pasien.poli_workflow_views import require_poli_rollout
+from pasien.poli_workflow_views import lapis_dari_asal, require_poli_rollout
 from pasien.services import asesmen_pra_bedah, ibs, ttd_consent
 from pasien.services import ibs_tiket as ibs_tiket_service
 from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
@@ -36,8 +36,8 @@ def _jadwal_aktif(visit):
     return get_object_or_404(JadwalOperasi, kunjungan=visit, status='TERJADWAL')
 
 
-def _kembali(pk):
-    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9&lapis=123')
+def _kembali(request, pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9{lapis_dari_asal(request)}')
 
 
 def _pesan_galat(request, exc):
@@ -59,17 +59,17 @@ def ibs_simpan(request, pk):
     if not form.is_valid():
         for kolom, pesan in form.errors.items():
             messages.error(request, f'{kolom}: {" ".join(pesan)}')
-        return _kembali(pk)
+        return _kembali(request, pk)
     try:
         jadwal = ibs.buat_jadwal(visit, request.user, form.cleaned_data)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Jadwal operasi tersimpan.')
     if jadwal.bentrok_elektif:
         messages.warning(request, 'Operasi cito ini bertumpuk dengan jadwal elektif di ruang yang sama; '
                                   'jadwal elektif tidak dihapus dan perlu dijadwalkan ulang petugas IBS.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 def _aksi(request, pk, fungsi):
@@ -79,7 +79,7 @@ def _aksi(request, pk, fungsi):
         fungsi(jadwal)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -139,14 +139,14 @@ def ibs_asesmen_pra_bedah(request, pk):
             if kolom in form.fields:
                 kolom = form.fields[kolom].label or kolom
             messages.error(request, f'{kolom}: {" ".join(pesan)}')
-        return _kembali(pk)
+        return _kembali(request, pk)
     try:
         asesmen_pra_bedah.simpan_asesmen(jadwal, request.user, form.cleaned_data)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Asesmen pra-bedah tersimpan. Tanda tangan pengkaji perlu diulang.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -162,9 +162,9 @@ def ibs_asesmen_tanda_tangan(request, pk, peran):
         asesmen_pra_bedah.tandatangani(asesmen, request.user, _PERAN_ASESMEN[peran])
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Tanda tangan asesmen pra-bedah tercatat.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
