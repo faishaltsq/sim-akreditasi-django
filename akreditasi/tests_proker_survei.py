@@ -59,7 +59,8 @@ class SurveiDasar(TestCase):
             isi.pop('unit', self.unit), jawaban or self.jawaban(), mode='PETUGAS', **isi)
 
     def pada(self, respons, waktu):
-        ResponSurvei.objects.filter(pk=respons.pk).update(dibuat_at=waktu)
+        ResponSurvei.objects.filter(pk=respons.pk).update(
+            dibuat_at=waktu, tanggal_periode=timezone.localtime(waktu).date())
 
     def lampau(self, jawaban=None, hari=10, bulan=BULAN):
         """Respons petugas yang dikirim pada bulan uji."""
@@ -360,19 +361,21 @@ class CatatKeIndikatorTests(SurveiDasar):
         return survei.catat_ke_indikator(
             self.unit, tahun, bulan, indikator or self.indikator, user or self.kepala)
 
+    def lima(self, jawaban=None):
+        for _ in range(5):
+            self.lampau(jawaban)
+
     def manual(self, num, den, **isi):
         return CatatanIndikator.objects.create(
             indikator=self.indikator, tahun=TAHUN, bulan=BULAN, nilai_numerator=num,
             nilai_denominator=den, **isi)
 
     def test_numerator_denominator_lalu_memperbarui(self):
-        self.lampau()
-        self.lampau()
+        self.lima()
         c = self.catat()
         c.refresh_from_db()
-        self.assertEqual(
-            (c.nilai_numerator, c.nilai_denominator, c.nilai_capaian), (128, 160, 80))
-        self.assertEqual(c.jejak_survei, '128.00/160.00')
+        self.assertEqual((c.nilai_numerator, c.nilai_denominator, c.nilai_capaian), (4, 5, 80))
+        self.assertEqual(c.jejak_survei, '4.00/5.00')
         log = AuditLog.objects.get(model_name='CatatanIndikator')
         self.assertEqual((log.aksi, log.user), ('CREATE', self.kepala))
         self.assertIn('survei', log.detail)
@@ -383,12 +386,12 @@ class CatatKeIndikatorTests(SurveiDasar):
         d.refresh_from_db()
         self.assertEqual(d.pk, c.pk)
         self.assertEqual(
-            (d.nilai_numerator, d.nilai_denominator, d.catatan), (208, 240, 'Dibahas di rapat'))
-        self.assertEqual(d.jejak_survei, '208.00/240.00')
+            (d.nilai_numerator, d.nilai_denominator, d.catatan), (5, 6, 'Dibahas di rapat'))
+        self.assertEqual(d.jejak_survei, '5.00/6.00')
         self.assertEqual(CatatanIndikator.objects.count(), 1)
 
     def test_capaian_manual_tidak_ditimpa(self):
-        self.lampau()
+        self.lima()
         self.manual(9, 10)
         with self.assertRaisesMessage(survei.SurveiTidakValid, 'Maret 2025') as ctx:
             self.catat()
@@ -397,7 +400,7 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.assertEqual((c.nilai_numerator, c.nilai_denominator, c.jejak_survei), (9, 10, ''))
 
     def test_hasil_survei_yang_disunting_manual_tidak_ditimpa(self):
-        self.lampau()
+        self.lima()
         c = self.catat()
         CatatanIndikator.objects.filter(pk=c.pk).update(nilai_numerator=70)
         with self.assertRaises(survei.SurveiTidakValid):
@@ -405,7 +408,7 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.assertEqual(CatatanIndikator.objects.get().nilai_numerator, 70)
 
     def test_bulan_tervalidasi_ditolak(self):
-        self.lampau()
+        self.lima()
         self.catat()
         ValidasiDataIndikator.objects.create(
             indikator=self.indikator, tahun=TAHUN, bulan=BULAN, pemicu='RUTIN',
@@ -413,7 +416,7 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.lampau(self.jawaban(5))
         with self.assertRaisesMessage(survei.SurveiTidakValid, 'divalidasi'):
             self.catat()
-        self.assertEqual(CatatanIndikator.objects.get().nilai_numerator, 64)
+        self.assertEqual(CatatanIndikator.objects.get().nilai_numerator, 4)
 
     def test_bulan_belum_selesai_atau_tidak_sah_ditolak(self):
         hari_ini = timezone.localdate()
@@ -461,7 +464,7 @@ class CatatKeIndikatorTests(SurveiDasar):
 
     def test_catatan_yang_baru_dibuat_orang_lain_menjadi_pesan_sudah_terisi(self):
         """Lomba: pemeriksaan awal belum melihat catatan manual, database yang menolak."""
-        self.lampau()
+        self.lima()
         ada = self.manual(9, 10)
         with mock.patch.object(survei, '_catatan_bulan', side_effect=[None, ada]), \
                 self.assertRaisesMessage(survei.SurveiTidakValid, 'sudah terisi 9/10'):
@@ -469,7 +472,7 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.assertEqual(CatatanIndikator.objects.get().nilai_numerator, 9)
 
     def test_di_bawah_target_membuat_satu_draf_risiko(self):
-        self.lampau(self.jawaban(2))
+        self.lima(self.jawaban(2))
         self.catat()
         self.catat()
         self.assertEqual(
@@ -532,9 +535,8 @@ class KandidatSurveiTests(SurveiDasar):
             hasil = []
             self.survei_kandidat(hasil)
             return hasil
-        self.assertEqual(kurang(), [0])  # tautan aktif dari setUp
+        self.assertEqual(kurang(), [])  # tautan aktif, tetapi tahun data sudah lewat
         TautanSurvei.objects.update(aktif=False)
-        self.assertEqual(kurang(), [])
         self.lampau()
         self.assertEqual(kurang(), [1])
         ResponSurvei.objects.all().delete()
@@ -551,7 +553,7 @@ class KandidatSurveiTests(SurveiDasar):
             r = self.petugas(self.jawaban(2), unit=unit, user=user)
             self.pada(r, datetime(TAHUN, 6, 1, tzinfo=tz.utc))
         self.assertEqual(len(self.survei_kandidat()), 16)
-        ResponSurvei.objects.update(dibuat_at=datetime(TAHUN + 1, 6, 1, tzinfo=tz.utc))
+        ResponSurvei.objects.update(tanggal_periode=datetime(TAHUN + 1, 6, 1).date())
         self.assertEqual(self.survei_kandidat(), [])
 
     def test_layar_menulis_respons_belum_cukup(self):

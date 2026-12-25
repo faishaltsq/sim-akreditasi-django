@@ -1,5 +1,6 @@
 """Tahap 5: kandidat masalah dari data unit, tautan RCA/FMEA, dan rancangan indikator."""
 from django.db import transaction
+from django.utils import timezone
 from django.utils.formats import localize
 
 from akreditasi.models import AuditLog, Framework, QualityRecord
@@ -114,9 +115,10 @@ def _survei(S, tahun, kurang):
         return []
     jumlah, baris = survei.agregat_butir(S, tahun)
     if jumlah < SURVEI_RESPONS_MINIMAL:
-        # Hanya untuk unit yang memang menjalankan survei.
-        if jumlah or TautanSurvei.objects.filter(
-                unit_id__in=S, unit__is_active=True, aktif=True, instrumen__aktif=True).exists():
+        # Tahun yang sudah lewat hanya disebut bila ada respons; tahun berjalan juga bila unit
+        # memang menjalankan survei.
+        if jumlah or (tahun >= timezone.localdate().year and TautanSurvei.objects.filter(
+                unit_id__in=S, unit__is_active=True, aktif=True, instrumen__aktif=True).exists()):
             kurang.append(jumlah)
         return []
     hasil = []

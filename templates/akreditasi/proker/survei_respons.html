@@ -1,0 +1,84 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+{% load l10n %}
+
+{% block title %}Daftar Respons Survei | ARIMA{% endblock %}
+{% block page_title %}Daftar Respons Survei{% endblock %}
+{% block page_subtitle %}Per respons, untuk tindak lanjut dan pemeriksaan{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_survei_rekap' unit.pk %}">Rekap {{ unit.name }}</a></li>
+<li class="current" aria-current="page">Daftar respons</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">{{ unit.name }}</h2></div>
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <div>
+            <label class="form-label small mb-1" for="respons-bulan">Bulan</label>
+            <select class="form-select form-select-sm" id="respons-bulan" name="bulan">
+                {% for n, nama in pilihan_bulan %}<option value="{{ n }}"{% if n == bulan %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="respons-tahun">Tahun</label>
+            <input type="number" class="form-control form-control-sm" id="respons-tahun" name="tahun" value="{{ tahun|unlocalize }}" min="2000" max="2100">
+        </div>
+        <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Tampilkan</button>
+    </form>
+
+    {% if galat %}<div class="alert alert-danger">{{ galat }}</div>{% endif %}
+    {% if tervalidasi %}<div class="alert alert-secondary small">Data {{ periode }} sudah divalidasi; respons tidak dapat dikeluarkan atau dikembalikan.</div>{% endif %}
+
+    {% if halaman %}
+    <p class="small text-muted">{{ halaman.paginator.count }} respons pada {{ periode }}.</p>
+    {% for r in halaman %}
+    <section class="card mb-2" data-respons="{{ r.pk|unlocalize }}">
+        <div class="card-body py-2 text-break">
+            <p class="mb-1">{{ r.tanggal_periode|date:'d-m-Y' }}, {% if r.mode == 'PUBLIK' %}Diisi sendiri{% else %}Bersama petugas{% endif %}. Indeks <strong>{{ r.indeks|floatformat:1 }}</strong>.
+                <span class="badge {% if r.dikeluarkan_at %}text-bg-secondary{% else %}text-bg-success{% endif %}">{% if r.dikeluarkan_at %}Dikeluarkan{% else %}Dihitung{% endif %}</span></p>
+            {% if r.dikeluarkan_at %}<p class="small mb-1">Alasan: {{ r.alasan_keluar }}</p>{% endif %}
+            {% if bisa_catat %}
+            {% if r.no_rm %}<p class="small mb-1">No. RM: {{ r.no_rm }}</p>{% endif %}
+            {% if r.saran_1 %}<p class="small mb-1">Hal terbaik: {{ r.saran_1|linebreaksbr }}</p>{% endif %}
+            {% if r.saran_2 %}<p class="small mb-1">Perlu diperbaiki: {{ r.saran_2|linebreaksbr }}</p>{% endif %}
+            {% endif %}
+            <div class="d-flex flex-wrap align-items-end gap-2">
+                {% if bisa_keluarkan and not tervalidasi %}
+                {% if r.dikeluarkan_at %}
+                <form method="post" action="{% url 'akreditasi:proker_survei_batalkan' r.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Hitung kembali</button>
+                </form>
+                {% else %}
+                <form method="post" action="{% url 'akreditasi:proker_survei_keluarkan' r.pk %}" class="d-flex flex-wrap align-items-end gap-2">
+                    {% csrf_token %}
+                    <div>
+                        <label class="form-label small mb-1" for="alasan-{{ r.pk|unlocalize }}">Alasan</label>
+                        <input type="text" class="form-control form-control-sm" id="alasan-{{ r.pk|unlocalize }}" name="alasan" maxlength="{{ alasan_maks }}" required>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-outline-danger pmkp-tautan-sentuh">Keluarkan respons</button>
+                </form>
+                {% endif %}
+                {% endif %}
+                {% if r.saran_1 or r.saran_2 %}
+                <form method="post" action="{% url 'akreditasi:proker_survei_kosongkan_saran' r.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Kosongkan saran</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+    {% endfor %}
+    {% if halaman.has_other_pages %}
+    <nav class="d-flex flex-wrap align-items-center gap-2 small" aria-label="Halaman daftar respons">
+        {% if halaman.has_previous %}<a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="?tahun={{ tahun|unlocalize }}&amp;bulan={{ bulan }}&amp;hal={{ halaman.previous_page_number }}">Sebelumnya</a>{% endif %}
+        <span>Halaman {{ halaman.number }} dari {{ halaman.paginator.num_pages }}</span>
+        {% if halaman.has_next %}<a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="?tahun={{ tahun|unlocalize }}&amp;bulan={{ bulan }}&amp;hal={{ halaman.next_page_number }}">Berikutnya</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% elif not galat %}
+    <p>Belum ada respons pada {{ periode }}.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -6,6 +6,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 from django.utils import timezone
 
 
@@ -1155,6 +1156,17 @@ class ResponSurvei(models.Model):
         User, null=True, blank=True, on_delete=models.SET_NULL,
         related_name='respon_survei_dibuat', verbose_name='Dicatat Oleh',
     )
+    # Menentukan bulan hitungan (rekap, kandidat, capaian); dibuat_at hanya untuk batas kiriman.
+    tanggal_periode = models.DateField(
+        'Tanggal Periode', default=timezone.localdate, db_default=Now())
+    # Respons yang dikeluarkan validator tetap tersimpan tetapi tidak dihitung di mana pun.
+    dikeluarkan_at = models.DateTimeField('Dikeluarkan', null=True, blank=True)
+    dikeluarkan_oleh = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='respon_survei_dikeluarkan', verbose_name='Dikeluarkan Oleh',
+    )
+    alasan_keluar = models.CharField(
+        'Alasan Dikeluarkan', max_length=200, blank=True, db_default='')
 
     class Meta:
         verbose_name = 'Respons Survei'
@@ -1162,6 +1174,7 @@ class ResponSurvei(models.Model):
         ordering = ['-dibuat_at', '-pk']
         indexes = [
             models.Index(fields=['unit', 'ip_hash', 'dibuat_at'], name='idx_respon_survei_batas'),
+            models.Index(fields=['unit', 'tanggal_periode'], name='idx_respon_survei_periode'),
         ]
         constraints = [
             # Isian publik anonim: tanpa No. RM dan tanpa akun pengisi.

@@ -1663,10 +1663,14 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'bisa_isi_capaian': bisa_tulis and pi.indikator_id not in ada_bulanan,
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
+    ada_survei = (ada_rawat_inap_di_cakupan(program.unit)
+                  or program.unit.tautan_survei.exists())
+    bisa_survei = ada_survei and akses.bisa_catat(user, program.unit)
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
-               'bisa_survei': akses.bisa_catat(user, program.unit) and (
-                   ada_rawat_inap_di_cakupan(program.unit)
-                   or program.unit.tautan_survei.exists()),
+               'bisa_survei': bisa_survei,
+               # Validator tidak mengelola tautan tetapi memeriksa hasil dan daftar respons.
+               'bisa_rekap_survei': (ada_survei and not bisa_survei
+                                     and akses.bisa_validasi(user, program.unit)),
                'ada_disetujui': any(pi.status_penetapan == 'DISETUJUI' for pi in daftar),
                'bisa_putus_indikator': bisa_putus,
                'imut_unit_dipilih': sum(

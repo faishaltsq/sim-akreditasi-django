@@ -85,7 +85,7 @@
     <p class="small" data-tidak-dinilai>Tidak dinilai karena datanya perlu koreksi: {{ tidak_dinilai|join:", " }}.</p>
     {% endif %}
     {% for jumlah in survei_kurang %}
-    <p class="small" data-survei-kurang>Survei kepuasan {{ tahun_data }}: respons belum cukup ({{ jumlah }} dari minimal 5).</p>
+    <p class="small" data-survei-kurang>Survei kepuasan {{ tahun_data }}: respons belum cukup ({{ jumlah }} dari minimal 5). <a href="{% url 'akreditasi:proker_survei_rekap' program.unit.pk %}?tahun={{ tahun_data|stringformat:'d' }}">Buka layar survei</a></p>
     {% endfor %}
     {% if kandidat %}
     <ul class="list-unstyled" data-daftar-kandidat>

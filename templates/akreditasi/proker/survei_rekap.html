@@ -5,7 +5,7 @@
 {% block page_title %}Rekap Survei Kepuasan{% endblock %}
 {% block page_subtitle %}Indeks dan persentase puas (nilai 4 dan 5){% endblock %}
 {% block breadcrumb %}
-<li><a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a></li>
+<li>{% if bisa_catat %}<a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a>{% else %}Survei {{ unit.name }}{% endif %}</li>
 <li class="current" aria-current="page">Rekap</li>
 {% endblock %}
 
@@ -30,8 +30,14 @@
     {% if galat %}<div class="alert alert-danger">{{ galat }}</div>{% endif %}
 
     {% if rekap %}
+    <p class="small mb-2" data-komposisi>{{ komposisi.sendiri }} diisi sendiri, {{ komposisi.petugas }} bersama petugas, {{ komposisi.dikeluarkan }} dikeluarkan.</p>
+    {% if susulan == 'catat' %}<div class="alert alert-warning small" data-susulan>Ada jawaban baru sejak capaian dicatat. Tekan Catat lagi.</div>
+    {% elif susulan == 'valid' %}<div class="alert alert-secondary small" data-susulan>Bulan ini sudah divalidasi; jawaban susulan tidak mengubah capaian.</div>{% endif %}
+    {% if bisa_daftar %}<p><a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_respons' unit.pk %}?tahun={{ tahun|unlocalize }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}">Daftar respons</a></p>{% endif %}
     {% if not rekap.jumlah_respons %}
     <p data-rekap-kosong>Belum ada respons pada {{ periode }}.</p>
+    {% elif not tampil %}
+    <p data-rekap-sedikit>{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons. Hasil tampil setelah sedikitnya {{ minimal }} respons.</p>
     {% else %}
     <div data-rekap-total class="mb-3">
         <p class="mb-1">{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons.</p>
@@ -54,6 +60,7 @@
     </table>
     </div>
 
+    {% if bisa_catat %}
     <h3 class="h6 mt-4">Saran responden</h3>
     <p class="small text-muted">Hanya untuk perbaikan di unit ini; bisa memuat nama orang. Paling banyak 100 terbaru per pertanyaan.</p>
     <h4 class="small fw-bold">Hal terbaik yang paling dirasakan</h4>
@@ -75,12 +82,14 @@
             <input type="hidden" name="bulan" value="{{ bulan }}">
             <div class="mw-100">
                 <label class="form-label small mb-1" for="catat-indikator">Indikator</label>
-                <select class="form-select form-select-sm" id="catat-indikator" name="indikator">
+                <select class="form-select form-select-sm" id="catat-indikator" name="indikator" required>
+                    <option value="">Pilih indikator</option>
                     {% for i in indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
                 </select>
             </div>
             <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Catat capaian</button>
         </form>
+    {% endif %}
     {% endif %}
     {% endif %}
     {% endif %}

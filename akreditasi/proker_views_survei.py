@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -25,7 +26,7 @@ from akreditasi.management.commands.seed_proker_master import (
 from akreditasi.models import UnitKerja
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_forms_survei import SurveiForm
-from akreditasi.proker_models import ButirSurvei, InstrumenSurvei, TautanSurvei
+from akreditasi.proker_models import ButirSurvei, InstrumenSurvei, ResponSurvei, TautanSurvei
 from akreditasi.proker_services import survei
 from akreditasi.proker_services.kesiapan import nama_tampil
 from akreditasi.risiko_models import IndikatorMutu
@@ -33,10 +34,14 @@ from akreditasi.security_utils import extract_client_ip
 
 # Dua saran 1000 karakter yang di-URL-encode jauh di bawah ini.
 BATAS_BADAN = 64 * 1024
+RESPONS_PER_HALAMAN = 25
 PESAN_USANG = 'Formulir ini sudah usang. Jawaban Anda masih ada; tekan Kirim sekali lagi.'
 PESAN_CSRF = (
     'Jawaban belum terkirim karena halaman sudah tidak berlaku. Jawaban Anda masih ada; tekan '
     'Kirim sekali lagi. Bila tetap gagal, minta bantuan petugas ruangan.')
+PESAN_CSRF_KOSONG = (
+    'Jawaban belum terkirim karena halaman sudah tidak berlaku. Isi lagi, lalu tekan Kirim. '
+    'Bila tetap gagal, minta bantuan petugas ruangan.')
 
 
 def _angka(nilai):
@@ -167,7 +172,8 @@ def halaman_csrf_gagal(request, token):
         request.POST if sendiri else None,
         butir=tautan.instrumen.butir.order_by('urutan', 'kode'))
     konteks = _konteks_isian(
-        form, _kunci_sah(request.POST.get('kunci_kirim')) if sendiri else None, PESAN_CSRF)
+        form, _kunci_sah(request.POST.get('kunci_kirim')) if sendiri else None,
+        PESAN_CSRF if sendiri else PESAN_CSRF_KOSONG)
     konteks['daftar_galat'] = []
     return _halaman_isian(request, tautan, konteks, 403)
 
@@ -246,16 +252,21 @@ def _berlaku(tautan):
 @never_cache
 @require_GET
 def survei_kelola(request, uid):
-    unit = _unit_catat(request, uid)
+    unit = get_object_or_404(UnitKerja, pk=uid)
+    catat = akses.bisa_catat(request.user, unit)
+    # Admin tanpa hak catat hanya melihat daftar untuk menonaktifkan: tanpa token dan QR.
+    akses.wajib(catat or survei.pengelola_tautan(request.user))
     tautan = list(TautanSurvei.objects.filter(unit=unit).select_related(
         'unit', 'instrumen', 'dibuat_oleh__profile').order_by('-dibuat_at', '-pk'))
     for t in tautan:
         t.berlaku = _berlaku(t)
-        t.alamat = _alamat(request, t)
+        t.alamat = _alamat(request, t) if catat else ''
         t.pembuat = nama_tampil(t.dibuat_oleh) if t.dibuat_oleh else ''
+    ada_instrumen = _instrumen_ranap() is not None
     return render(request, 'akreditasi/proker/survei_kelola.html', {
-        'unit': unit, 'tautan': tautan, 'host_lain': _host_lain(request),
-        'bisa_buat': unit.is_active and _instrumen_ranap() is not None,
+        'unit': unit, 'tautan': tautan, 'host_lain': _host_lain(request) if catat else '',
+        'bisa_catat': catat, 'ada_instrumen': ada_instrumen,
+        'bisa_buat': catat and unit.is_active and ada_instrumen,
     })
 
 
@@ -283,8 +294,10 @@ def _tautan_catat(request, tid):
 @login_required
 @require_POST
 def survei_tautan_toggle(request, tid):
-    tautan = _tautan_catat(request, tid)
+    tautan = get_object_or_404(TautanSurvei.objects.select_related('unit', 'instrumen'), pk=tid)
     aktif = request.POST.get('aktif') == '1'
+    akses.wajib(akses.bisa_catat(request.user, tautan.unit)
+                or (not aktif and survei.pengelola_tautan(request.user)))
     try:
         survei.ubah_aktif(tautan, aktif, request.user)
         messages.success(request, 'Tautan diaktifkan.' if aktif else 'Tautan dinonaktifkan.')
@@ -324,18 +337,34 @@ def survei_qr_cetak(request, tid):
 
 # ── Rekap ────────────────────────────────────────────────────────────────
 
+def _unit_hasil(request, uid):
+    """Unit yang angka surveinya boleh dibaca, beserta hak (catat, validasi)."""
+    unit = get_object_or_404(UnitKerja, pk=uid)
+    catat = akses.bisa_catat(request.user, unit)
+    validasi = akses.bisa_validasi(request.user, unit)
+    akses.wajib(catat or validasi or akses.bisa_baca(request.user, unit))
+    return unit, catat, validasi
+
+
+def _periode_get(request, bulan_bawaan=None):
+    """(teks tahun, teks bulan, tahun, bulan); None bila tidak berbentuk angka."""
+    teks_tahun, teks_bulan = request.GET.get('tahun'), request.GET.get('bulan')
+    tahun = _angka(teks_tahun) if teks_tahun else timezone.localdate().year
+    bulan = _angka(teks_bulan) if teks_bulan else bulan_bawaan
+    return teks_tahun, teks_bulan, tahun, bulan
+
+
 @login_required
 @never_cache
 @require_GET
 def survei_rekap(request, uid):
-    unit = _unit_catat(request, uid)
-    tahun_ini = timezone.localdate().year
-    teks_tahun, teks_bulan = request.GET.get('tahun'), request.GET.get('bulan')
-    tahun = _angka(teks_tahun) if teks_tahun else tahun_ini
-    bulan = _angka(teks_bulan) if teks_bulan else None
+    unit, catat, validasi = _unit_hasil(request, uid)
+    teks_tahun, teks_bulan, tahun, bulan = _periode_get(request)
     konteks = {
         'unit': unit, 'tahun': tahun if tahun is not None else teks_tahun, 'bulan': bulan,
         'pilihan_bulan': list(enumerate(BULAN_NAMA, start=1)), 'rekap': None,
+        'bisa_catat': catat, 'bisa_daftar': catat or validasi,
+        'minimal': survei.RESPONS_MINIMAL,
     }
     try:
         if tahun is None or (teks_bulan and bulan is None):
@@ -344,19 +373,26 @@ def survei_rekap(request, uid):
     except survei.SurveiTidakValid as e:
         konteks['galat'] = str(e)
         return render(request, 'akreditasi/proker/survei_rekap.html', konteks)
+    konteks.update({
+        'rekap': rekap,
+        'periode': f'{BULAN_NAMA[bulan - 1]} {tahun}' if bulan else f'Tahun {tahun}',
+        'komposisi': survei.komposisi(unit, tahun, bulan),
+        'susulan': survei.status_susulan(unit, tahun, bulan) if bulan else None,
+    })
+    if rekap['jumlah_respons'] < survei.RESPONS_MINIMAL:
+        return render(request, 'akreditasi/proker/survei_rekap.html', konteks)
     butir = {b.kode: b for b in ButirSurvei.objects.filter(
         instrumen__jenis='RANAP', kode__in=rekap['per_butir']).order_by('instrumen__kode')}
     urut = sorted(butir.values(), key=lambda b: (b.urutan, b.kode))
     nama_variabel = dict(ButirSurvei.VARIABEL_CHOICES)
     konteks.update({
-        'rekap': rekap,
-        'periode': f'{BULAN_NAMA[bulan - 1]} {tahun}' if bulan else f'Tahun {tahun}',
+        'tampil': True,
         'variabel': [
             (nama_variabel[v], rekap['per_variabel'][v])
             for v in dict.fromkeys(b.variabel for b in urut)],
         'butir': [(b, rekap['per_butir'][b.kode]) for b in urut],
     })
-    if rekap['jumlah_respons']:
+    if catat:
         saran_1, saran_2 = survei.saran_survei(unit, tahun, bulan)
         konteks.update(saran_1=saran_1, saran_2=saran_2)
         if bulan:
@@ -367,22 +403,117 @@ def survei_rekap(request, uid):
 
 
 @login_required
+@never_cache
 @require_POST
 def survei_catat_indikator(request, uid):
     unit = _unit_catat(request, uid)
-    indikator = get_object_or_404(
-        IndikatorMutu, pk=_angka(request.POST.get('indikator')), unit=unit)
     tahun, bulan = _angka(request.POST.get('tahun')), _angka(request.POST.get('bulan'))
-    try:
-        if tahun is None:
-            raise survei.SurveiTidakValid('Bulan atau tahun tidak sah.')
-        catatan = survei.catat_ke_indikator(unit, tahun, bulan, indikator, request.user)
-        messages.success(
-            request, f'Capaian {indikator.kode_indikator} {BULAN_NAMA[bulan - 1]} {tahun} '
-                     f'tercatat: {catatan.nilai_numerator}/{catatan.nilai_denominator}.')
-    except survei.SurveiTidakValid as e:
-        messages.error(request, str(e))
     url = reverse('akreditasi:proker_survei_rekap', args=[unit.pk])
     if tahun is not None and bulan is not None:
         url += f'?tahun={tahun}&bulan={bulan}'
+    if not request.POST.get('indikator'):
+        messages.error(request, 'Pilih indikator terlebih dahulu.')
+        return redirect(url)
+    indikator = get_object_or_404(
+        IndikatorMutu, pk=_angka(request.POST.get('indikator')), unit=unit)
+    konfirmasi = request.POST.get('konfirmasi') == '1'
+    try:
+        if tahun is None:
+            raise survei.SurveiTidakValid('Bulan atau tahun tidak sah.')
+        catatan = survei.catat_ke_indikator(
+            unit, tahun, bulan, indikator, request.user, pratinjau=not konfirmasi)
+    except survei.SurveiTidakValid as e:
+        messages.error(request, str(e))
+        return redirect(url)
+    if not konfirmasi:
+        return render(request, 'akreditasi/proker/survei_catat_konfirmasi.html', {
+            'unit': unit, 'indikator': indikator, 'tahun': tahun, 'bulan': bulan,
+            'periode': f'{BULAN_NAMA[bulan - 1]} {tahun}', 'catatan': catatan,
+            'angka': survei.angka_bulan(unit, tahun, bulan), 'batal': url,
+        })
+    messages.success(
+        request, f'Capaian {indikator.kode_indikator} {BULAN_NAMA[bulan - 1]} {tahun} '
+                 f'tercatat: {catatan.nilai_numerator}/{catatan.nilai_denominator}.')
     return redirect(url)
+
+
+# ── Daftar respons ───────────────────────────────────────────────────────
+
+@login_required
+@never_cache
+@require_GET
+def survei_respons(request, uid):
+    unit, catat, validasi = _unit_hasil(request, uid)
+    akses.wajib(catat or validasi)
+    _, _, tahun, bulan = _periode_get(request, timezone.localdate().month)
+    konteks = {
+        'unit': unit, 'tahun': tahun, 'bulan': bulan, 'bisa_catat': catat,
+        'bisa_keluarkan': survei.boleh_mengeluarkan(request.user, unit),
+        'pilihan_bulan': list(enumerate(BULAN_NAMA, start=1)),
+        'alasan_maks': survei.ALASAN_MAKS,
+    }
+    try:
+        if tahun is None or bulan is None:
+            raise survei.SurveiTidakValid('Bulan atau tahun tidak sah.')
+        daftar = survei.daftar_respons(unit, tahun, bulan)
+    except survei.SurveiTidakValid as e:
+        konteks['galat'] = str(e)
+        return render(request, 'akreditasi/proker/survei_respons.html', konteks)
+    halaman = Paginator(daftar, RESPONS_PER_HALAMAN).get_page(request.GET.get('hal'))
+    for r in halaman:
+        r.indeks = survei.indeks_respons(r)
+    konteks.update(
+        halaman=halaman, periode=f'{BULAN_NAMA[bulan - 1]} {tahun}',
+        tervalidasi=survei.bulan_tervalidasi(unit, tahun, bulan))
+    return render(request, 'akreditasi/proker/survei_respons.html', konteks)
+
+
+def _respons(rid):
+    return get_object_or_404(ResponSurvei.objects.select_related('unit'), pk=rid)
+
+
+def _ke_daftar(respons):
+    hari = respons.tanggal_periode
+    url = reverse('akreditasi:proker_survei_respons', args=[respons.unit_id])
+    return redirect(f'{url}?tahun={hari.year}&bulan={hari.month}')
+
+
+def _ubah_respons(request, respons, aksi, pesan):
+    try:
+        aksi()
+        messages.success(request, pesan)
+    except survei.SurveiTidakValid as e:
+        messages.error(request, str(e))
+    return _ke_daftar(respons)
+
+
+@login_required
+@require_POST
+def survei_keluarkan(request, rid):
+    r = _respons(rid)
+    return _ubah_respons(
+        request, r,
+        lambda: survei.keluarkan_respons(r, request.POST.get('alasan'), request.user),
+        'Respons dikeluarkan dari hitungan.')
+
+
+@login_required
+@require_POST
+def survei_batalkan(request, rid):
+    r = _respons(rid)
+    return _ubah_respons(
+        request, r, lambda: survei.batalkan_pengeluaran(r, request.user),
+        'Respons dihitung kembali.')
+
+
+@login_required
+@never_cache
+@require_POST
+def survei_kosongkan_saran(request, rid):
+    r = _respons(rid)
+    akses.wajib(akses.bisa_catat(request.user, r.unit) or akses.bisa_validasi(request.user, r.unit))
+    if request.POST.get('konfirmasi') != '1':
+        return render(request, 'akreditasi/proker/survei_saran_konfirmasi.html', {
+            'unit': r.unit, 'respons': r})
+    return _ubah_respons(
+        request, r, lambda: survei.kosongkan_saran(r, request.user), 'Saran dikosongkan.')

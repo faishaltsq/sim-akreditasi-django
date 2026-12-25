@@ -1,7 +1,7 @@
 """Tes tampilan survei kepuasan (Task 9.3): halaman publik, petugas, kelola, QR, rekap."""
 import re
 import uuid
-from datetime import datetime, timedelta, timezone as tz
+from datetime import date, datetime, timedelta, timezone as tz
 from io import StringIO
 from unittest import mock
 
@@ -224,6 +224,10 @@ class PublikTests(Dasar):
     def test_saran_berisi_script_tersimpan_teks_dan_tampil_terescape(self):
         self.kirim(saran_1=SKRIP, saran_2=SKRIP)
         self.assertEqual(ResponSurvei.objects.get().saran_1, SKRIP)
+        for n in range(4):  # rekap tampil setelah sedikitnya 5 respons
+            survei.simpan_respons(
+                self.unit, {k: 4 for k in self.kode}, mode='PETUGAS', instrumen=self.instrumen,
+                user=self.kepala)
         login(self.client, self.kepala)
         resp = self.client.get(u('rekap', self.unit.pk))
         self.assertContains(resp, '&lt;script&gt;alert(1)&lt;/script&gt;')
@@ -267,7 +271,9 @@ class PublikUlangTests(Dasar):
                 ({'HTTP_SEC_FETCH_SITE': 'cross-site'}, False)):
             with self.subTest(kepala=kepala):
                 resp = ketat.post(self.url, self.data(saran_1='Titipan'), **kepala)
-                self.assertContains(resp, 'tekan Kirim sekali lagi', status_code=403)
+                self.assertContains(
+                    resp, 'tekan Kirim sekali lagi' if terisi else 'Isi lagi, lalu tekan Kirim',
+                    status_code=403)
                 isi = resp.content.decode()
                 self.assertEqual('Titipan' in isi, terisi)
                 self.assertEqual(
@@ -372,6 +378,7 @@ class PetugasUlangTests(Dasar):
         self.assertFalse(ResponSurvei.objects.exists())
 
 
+@override_settings(PUBLIC_BASE_URL='')  # CI mengisinya
 class KelolaTests(Dasar):
     def setUp(self):
         super().setUp()
@@ -485,7 +492,7 @@ class RekapTampilanTests(Dasar):
             self.unit, {k: nilai for k in self.kode}, mode='PETUGAS', instrumen=self.instrumen,
             user=self.kepala, **isi)
         ResponSurvei.objects.filter(pk=r.pk).update(
-            dibuat_at=datetime(2025, 3, 10, 3, tzinfo=tz.utc))
+            dibuat_at=datetime(2025, 3, 10, 3, tzinfo=tz.utc), tanggal_periode=date(2025, 3, 10))
         return r
 
     def indikator(self, unit=None):
@@ -508,7 +515,8 @@ class RekapTampilanTests(Dasar):
         self.assertNotContains(resp, 'data-rekap-total')
 
     def test_ringkasan_tanpa_no_rm(self):
-        self.respons(no_rm='99887766', saran_1='Terus ramah')
+        for _ in range(5):
+            self.respons(no_rm='99887766', saran_1='Terus ramah')
         resp = self.rekap()
         self.assertContains(resp, 'data-rekap-total')
         self.assertContains(resp, '80,0')
@@ -522,14 +530,15 @@ class RekapTampilanTests(Dasar):
                 self.assertContains(self.rekap(q), 'Bulan atau tahun tidak sah')
 
     def test_catat_ke_indikator(self):
-        self.respons()
+        for _ in range(5):
+            self.respons()
         ind = self.indikator()
         self.assertContains(self.rekap(), u('catat_indikator', self.unit.pk))
-        resp = self.client.post(u('catat_indikator', self.unit.pk),
-                                {'tahun': '2025', 'bulan': '3', 'indikator': ind.pk})
+        resp = self.client.post(u('catat_indikator', self.unit.pk), {
+            'tahun': '2025', 'bulan': '3', 'indikator': ind.pk, 'konfirmasi': '1'})
         self.assertEqual(resp.status_code, 302)
         catatan = CatatanIndikator.objects.get(indikator=ind)
-        self.assertEqual((catatan.nilai_numerator, catatan.nilai_denominator), (64, 80))
+        self.assertEqual((catatan.nilai_numerator, catatan.nilai_denominator), (4, 5))
 
     def test_catat_indikator_unit_lain_404_dan_periode_kosong_ditolak(self):
         self.respons()

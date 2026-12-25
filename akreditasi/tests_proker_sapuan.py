@@ -27,7 +27,7 @@ from akreditasi.models import RumahSakitProfile, UnitKerja
 from akreditasi.proker_models import (
     BenchmarkIndikator, BuktiProker, DataUnitTahunan, InstrumenSurvei, ItemRAB, KegiatanProker,
     MasalahUnit, PelaksanaanKegiatan, PenugasanPMKP, ProgramIndikator, ProgramKerja, RapatMonev,
-    RencanaTindakLanjut, TautanSurvei, TorKegiatan, ValidasiDataIndikator,
+    RencanaTindakLanjut, ResponSurvei, TautanSurvei, TorKegiatan, ValidasiDataIndikator,
 )
 from akreditasi.proker_services.program import buat_program
 from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan
@@ -108,6 +108,12 @@ RUTE = {
     'proker_survei_catat_indikator': Rute(url=uid(), post=satu(
         lambda o: {'indikator': o['indikator'], 'tahun': TAHUN - 1, 'bulan': 1})),
     'proker_survei_terima_kasih': Rute('G'),
+    'proker_survei_respons': Rute('G', uid()),
+    'proker_survei_keluarkan': Rute(
+        url={'rid': 'respons'}, post=satu(lambda o: {'alasan': 'uji'}), pemilik='validator_b'),
+    'proker_survei_batalkan': Rute(url={'rid': 'respons'}, pemilik='validator_b'),
+    'proker_survei_kosongkan_saran': Rute(
+        url={'rid': 'respons'}, post=satu(lambda o: {'konfirmasi': '1'})),
     'proker_survei_publik': Rute('GP', {'token': 'token'}),
     'proker_program_buat': Rute(post=satu(lambda o: {'unit': o['unit'], 'tahun': TAHUN + 1})),
     'proker_program_layar': Rute('G', pk()),
@@ -352,6 +358,8 @@ class Sapuan(TestCase):
         tautan = TautanSurvei.objects.create(
             unit=unit, instrumen=InstrumenSurvei.objects.get(jenis='RANAP'),
             token=f'token-{kecil}', dibuat_oleh=kepala)
+        respons = ResponSurvei.objects.create(
+            unit=unit, instrumen=tautan.instrumen, mode='PETUGAS', saran_1='Saran uji')
         from akreditasi.proker_services.dokumen_wajib import KATEGORI_BANGSAL
         cls.o[sisi] = {
             'kepala': kepala, 'staf': staf, 'kepala_irin': kepala_irin, 'validator': validator,
@@ -360,7 +368,7 @@ class Sapuan(TestCase):
             'kegiatan': kegiatan.pk, 'rab': rab.pk, 'pelaksanaan': pelaksanaan.pk,
             'rapat': rapat.pk, 'rtl': rtl.pk, 'insiden': insiden.pk, 'validasi': validasi.pk,
             'benchmark': benchmark.pk, 'penugasan': penugasan.pk, 'tautan': tautan.pk,
-            'token': tautan.token, 'kategori': KATEGORI_BANGSAL[0]['kode'], **daftar_bukti,
+            'token': tautan.token, 'respons': respons.pk, 'kategori': KATEGORI_BANGSAL[0]['kode'], **daftar_bukti,
         }
 
     def setUp(self):

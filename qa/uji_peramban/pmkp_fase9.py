@@ -3,7 +3,9 @@
 Ruang, akun, program, dan tautan dibuat sendiri (kode UJI9-). Sandi acak hanya di memori; token
 tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2 (keyboard),
 3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
-6 (rekap), 11 (tombol Kembali lalu kirim isian lain), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
+6 (rekap di bawah 5 respons), 11 (tombol Kembali lalu kirim isian lain), 7 (isian petugas),
+14 (rekap penuh dan daftar respons), 15 (validator mengeluarkan respons), 8 (nonaktifkan tautan),
+9 (konsol dan galat server), 10 (tombol Saran
 AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil), 12 (skrip Saran AI:
 gerbang menyala dengan kunci palsu di basis data uji, rute saran dijawab buatan oleh Playwright),
 13 (usulan masalah dari PDF buatan skrip, dengan cegatan yang sama; simpan lewat "Jadikan masalah").
@@ -218,8 +220,65 @@ def isi(keluaran, laporan, base, browser):
         buka(staf, reverse('akreditasi:proker_survei_rekap', args=[ruang.pk]))
         d.screenshot(staf, keluaran, '06-rekap')
         teks = staf.inner_text('body')
-        ok = staf.locator('[data-rekap-total]').count() == 1 and 'Perawat sangat sabar.' in teks
-        return ok, staf.inner_text('[data-rekap-total]')
+        ok = (staf.locator('[data-rekap-total]').count() == 0 and 'Perawat sangat sabar.' not in teks
+              and 'Hasil tampil setelah sedikitnya 5 respons.' in teks
+              and '4 diisi sendiri, 0 bersama petugas, 0 dikeluarkan' in teks)
+        return ok, staf.inner_text('[data-rekap-sedikit]')
+
+    def b14():
+        staf.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        buka(staf, reverse('akreditasi:proker_survei_rekap', args=[ruang.pk]))
+        d.screenshot(staf, keluaran, '14-rekap-penuh')
+        teks = staf.inner_text('body')
+        rekap = (staf.locator('[data-rekap-total]').count() == 1 and 'Perawat sangat sabar.' in teks)
+        staf.get_by_role('link', name='Daftar respons').click()
+        staf.wait_for_load_state('load')
+        d.screenshot(staf, keluaran, '14b-daftar-kepala')
+        daftar = (staf.locator('[data-respons]').count() == 5
+                  and 'No. RM: 00000001' in staf.inner_text('body')
+                  and staf.get_by_role('button', name='Keluarkan respons').count() == 0)
+        staf.get_by_role('button', name='Kosongkan saran').first.click()
+        staf.wait_for_load_state('load')
+        staf.screenshot(path=str(keluaran / '14c-konfirmasi-saran.png'))
+        konfirmasi = 'tidak bisa dibatalkan' in staf.inner_text('body')
+        staf.get_by_role('link', name='Batal').click()
+        staf.wait_for_load_state('load')
+        staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})
+        lebar = staf.evaluate('document.documentElement.scrollWidth')
+        staf.screenshot(path=str(keluaran / '14d-daftar-360.png'))
+        ok = rekap and daftar and konfirmasi and lebar <= LEBAR_PONSEL
+        return ok, f'rekap {rekap}, daftar {daftar}, konfirmasi {konfirmasi}, lebar gulir {lebar}'
+
+    def b15():
+        from django.contrib.auth.models import User
+        from django.utils import timezone
+
+        from accounts.models import UserProfile
+        from akreditasi.proker_models import PenugasanPMKP
+
+        validator = User.objects.create_user(f'uji.pmkp9.validator{ruang.pk}', password=sandi)
+        UserProfile.objects.update_or_create(user=validator, defaults={
+            'role': 'STAF', 'unit_kerja': ruang, 'full_name': 'Validator Uji'})
+        PenugasanPMKP.objects.create(
+            user=validator, unit=ruang, peran='VALIDATOR_DATA', mulai=timezone.localdate())
+        layar = halaman(LEBAR_UTAMA)
+        if '/accounts/login' in d.login(layar, validator.username, sandi, base):
+            raise RuntimeError('login validator gagal')
+        buka(layar, reverse('akreditasi:proker_survei_respons', args=[ruang.pk]))
+        teks = layar.inner_text('body')
+        tersembunyi = '00000001' not in teks and 'Perawat sangat sabar.' not in teks
+        layar.locator('[data-respons] input[name="alasan"]').first.fill('Diisi dua kali')
+        layar.get_by_role('button', name='Keluarkan respons').first.click()
+        layar.wait_for_selector('text=Respons dikeluarkan dari hitungan.')
+        d.screenshot(layar, keluaran, '15-daftar-validator')
+        buang = ResponSurvei.objects.filter(unit=ruang, dikeluarkan_at__isnull=False)
+        keluar = buang.count() == 1 and buang.get().dikeluarkan_oleh == validator
+        buka(layar, reverse('akreditasi:proker_survei_rekap', args=[ruang.pk]))
+        d.screenshot(layar, keluaran, '15b-rekap-validator')
+        teks = layar.inner_text('body')
+        hitung = ('1 dikeluarkan' in teks and 'sedikitnya 5 respons' in teks)
+        ok = tersembunyi and keluar and hitung
+        return ok, f'RM dan saran tersembunyi {tersembunyi}, dikeluarkan {keluar}, rekap {hitung}'
 
     def b7():
         staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})
@@ -546,7 +605,10 @@ def isi(keluaran, laporan, base, browser):
             ('1 formulir publik 360 px', ponsel, b1), ('2 keyboard dan fieldset', ponsel, b2),
             ('3 galat validasi', ponsel, b3), ('4 kirim', ponsel, b4),
             ('11 Kembali lalu kirim isian lain', ponsel, b11), ('5 kelola dan QR', staf, b5),
-            ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
+            ('6 rekap di bawah 5 respons', staf, b6), ('7 petugas', staf, b7),
+            ('14 rekap penuh dan daftar respons', staf, b14),
+            ('15 validator mengeluarkan respons', None, b15),
+            ('8 nonaktifkan tautan', staf, b8),
             ('10 tanpa tombol Saran AI', staf, b10),
             ('12 skrip Saran AI', staf, b12),
             ('13 usulan dari PDF', staf, b13),
