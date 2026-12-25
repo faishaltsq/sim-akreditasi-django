@@ -216,7 +216,7 @@ fieldset.pj-layer3 > legend {
 .pj-registrasi dd { margin: 0; overflow-wrap: anywhere; }
 
 /* Mode tampilan: dua tombol, aksen hanya pada yang aktif. */
-.pj-toggle { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.pj-toggle { display: inline-flex; gap: .25rem; padding: .2rem; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
 .pj-toggle button {
   padding: .3rem .7rem;
   font-size: .8rem;
@@ -547,8 +547,9 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   /* Header identitas setinggi 147px pada 768px. */
   html:has(.pj-id) { scroll-padding-top: 10rem; }
 }
-/* Ditulis setelah blok target sentuh supaya menang atas 44px. */
-.pj-toggle button { min-width: 48px; min-height: 48px; }
+/* Poli Bedah: sampai tiga tombol lapis, boleh turun baris, target 48px. */
+.pj-toggle.pj-toggle--bedah { flex-wrap: wrap; }
+.pj-toggle.pj-toggle--bedah button { min-width: 48px; min-height: 48px; }
 
 @media (max-width: 767px) {
   /* Bilah aplikasi ponsel sticky di atas, bilah aksi sticky di bawah. */

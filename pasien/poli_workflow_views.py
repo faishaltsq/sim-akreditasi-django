@@ -135,7 +135,8 @@ def poli_workflow(request, pk):
 
         values = nilai_rencana(workflow.draft_payload) if workflow else {}
     lapis_maks = lapis_maksimum(poli, step)
-    layer_mode = _layer_mode(request, role, lapis_maks)
+    layer_mode = _layer_mode(request, role, lapis_maks, step)
+    tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n) for n in steps_schema}
     # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
@@ -160,7 +161,7 @@ def poli_workflow(request, pk):
         'version': workflow.version if workflow else 0,
         'steps': [
             {'number': number, 'title': steps_schema[number].title,
-             'current': number == step,
+             'current': number == step, **tujuan[number],
              'filled': bool((workflow.draft_payload or {}).get(str(number))) if workflow else False}
             for number in sorted(steps_schema)
         ],
@@ -196,7 +197,8 @@ def poli_workflow(request, pk):
         # K1: menulis e-resep adalah kewenangan DPJP, bukan semua pengisi.
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),
-        'missing_sections': _missing_step_numbers(visit, workflow, steps_schema),
+        'missing_sections': [{**item, **tujuan[item['number']]}
+                             for item in _missing_step_numbers(visit, workflow, steps_schema)],
         'data_wajib_kurang': _data_wajib_kurang_context(workflow, poli),
         'layer_mode': layer_mode,
         'layer_modes': [{'value': mode, 'label': label}
@@ -205,6 +207,7 @@ def poli_workflow(request, pk):
         'lapis_aktif': len(layer_mode) - 1,
         'step_total': len(steps_schema),
         'next_step': step + 1 if step + 1 in steps_schema else None,
+        'next_tujuan': tujuan.get(step + 1),
         'rollout_enabled': poli.enabled(),
         'poli': poli,
         'clinical': clinical,
@@ -303,17 +306,37 @@ def lapis_maksimum(poli, step):
     return 3 if poli.service_line == 'RAJAL_BEDAH' and step in (8, 9) else 2
 
 
-def _layer_mode(request, role, lapis_maks):
+def _tautan_lapis(poli, mode, lapis_maks, tujuan):
+    """``lapis`` sebuah tautan langkah: mode "semua lapis" tetap berarti semua lapis
+    di langkah tujuan, mode yang lebih rendah dibawa apa adanya.
+
+    ``lapis_maks`` (untuk JavaScript) hanya diisi pada Poli Bedah.
+    """
+    maks = lapis_maksimum(poli, tujuan)
+    return {
+        'lapis': LAYER_MODES[maks - 1][0] if len(mode) - 1 == lapis_maks else mode,
+        'lapis_maks': maks if poli.service_line == 'RAJAL_BEDAH' else None,
+    }
+
+
+def _layer_mode(request, role, lapis_maks, step):
     """Mode tampilan Lapis: ``L1``, ``L12``, atau ``L123`` (kumulatif).
 
-    Default mengikuti peran: perawat memulai dari Lapis 1, DPJP dari mode
-    tertinggi, peran lain dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan
-    pengguna bertahan saat berpindah langkah.
+    Default mengikuti peran: DPJP dari mode tertinggi, perawat dari Lapis 1,
+    peran lain dari Lapis 1 + 2. Pada langkah tiga lapis (Poli Bedah), Langkah 9
+    terbuka penuh untuk semua peran dan perawat memulai Langkah 8 dari Lapis
+    1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan saat berpindah
+    langkah.
     """
     raw = (request.GET.get('lapis') or '').upper().removeprefix('L')
     jumlah = {'1': 1, '12': 2, '2': 2, '123': 3}.get(raw)
     if jumlah is None:
-        jumlah = 1 if role == PERAWAT else (lapis_maks if role == DPJP else 2)
+        if role == DPJP or (lapis_maks == 3 and step == 9):
+            jumlah = lapis_maks
+        elif role == PERAWAT and lapis_maks == 2:
+            jumlah = 1
+        else:
+            jumlah = 2
     return LAYER_MODES[min(jumlah, lapis_maks) - 1][0]
 
 

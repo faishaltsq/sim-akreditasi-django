@@ -217,9 +217,14 @@
       button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
     });
     root.setAttribute('data-layer', mode);
-    Array.prototype.forEach.call(root.querySelectorAll('a[href^="?"][href*="lapis="]'), function (link) {
+    // "Semua lapis" tetap berarti semua lapis di langkah tujuan. Tautan
+    // bertanda data-poli-lapis-tetap selalu membuka semua lapis: tidak diubah.
+    var all = shown === layerToggle.querySelectorAll('[data-poli-layer-mode]').length;
+    var links = root.querySelectorAll('a[href^="?"][href*="lapis="]:not([data-poli-lapis-tetap])');
+    Array.prototype.forEach.call(links, function (link) {
+      var maks = Number(link.getAttribute('data-poli-lapis-maks'));
       var query = new URLSearchParams(link.getAttribute('href').slice(1));
-      query.set('lapis', mode);
+      query.set('lapis', all && maks ? 'L' + '123'.slice(0, maks) : mode);
       link.setAttribute('href', '?' + query.toString());
     });
     if (persist && window.history && window.history.replaceState) {

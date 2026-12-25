@@ -1,4 +1,5 @@
 """Tombol lapis Poli Bedah benar-benar membedakan isi layar."""
+import re
 from html.parser import HTMLParser
 
 from django.test import override_settings
@@ -25,6 +26,7 @@ class PetaLapis(HTMLParser):
         super().__init__()
         self.tumpukan = []
         self.letak = {}
+        self.induk = {}
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
@@ -38,6 +40,7 @@ class PetaLapis(HTMLParser):
         for kunci in (attrs.get('name'), *(p for p in self.PENANDA if p in attrs)):
             if kunci:
                 self.letak.setdefault(kunci, hasil)
+                self.induk.setdefault(kunci, self.tumpukan[-1][0] if self.tumpukan else '')
         if tag not in KOSONG:
             self.tumpukan.append((tag, sendiri))
 
@@ -109,12 +112,48 @@ class LapisBedahTest(Langkah8Bedah):
     def test_lapis_tak_dikenal_jatuh_ke_bawaan_peran(self):
         gizi = self._account('gizi_bedah_lapis', 'NUTRISIONIS', self.unit_b)
         for user, step, harap in (
-            (self.dpjp_b, 8, 'L123'), (self.dpjp_b, 9, 'L123'), (self.nurse_b, 8, 'L1'),
-            (gizi, 8, 'L12'),
+            (self.dpjp_b, 7, 'L12'), (self.dpjp_b, 8, 'L123'), (self.dpjp_b, 9, 'L123'),
+            (self.nurse_b, 7, 'L1'), (self.nurse_b, 8, 'L12'), (self.nurse_b, 9, 'L123'),
+            (gizi, 8, 'L12'), (gizi, 9, 'L123'),
         ):
             for lapis in (None, 'entah'):
                 with self.subTest(user=user.username, step=step, lapis=lapis):
                     self.assertEqual(self.buka(user, step, lapis).context['layer_mode'], harap)
+
+    def tautan(self, res):
+        """Nilai ``lapis`` pada setiap tautan langkah, per langkah tujuan."""
+        hasil = {}
+        for nomor, lapis in re.findall(r'href="\?step=(\d+)&amp;lapis=(\w+)"(?! data-poli-lapis-tetap)', res.content.decode()):
+            hasil.setdefault(int(nomor), set()).add(lapis)
+        return hasil
+
+    def test_tautan_langkah_membawa_semua_lapis_tujuan(self):
+        penuh = self.tautan(self.buka(self.dpjp_b, 7, '12'))
+        self.assertEqual(penuh[8], {'L123'})
+        self.assertEqual(penuh[9], {'L123'})
+        self.assertEqual(penuh[10], {'L12'})
+        self.assertEqual(self.tautan(self.buka(self.dpjp_b, 8, '123'))[7], {'L12'})
+        self.assertEqual(self.tautan(self.buka(self.dpjp_b, 8, '12'))[9], {'L12'})
+        self.assertEqual(self.tautan(self.buka(self.dpjp_b, 7, '1'))[8], {'L1'})
+        self.assertContains(self.buka(self.dpjp_b, 7, '12'), 'data-poli-lapis-maks="3"')
+
+    def test_tautan_data_wajib_tidak_ikut_mode(self):
+        self.simpan({'klasifikasi_urgensi_bedah': 'KONSERVATIF'})
+        body = self.buka(self.dpjp_b, 8, '1').content.decode()
+        bagian = body[body.index('data-poli-data-wajib'):]
+        bagian = bagian[:bagian.index('</section>')]
+        tautan = re.findall(r'<a [^>]*>', bagian)
+        self.assertTrue(tautan)
+        for tag in tautan:
+            self.assertIn('data-poli-lapis-tetap', tag)
+
+    def test_halaman_jantung_tanpa_penanda_lapis_bedah(self):
+        res = self.buka(self.dpjp_user, 9, visit=self.visit)
+        for penanda in ('data-poli-layer="3"', 'data-poli-lapis-maks', 'data-poli-lapis-tetap',
+                        'pj-toggle--bedah'):
+            self.assertNotContains(res, penanda)
+        self.assertEqual(PetaLapis(res.content.decode()).induk['data-poli-support'], 'aside')
+        self.assertContains(self.buka(self.dpjp_b, 9), 'pj-toggle--bedah')
 
     def test_lapis_123_di_langkah_7_dibaca_12(self):
         self.assertEqual(self.buka(self.nurse_b, 7, '123').context['layer_mode'], 'L12')

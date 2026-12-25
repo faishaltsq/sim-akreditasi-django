@@ -108,7 +108,7 @@
         <span class="pj-steps__num pj-mono">{{ step|stringformat:"02d" }}</span> {{ step_title }}
         <small class="pj-field__hint d-block">Langkah {{ step }} dari {{ step_total }}</small>
       </h2>
-      <div class="pj-toggle" role="group" aria-label="Mode tampilan lapis" data-poli-layer-toggle{% if langkah_tanpa_isian %} hidden{% endif %}>
+      <div class="pj-toggle{% if poli.service_line == 'RAJAL_BEDAH' %} pj-toggle--bedah{% endif %}" role="group" aria-label="Mode tampilan lapis" data-poli-layer-toggle{% if langkah_tanpa_isian %} hidden{% endif %}>
         {% for mode in layer_modes %}
         <button type="button" data-poli-layer-mode="{{ mode.value }}"
                 aria-pressed="{% if layer_mode == mode.value %}true{% else %}false{% endif %}">{{ mode.label }}</button>
@@ -177,7 +177,7 @@
         <button type="submit" class="btn btn-primary">Simpan langkah {{ step }}</button>
         {% endif %}
         {% if next_step %}
-        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}&amp;lapis={{ layer_mode }}">Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
+        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}&amp;lapis={{ next_tujuan.lapis }}"{% if next_tujuan.lapis_maks %} data-poli-lapis-maks="{{ next_tujuan.lapis_maks }}"{% endif %}>Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
         {% endif %}
         {% if can_fill %}
         <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
@@ -213,7 +213,7 @@
       <ul class="poli-data-wajib-langkah">
         {% for langkah in data_wajib_kurang %}
         <li>
-          <a href="?step={{ langkah.number }}&amp;lapis={{ langkah.lapis }}">Langkah {{ langkah.number }}</a>
+          <a href="?step={{ langkah.number }}&amp;lapis={{ langkah.lapis }}"{% if bedah %} data-poli-lapis-tetap{% endif %}>Langkah {{ langkah.number }}</a>
           <ul>
             {% for isian in langkah.items %}
             <li>{{ isian }}</li>
@@ -994,7 +994,7 @@
       <dt>Belum lengkap</dt>
       <dd class="pj-panel__links">
         {% for item in missing_sections %}
-        <a class="pj-chip" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}">{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
+        <a class="pj-chip" href="?step={{ item.number }}&amp;lapis={{ item.lapis }}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %}>{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
         {% endfor %}
       </dd>
       {% endif %}
@@ -1089,9 +1089,9 @@
       {% endif %}
     </dl>
     {% if step9 %}
-    <div{% if bedah %} data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}{% endif %}>
+    {% if bedah %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% endif %}
     {% include "pasien/_poli_right_panel.html" %}
-    </div>
+    {% if bedah %}</div>{% endif %}
     {% endif %}
   </aside>
 </div>
