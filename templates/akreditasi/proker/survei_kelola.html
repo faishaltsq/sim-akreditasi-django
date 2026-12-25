@@ -1,0 +1,52 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block title %}Survei Kepuasan | ARIMA{% endblock %}
+{% block page_title %}Survei Kepuasan{% endblock %}
+{% block page_subtitle %}Tautan dan kode QR untuk pasien atau keluarga{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_daftar' %}">Program Kerja</a></li>
+<li class="current" aria-current="page">Survei {{ unit.name }}</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3">
+    <div class="pmkp-bar mb-3"><h2 class="h5 mb-0">{{ unit.name }}</h2></div>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <a class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_rekap' unit.pk %}">Rekap hasil</a>
+        <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_petugas' unit.pk %}">Isi bersama petugas</a>
+        {% if bisa_buat %}
+        <form method="post" action="{% url 'akreditasi:proker_survei_tautan_buat' unit.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Buat tautan baru</button>
+        </form>
+        {% endif %}
+    </div>
+    {% if host_lain %}<div class="alert alert-warning small">Alamat pada QR mengarah ke {{ host_lain }}, bukan ke situs yang sedang Anda buka.</div>{% endif %}
+
+    {% for t in tautan %}
+    <section class="card mb-3" data-tautan="{{ t.pk }}">
+        <div class="card-body">
+            <h3 class="h6">Tautan dibuat {{ t.dibuat_at|date:'d-m-Y H:i' }}{% if t.pembuat %} oleh {{ t.pembuat }}{% endif %}:
+                <span class="badge {% if t.berlaku %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if t.berlaku %}Aktif{% else %}Nonaktif{% endif %}</span></h3>
+            {% if t.berlaku %}
+            <img src="{% url 'akreditasi:proker_survei_qr' t.pk %}" alt="Kode QR survei {{ unit.name }}" width="180" height="180" class="d-block mb-2">
+            <p class="small text-break mb-2">{{ t.alamat }}</p>
+            {% endif %}
+            <div class="d-flex flex-wrap gap-2">
+                {% if t.berlaku %}<a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_qr_cetak' t.pk %}">Cetak QR</a>{% endif %}
+                <form method="post" action="{% url 'akreditasi:proker_survei_tautan_toggle' t.pk %}">
+                    {% csrf_token %}
+                    {% if t.aktif %}
+                    <input type="hidden" name="aktif" value="0"><button type="submit" class="btn btn-sm btn-outline-danger pmkp-tautan-sentuh">Nonaktifkan</button>
+                    {% else %}
+                    <input type="hidden" name="aktif" value="1"><button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Aktifkan</button>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+    </section>
+    {% empty %}
+    <p class="text-muted">Belum ada tautan survei untuk unit ini.</p>
+    {% endfor %}
+</div>
+{% endblock %}

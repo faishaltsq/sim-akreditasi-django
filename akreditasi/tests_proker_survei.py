@@ -9,7 +9,7 @@ from unittest import mock
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
-from django.db import IntegrityError, connection
+from django.db import DataError, IntegrityError, connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -236,16 +236,42 @@ class SimpanTests(SurveiDasar):
             with self.assertRaises(survei.SurveiTidakValid):
                 self.publik(tautan=tautan, kunci_kirim=nilai)
 
-    def test_galat_database_lain_dicatat_tanpa_isi_formulir_lalu_dilempar(self):
-        for kunci in (None, uuid.uuid4()):
+    def test_galat_database_jadi_galat_layanan_tanpa_isi_formulir(self):
+        rusak = IntegrityError('Failing row contains (Suster Ani)')
+        sebab = Exception('isi Suster Ani')
+        sebab.diag = mock.Mock(constraint_name='batas_contoh')
+        rusak.__cause__ = sebab
+        for kunci, galat_db in ((None, rusak), (uuid.uuid4(), DataError('isi Suster Ani'))):
             with self.subTest(kunci=kunci), \
-                    mock.patch.object(JawabanSurvei.objects, 'bulk_create',
-                                      side_effect=IntegrityError('baris berisi Suster Ani')), \
+                    mock.patch.object(JawabanSurvei.objects, 'bulk_create', side_effect=galat_db), \
                     self.assertLogs('akreditasi.proker_services.survei', 'ERROR') as log, \
-                    self.assertRaises(IntegrityError):
+                    self.assertRaises(survei.SimpanGagal) as ditangkap:
                 self.publik(kunci_kirim=kunci, saran_1='Suster Ani')
-            self.assertNotIn('Ani', ''.join(log.output))
+            catatan = ''.join(log.output)
+            self.assertNotIn('Ani', str(ditangkap.exception) + catatan)
+            self.assertTrue(ditangkap.exception.__suppress_context__)
+            self.assertIsNone(ditangkap.exception.__cause__)
+            self.assertIn(f'unit {self.unit.pk}', catatan)
+            self.assertIn(type(galat_db).__name__, catatan)
+            self.assertEqual('batas_contoh' in catatan, galat_db is rusak)
         self.assertFalse(ResponSurvei.objects.exists())
+
+    def test_kunci_rusak_tidak_membawa_konteks(self):
+        with self.assertRaises(survei.SurveiTidakValid) as ditangkap:
+            self.publik(kunci_kirim='rusak')
+        self.assertTrue(ditangkap.exception.__suppress_context__)
+
+    def test_tautan_unit_nonaktif_tidak_bisa_dibuat_atau_diaktifkan(self):
+        survei.ubah_aktif(self.tautan, False, self.kepala)
+        type(self.unit).objects.filter(pk=self.unit.pk).update(is_active=False)
+        with self.assertRaises(survei.SurveiTidakValid):
+            survei.buat_tautan(self.unit, self.instrumen, self.kepala)
+        with self.assertRaises(survei.SurveiTidakValid):
+            survei.ubah_aktif(self.tautan, True, self.kepala)
+        with self.assertRaises(PermissionDenied):
+            survei.ubah_aktif(self.tautan, True, self.kepala_lain)
+        self.tautan.refresh_from_db()
+        self.assertFalse(self.tautan.aktif)
 
     def test_respons_dan_jawaban_atomik(self):
         with mock.patch.object(

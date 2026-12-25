@@ -1,0 +1,86 @@
+{# Formulir survei (publik dan petugas). Konteks: form, kelompok, daftar_galat, galat, kunci, skala. #}
+{% load l10n %}
+{% if galat or daftar_galat %}
+<div class="survei-galat" role="alert" tabindex="-1" autofocus>
+    {% if galat %}<p>{{ galat }}</p>{% endif %}
+    {% if daftar_galat %}
+    <p>Jawaban belum terkirim. Lengkapi bagian berikut; jawaban yang sudah diisi tidak hilang.</p>
+    <ul>{% for jangkar, pesan in daftar_galat %}<li><a href="#{{ jangkar }}">{{ pesan }}</a></li>{% endfor %}</ul>
+    {% endif %}
+</div>
+{% endif %}
+
+<form method="post" class="survei-form" data-sekali novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="kunci_kirim" value="{{ kunci }}">
+
+    <section aria-labelledby="bagian-identitas">
+        <h2 id="bagian-identitas">Tentang Anda</h2>
+        <p class="survei-bantuan">Boleh dikosongkan.</p>
+
+        {% if form.petugas %}
+        <div class="survei-isian" id="isian-no_rm">
+            <label for="no_rm">Nomor Rekam Medis (Opsional)</label>
+            <input type="text" id="no_rm" name="no_rm" maxlength="30" autocomplete="off" value="{{ form.no_rm.value|default_if_none:'' }}">
+        </div>
+        <div class="survei-isian" id="isian-tanggal_pengisian">
+            <label for="tanggal_pengisian">Tanggal Pengisian</label>
+            <input type="date" id="tanggal_pengisian" name="tanggal_pengisian" value="{{ form.tanggal_pengisian.value|default_if_none:'' }}" min="{{ form.tanggal_min|date:'Y-m-d' }}" max="{{ form.tanggal_maks|date:'Y-m-d' }}">
+        </div>
+        {% endif %}
+
+        {% with bf=form.hubungan %}{% include "akreditasi/proker/_survei_pilihan.html" %}{% endwith %}
+        {% with bf=form.kelas %}{% include "akreditasi/proker/_survei_pilihan.html" %}{% endwith %}
+        <div class="survei-isian{% if form.lama_dirawat_hari.errors %} survei-salah{% endif %}" id="isian-lama_dirawat_hari">
+            <label for="lama_dirawat_hari">Lama Dirawat (hari)</label>
+            {% if form.lama_dirawat_hari.errors %}<p class="survei-pesan" id="galat-lama">{{ form.lama_dirawat_hari.errors|join:' ' }}</p>{% endif %}
+            <input type="text" inputmode="numeric" id="lama_dirawat_hari" name="lama_dirawat_hari" maxlength="10" autocomplete="off" value="{{ form.lama_dirawat_hari.value|default_if_none:'' }}"{% if form.lama_dirawat_hari.errors %} aria-invalid="true" aria-describedby="galat-lama"{% endif %}>
+        </div>
+        {% with bf=form.pembiayaan %}{% include "akreditasi/proker/_survei_pilihan.html" %}{% endwith %}
+    </section>
+
+    <section aria-labelledby="bagian-skala" class="survei-skala">
+        <h2 id="bagian-skala">Cara menjawab</h2>
+        <p>Pilih satu jawaban untuk setiap pertanyaan.</p>
+        <dl>{% for label, keterangan in skala %}<dt>{{ label }}</dt><dd>{{ keterangan }}</dd>{% endfor %}</dl>
+    </section>
+
+    {% for judul, daftar in kelompok %}
+    <section aria-labelledby="variabel-{{ forloop.counter }}">
+        <h2 id="variabel-{{ forloop.counter }}">{{ judul }}</h2>
+        {% for p in daftar %}
+        <fieldset class="survei-butir{% if p.salah %} survei-salah{% endif %}" id="tanya-{{ p.kode }}">
+            <legend><span class="survei-nomor">{{ p.nomor|unlocalize }}.</span> {{ p.teks }}</legend>
+            {% if p.salah %}<p class="survei-pesan">Pertanyaan {{ p.nomor }} belum dijawab.</p>{% endif %}
+            {% for nilai, label in p.opsi %}
+            <label class="survei-opsi"><input type="radio" name="{{ p.nama }}" value="{{ nilai }}"{% if p.dipilih == nilai %} checked{% endif %}> <span class="survei-angka">{{ nilai }}</span> <span>{{ label }}</span></label>
+            {% endfor %}
+        </fieldset>
+        {% endfor %}
+    </section>
+    {% endfor %}
+
+    <section aria-labelledby="bagian-saran">
+        <h2 id="bagian-saran">Saran</h2>
+        <p class="survei-bantuan" id="bantuan-saran">Boleh dikosongkan. Jangan menulis nama atau nomor rekam medis.</p>
+        <div class="survei-isian">
+            <label for="saran_1">Hal terbaik yang paling dirasakan selama dirawat di bangsal ini</label>
+            <textarea id="saran_1" name="saran_1" rows="4" maxlength="1000" aria-describedby="bantuan-saran">
+{{ form.saran_1.value|default_if_none:'' }}</textarea>
+        </div>
+        <div class="survei-isian">
+            <label for="saran_2">Saran atau bagian pelayanan/fasilitas yang perlu segera diperbaiki</label>
+            <textarea id="saran_2" name="saran_2" rows="4" maxlength="1000" aria-describedby="bantuan-saran">
+{{ form.saran_2.value|default_if_none:'' }}</textarea>
+        </div>
+    </section>
+
+    {% if not form.petugas %}
+    <div class="survei-perangkap" aria-hidden="true">
+        <label for="website">Kosongkan isian ini</label>
+        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+    {% endif %}
+
+    <button type="submit" class="survei-kirim">Kirim jawaban</button>
+</form>

@@ -1,0 +1,226 @@
+"""Uji peramban Fase 9 Program Kerja: survei kepuasan rawat inap (publik lewat QR dan staf).
+
+Ruang, akun, program, dan tautan dibuat sendiri (kode UJI9-). Sandi acak hanya di memori; token
+tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2 (keyboard),
+3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
+6 (rekap), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server).
+"""
+import io
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from qa.uji_peramban import _dasar as d
+from qa.uji_peramban.pmkp_fase3 import Uji
+
+LEBAR_PONSEL, LEBAR_UTAMA, TINGGI = 360, 1366, 800
+
+
+def siapkan_data(sandi):
+    from django.contrib.auth.models import User
+    from django.core.management import call_command
+    from django.utils import timezone
+
+    from accounts.models import UserProfile
+    from akreditasi.models import UnitKerja
+    from akreditasi.proker_models import InstrumenSurvei
+    from akreditasi.proker_services import survei
+    from akreditasi.proker_services.program import buat_program
+    from pasien.models import Bed, Ruangan
+
+    call_command('petakan_jenjang_proker', stdout=io.StringIO())
+    call_command('seed_proker_master', stdout=io.StringIO())
+    induk = UnitKerja.objects.filter(is_active=True, jenjang_proker=2).order_by('code').first()
+    cap = f'{int(time.time()) % 100000}'
+    ruang = UnitKerja.objects.create(
+        code=f'UJI9-R{cap}', name=f'Ruang Rawat Inap Uji Sembilan {cap}', level=4,
+        jenjang_proker=4, induk_proker=induk)
+    ruangan = Ruangan.objects.create(
+        kode=f'UJI9R{cap}', nama=f'Ruang Uji {cap}', kelas='1', jenis='RANAP', unit_kerja=ruang)
+    Bed.objects.create(ruangan=ruangan, kode_bed='1')
+    kepala = User.objects.create_user(f'uji.pmkp9.kepala{cap}', password=sandi)
+    UserProfile.objects.update_or_create(user=kepala, defaults={
+        'role': 'KEPALA_UNIT', 'unit_kerja': ruang, 'full_name': 'Kepala Ruang Uji'})
+    program = buat_program(ruang, timezone.localdate().year, kepala)
+    tautan = survei.buat_tautan(ruang, InstrumenSurvei.objects.get(kode='SURVEI-RANAP-1'), kepala)
+    return {'ruang': ruang, 'kepala': kepala, 'program': program, 'tautan': tautan}
+
+
+def jawab(page, nilai=4, lewati=()):
+    for n, butir in enumerate(page.locator('fieldset.survei-butir').all(), start=1):
+        if n not in lewati:
+            butir.locator(f'input[value="{nilai}"]').check()
+
+
+def ukur(page):
+    """(lebar gulir, tinggi terkecil pilihan dan tombol) pada halaman."""
+    return page.evaluate("""() => [document.documentElement.scrollWidth,
+        Math.min(...[...document.querySelectorAll('.survei-opsi, .survei-kirim')]
+            .map(e => e.getBoundingClientRect().height))]""")
+
+
+def isi(keluaran, laporan, base, browser):
+    from django.urls import reverse
+
+    from akreditasi.proker_models import ResponSurvei
+
+    keluaran = Path(keluaran)
+    uji = Uji(laporan, keluaran)
+    sandi = d.sandi_acak()
+    data = siapkan_data(sandi)
+    ruang, tautan = data['ruang'], data['tautan']
+    url_publik = reverse('akreditasi:proker_survei_publik', args=[tautan.token])
+    galat_konsol, galat_5xx = [], []
+
+    def halaman(lebar, js=True):
+        ctx = browser.new_context(
+            viewport={'width': lebar, 'height': TINGGI}, java_script_enabled=js)
+        ctx.set_default_timeout(30000)
+        page = ctx.new_page()
+        pengumpul = d.PengumpulGalat(page)
+        galat_konsol.append(pengumpul)
+        page.on('response', lambda r: galat_5xx.append(str(r.status))
+                if r.status >= 500 else None)
+        return page
+
+    def buka(page, url):
+        respons = page.goto(base + url)
+        page.wait_for_load_state('load')
+        return respons
+
+    ponsel = halaman(LEBAR_PONSEL)
+
+    def b1():
+        r = buka(ponsel, url_publik)
+        d.screenshot(ponsel, keluaran, '01-publik-360')
+        ponsel.screenshot(path=str(keluaran / '01a-publik-360-atas.png'))
+        lebar, tinggi = ukur(ponsel)
+        asing = ponsel.locator('nav, aside, .sidebar, a[href]').count()
+        kepala = r.headers
+        ok = (r.status == 200 and ponsel.locator('fieldset.survei-butir').count() == 16
+              and lebar <= LEBAR_PONSEL and tinggi >= 44 and asing == 0
+              and kepala.get('referrer-policy') == 'strict-origin'
+              and 'no-store' in kepala.get('cache-control', '')
+              and ruang.name in ponsel.inner_text('body'))
+        return ok, f'status {r.status}, lebar gulir {lebar}, pilihan terkecil {tinggi}px, tautan/menu {asing}'
+
+    def b2():
+        butir = ponsel.locator('fieldset.survei-butir').first
+        butir.locator('input[value="1"]').focus()
+        ponsel.keyboard.press('Space')
+        ponsel.keyboard.press('ArrowDown')
+        ponsel.keyboard.press('ArrowDown')
+        terpilih = butir.locator('input:checked').get_attribute('value')
+        butir.screenshot(path=str(keluaran / '02-keyboard.png'))
+        nama = ponsel.get_by_role('group', name='Kecepatan Dokter', exact=False).count()
+        return terpilih == '3' and nama == 1, f'terpilih lewat keyboard {terpilih}, grup bernama {nama}'
+
+    def b3():
+        buka(ponsel, url_publik)
+        jawab(ponsel, lewati=(2, 16))
+        ponsel.fill('#saran_1', 'Perawat sangat sabar.')
+        ponsel.fill('#lama_dirawat_hari', 'tiga')
+        ponsel.get_by_label('Keluarga', exact=True).check()
+        ponsel.click('.survei-kirim')
+        ponsel.wait_for_selector('.survei-galat')
+        ponsel.screenshot(path=str(keluaran / '03-galat-360.png'))
+        d.screenshot(ponsel, keluaran, '03b-galat-penuh')
+        pesan = ponsel.inner_text('.survei-galat')
+        tersisa = ponsel.locator('fieldset.survei-butir input:checked').count()
+        ponsel.locator('.survei-galat a', has_text='Pertanyaan 16').click()
+        ponsel.screenshot(path=str(keluaran / '03c-loncat-ke-16.png'))
+        ok = ('Pertanyaan 2 belum dijawab' in pesan and 'Pertanyaan 16 belum dijawab' in pesan
+              and '0 sampai 999' in pesan and tersisa == 14
+              and ponsel.input_value('#saran_1') == 'Perawat sangat sabar.'
+              and ponsel.get_by_label('Keluarga', exact=True).is_checked()
+              and not ResponSurvei.objects.filter(unit=ruang).exists())
+        return ok, f'jawaban tersisa {tersisa}; {pesan!r}'
+
+    def b4():
+        jawab(ponsel)
+        ponsel.fill('#lama_dirawat_hari', '3')
+        ponsel.click('.survei-kirim')
+        ponsel.wait_for_url(lambda u: '/survei/terima-kasih/' in u)
+        ponsel.screenshot(path=str(keluaran / '04-terima-kasih.png'))
+        tanpa = halaman(LEBAR_PONSEL, js=False)
+        buka(tanpa, url_publik)
+        jawab(tanpa, 5)
+        tanpa.click('.survei-kirim')
+        tanpa.wait_for_url(lambda u: '/survei/terima-kasih/' in u)
+        lebar = halaman(LEBAR_UTAMA)
+        buka(lebar, url_publik)
+        lebar.screenshot(path=str(keluaran / '04b-publik-1366.png'))
+        jumlah = ResponSurvei.objects.filter(unit=ruang, mode='PUBLIK').count()
+        return jumlah == 2, f'respons publik tersimpan {jumlah} (satu tanpa JavaScript)'
+
+    staf = halaman(LEBAR_UTAMA)
+
+    def b5():
+        if '/accounts/login' in d.login(staf, data['kepala'].username, sandi, base):
+            raise RuntimeError('login kepala gagal')
+        buka(staf, reverse('akreditasi:proker_program_layar', args=[data['program'].pk]) + '?tahap=6')
+        staf.get_by_role('link', name='Kelola survei dan kode QR').click()
+        staf.wait_for_load_state('load')
+        d.screenshot(staf, keluaran, '05-kelola')
+        lebar_qr = staf.locator('img[alt^="Kode QR"]').evaluate('e => e.naturalWidth')
+        alamat = base + url_publik in staf.inner_text('main, body')
+        staf.get_by_role('link', name='Cetak QR').click()
+        staf.wait_for_load_state('load')
+        staf.emulate_media(media='print')
+        d.screenshot(staf, keluaran, '05b-cetak-qr')
+        tombol_hilang = not staf.locator('[data-cetak]').is_visible()
+        staf.emulate_media(media='screen')
+        ok = lebar_qr > 0 and alamat and tombol_hilang
+        return ok, f'QR {lebar_qr}px, alamat tampil {alamat}, tombol hilang saat cetak {tombol_hilang}'
+
+    def b6():
+        buka(staf, reverse('akreditasi:proker_survei_rekap', args=[ruang.pk]))
+        d.screenshot(staf, keluaran, '06-rekap')
+        teks = staf.inner_text('body')
+        ok = staf.locator('[data-rekap-total]').count() == 1 and 'Perawat sangat sabar.' in teks
+        return ok, staf.inner_text('[data-rekap-total]')
+
+    def b7():
+        staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})
+        buka(staf, reverse('akreditasi:proker_survei_petugas', args=[ruang.pk]))
+        lebar, tinggi = ukur(staf)
+        staf.screenshot(path=str(keluaran / '07-petugas-360.png'))
+        jawab(staf)
+        staf.fill('#no_rm', '00000001')
+        staf.click('.survei-kirim')
+        staf.wait_for_load_state('load')
+        staf.wait_for_selector('text=Jawaban survei tersimpan.')
+        jumlah = ResponSurvei.objects.filter(unit=ruang, mode='PETUGAS').count()
+        ok = jumlah == 1 and lebar <= LEBAR_PONSEL and tinggi >= 44
+        return ok, f'respons petugas {jumlah}, lebar gulir {lebar}, pilihan terkecil {tinggi}px'
+
+    def b8():
+        buka(staf, reverse('akreditasi:proker_survei_kelola', args=[ruang.pk]))
+        staf.screenshot(path=str(keluaran / '08-kelola-360.png'))
+        staf.get_by_role('button', name='Nonaktifkan').click()
+        staf.wait_for_selector('text=Tautan dinonaktifkan.')
+        for p in galat_konsol:  # galat sebelum halaman 404 yang disengaja
+            if p.galat:
+                return False, str(p.galat)
+        r = buka(ponsel, url_publik)
+        ponsel.screenshot(path=str(keluaran / '08b-nonaktif.png'))
+        for p in galat_konsol:  # peramban mencatat status 404 sebagai galat konsol
+            p.ambil_dan_kosongkan()
+        ok = r.status == 404 and ruang.name not in ponsel.inner_text('body')
+        return ok, f'status {r.status}'
+
+    def b9():
+        sisa = [g for p in galat_konsol for g in p.galat]
+        return not sisa and not galat_5xx, f'galat konsol {sisa}, 5xx {galat_5xx}'
+
+    for nama, page, fungsi in (
+            ('1 formulir publik 360 px', ponsel, b1), ('2 keyboard dan fieldset', ponsel, b2),
+            ('3 galat validasi', ponsel, b3), ('4 kirim', ponsel, b4), ('5 kelola dan QR', staf, b5),
+            ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
+            ('9 konsol', None, b9)):
+        uji(nama, page, fungsi)
+
+
+if __name__ == '__main__':
+    sys.exit(d.jalankan('Uji peramban Fase 9: survei kepuasan', isi))

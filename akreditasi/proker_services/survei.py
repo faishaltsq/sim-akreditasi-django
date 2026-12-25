@@ -11,7 +11,7 @@ import secrets
 import uuid
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django.utils.formats import localize
@@ -43,6 +43,13 @@ class BatasTerlampaui(SurveiTidakValid):
     """Batas kiriman publik per jam tercapai (tampilan menjawab 429)."""
 
 
+class SimpanGagal(SurveiTidakValid):
+    """Database menolak penyimpanan (tampilan menjawab 500).
+
+    Pesannya umum: galat asli PostgreSQL memuat isi baris, yaitu saran dan No. RM.
+    """
+
+
 def _audit(user, aksi, obj, repr_, detail):
     AuditLog.objects.create(
         user=user, aksi=aksi, model_name=type(obj).__name__, object_repr=repr_[:250],
@@ -55,11 +62,17 @@ def _wajib_aktif(instrumen):
         raise SurveiTidakValid('Instrumen survei ini tidak aktif.')
 
 
+def _wajib_unit_aktif(unit):
+    if not UnitKerja.objects.filter(pk=unit.pk, is_active=True).exists():
+        raise SurveiTidakValid('Unit ini tidak aktif.')
+
+
 # ── Tautan dan batas kiriman ─────────────────────────────────────────────
 
 def buat_tautan(unit, instrumen, user):
     """Tautan publik baru untuk unit yang boleh dicatat ``user``."""
     wajib(bisa_catat(user, unit))
+    _wajib_unit_aktif(unit)
     _wajib_aktif(instrumen)
     with transaction.atomic():
         tautan = TautanSurvei.objects.create(
@@ -67,6 +80,22 @@ def buat_tautan(unit, instrumen, user):
         _audit(user, 'CREATE', tautan, f'Tautan survei {unit.code}',
                f'Tautan survei {instrumen.kode} dibuat untuk unit {unit.code}.')
     return tautan
+
+
+def ubah_aktif(tautan, aktif, user):
+    """Aktifkan atau nonaktifkan tautan. Nilai dikirim tegas, jadi klik ganda tidak membalik."""
+    wajib(bisa_catat(user, tautan.unit))
+    if aktif:
+        _wajib_unit_aktif(tautan.unit)
+        _wajib_aktif(tautan.instrumen)
+    if tautan.aktif == aktif:
+        return
+    with transaction.atomic():
+        tautan.aktif = aktif
+        tautan.save(update_fields=['aktif'])
+        kata = 'diaktifkan' if aktif else 'dinonaktifkan'
+        _audit(user, 'UPDATE', tautan, f'Tautan survei {tautan.unit.code}',
+               f'Tautan survei unit {tautan.unit.code} {kata}.')
 
 
 def hash_ip(ip, unit_id):
@@ -96,7 +125,8 @@ def _kunci(kunci_kirim):
     try:
         return uuid.UUID(str(kunci_kirim))
     except ValueError:
-        raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
+        raise SurveiTidakValid(
+            'Formulir tidak sah. Muat ulang halaman lalu isi kembali.') from None
 
 
 def _respons_terkirim(unit, kunci):
@@ -149,44 +179,50 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
     if len(no_rm) > NO_RM_MAKS:
         raise SurveiTidakValid(f'Nomor rekam medis paling panjang {NO_RM_MAKS} karakter.')
 
-    with transaction.atomic():
-        # Baris unit (bukan tautan) dikunci: satu unit bisa punya beberapa tautan aktif.
-        # no_key: baris lain yang merujuk unit ini tetap bisa ditulis.
-        UnitKerja.objects.select_for_update(no_key=True).get(pk=unit.pk)
-        lama = _respons_terkirim(unit, kunci)
-        if lama is not None:
-            return lama
-        sekarang = timezone.now()
-        if mode == 'PUBLIK' and batas_terlampaui(unit, ip_hash, sekarang):
-            raise BatasTerlampaui(
-                'Terlalu banyak kiriman dari jaringan ini. Coba lagi nanti atau minta bantuan '
-                'petugas ruangan.')
-        # Hash hanya diperlukan selama jendela batas.
-        ResponSurvei.objects.filter(
-            unit=unit, dibuat_at__lte=sekarang - JENDELA_BATAS).exclude(ip_hash='').update(
-            ip_hash='')
-        try:
-            with transaction.atomic():
-                respons = ResponSurvei.objects.create(
-                    unit=unit, instrumen=instrumen, tautan=tautan, mode=mode, no_rm=no_rm,
-                    identitas=identitas or {}, saran_1=_teks(saran_1)[:SARAN_MAKS],
-                    saran_2=_teks(saran_2)[:SARAN_MAKS], ip_hash=ip_hash, kunci_kirim=kunci,
-                    dibuat_oleh=user)
-                JawabanSurvei.objects.bulk_create(
-                    JawabanSurvei(respons=respons, butir=b, nilai=n) for b, n in nilai.items())
-        except IntegrityError as galat:
+    try:
+        with transaction.atomic():
+            # Baris unit (bukan tautan) dikunci: satu unit bisa punya beberapa tautan aktif.
+            # no_key: baris lain yang merujuk unit ini tetap bisa ditulis.
+            UnitKerja.objects.select_for_update(no_key=True).get(pk=unit.pk)
             lama = _respons_terkirim(unit, kunci)
             if lama is not None:
                 return lama
-            if kunci is not None and ResponSurvei.objects.filter(kunci_kirim=kunci).exists():
-                raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
-            # Hanya jenis galat: pesan database bisa memuat baris beserta isian pasien.
-            logger.error('Gagal menyimpan respons survei unit %s: %s', unit.pk,
-                         type(galat).__name__)
-            raise
-        if mode == 'PETUGAS':
-            _audit(user, 'CREATE', respons, f'Respons survei {unit.code}',
-                   f'Respons survei unit {unit.code} dicatat bersama petugas.')
+            sekarang = timezone.now()
+            if mode == 'PUBLIK' and batas_terlampaui(unit, ip_hash, sekarang):
+                raise BatasTerlampaui(
+                    'Terlalu banyak kiriman dari jaringan ini. Coba lagi nanti atau minta bantuan '
+                    'petugas ruangan.')
+            # Hash hanya diperlukan selama jendela batas.
+            ResponSurvei.objects.filter(
+                unit=unit, dibuat_at__lte=sekarang - JENDELA_BATAS).exclude(ip_hash='').update(
+                ip_hash='')
+            try:
+                with transaction.atomic():
+                    respons = ResponSurvei.objects.create(
+                        unit=unit, instrumen=instrumen, tautan=tautan, mode=mode, no_rm=no_rm,
+                        identitas=identitas or {}, saran_1=_teks(saran_1)[:SARAN_MAKS],
+                        saran_2=_teks(saran_2)[:SARAN_MAKS], ip_hash=ip_hash, kunci_kirim=kunci,
+                        dibuat_oleh=user)
+                    JawabanSurvei.objects.bulk_create(
+                        JawabanSurvei(respons=respons, butir=b, nilai=n) for b, n in nilai.items())
+            except IntegrityError:
+                lama = _respons_terkirim(unit, kunci)
+                if lama is not None:
+                    return lama
+                if kunci is not None and ResponSurvei.objects.filter(kunci_kirim=kunci).exists():
+                    raise SurveiTidakValid('Formulir tidak sah. Muat ulang halaman lalu isi kembali.')
+                raise
+            if mode == 'PETUGAS':
+                _audit(user, 'CREATE', respons, f'Respons survei {unit.code}',
+                       f'Respons survei unit {unit.code} dicatat bersama petugas.')
+    except DatabaseError as galat:
+        # Hanya jenis galat dan nama constraint: pesan database bisa memuat isian pasien.
+        batasan = getattr(getattr(galat.__cause__, 'diag', None), 'constraint_name', None)
+        logger.error('Gagal menyimpan respons survei unit %s: %s %s', unit.pk,
+                     type(galat).__name__, batasan or '-')
+        raise SimpanGagal(
+            'Jawaban belum dapat disimpan. Coba kirim lagi atau minta bantuan petugas '
+            'ruangan.') from None
     return respons
 
 
@@ -250,6 +286,14 @@ def rekap_survei(unit, tahun, bulan=None):
     }
 
 
+def saran_survei(unit, tahun, bulan=None, batas=100):
+    """(saran_1, saran_2) terbaru pada periode itu; hanya untuk yang boleh mencatat (F9-R4)."""
+    respons = _respons_dan_jawaban([unit.pk], tahun, bulan)[0].order_by('-dibuat_at', '-pk')
+    return tuple(
+        list(respons.exclude(**{f: ''}).values_list(f, flat=True)[:batas])
+        for f in ('saran_1', 'saran_2'))
+
+
 # ── Umpan indikator mutu ─────────────────────────────────────────────────
 
 def _jejak(numerator, denominator):
@@ -263,6 +307,16 @@ def _boleh_mencatat(user, indikator):
         return False
     return inm_qs_for_user(
         getattr(user, 'profile', None), IndikatorMutu.objects.filter(pk=indikator.pk)).exists()
+
+
+def indikator_bisa_diisi(unit, user):
+    """Indikator unit yang dapat menerima capaian dari survei oleh ``user``."""
+    calon = IndikatorMutu.objects.filter(
+        unit=unit, aktif=True, tipe_pengukuran='persen',
+        pk__in=ProgramIndikator.objects.filter(
+            status_penetapan='DISETUJUI').values('indikator_id'),
+    ).order_by('kode_indikator')
+    return [i for i in calon if _boleh_mencatat(user, i)]
 
 
 def _catatan_bulan(indikator, tahun, bulan):

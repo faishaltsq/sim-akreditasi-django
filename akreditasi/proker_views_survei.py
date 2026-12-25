@@ -1,0 +1,365 @@
+"""Layar survei kepuasan: formulir publik (QR), petugas, kelola tautan, QR, dan rekap.
+
+Satu-satunya bagian modul yang terbuka ke internet adalah ``survei_publik`` dan
+``survei_terima_kasih``. Token tautan adalah rahasia: tidak ditulis ke log mana pun.
+"""
+import io
+import uuid
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from akreditasi import proker_akses as akses
+from akreditasi.management.commands.seed_proker_master import (
+    KETERANGAN_SKALA, LABEL_SKALA, UCAPAN_TERIMA_KASIH,
+)
+from akreditasi.models import UnitKerja
+from akreditasi.mutu_laporan import BULAN_NAMA
+from akreditasi.proker_forms_survei import SurveiForm
+from akreditasi.proker_models import ButirSurvei, InstrumenSurvei, TautanSurvei
+from akreditasi.proker_services import survei
+from akreditasi.proker_services.kesiapan import nama_tampil
+from akreditasi.risiko_models import IndikatorMutu
+from akreditasi.security_utils import extract_client_ip
+
+# Dua saran 1000 karakter yang di-URL-encode jauh di bawah ini.
+BATAS_BADAN = 64 * 1024
+PESAN_USANG = 'Formulir ini sudah usang. Jawaban Anda masih ada; tekan Kirim sekali lagi.'
+PESAN_CSRF = (
+    'Jawaban belum terkirim karena halaman sudah tidak berlaku. Jawaban Anda masih ada; tekan '
+    'Kirim sekali lagi. Bila tetap gagal, minta bantuan petugas ruangan.')
+
+
+def _angka(nilai):
+    try:
+        return int(nilai)
+    except (TypeError, ValueError):
+        return None
+
+
+def _instrumen_ranap():
+    return InstrumenSurvei.objects.filter(jenis='RANAP', aktif=True).order_by('kode').first()
+
+
+def _kunci_sah(nilai):
+    try:
+        return str(uuid.UUID(nilai or ''))
+    except ValueError:
+        return None
+
+
+def _konteks_isian(form, kunci=None, galat=''):
+    return {
+        'form': form, 'galat': galat, 'kunci': kunci or str(uuid.uuid4()),
+        'kelompok': form.pertanyaan(), 'daftar_galat': form.daftar_galat(),
+        'skala': list(zip(LABEL_SKALA, KETERANGAN_SKALA)),
+    }
+
+
+def _proses(request, form, simpan):
+    """Validasi lalu simpan POST: (None, 0) bila tersimpan, selain itu (konteks, status)."""
+    kunci = _kunci_sah(request.POST.get('kunci_kirim'))
+    sah = form.is_valid()
+    if kunci is None:
+        return _konteks_isian(form, galat=PESAN_USANG), 400
+    if not sah:
+        return _konteks_isian(form, kunci), 200
+    try:
+        simpan(kunci)
+    except survei.BatasTerlampaui as e:
+        return _konteks_isian(form, kunci, str(e)), 429
+    except survei.SimpanGagal as e:
+        return _konteks_isian(form, kunci, str(e)), 500
+    except survei.SurveiTidakValid as e:
+        return _konteks_isian(form, galat=str(e)), 400
+    return None, 0
+
+
+# ── Halaman publik ───────────────────────────────────────────────────────
+
+def _publik(response, referrer='no-referrer'):
+    response['Referrer-Policy'] = referrer
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    # django.request menulis alamat lengkap (berisi token) untuk setiap jawaban 4xx/5xx.
+    response._has_been_logged = True
+    return response
+
+
+def _halaman_isian(request, tautan, konteks, status=200):
+    # Bukan 'no-referrer': peramban lalu mengirim "Origin: null" pada POST dan Django
+    # menolaknya. 'strict-origin' tetap tidak pernah membawa alamat (token) di Referer.
+    return _publik(render(request, 'akreditasi/proker/survei_publik.html', {
+        **konteks, 'instrumen': tautan.instrumen, 'nama_unit': tautan.unit.name,
+    }, status=status), 'strict-origin')
+
+
+def _tautan_publik(token):
+    if '\x00' in token:  # PostgreSQL menolak NUL dalam kueri
+        return None
+    return TautanSurvei.objects.select_related('unit', 'instrumen').filter(
+        token=token, aktif=True, unit__is_active=True, instrumen__aktif=True).first()
+
+
+def _tidak_ada(request):
+    return _publik(render(request, 'akreditasi/proker/survei_tidak_ada.html', status=404))
+
+
+@never_cache
+@sensitive_post_parameters()
+def survei_publik(request, token):
+    if request.method not in ('GET', 'HEAD', 'POST'):
+        return _publik(HttpResponseNotAllowed(['GET', 'HEAD', 'POST']))
+    tautan = _tautan_publik(token)
+    if tautan is None:
+        return _tidak_ada(request)
+    butir = tautan.instrumen.butir.order_by('urutan', 'kode')
+    if request.method != 'POST':
+        return _halaman_isian(request, tautan, _konteks_isian(SurveiForm(butir=butir)))
+    if (_angka(request.META.get('CONTENT_LENGTH')) or 0) > BATAS_BADAN:
+        return _publik(HttpResponse('Isian terlalu besar.', status=413))
+    if request.POST.get('website'):  # perangkap bot: pura-pura berhasil
+        return _publik(redirect('akreditasi:proker_survei_terima_kasih'))
+    form = SurveiForm(request.POST, butir=butir)
+
+    def simpan(kunci):
+        survei.simpan_respons(
+            tautan, form.jawaban(), mode='PUBLIK',
+            ip_hash=survei.hash_ip(extract_client_ip(request), tautan.unit_id),
+            identitas=form.identitas(), saran_1=form.cleaned_data['saran_1'],
+            saran_2=form.cleaned_data['saran_2'], kunci_kirim=kunci)
+
+    konteks, status = _proses(request, form, simpan)
+    if konteks is None:
+        return _publik(redirect('akreditasi:proker_survei_terima_kasih'))
+    return _halaman_isian(request, tautan, konteks, status)
+
+
+@never_cache
+def halaman_csrf_gagal(request, token):
+    """Dipanggil custom_csrf_failure: 403 dengan jawaban tetap terisi dan token CSRF baru."""
+    tautan = _tautan_publik(token)
+    if tautan is None:
+        return _tidak_ada(request)
+    form = SurveiForm(request.POST, butir=tautan.instrumen.butir.order_by('urutan', 'kode'))
+    konteks = _konteks_isian(
+        form, _kunci_sah(request.POST.get('kunci_kirim')), PESAN_CSRF)
+    konteks['daftar_galat'] = []
+    return _halaman_isian(request, tautan, konteks, 403)
+
+
+@require_GET
+def survei_terima_kasih(request):
+    return _publik(render(
+        request, 'akreditasi/proker/survei_terima_kasih.html', {'ucapan': UCAPAN_TERIMA_KASIH}))
+
+
+# ── Petugas ──────────────────────────────────────────────────────────────
+
+def _unit_catat(request, uid):
+    unit = get_object_or_404(UnitKerja, pk=uid)
+    akses.wajib(akses.bisa_catat(request.user, unit))
+    return unit
+
+
+@login_required
+@never_cache
+@sensitive_post_parameters()
+@require_http_methods(['GET', 'POST'])
+def survei_petugas(request, uid):
+    unit = _unit_catat(request, uid)
+    instrumen = _instrumen_ranap()
+    konteks, status = {'instrumen': None}, 200
+    if instrumen is not None:
+        butir = instrumen.butir.order_by('urutan', 'kode')
+        if request.method == 'POST':
+            form = SurveiForm(request.POST, butir=butir, petugas=True)
+
+            def simpan(kunci):
+                survei.simpan_respons(
+                    unit, form.jawaban(), mode='PETUGAS', instrumen=instrumen, user=request.user,
+                    no_rm=form.cleaned_data['no_rm'], identitas=form.identitas(),
+                    saran_1=form.cleaned_data['saran_1'], saran_2=form.cleaned_data['saran_2'],
+                    kunci_kirim=kunci)
+
+            isian, status = _proses(request, form, simpan)
+            if isian is None:
+                messages.success(request, 'Jawaban survei tersimpan.')
+                return redirect('akreditasi:proker_survei_petugas', uid=unit.pk)
+        else:
+            isian = _konteks_isian(SurveiForm(butir=butir, petugas=True))
+        konteks = {**isian, 'instrumen': instrumen}
+    return render(request, 'akreditasi/proker/survei_petugas.html',
+                  {**konteks, 'unit': unit}, status=status)
+
+
+# ── Kelola tautan dan QR ─────────────────────────────────────────────────
+
+def _alamat(request, tautan):
+    """Alamat publik lengkap: PUBLIC_BASE_URL, atau host permintaan bila belum diisi."""
+    jalur = reverse('akreditasi:proker_survei_publik', args=[tautan.token])
+    dasar = settings.PUBLIC_BASE_URL.rstrip('/')
+    return dasar + jalur if dasar else request.build_absolute_uri(jalur)
+
+
+def _host_lain(request):
+    """Host PUBLIC_BASE_URL bila berbeda dari situs yang sedang dibuka (mis. preview)."""
+    host = urlsplit(settings.PUBLIC_BASE_URL).netloc
+    return host if host and host != request.get_host() else ''
+
+
+def _berlaku(tautan):
+    return tautan.aktif and tautan.unit.is_active and tautan.instrumen.aktif
+
+
+@login_required
+@never_cache
+@require_GET
+def survei_kelola(request, uid):
+    unit = _unit_catat(request, uid)
+    tautan = list(TautanSurvei.objects.filter(unit=unit).select_related(
+        'unit', 'instrumen', 'dibuat_oleh__profile').order_by('-dibuat_at', '-pk'))
+    for t in tautan:
+        t.berlaku = _berlaku(t)
+        t.alamat = _alamat(request, t)
+        t.pembuat = nama_tampil(t.dibuat_oleh) if t.dibuat_oleh else ''
+    return render(request, 'akreditasi/proker/survei_kelola.html', {
+        'unit': unit, 'tautan': tautan, 'host_lain': _host_lain(request),
+        'bisa_buat': unit.is_active and _instrumen_ranap() is not None,
+    })
+
+
+@login_required
+@require_POST
+def survei_tautan_buat(request, uid):
+    unit = _unit_catat(request, uid)
+    instrumen = _instrumen_ranap()
+    try:
+        if instrumen is None:
+            raise survei.SurveiTidakValid('Instrumen survei belum tersedia.')
+        survei.buat_tautan(unit, instrumen, request.user)
+        messages.success(request, 'Tautan survei baru dibuat.')
+    except survei.SurveiTidakValid as e:
+        messages.error(request, str(e))
+    return redirect('akreditasi:proker_survei_kelola', uid=unit.pk)
+
+
+def _tautan_catat(request, tid):
+    tautan = get_object_or_404(TautanSurvei.objects.select_related('unit', 'instrumen'), pk=tid)
+    akses.wajib(akses.bisa_catat(request.user, tautan.unit))
+    return tautan
+
+
+@login_required
+@require_POST
+def survei_tautan_toggle(request, tid):
+    tautan = _tautan_catat(request, tid)
+    aktif = request.POST.get('aktif') == '1'
+    try:
+        survei.ubah_aktif(tautan, aktif, request.user)
+        messages.success(request, 'Tautan diaktifkan.' if aktif else 'Tautan dinonaktifkan.')
+    except survei.SurveiTidakValid as e:
+        messages.error(request, str(e))
+    return redirect('akreditasi:proker_survei_kelola', uid=tautan.unit_id)
+
+
+def _tautan_berlaku(request, tid):
+    tautan = _tautan_catat(request, tid)
+    if not _berlaku(tautan):
+        raise Http404
+    return tautan
+
+
+@login_required
+@never_cache
+@require_GET
+def survei_qr(request, tid):
+    import qrcode
+    tautan = _tautan_berlaku(request, tid)
+    gambar = io.BytesIO()
+    qrcode.make(_alamat(request, tautan)).save(gambar, format='PNG')
+    return HttpResponse(gambar.getvalue(), content_type='image/png')
+
+
+@login_required
+@never_cache
+@require_GET
+def survei_qr_cetak(request, tid):
+    tautan = _tautan_berlaku(request, tid)
+    return render(request, 'akreditasi/proker/survei_qr_cetak.html', {
+        'tautan': tautan, 'unit': tautan.unit, 'alamat': _alamat(request, tautan),
+    })
+
+
+# ── Rekap ────────────────────────────────────────────────────────────────
+
+@login_required
+@never_cache
+@require_GET
+def survei_rekap(request, uid):
+    unit = _unit_catat(request, uid)
+    tahun_ini = timezone.localdate().year
+    teks_tahun, teks_bulan = request.GET.get('tahun'), request.GET.get('bulan')
+    tahun = _angka(teks_tahun) if teks_tahun else tahun_ini
+    bulan = _angka(teks_bulan) if teks_bulan else None
+    konteks = {
+        'unit': unit, 'tahun': tahun if tahun is not None else teks_tahun, 'bulan': bulan,
+        'pilihan_bulan': list(enumerate(BULAN_NAMA, start=1)), 'rekap': None,
+    }
+    try:
+        if tahun is None or (teks_bulan and bulan is None):
+            raise survei.SurveiTidakValid('Bulan atau tahun tidak sah.')
+        rekap = survei.rekap_survei(unit, tahun, bulan)
+    except survei.SurveiTidakValid as e:
+        konteks['galat'] = str(e)
+        return render(request, 'akreditasi/proker/survei_rekap.html', konteks)
+    butir = {b.kode: b for b in ButirSurvei.objects.filter(
+        instrumen__jenis='RANAP', kode__in=rekap['per_butir']).order_by('instrumen__kode')}
+    urut = sorted(butir.values(), key=lambda b: (b.urutan, b.kode))
+    nama_variabel = dict(ButirSurvei.VARIABEL_CHOICES)
+    konteks.update({
+        'rekap': rekap,
+        'periode': f'{BULAN_NAMA[bulan - 1]} {tahun}' if bulan else f'Tahun {tahun}',
+        'variabel': [
+            (nama_variabel[v], rekap['per_variabel'][v])
+            for v in dict.fromkeys(b.variabel for b in urut)],
+        'butir': [(b, rekap['per_butir'][b.kode]) for b in urut],
+    })
+    if rekap['jumlah_respons']:
+        saran_1, saran_2 = survei.saran_survei(unit, tahun, bulan)
+        konteks.update(saran_1=saran_1, saran_2=saran_2)
+        if bulan:
+            hari_ini = timezone.localdate()
+            konteks['bulan_selesai'] = (tahun, bulan) < (hari_ini.year, hari_ini.month)
+            konteks['indikator'] = survei.indikator_bisa_diisi(unit, request.user)
+    return render(request, 'akreditasi/proker/survei_rekap.html', konteks)
+
+
+@login_required
+@require_POST
+def survei_catat_indikator(request, uid):
+    unit = _unit_catat(request, uid)
+    indikator = get_object_or_404(
+        IndikatorMutu, pk=_angka(request.POST.get('indikator')), unit=unit)
+    tahun, bulan = _angka(request.POST.get('tahun')), _angka(request.POST.get('bulan'))
+    try:
+        if tahun is None:
+            raise survei.SurveiTidakValid('Bulan atau tahun tidak sah.')
+        catatan = survei.catat_ke_indikator(unit, tahun, bulan, indikator, request.user)
+        messages.success(
+            request, f'Capaian {indikator.kode_indikator} {BULAN_NAMA[bulan - 1]} {tahun} '
+                     f'tercatat: {catatan.nilai_numerator}/{catatan.nilai_denominator}.')
+    except survei.SurveiTidakValid as e:
+        messages.error(request, str(e))
+    url = reverse('akreditasi:proker_survei_rekap', args=[unit.pk])
+    if tahun is not None and bulan is not None:
+        url += f'?tahun={tahun}&bulan={bulan}'
+    return redirect(url)

@@ -1,11 +1,31 @@
 from django.urls import path
 
 from . import (
-    proker_views, proker_views_analisis, proker_views_dokumen_wajib, proker_views_unduh,
+    proker_views, proker_views_analisis, proker_views_dokumen_wajib, proker_views_survei,
+    proker_views_unduh,
 )
 
 urlpatterns = [
     path('', proker_views.program_daftar, name='proker_program_daftar'),
+    # Rute staf survei harus mendahului rute token agar tidak tertangkap sebagai token.
+    path('survei/petugas/<int:uid>/', proker_views_survei.survei_petugas,
+         name='proker_survei_petugas'),
+    path('survei/kelola/<int:uid>/', proker_views_survei.survei_kelola,
+         name='proker_survei_kelola'),
+    path('survei/kelola/<int:uid>/buat/', proker_views_survei.survei_tautan_buat,
+         name='proker_survei_tautan_buat'),
+    path('survei/tautan/<int:tid>/aktif/', proker_views_survei.survei_tautan_toggle,
+         name='proker_survei_tautan_toggle'),
+    path('survei/qr/<int:tid>.png', proker_views_survei.survei_qr, name='proker_survei_qr'),
+    path('survei/qr/<int:tid>/cetak/', proker_views_survei.survei_qr_cetak,
+         name='proker_survei_qr_cetak'),
+    path('survei/rekap/<int:uid>/', proker_views_survei.survei_rekap,
+         name='proker_survei_rekap'),
+    path('survei/rekap/<int:uid>/catat/', proker_views_survei.survei_catat_indikator,
+         name='proker_survei_catat_indikator'),
+    path('survei/terima-kasih/', proker_views_survei.survei_terima_kasih,
+         name='proker_survei_terima_kasih'),
+    path('survei/<str:token>/', proker_views_survei.survei_publik, name='proker_survei_publik'),
     path('buat/', proker_views.program_buat, name='proker_program_buat'),
     path('program/<int:pk>/', proker_views.program_layar, name='proker_program_layar'),
     path('program/<int:pk>/isian/', proker_views.program_isian, name='proker_program_isian'),

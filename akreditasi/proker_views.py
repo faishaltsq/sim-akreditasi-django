@@ -59,7 +59,9 @@ from akreditasi.proker_services.program import (
     BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, simpan_isian, warisan,
     tahun_data as _tahun_data,
 )
-from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
+from akreditasi.proker_services.struktur import (
+    JENJANG_NAMA, ada_rawat_inap_di_cakupan, cakupan_ids, jalur_unit, ubah_struktur,
+)
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.risiko_models import (
     _LABEL_JENIS_PROFIL, CatatanIndikator, IndikatorMutu, InsidenKeselamatan,
@@ -1646,6 +1648,9 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
+               'bisa_survei': akses.bisa_catat(user, program.unit) and (
+                   ada_rawat_inap_di_cakupan(program.unit)
+                   or program.unit.tautan_survei.exists()),
                'ada_disetujui': any(pi.status_penetapan == 'DISETUJUI' for pi in daftar),
                'bisa_putus_indikator': bisa_putus,
                'imut_unit_dipilih': sum(
