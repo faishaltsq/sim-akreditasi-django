@@ -114,16 +114,19 @@ def status_dari(berkas):
     return 'DRAF'
 
 
-def status_kelengkapan(unit_kode='POLI-BEDAH', daftar=KATEGORI_KELENGKAPAN):
+def status_kelengkapan(unit_kode='POLI-BEDAH', daftar=KATEGORI_KELENGKAPAN, tautan=None):
     """Status per kategori ``daftar``, hanya dari tautan manual.
+
+    ``tautan`` (opsional) adalah queryset tautan unit itu yang sudah disaring pemanggil.
 
     ADA: ada berkas tertaut yang metadatanya sudah dikonfirmasi lewat Sunting
     (``status_metadata == 'DIKONFIRMASI'``) atau berstatus ``VALID``.
     DRAF: ada berkas tertaut tetapi tidak satu pun memenuhi syarat itu.
     BELUM: tidak ada berkas tertaut.
     """
-    tautan = (TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
-              .select_related('berkas').order_by('ditautkan_at', 'pk'))
+    if tautan is None:
+        tautan = TautanKelengkapanUnit.objects.filter(unit_kode=unit_kode)
+    tautan = tautan.select_related('berkas').order_by('ditautkan_at', 'pk')
     per_kategori = {}
     for t in tautan:
         per_kategori.setdefault(t.kategori, []).append(t.berkas)

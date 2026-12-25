@@ -1,5 +1,5 @@
 {% extends "akreditasi/proker/base_proker.html" %}
-{# Dokumen wajib bangsal. mode: daftar (unit jenjang 4), pilih (pilih berkas), ringkasan (jenjang di atasnya). #}
+{# Dokumen wajib bangsal. mode: daftar (unit rawat inap), pilih (pilih berkas), ringkasan (jenjang di atasnya), bukan_rawat_inap. #}
 
 {% block title %}Dokumen wajib {{ unit.name }} | ARIMA{% endblock %}
 {% block page_title %}Dokumen wajib bangsal{% endblock %}
@@ -16,12 +16,14 @@
         <span>14 kategori, berlaku untuk semua tahun program</span>
     </div>
 
-{% if mode == 'ringkasan' %}
-    <p class="small">Jumlah kategori menurut status pada tiap unit atau bangsal di bawah {{ unit.name }}.</p>
-    {% if baris %}
+{% if mode == 'bukan_rawat_inap' %}
+    <p>Daftar ini berlaku untuk unit rawat inap.</p>
+
+{% elif mode == 'ringkasan' %}
+    <p class="small">Jumlah kategori menurut status pada tiap unit rawat inap di bawah {{ unit.name }}.</p>
     <div class="table-responsive">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Unit atau bangsal</th><th>Ada</th><th>Draf</th><th>Belum</th></tr></thead>
+            <thead><tr><th>Unit rawat inap</th><th>Ada</th><th>Draf</th><th>Belum</th></tr></thead>
             <tbody>
             {% for b in baris %}
                 <tr>
@@ -32,9 +34,6 @@
             </tbody>
         </table>
     </div>
-    {% else %}
-    <p class="text-muted">Belum ada unit atau bangsal di bawah {{ unit.name }}.</p>
-    {% endif %}
 
 {% elif mode == 'pilih' %}
     <p><a class="pmkp-tautan-sentuh" href="{{ url_unit }}#{{ kategori.kode }}">Kembali ke daftar dokumen wajib</a></p>
@@ -56,7 +55,7 @@
                 {% for f in halaman %}
                 <li class="d-flex flex-wrap align-items-center gap-2 border-bottom">
                     <label class="pmkp-pilihan-berkas flex-grow-1"><input type="radio" name="berkas" value="{{ f.pk }}" required> <span>{{ f.file_name }} <span class="text-muted small">({{ f.get_kelompok_display }})</span></span></label>
-                    <span class="small pmkp-aksi-berkas">{% include "akreditasi/proker/_tautan_dokumen.html" %}</span>
+                    <span class="small pmkp-aksi-berkas">{% include "akreditasi/proker/_label_berkas_wajib.html" %} {% include "akreditasi/proker/_tautan_dokumen.html" with tanpa_status=True %}</span>
                 </li>
                 {% endfor %}
             </ul>
@@ -89,7 +88,7 @@
     {% endif %}
 
     <p class="mb-1" data-jumlah><strong>Ada {{ jumlah.ada }} &middot; Draf {{ jumlah.draf }} &middot; Belum {{ jumlah.belum }}</strong></p>
-    <p class="small text-muted">Ada: berkas tertaut sudah dikonfirmasi atau disahkan. Draf: berkas tertaut belum dikonfirmasi lewat Sunting di Pusat Berkas. Belum: tidak ada berkas tertaut.</p>
+    <p class="small text-muted">Ada: berkas tertaut sudah dikonfirmasi atau disahkan. Draf: berkas tertaut belum dikonfirmasi lewat Sunting di Pusat Berkas, atau sudah kedaluwarsa. Belum: tidak ada berkas tertaut.</p>
     <div class="d-flex flex-wrap gap-3 small mb-2">
         {% if program_unit %}<a class="pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_program_layar' program_unit.pk %}">Program kerja unit ini</a>{% endif %}
         {% if program_unggah %}
@@ -112,13 +111,17 @@
                 <summary>Contoh isi</summary>
                 <ul>{% for c in k.contoh %}<li>{{ c }}</li>{% endfor %}</ul>
             </details>
-            {% if k.berkas %}
+            {% if k.semua_kedaluwarsa %}<p class="small mb-1">Berkas tertaut sudah kedaluwarsa.</p>{% endif %}
+            {% if k.berkas and not boleh_lihat %}
+            <p class="small mb-1">{{ k.berkas|length }} berkas tertaut</p>
+            {% elif k.berkas %}
             <ul class="list-unstyled small mb-1 text-break">
                 {% for f in k.berkas %}
                 <li class="d-flex flex-wrap align-items-center gap-2 border-top">
                     <span class="flex-grow-1">{{ f.file_name }}</span>
                     <span class="pmkp-aksi-berkas">
-                        {% if boleh_lihat %}{% include "akreditasi/proker/_tautan_dokumen.html" %}{% endif %}
+                        {% include "akreditasi/proker/_label_berkas_wajib.html" %}
+                        {% include "akreditasi/proker/_tautan_dokumen.html" with tanpa_status=True %}
                         {% if boleh_catat %}<a href="{% querystring lepas=k.kode berkas=f.pk %}" aria-label="Lepas tautan {{ f.file_name }}">Lepas</a>{% endif %}
                     </span>
                 </li>

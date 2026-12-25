@@ -1,12 +1,15 @@
-"""Dokumen wajib bangsal (Bab 8): status 14 kategori per unit jenjang 4.
+"""Dokumen wajib bangsal (Bab 8): status 14 kategori per unit rawat inap (jenjang 4).
 
 Tautan memakai ``TautanKelengkapanUnit`` berdasarkan kode unit, sehingga berlaku lintas
 tahun program. Judul kategori ada di model; ``contoh`` disalin dari
 docs/sumber/2026-12-12-kutipan-proker-v5.md bagian II sampai V.
 """
+from django.utils import timezone
+
 from akreditasi.models import TautanKelengkapanUnit, UnitKerja
 from akreditasi.pusat_berkas import KELOMPOK
 from akreditasi.pusat_berkas_regulasi import status_dari, status_kelengkapan
+from akreditasi.proker_services.struktur import cakupan_ids, unit_rawat_inap
 
 KELOMPOK_DOKUMEN = (
     ('REGULASI', 'Regulasi'),
@@ -109,26 +112,62 @@ KATEGORI_BANGSAL = (
 KODE_BANGSAL = frozenset(k['kode'] for k in KATEGORI_BANGSAL)
 
 
+def ada_dokumen_wajib(unit):
+    """Apakah layar unit ini punya isi: unit rawat inap, atau membawahi setidaknya satu."""
+    if unit.jenjang_proker is None:
+        return False
+    if unit.jenjang_proker == 4:
+        ids = [unit.pk]
+    else:
+        ids = list(UnitKerja.objects.filter(
+            pk__in=cakupan_ids(unit), is_active=True, jenjang_proker=4,
+        ).values_list('pk', flat=True))
+    return bool(unit_rawat_inap(ids))
+
+
+def _tautan_dihitung(kode_unit):
+    """Tautan yang dihitung layar per unit dan ringkasan: berkas induk Pusat Berkas saja."""
+    return TautanKelengkapanUnit.objects.filter(
+        unit_kode__in=kode_unit, kategori__in=KODE_BANGSAL,
+        berkas__requirement__isnull=True, berkas__kelompok__in=KELOMPOK)
+
+
+def tandai_kedaluwarsa(berkas):
+    """Isi ``kedaluwarsa`` pada tiap berkas: masa berlakunya sudah lewat."""
+    hari_ini = timezone.localdate()
+    for b in berkas:
+        b.kedaluwarsa = b.berlaku_sampai is not None and b.berlaku_sampai < hari_ini
+
+
+def _status(berkas):
+    """``status_dari`` atas berkas yang masih berlaku; hanya kedaluwarsa berarti DRAF."""
+    tandai_kedaluwarsa(berkas)
+    berlaku = [b for b in berkas if not b.kedaluwarsa]
+    return 'DRAF' if berkas and not berlaku else status_dari(berlaku)
+
+
 def status_bangsal(unit_kode):
-    return status_kelengkapan(unit_kode, KATEGORI_BANGSAL)
+    hasil = status_kelengkapan(unit_kode, KATEGORI_BANGSAL, _tautan_dihitung([unit_kode]))
+    for k in hasil:
+        k['status'] = _status(k['berkas'])
+        k['semua_kedaluwarsa'] = bool(k['berkas']) and all(b.kedaluwarsa for b in k['berkas'])
+    return hasil
 
 
 def ringkasan_dokumen_wajib(unit_ids):
-    """{unit_id: {'ada', 'draf', 'belum', 'status': {kode: status}}}; dua kueri.
+    """{unit_id: {'ada', 'draf', 'belum', 'status': {kode: status}}}; lima kueri.
 
-    Pemanggil yang menentukan unit mana yang boleh dilihat penggunanya.
+    Unit yang bukan rawat inap tidak dimuat. Pemanggil yang menentukan unit mana yang boleh
+    dilihat penggunanya.
     """
-    kode_unit = dict(UnitKerja.objects.filter(pk__in=unit_ids).values_list('pk', 'code'))
-    tautan = TautanKelengkapanUnit.objects.filter(
-        unit_kode__in=kode_unit.values(), kategori__in=KODE_BANGSAL,
-        berkas__requirement__isnull=True, berkas__kelompok__in=KELOMPOK,
-    ).select_related('berkas')
+    kode_unit = dict(UnitKerja.objects.filter(pk__in=unit_rawat_inap(unit_ids))
+                     .values_list('pk', 'code'))
     berkas = {}
-    for t in tautan:
+    for t in _tautan_dihitung(kode_unit.values()).select_related('berkas'):
         berkas.setdefault((t.unit_kode, t.kategori), []).append(t.berkas)
     hasil = {}
     for pk, kode in kode_unit.items():
-        status = {k['kode']: status_dari(berkas.get((kode, k['kode']))) for k in KATEGORI_BANGSAL}
+        status = {k['kode']: _status(berkas.get((kode, k['kode']), [])) for k in KATEGORI_BANGSAL}
         nilai = list(status.values())
         hasil[pk] = {'ada': nilai.count('ADA'), 'draf': nilai.count('DRAF'),
                      'belum': nilai.count('BELUM'), 'status': status}

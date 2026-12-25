@@ -37,6 +37,7 @@ from akreditasi.proker_models import (
 )
 from akreditasi.proker_services import bukti as layanan_bukti
 from akreditasi.proker_services import data_unit as layanan_data
+from akreditasi.proker_services import dokumen_wajib as layanan_dokumen_wajib
 from akreditasi.proker_services import evaluasi as layanan_evaluasi
 from akreditasi.proker_services import indikator as layanan_indikator
 from akreditasi.proker_services import kandidat as layanan_kandidat
@@ -489,6 +490,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'peringatan': peringatan_ajukan(program) if set(aksi) - {'BUKA_REVISI'} else [],
         'warisan': warisan(program, katalog),
         'kekurangan': kekurangan_unit(program.unit),
+        'ada_dokumen_wajib': layanan_dokumen_wajib.ada_dokumen_wajib(program.unit),
         'berkas_terpilih': terpilih,
         'berkas_lain': lainnya,
         'filter_berkas': kode_filter,

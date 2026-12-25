@@ -6,6 +6,7 @@ RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembac
 8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator), 11 (dokumen wajib bangsal). Berkas hasil
 unduhan disimpan di folder keluaran.
 """
+import datetime
 import io
 import sys
 import time
@@ -27,7 +28,8 @@ def siapkan_data(sandi):
     from django.utils import timezone
 
     from accounts.models import UserProfile
-    from akreditasi.models import EvidenceFile, UnitKerja
+    from akreditasi.models import EvidenceFile, TautanKelengkapanUnit, UnitKerja
+    from pasien.models import Bed, Ruangan
     from akreditasi.proker_models import ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator
     from akreditasi.proker_services.program import buat_program
     from akreditasi.risiko_models import IndikatorMutu
@@ -79,7 +81,17 @@ def siapkan_data(sandi):
         EvidenceFile.objects.create(
             file_name=f'SPO {nama} {cap}.pdf', kelompok='SOP', status='DRAFT',
             status_metadata='PERLU_KONFIRMASI', file_url=f'https://berkas.test/spo-{cap}.pdf')
-    return {'cap': cap, 'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
+    # Ruang dikenali sebagai rawat inap lewat tempat tidurnya; poli tidak punya.
+    ruangan = Ruangan.objects.create(
+        kode=f'UJI8R{cap}', nama=f'Ruang Uji {cap}', kelas='1', jenis='RANAP', unit_kerja=ruang)
+    Bed.objects.create(ruangan=ruangan, kode_bed='1')
+    poli = unit('P', f'Poliklinik Uji Delapan {cap}', 4, irin)
+    lama = EvidenceFile.objects.create(
+        file_name=f'SK lama {cap}.pdf', kelompok='REGULASI', status='VALID',
+        status_metadata='DIKONFIRMASI', file_url=f'https://berkas.test/sk-{cap}.pdf',
+        berlaku_sampai=timezone.localdate() - datetime.timedelta(days=30))
+    TautanKelengkapanUnit.objects.create(unit_kode=ruang.code, kategori='BGS_REG_SDM', berkas=lama)
+    return {'poli': poli, 'cap': cap, 'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
             'ruang': ruang, 'irin': irin}
 
 
@@ -390,11 +402,23 @@ def isi(keluaran, laporan, base, browser):
             atas.set_viewport_size({'width': lebar, 'height': TINGGI})
             atas.screenshot(path=str(keluaran / f'b11_ringkasan_{lebar}.png'), full_page=True)
         atas.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
-        ok = (awal == (14, 'Belum') and tertaut == 'Draf' and dilepas == 'Belum'
-              and tertaut_tanpa_js == 'Draf' and ringkas == ['0', '1', '13']
+        kedaluwarsa = page.locator('[data-kategori="BGS_REG_SDM"]').inner_text()
+        ok_lama = ('Draf' in kedaluwarsa and 'Berkas tertaut sudah kedaluwarsa.' in kedaluwarsa
+                   and f'SK lama {cap}.pdf' in kedaluwarsa and 'Kedaluwarsa ' in kedaluwarsa)
+        buka(atas, reverse('akreditasi:proker_dokumen_wajib', args=[data['poli'].pk]))
+        teks_poli = atas.locator('[data-dokumen-wajib]').inner_text()
+        ok_poli = ('Daftar ini berlaku untuk unit rawat inap.' in teks_poli
+                   and atas.locator('[data-dokumen-wajib] form').count() == 0)
+        for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+            atas.set_viewport_size({'width': lebar, 'height': TINGGI})
+            atas.screenshot(path=str(keluaran / f'b11_bukan_rawat_inap_{lebar}.png'))
+        atas.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        ok = (ok_lama and ok_poli and awal == (14, 'Belum') and tertaut == 'Draf' and dilepas == 'Belum'
+              and tertaut_tanpa_js == 'Draf' and ringkas == ['0', '2', '12']
               and ok_pilih and ok_lepas and ok_daftar)
         return ok, (f'awal={awal}; tertaut={tertaut}; dilepas={dilepas}; '
-                    f'tanpa JS={tertaut_tanpa_js}; ringkasan={ringkas}; '
+                    f'tanpa JS={tertaut_tanpa_js}; ringkasan={ringkas}; kedaluwarsa={ok_lama}; '
+                    f'poli={ok_poli}; '
                     + '; '.join(obs_pilih + obs_lepas + obs_daftar))
     uji('11 dokumen wajib bangsal: taut, lepas, ringkasan, 1366 dan 390 px', None, b11)
 

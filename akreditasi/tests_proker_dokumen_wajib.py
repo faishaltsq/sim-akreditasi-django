@@ -1,4 +1,5 @@
 """Dokumen wajib bangsal: 14 kategori per unit jenjang 4 (Task 8.7)."""
+import datetime as dt
 from pathlib import Path
 
 from django.conf import settings
@@ -6,14 +7,18 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from akreditasi import pusat_berkas_regulasi as pbr
 from akreditasi.models import (
-    AuditLog, EvidenceFile, EvidenceReq, StandardItem, TautanKelengkapanUnit,
+    AuditLog, EvidenceFile, EvidenceReq, StandardItem, TautanKelengkapanUnit, UnitKerja,
 )
+from akreditasi.proker_models import PenugasanPMKP
 from akreditasi.proker_services import dokumen_wajib as layanan
 from akreditasi.proker_services.program import buat_program
+from akreditasi.proker_services.struktur import unit_rawat_inap
 from akreditasi.tests_utils import make_unit, make_user
+from pasien.models import Bed, Ruangan
 
 SUMBER = Path(settings.BASE_DIR) / 'docs' / 'sumber' / '2026-12-12-kutipan-proker-v5.md'
 
@@ -21,8 +26,9 @@ SUMBER = Path(settings.BASE_DIR) / 'docs' / 'sumber' / '2026-12-12-kutipan-proke
 class Dasar(TestCase):
     def setUp(self):
         self.l1 = make_unit('UJI-L1', 'RS Uji', level=1, jenjang_proker=1)
-        self.irin = make_unit('UJI-IRIN', 'Instalasi Uji', level=3, jenjang_proker=3,
-                              induk_proker=self.l1)
+        self.irin = UnitKerja.objects.update_or_create(code='IRIN', defaults={
+            'name': 'Instalasi Uji', 'level': 3, 'jenjang_proker': 3, 'induk_proker': self.l1,
+            'is_active': True})[0]
         self.ruang = make_unit('UJI-MELATI', 'Bangsal Melati', level=4, jenjang_proker=4,
                                induk_proker=self.irin)
         self.ruang2 = make_unit('UJI-MAWAR', 'Bangsal Mawar', level=4, jenjang_proker=4,
@@ -57,6 +63,12 @@ class Dasar(TestCase):
 
     def status(self, unit=None):
         return {b['kode']: b['status'] for b in layanan.status_bangsal((unit or self.ruang).code)}
+
+
+def tempat_tidur(unit, jenis='RANAP', status='TERSEDIA'):
+    ruangan = Ruangan.objects.create(
+        kode=f'R{unit.pk}', nama=f'Ruangan {unit.pk}', kelas='1', jenis=jenis, unit_kerja=unit)
+    return Bed.objects.create(ruangan=ruangan, kode_bed='1', status=status)
 
 
 class KategoriTest(Dasar):
@@ -232,8 +244,11 @@ class RingkasanTest(Dasar):
     def test_ringkasan_per_unit(self):
         self.taut(self.berkas(status='VALID'), 'BGS_REG_SDM')
         self.taut(self.berkas('d.pdf'), 'BGS_REG_PROGRAM')
-        with self.assertNumQueries(2):
-            hasil = layanan.ringkasan_dokumen_wajib([self.ruang.pk, self.ruang2.pk])
+        poli = make_unit('UJI-POLI', 'Poliklinik Uji', level=4, jenjang_proker=4,
+                         induk_proker=self.lain)
+        with self.assertNumQueries(5):
+            hasil = layanan.ringkasan_dokumen_wajib([self.ruang.pk, self.ruang2.pk, poli.pk])
+        self.assertEqual(set(hasil), {self.ruang.pk, self.ruang2.pk})
         self.assertEqual({k: hasil[self.ruang.pk][k] for k in ('ada', 'draf', 'belum')},
                          {'ada': 1, 'draf': 1, 'belum': 12})
         self.assertEqual(hasil[self.ruang.pk]['status']['BGS_REG_SDM'], 'ADA')
@@ -262,6 +277,7 @@ class RingkasanTest(Dasar):
         # Ruang tanpa induk perencanaan ikut hitungan lewat parent, tetapi di luar lingkup baca.
         bayangan = make_unit('UJI-BAYANG', 'Ruang Bayangan', level=4, jenjang_proker=4,
                              parent=self.irin)
+        tempat_tidur(bayangan)
         r = self.get(self.kepala3, self.irin)
         self.assertContains(r, 'Ruang Bayangan')
         self.assertNotContains(r, self.url(bayangan))
@@ -277,3 +293,142 @@ class PintuMasukTest(Dasar):
             layar = reverse('akreditasi:proker_program_layar', args=[program.pk])
             self.assertContains(self.client.get(layar + '?tahap=1'), self.url(unit), count=2)
             self.assertContains(self.client.get(layar + '?tahap=4'), self.url(unit), count=1)
+
+
+class RawatInapTest(Dasar):
+    """F8-R41: daftar 14 dokumen hanya untuk unit rawat inap."""
+
+    def setUp(self):
+        super().setUp()
+        self.poli = make_unit('UJI-POLI', 'Poliklinik Uji', level=4, jenjang_proker=4,
+                              induk_proker=self.lain)
+        self.kepala_poli = make_user('kepala.poli', 'KEPALA_UNIT', unit=self.poli)
+
+    def test_fungsi_rawat_inap(self):
+        berbed = make_unit('UJI-ICU', 'ICU Uji', level=4, jenjang_proker=4, induk_proker=self.lain)
+        tempat_tidur(berbed, jenis='ICU')
+        mati = make_unit('UJI-MATI', 'Bed Nonaktif', level=4, jenjang_proker=4,
+                         induk_proker=self.lain)
+        tempat_tidur(mati, status='TIDAK_AKTIF')
+        rajal = make_unit('UJI-RAJAL', 'Bed Rajal', level=4, jenjang_proker=4,
+                          induk_proker=self.lain)
+        tempat_tidur(rajal, jenis='RAJAL')
+        semua = [self.irin.pk, self.ruang.pk, berbed.pk, mati.pk, rajal.pk, self.poli.pk]
+        self.assertEqual(unit_rawat_inap(semua), {self.ruang.pk, berbed.pk})
+        with CaptureQueriesContext(connection) as sedikit:
+            unit_rawat_inap([self.ruang.pk])
+        with CaptureQueriesContext(connection) as banyak:
+            unit_rawat_inap(semua)
+        self.assertEqual(len(sedikit), len(banyak))
+
+    def test_unit_bukan_rawat_inap(self):
+        f = self.berkas()
+        for params in ({}, {'pilih': 'BGS_REG_SDM'}):
+            r = self.get(self.kepala_poli, self.poli, **params)
+            self.assertContains(r, 'Daftar ini berlaku untuk unit rawat inap.')
+            self.assertNotContains(r, 'data-kategori')
+            self.assertNotContains(r, 'name="aksi"')
+        self.assertEqual(self.taut(f, user=self.kepala_poli, unit=self.poli).status_code, 404)
+        self.assertFalse(TautanKelengkapanUnit.objects.exists())
+        self.assertEqual(self.get(self.asing, self.ruang).status_code, 403)
+
+    def test_tanpa_unit_rawat_inap_di_bawahnya_tidak_ada_ringkasan_atau_tautan(self):
+        r = self.get(self.asing, self.lain)
+        self.assertContains(r, 'Daftar ini berlaku untuk unit rawat inap.')
+        self.assertNotContains(r, 'Poliklinik Uji')
+        for user, unit in ((self.kepala_poli, self.poli), (self.asing, self.lain)):
+            program = buat_program(unit, 2027, user)
+            self.client.force_login(user)
+            layar = reverse('akreditasi:proker_program_layar', args=[program.pk])
+            for tahap in (1, 4):
+                self.assertNotContains(self.client.get(f'{layar}?tahap={tahap}'), self.url(unit))
+
+    def test_ringkasan_hanya_memuat_unit_rawat_inap(self):
+        make_unit('UJI-KOMITE', 'Komite Uji', level=4, jenjang_proker=4, induk_proker=self.irin)
+        poli2 = make_unit('UJI-POLI2', 'Poli Dua', level=4, jenjang_proker=4, induk_proker=self.lain)
+        r = self.get(make_user('dirut', 'ADMIN_RS'), self.l1)
+        self.assertContains(r, 'Bangsal Melati')
+        self.assertContains(r, 'Komite Uji')  # di bawah IRIN
+        self.assertNotContains(r, self.url(poli2))
+
+
+class KedaluwarsaTest(Dasar):
+    """F8-R42: berkas kedaluwarsa tidak membuat kategori Ada."""
+
+    def setUp(self):
+        super().setUp()
+        self.kemarin = timezone.localdate() - dt.timedelta(days=1)
+
+    def test_hanya_kedaluwarsa_menjadi_draf(self):
+        self.taut(self.berkas('lama.pdf', status='VALID', meta='DIKONFIRMASI',
+                              berlaku_sampai=self.kemarin), 'BGS_REG_SDM')
+        self.assertEqual(self.status()['BGS_REG_SDM'], 'DRAF')
+        r = self.get(self.kepala)
+        self.assertContains(r, 'Berkas tertaut sudah kedaluwarsa.', count=1)
+        self.assertContains(r, f'Kedaluwarsa {self.kemarin:%d/%m/%Y}')
+        self.assertEqual(
+            layanan.ringkasan_dokumen_wajib([self.ruang.pk])[self.ruang.pk]['status']['BGS_REG_SDM'],
+            'DRAF')
+        self.assertContains(self.get(self.kepala, pilih='BGS_REG_PROGRAM'),
+                            f'Kedaluwarsa {self.kemarin:%d/%m/%Y}')
+
+    def test_berlaku_sampai_hari_ini_dan_campuran(self):
+        self.taut(self.berkas('hari-ini.pdf', status='VALID',
+                              berlaku_sampai=timezone.localdate()), 'BGS_REG_SDM')
+        self.assertEqual(self.status()['BGS_REG_SDM'], 'ADA')
+        self.taut(self.berkas('lama.pdf', status='VALID', berlaku_sampai=self.kemarin),
+                  'BGS_REG_PROGRAM')
+        self.taut(self.berkas('baru.pdf'), 'BGS_REG_PROGRAM')
+        self.assertEqual(self.status()['BGS_REG_PROGRAM'], 'DRAF')
+        self.assertNotContains(self.get(self.kepala), 'Berkas tertaut sudah kedaluwarsa.')
+
+    def test_poli_bedah_tidak_mengenal_kedaluwarsa(self):
+        TautanKelengkapanUnit.objects.create(
+            unit_kode='POLI-BEDAH', kategori='KREDENSIAL',
+            berkas=self.berkas(status='VALID', berlaku_sampai=self.kemarin))
+        self.assertEqual(pbr.status_kelengkapan()[0]['status'], 'ADA')
+
+
+class KecilTest(Dasar):
+    def test_penyaring_sama_untuk_layar_dan_ringkasan(self):
+        f = self.berkas(status='VALID')
+        self.taut(f, 'BGS_REG_SDM')
+        EvidenceFile.objects.filter(pk=f.pk).update(kelompok='')
+        self.assertEqual(self.status()['BGS_REG_SDM'], 'BELUM')
+        self.assertEqual(layanan.ringkasan_dokumen_wajib([self.ruang.pk])[self.ruang.pk]['belum'], 14)
+
+    def test_nama_berkas_tersembunyi_tanpa_hak_lihat_pusat_berkas(self):
+        self.taut(self.berkas('rahasia.pdf'))
+        orang = make_user('tanpa.profil', 'STAF')
+        orang.profile.delete()
+        PenugasanPMKP.objects.create(user=orang, unit=self.ruang, peran='PENGUMPUL_DATA')
+        r = self.get(orang)
+        self.assertContains(r, '1 berkas tertaut')
+        self.assertNotContains(r, 'rahasia.pdf')
+
+    def test_label_berkas_tidak_memakai_status_dokumen_mentah(self):
+        self.taut(self.berkas('a.pdf', meta='DIKONFIRMASI'), 'BGS_REG_SDM')
+        r = self.get(self.kepala)
+        self.assertContains(r, 'Metadata dikonfirmasi')
+        self.assertNotContains(r, '>Draf</span>\n<a')
+        self.assertNotContains(r, 'text-bg-secondary">Draf<')
+        self.taut(self.berkas('b.pdf'), 'BGS_REG_PROGRAM')
+        self.assertContains(self.get(self.kepala), 'Belum dikonfirmasi')
+
+    def test_kepala_unit_induk_tidak_boleh_menautkan_di_bangsal(self):
+        self.assertEqual(self.get(self.kepala3).status_code, 200)
+        self.assertEqual(self.taut(self.berkas(), user=self.kepala3).status_code, 403)
+        self.assertFalse(TautanKelengkapanUnit.objects.exists())
+
+    def test_pengumpul_data_boleh_menautkan(self):
+        orang = make_user('pengumpul', 'STAF', unit=self.lain)
+        PenugasanPMKP.objects.create(user=orang, unit=self.ruang, peran='PENGUMPUL_DATA')
+        self.assertEqual(self.taut(self.berkas(), user=orang).status_code, 302)
+        self.assertEqual(TautanKelengkapanUnit.objects.get().ditautkan_oleh, orang)
+
+    def test_layar_poli_bedah_menolak_kode_bangsal(self):
+        self.client.force_login(make_user('admin', 'ADMIN_RS'))
+        r = self.client.post(reverse('akreditasi:pusat_berkas_kelengkapan_tautkan'), {
+            'kategori': 'BGS_REG_SDM', 'berkas_id': self.berkas().pk, 'aksi': 'tautkan'})
+        self.assertEqual(r.status_code, 404)
+        self.assertFalse(TautanKelengkapanUnit.objects.exists())

@@ -1,7 +1,8 @@
 """Layar dokumen wajib bangsal (14 kategori), per unit jenjang 4 dan lintas tahun program.
 
-Unit jenjang 4: daftar kategori beserta berkas Pusat Berkas yang tertaut; taut dan lepas
-meminta hak catat. Unit di atasnya: ringkasan jumlah per unit jenjang 4 di bawahnya.
+Unit rawat inap: daftar kategori beserta berkas Pusat Berkas yang tertaut; taut dan lepas
+meminta hak catat. Unit di atasnya: ringkasan jumlah per unit rawat inap di bawahnya.
+Unit lain hanya melihat keterangan bahwa daftar ini untuk unit rawat inap.
 Layar ini tidak mengunggah; unggah tetap lewat Tahap 1 program atau Pusat Berkas.
 """
 from django.contrib import messages
@@ -21,7 +22,7 @@ from akreditasi import pusat_berkas_regulasi as pbr
 from akreditasi.models import AuditLog, TautanKelengkapanUnit, UnitKerja
 from akreditasi.proker_models import ProgramKerja
 from akreditasi.proker_services import dokumen_wajib as layanan
-from akreditasi.proker_services.struktur import peta_cakupan
+from akreditasi.proker_services.struktur import peta_cakupan, unit_rawat_inap
 
 BERKAS_PER_HALAMAN = 20
 PANJANG_CARI = 100
@@ -55,6 +56,10 @@ def dokumen_wajib(request, uid):
         if request.method == 'POST':
             raise Http404('Dokumen wajib hanya ditautkan pada unit atau bangsal.')
         return _ringkasan(request, unit)
+    if not unit_rawat_inap([unit.pk]):
+        if request.method == 'POST':
+            raise Http404('Dokumen wajib hanya untuk unit rawat inap.')
+        return _bukan_rawat_inap(request, unit)
     boleh_catat = akses.bisa_catat(request.user, unit) and pusat_berkas.bisa_lihat(request.user)
     if request.method == 'POST':
         akses.wajib(boleh_catat)
@@ -63,6 +68,11 @@ def dokumen_wajib(request, uid):
         akses.wajib(boleh_catat)
         return _pilih_berkas(request, unit, _kategori(request.GET['pilih']))
     return _daftar(request, unit, boleh_catat)
+
+
+def _bukan_rawat_inap(request, unit):
+    return render(request, 'akreditasi/proker/dokumen_wajib.html',
+                  {'unit': unit, 'mode': 'bukan_rawat_inap'})
 
 
 def _ubah_tautan(request, unit):
@@ -114,6 +124,7 @@ def _pilih_berkas(request, unit, kategori):
     if cari:
         qs = qs.filter(file_name__icontains=cari)
     halaman = Paginator(qs, BERKAS_PER_HALAMAN).get_page(request.GET.get('hal'))
+    layanan.tandai_kedaluwarsa(halaman)
     return render(request, 'akreditasi/proker/dokumen_wajib.html', {
         'unit': unit, 'mode': 'pilih', 'kategori': kategori, 'cari': cari, 'halaman': halaman,
         'url_unit': _url(unit),
@@ -157,11 +168,13 @@ def _ringkasan(request, unit):
     ids = peta_cakupan([unit.pk], aktif_saja=True)[unit.pk]
     anak = list(UnitKerja.objects.filter(pk__in=ids, is_active=True, jenjang_proker=4)
                 .order_by('name', 'code'))
-    lingkup = akses.unit_lingkup_baca(request.user)
     hasil = layanan.ringkasan_dokumen_wajib([u.pk for u in anak])
+    if not hasil:
+        return _bukan_rawat_inap(request, unit)
+    lingkup = akses.unit_lingkup_baca(request.user)
     return render(request, 'akreditasi/proker/dokumen_wajib.html', {
         'unit': unit, 'mode': 'ringkasan',
         'baris': [
             {'unit': u, **hasil[u.pk], 'url': _url(u) if lingkup is None or u.pk in lingkup else ''}
-            for u in anak],
+            for u in anak if u.pk in hasil],
     })

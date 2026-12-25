@@ -162,6 +162,37 @@ def cakupan_ids(unit):
     return peta_cakupan([unit.pk])[unit.pk]
 
 
+def unit_rawat_inap(unit_ids):
+    """Bagian ``unit_ids`` yang merupakan unit rawat inap (F8-R41); tiga kueri.
+
+    Unit jenjang 4 yang rantai induk perencanaannya memuat IRIN, atau yang cakupannya punya
+    tempat tidur rawat inap aktif (penyaring yang sama dengan ``kapasitas.py``).
+    """
+    # impor malas: kapasitas mengimpor modul ini
+    from akreditasi.proker_services.kapasitas import JENIS_RANAP
+    from pasien.models import Bed
+
+    peta = {pk: (kode, induk, jenjang) for pk, kode, induk, jenjang in
+            UnitKerja.objects.values_list('pk', 'code', 'induk_proker_id', 'jenjang_proker')}
+    calon = [pk for pk in unit_ids if pk in peta and peta[pk][2] == 4]
+    cakupan = peta_cakupan(calon)
+    berbed = set(Bed.objects.filter(
+        ruangan__jenis__in=JENIS_RANAP,
+        ruangan__unit_kerja_id__in=set().union(*cakupan.values()),
+    ).exclude(status='TIDAK_AKTIF').values_list('ruangan__unit_kerja_id', flat=True))
+
+    def di_irin(pk):
+        dilewati = set()
+        while pk in peta and pk not in dilewati:
+            if peta[pk][0] == 'IRIN':
+                return True
+            dilewati.add(pk)
+            pk = peta[pk][1]
+        return False
+
+    return {pk for pk in calon if di_irin(pk) or cakupan[pk] & berbed}
+
+
 def jalur_unit(unit):
     """Daftar unit dari jenjang teratas sampai unit itu sendiri lewat induk_proker."""
     jalur, terlihat = [], set()
