@@ -2583,6 +2583,8 @@ class ConsentPenunjang(models.Model):
     saksi = models.CharField('Saksi', max_length=150, blank=True)
     diberikan_at = models.DateTimeField('Waktu Persetujuan', default=timezone.now)
     dicatat_oleh = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    pemberi_info = models.CharField('Dokter Pemberi Informasi', max_length=150, blank=True)
+    penolakan = models.BooleanField('Penolakan', default=False)
 
     class Meta:
         verbose_name = 'Consent Penunjang'
@@ -2590,6 +2592,29 @@ class ConsentPenunjang(models.Model):
 
     def __str__(self):
         return f'Consent order #{self.order_id} oleh {self.pemberi}'
+
+
+class TandaTanganConsentPenunjang(models.Model):
+    """Tanda tangan kanvas pada consent penunjang; byte PNG disimpan di baris (tabel ber-RLS).
+
+    Bentuknya sama dengan ``TandaTanganConsent`` (consent operasi), ditambah penanda dokter.
+    """
+    PENANDA_CHOICES = [('PASIEN', 'Pasien'), ('WALI', 'Wali'), ('SAKSI', 'Saksi'), ('DOKTER', 'Dokter')]
+
+    consent = models.ForeignKey(ConsentPenunjang, on_delete=models.CASCADE, related_name='ttd')
+    penanda = models.CharField(max_length=10, choices=PENANDA_CHOICES)
+    gambar = models.BinaryField(editable=False)
+    sha256 = models.CharField(max_length=64)
+    ukuran = models.PositiveIntegerField()
+    dicatat_oleh = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='+')
+    dicatat_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['consent', 'penanda'], name='unik_ttd_penunjang_per_penanda'),
+            models.UniqueConstraint(fields=['consent'], condition=models.Q(penanda__in=['PASIEN', 'WALI']),
+                                    name='unik_ttd_penunjang_pasien_atau_wali'),
+        ]
 
 
 from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah, TandaTanganConsent  # noqa: E402,F401

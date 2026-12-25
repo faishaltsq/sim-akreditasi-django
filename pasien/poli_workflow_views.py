@@ -1590,7 +1590,9 @@ def _konteks_penunjang(user, visit, can_fill, request):
 def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     """Konteks tambahan panel Langkah 7 Poli Bedah: usulan, nilai kritis, paket."""
     from klinis.services.poli_bedah_seed import bundel_bedah
+    from .models import ConsentPenunjang
     from .services import eskalasi_kritis
+    from .services.cppt_isian_awal import header_cppt
     from .services.poli_penunjang import bundel_berestimasi
     from .services.usulan_penunjang import usulan_untuk_layar
 
@@ -1604,6 +1606,11 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     konteks['kategori_lapis2'] = konteks['kategori'][1:]
     konteks['usulan'] = usulan_untuk_layar(visit)
     konteks['menunggu_consent'] = [o for o in konteks['orders'] if o['menunggu_consent']]
+    konteks['consent_tercatat'] = ConsentPenunjang.objects.filter(
+        order__kunjungan=visit).select_related('order').order_by('pk')
+    if konteks['can_consent']:
+        konteks['dokter_pemberi'] = header_cppt(user, visit)['nama']
+        konteks['ttd_wajib'] = settings.POLI_CONSENT_TTD_WAJIB
     konteks['kritis'] = visit.order_penunjang.filter(is_critical_value=True).exclude(status='BATAL').order_by('pk')
     konteks['bisa_buka_peringatan'] = eskalasi_kritis.mungkin_penerima(user, request)
     konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
@@ -1739,7 +1746,7 @@ def poli_penunjang_eksternal(request, pk):
 @require_POST
 @never_cache
 def poli_penunjang_consent(request, pk, order_pk):
-    """Catat consent penunjang berisiko (Task 5.5); hanya DPJP episode."""
+    """Catat persetujuan atau penolakan penunjang berisiko beserta tanda tangannya; hanya DPJP episode."""
     from .ibs_views import _kunjungan_bedah
     from .models import OrderPenunjang
     from .services import consent_penunjang
@@ -1748,17 +1755,67 @@ def poli_penunjang_consent(request, pk, order_pk):
     if resolve_role(request.user, visit) != DPJP:
         raise PermissionDenied
     order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    penolakan = request.POST.get('penolakan') == 'on'
+    ttd = {k: request.POST.get(k, '') for k in ('ttd_pasien_wali', 'ttd_penanda', 'ttd_saksi', 'ttd_dokter')}
     try:
         consent_penunjang.catat_consent(
             order, request.user, request.POST.get('pemberi'),
-            request.POST.get('hubungan', ''), request.POST.get('saksi', ''))
+            request.POST.get('hubungan', ''), request.POST.get('saksi', ''), ttd=ttd, penolakan=penolakan)
     except WorkflowValidation as exc:
         _pesan_validasi(request, exc)
     except WorkflowConflict as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
+        messages.success(request, 'Penolakan tercatat; order dibatalkan dan tidak ditagih.' if penolakan
+                         else 'Consent tercatat; order diproses dan ditagih.')
     return _kembali_penunjang(request, pk)
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_consent_penunjang_cetak(request, pk, order_pk):
+    """Formulir informed consent penunjang: kosong terisi identitas, atau versi bertanda tangan."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 7, 'read')
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    from .models import OrderPenunjang
+    from .services import bedah_dokumen, consent_penunjang
+
+    order = get_object_or_404(
+        OrderPenunjang.objects.select_related('catalogue_item', 'kunjungan'), pk=order_pk, kunjungan=visit)
+    isi = consent_penunjang.data_cetak(order, request.build_absolute_uri('/').rstrip('/'))
+    if isi is None:
+        raise Http404
+    return render(request, 'pasien/cetak_consent_penunjang.html', {
+        'kunjungan': visit, 'pasien': visit.pasien, 'order': order,
+        'rs': bedah_dokumen.profil_rs_bedah(visit), **isi,
+    })
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_consent_penunjang_verifikasi(request, token):
+    """Halaman verifikasi QR consent penunjang; wajib login dan hak baca Langkah 7 episode."""
+    require_poli_rollout()
+    from django.core import signing
+    from .services.consent_penunjang import verifikasi_token
+
+    templat = 'pasien/poli_consent_penunjang_verifikasi.html'
+    try:
+        data = verifikasi_token(token)
+    except signing.BadSignature:
+        return render(request, templat, {'valid': False}, status=400)
+    if data is None:
+        return render(request, templat, {'valid': False}, status=404)
+    pk = data['kunjungan'].pk
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
+    authorize_step(request.user, visit, 7, 'read')
+    return render(request, templat, {'valid': True, **data})
 
 
 @login_required

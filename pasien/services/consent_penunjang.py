@@ -2,21 +2,31 @@
 
 Order item ``butuh_consent`` lahir DRAFT dan belum ditagih. Hanya dokter DPJP
 episode yang mencatat consent; pada saat itu order pindah ke DIPROSES dan
-ditagih tepat sekali, dalam satu transaksi.
+ditagih tepat sekali, dalam satu transaksi. Bila pasien menolak, order
+dibatalkan tanpa tagihan. Formulir cetak bertanda tangan memuat QR yang membuka
+halaman verifikasi (pola ``cppt_pengesahan``).
 """
+import hashlib
 import json
 
-from django.core.exceptions import PermissionDenied
+from django.core import signing
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.urls import reverse
 
 from akreditasi.models import AuditLog
 from pasien.models import ConsentPenunjang, KunjunganPasien, OrderPenunjang
 
+from . import ttd_consent
+from .cppt_isian_awal import header_cppt
+from .cppt_pengesahan import qr_svg
 from .igd_assessment_workflow import WorkflowConflict, WorkflowValidation
 from .penunjang_billing import charge_order
-from .poli_rbac import DPJP, resolve_role
+from .poli_rbac import DPJP, dpjp_tunggal, resolve_role
 
 DOKTER = ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
+ALASAN_TOLAK = 'Pasien menolak pemeriksaan'
+SALT = 'poli-consent-penunjang'
 
 
 def _teks(nilai, batas):
@@ -29,13 +39,38 @@ def _wajib_dpjp(actor, visit, pesan):
         raise PermissionDenied(pesan)
 
 
+def _siapkan_ttd(data):
+    """``({penanda: (byte, sha)}, galat)``: pasien atau wali dan saksi, ditambah dokter."""
+    hasil, galat = ttd_consent.siapkan(data)
+    dokter = (data.get('ttd_dokter') or '').strip()
+    if dokter:
+        try:
+            hasil['DOKTER'] = ttd_consent.dekode_png(dokter)
+        except ValidationError as exc:
+            galat['ttd_dokter'] = list(exc.messages)
+    return hasil, galat
+
+
 @transaction.atomic
-def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
-    """Catat consent, pindahkan order DRAFT ke DIPROSES, lalu tagih sekali."""
+def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penolakan=False):
+    """Catat persetujuan (order DIPROSES, ditagih sekali) atau penolakan (order BATAL).
+
+    ``ttd`` berisi data URL kanvas: ``ttd_pasien_wali`` dengan ``ttd_penanda``,
+    ``ttd_saksi``, dan ``ttd_dokter``.
+    """
     _wajib_dpjp(actor, order.kunjungan, 'Consent penunjang dicatat oleh dokter DPJP episode.')
-    pemberi = _teks(pemberi, 150)
+    pemberi, saksi = _teks(pemberi, 150), _teks(saksi, 150)
     if not pemberi:
         raise WorkflowValidation({'pemberi': ['Nama pemberi persetujuan wajib diisi.']})
+    tanda, galat = _siapkan_ttd(ttd or {})
+    if 'SAKSI' in tanda and not saksi:
+        galat['saksi'] = ['Nama saksi wajib diisi bila saksi menandatangani.']
+    if galat:
+        raise WorkflowValidation(galat)
+    visit = KunjunganPasien.objects.select_for_update().get(pk=order.kunjungan_id)
+    # Pasien rawat jalan yang sudah pulang tetap dapat kembali untuk pemeriksaan terjadwal.
+    if visit.status in ('BATAL', 'MENINGGAL'):
+        raise WorkflowConflict('Kunjungan ini sudah ditutup; consent tidak dapat dicatat.')
     order = OrderPenunjang.objects.select_for_update(of=('self',)).select_related(
         'kunjungan', 'catalogue_item').get(pk=order.pk)
     item = order.catalogue_item
@@ -45,8 +80,19 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi=''):
         raise WorkflowConflict('Consent penunjang sudah tercatat.')
     if order.status != 'DRAFT' or not order.can_transition_to('DIPROSES'):
         raise WorkflowConflict('Consent hanya dicatat untuk order yang menunggu consent.')
-    return _proses(order, actor, pemberi=pemberi, hubungan=_teks(hubungan, 50),
-                   saksi=_teks(saksi, 150), dicatat_oleh=actor)
+    data = {'pemberi': pemberi, 'hubungan': _teks(hubungan, 50), 'saksi': saksi, 'dicatat_oleh': actor,
+            'pemberi_info': header_cppt(actor, visit)['nama'][:150]}
+    if penolakan:
+        consent = ConsentPenunjang.objects.create(order=order, penolakan=True, **data)
+        _batalkan(order, actor, ALASAN_TOLAK)
+    else:
+        consent = _proses(order, actor, **data)
+    ttd_consent.terapkan(consent, actor, tanda)
+    AuditLog.objects.create(
+        user=actor, aksi='CREATE', model_name='ConsentPenunjang', object_repr=f'Order #{order.pk}',
+        detail=('Penolakan' if penolakan else 'Persetujuan')
+        + (f'; tanda tangan {", ".join(sorted(tanda))}' if tanda else ''))
+    return consent
 
 
 def _proses(order, actor, **data):
@@ -110,6 +156,12 @@ def batalkan_order_bedah(visit, order_id, actor, alasan):
     non_katalog_terbuka = order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES'
     if not (draft or non_katalog_terbuka or order_terjadwal_terbuka(order)) or not order.can_transition_to('BATAL'):
         raise WorkflowConflict('Hanya order yang menunggu consent, order non-katalog terbuka, atau order terjadwal yang belum ditagih dan belum berhasil yang dapat dibatalkan.')
+    _batalkan(order, actor, alasan)
+    return order
+
+
+def _batalkan(order, actor, alasan):
+    """Set BATAL dan catat satu jejak audit beralasan; hak dan status diperiksa pemanggil."""
     sebelum = order.status
     order.status = 'BATAL'
     order.save(update_fields=['status'])
@@ -117,4 +169,58 @@ def batalkan_order_bedah(visit, order_id, actor, alasan):
         user=actor, aksi='UPDATE', model_name='OrderPenunjang', object_repr=f'Order #{order.pk}',
         detail=json.dumps({'before': {'status': sebelum}, 'after': {'status': 'BATAL'},
                            'alasan_batal': alasan}))
-    return order
+
+
+# ── Formulir cetak dan verifikasi QR ─────────────────────────────────────────
+
+def sidik(consent):
+    """Digest isi persetujuan dan gambar tanda tangannya; berubah bila salah satunya diubah."""
+    from .igd_actions import digest
+
+    return digest({
+        'order': consent.order_id, 'kunjungan': consent.order.kunjungan_id,
+        'pemeriksaan': consent.order.nama_pemeriksaan, 'pemberi': consent.pemberi,
+        'hubungan': consent.hubungan, 'saksi': consent.saksi, 'pemberi_info': consent.pemberi_info,
+        'penolakan': consent.penolakan, 'diberikan_at': consent.diberikan_at,
+        'dicatat_oleh': consent.dicatat_oleh_id,
+        'ttd': sorted((t.penanda, hashlib.sha256(bytes(t.gambar)).hexdigest()) for t in consent.ttd.all()),
+    })
+
+
+def data_cetak(order, base_url):
+    """Isi formulir cetak, atau ``None`` bila order ini tidak punya formulir persetujuan.
+
+    Sebelum dicatat: formulir kosong untuk order yang menunggu consent. Sesudahnya:
+    isian dan tanda tangan tersimpan; QR hanya bila ada tanda tangan di layar.
+    """
+    consent = ConsentPenunjang.objects.filter(order=order).first()
+    if consent is None:
+        item = order.catalogue_item
+        if order.status != 'DRAFT' or item is None or not item.butuh_consent:
+            return None
+        dpjp = dpjp_tunggal(order.kunjungan)
+        dokter = header_cppt(dpjp.doctor, order.kunjungan)['nama'] if dpjp else ''
+        return {'consent': None, 'dokter': dokter, 'ttd': {}, 'pengesahan': None}
+    ttd = {baris['penanda']: baris for baris in ttd_consent.ttd_cetak(consent)}
+    pengesahan = None
+    if ttd:
+        token = signing.dumps({'c': consent.pk, 'd': sidik(consent)}, salt=SALT, compress=True)
+        url = reverse('pasien:poli_consent_penunjang_verifikasi', args=[token])
+        pengesahan = {'url': url, 'svg': qr_svg(base_url + url)}
+    return {'consent': consent, 'dokter': consent.pemberi_info, 'ttd': ttd, 'pengesahan': pengesahan}
+
+
+def verifikasi_token(token):
+    """Data halaman verifikasi; ``BadSignature`` bila token diubah, ``None`` bila tidak ada lagi."""
+    isi = signing.loads(token, salt=SALT)
+    if not isinstance(isi, dict) or not isinstance(isi.get('c'), int) or not isinstance(isi.get('d'), str):
+        raise signing.BadSignature('Isi token tidak sah.')
+    consent = ConsentPenunjang.objects.select_related('order__kunjungan').filter(pk=isi['c']).first()
+    if consent is None:
+        return None
+    terkini = sidik(consent)
+    return {
+        'consent': consent, 'order': consent.order, 'kunjungan': consent.order.kunjungan,
+        'cocok': terkini == isi['d'], 'digest': isi['d'],
+        'penanda': [baris['label'] for baris in ttd_consent.ttd_cetak(consent)],
+    }

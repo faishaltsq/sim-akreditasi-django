@@ -18,16 +18,45 @@
 <h4 class="pj-penunjang__subtitle">Persetujuan tindakan (informed consent)</h4>
 {% for order in penunjang.menunggu_consent %}
 <p class="pj-cart__nama">{{ order.nama }}</p>
+<a class="btn btn-outline-secondary pj-penunjang__tautan" target="_blank" rel="noopener"
+   href="{% url 'pasien:poli_consent_penunjang_cetak' kunjungan.pk order.id %}">Cetak / TTE Informed Consent</a>
 {% if penunjang.can_consent %}
 <form class="pj-penunjang__eksternal" method="post" data-poli-consent
       action="{% url 'pasien:poli_penunjang_consent' kunjungan.pk order.id %}">
   {% csrf_token %}
+  <p class="pj-field__hint">Dokter pemberi informasi: <strong>{{ penunjang.dokter_pemberi }}</strong></p>
   <label class="pj-field__label" for="cs-pemberi-{{ order.id }}">Pemberi persetujuan</label>
   <input class="form-control" id="cs-pemberi-{{ order.id }}" name="pemberi" maxlength="150" required>
   <label class="pj-field__label" for="cs-hubungan-{{ order.id }}">Hubungan dengan pasien</label>
   <input class="form-control" id="cs-hubungan-{{ order.id }}" name="hubungan" maxlength="50">
   <label class="pj-field__label" for="cs-saksi-{{ order.id }}">Saksi</label>
   <input class="form-control" id="cs-saksi-{{ order.id }}" name="saksi" maxlength="150">
+  <div class="pj-ttd-consent" data-ttd-consent>
+    <p class="poli-hint">{% if penunjang.ttd_wajib %}Tanda tangan pasien atau wali dan saksi wajib diisi.{% else %}Tanda tangan di layar bersifat opsional; kotak kosong tidak dikirim.{% endif %}</p>
+    <figure class="pj-ttd-consent__pad">
+      <label class="pj-field__label" for="cs-penanda-{{ order.id }}">Penanda tangan</label>
+      <select class="form-select" id="cs-penanda-{{ order.id }}" name="ttd_penanda">
+        <option value="PASIEN">Pasien</option>
+        <option value="WALI">Wali</option>
+      </select>
+      <canvas width="480" height="160" data-ttd-consent-kanvas="pasien_wali" role="img" aria-label="Kanvas tanda tangan pasien atau wali"></canvas>
+      <input type="hidden" name="ttd_pasien_wali" value="">
+      <button type="button" class="btn btn-outline-secondary" data-ttd-consent-hapus="pasien_wali" aria-label="Hapus tanda tangan pasien atau wali">Hapus tanda tangan</button>
+    </figure>
+    <figure class="pj-ttd-consent__pad">
+      <figcaption class="pj-field__label">Tanda tangan saksi</figcaption>
+      <canvas width="480" height="160" data-ttd-consent-kanvas="saksi" role="img" aria-label="Kanvas tanda tangan saksi"></canvas>
+      <input type="hidden" name="ttd_saksi" value="">
+      <button type="button" class="btn btn-outline-secondary" data-ttd-consent-hapus="saksi" aria-label="Hapus tanda tangan saksi">Hapus tanda tangan</button>
+    </figure>
+    <figure class="pj-ttd-consent__pad">
+      <figcaption class="pj-field__label">Tanda tangan dokter</figcaption>
+      <canvas width="480" height="160" data-ttd-consent-kanvas="dokter" role="img" aria-label="Kanvas tanda tangan dokter"></canvas>
+      <input type="hidden" name="ttd_dokter" value="">
+      <button type="button" class="btn btn-outline-secondary" data-ttd-consent-hapus="dokter" aria-label="Hapus tanda tangan dokter">Hapus tanda tangan</button>
+    </figure>
+  </div>
+  <label class="pj-penunjang__pilih"><input type="checkbox" name="penolakan"> <span>Pasien menolak pemeriksaan (order dibatalkan dan tidak ditagih)</span></label>
   <div class="pj-actions"><button type="submit" class="btn btn-primary">Catat consent</button></div>
 </form>
 {% else %}
@@ -36,6 +65,19 @@
 {% empty %}
 <p class="pj-field__hint">Tidak ada pemeriksaan yang menunggu persetujuan.</p>
 {% endfor %}
+{% if penunjang.consent_tercatat %}
+<ul class="pj-cart">
+  {% for c in penunjang.consent_tercatat %}
+  <li class="pj-penunjang__usulan-baris">
+    <p class="pj-cart__nama">{{ c.order.nama_pemeriksaan }}
+      <strong class="pj-badge pj-badge--neutral">{% if c.penolakan %}Menolak{% else %}Menyetujui{% endif %}</strong></p>
+    <p class="pj-field__hint">{{ c.pemberi }}, {{ c.diberikan_at|date:"d/m/Y H:i" }}.</p>
+    <a class="btn btn-outline-secondary pj-penunjang__tautan" target="_blank" rel="noopener"
+       href="{% url 'pasien:poli_consent_penunjang_cetak' kunjungan.pk c.order_id %}">Cetak / TTE Informed Consent</a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
 
 {% if penunjang.can_non_katalog %}
 <form class="pj-penunjang__eksternal" method="post" data-poli-non-katalog

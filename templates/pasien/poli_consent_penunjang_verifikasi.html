@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Verifikasi Informed Consent{% endblock %}
+{% block page_title %}Verifikasi Informed Consent{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/poli.css' %}">{% endblock %}
+{% block content %}
+<div class="container-fluid p-0" data-consent-verifikasi>
+  {% if not valid %}
+  <div class="alert alert-danger" role="alert">
+    Tautan pengesahan tidak sah, sudah diubah, atau tidak dikenal. Tidak ada data yang ditampilkan.
+  </div>
+  {% else %}
+  <div class="alert {% if cocok %}alert-success{% else %}alert-danger{% endif %}" role="status">
+    {% if cocok %}Isi persetujuan cocok dengan yang disahkan.{% else %}Isi persetujuan TIDAK cocok dengan yang disahkan. Jangan dipakai sebagai bukti.{% endif %}
+  </div>
+  <dl class="pj-cppt-header">
+    <div><dt>Pemeriksaan</dt><dd>{{ order.nama_pemeriksaan }}</dd></div>
+    <div><dt>Keputusan</dt><dd>{% if consent.penolakan %}Menolak{% else %}Menyetujui{% endif %}</dd></div>
+    <div><dt>Pemberi persetujuan</dt><dd>{{ consent.pemberi }}{% if consent.hubungan %} ({{ consent.hubungan }}){% endif %}</dd></div>
+    <div><dt>Dokter pemberi informasi</dt><dd>{{ consent.pemberi_info|default:"-" }}</dd></div>
+    <div><dt>Saksi</dt><dd>{{ consent.saksi|default:"-" }}</dd></div>
+    <div><dt>Tanda tangan tersimpan</dt><dd>{{ penanda|join:", "|default:"Tidak ada" }}</dd></div>
+    <div><dt>Waktu</dt><dd>{{ consent.diberikan_at|date:"d/m/Y H:i" }} WIB</dd></div>
+    <div><dt>No. Kunjungan</dt><dd>{{ kunjungan.no_kunjungan }}</dd></div>
+    <div><dt>Digest</dt><dd><code>{{ digest|slice:":16" }}</code></dd></div>
+  </dl>
+  {% endif %}
+</div>
+{% endblock %}
