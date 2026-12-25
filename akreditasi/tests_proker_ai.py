@@ -2,9 +2,12 @@
 import itertools
 import json
 import os
+import random
+import re
 import socket
 import threading
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -396,7 +399,8 @@ class RangkaianSapaanTest(SimpleTestCase):
             self.assertNotIn('34-56', ai._samarkan(teks), teks)
 
     def test_kalimat_baru_sesudah_ibu_bapak_an(self):
-        for sapaan in ('Ibu', 'Bapak', 'An'):
+        # "An." tidak ikut: lapis 1 sudah menyamarkan kata sesudahnya.
+        for sapaan in ('Ibu', 'Bapak'):
             for kata in ('Target', 'Melahirkan', 'Direktur', 'PONEK', 'Kota', 'Nasional', 'Post',
                          'Partum', 'Error'):
                 teks = f'Angka Kematian {sapaan}. {kata} 2027'
@@ -417,6 +421,42 @@ class RangkaianSapaanTest(SimpleTestCase):
 
     def test_deretan_spasi_dirapatkan_tanpa_membuang_baris_baru(self):
         self.assertEqual(ai._samarkan('Satu      dua\n\n\n\n\ntiga'), 'Satu  dua\n\ntiga')
+
+
+class PenyamaranBerlapisTest(SimpleTestCase):
+    """Ruling F9-R59: lapis 2 hanya menambah samaran atas hasil lapis 1."""
+
+    POTONGAN = (
+        'pasien', 'Pasien:', 'pasien (', 'An.', 'Tn.', 'tn.', 'Ny', 'Ibu', 'a.n.', 'By-', 'bin', 'M.',
+        'Budi', 'budi', 'Siti', 'rahman', "Ma'ruf", 'Bayi', 'dirawat', 'RM', 'No. RM', 'nik', 'bpjs',
+        'lahir', 'bayi baru lahir', '12-34-56', '00123456', '57-05-79-07', '6770', '2026',
+        '3273 0123 4567 8901', '0812 3456 7890', '62 812 3456 7890', '01/02/1980', '92,5%')
+
+    def test_hanya_menambah_samaran(self):
+        acak = random.Random(59)
+        kata = lambda t: Counter(re.findall(r'[A-Za-z]+|\d+', re.sub(r'\[[A-Z_]+\]', ' ', t)))
+        for _ in range(3000):
+            teks = ''.join(acak.choice(self.POTONGAN) + acak.choice((' ', ' ', '. ', ', ', '-', '\n', ''))
+                           for _ in range(acak.randint(2, 9)))
+            muncul_lagi = kata(ai._samarkan(teks)) - kata(ai._lapis1(teks))
+            self.assertEqual(muncul_lagi, Counter(), repr(teks))
+
+    def test_bentuk_yang_disamarkan(self):
+        for teks, bocor in (
+                ('An. pasien Siti rahman', 'siti|rahman'),
+                ('Tn. pasien Budi santoso dirawat', 'budi|santoso'),
+                ('An. pasien Budi bin ahmad', 'budi|ahmad'), ('An. pasien Bayi budi', 'budi'),
+                ('An. Pasien Siti rahman', 'siti|rahman'), ('Tn-Budi dirawat', 'budi'),
+                ('bayi baru lahir RM 12-34-56-78', '12|34|56|78'),
+                ('Bayi baru lahir, No. RM 00-12-34-56', '12|34|56'),
+                ('Berat lahir rendah RM 12.34.56.78', '12|34|56|78'),
+                ('No. 57-05-79-07 2026', '57|79'), ('RM6770/08129876543', '6770|9876'),
+                ('nik4458-2815-0789-0522 2026', '4458|2815|0789|0522'),
+                ('62 812 3456 7890', '812|3456|7890'), ('12 34 56/022-7654321', '7654321'),
+                ('An. Sdr bin  RM 12-34-56', '12|34|56')):
+            hasil = ai._samarkan(teks).lower()
+            for satu in bocor.split('|'):
+                self.assertNotIn(satu, hasil, teks)
 
 
 class PenyamaranTest(AiDasar):
@@ -591,7 +631,7 @@ class FormulirTambahTest(AiDasar):
     def test_ketikan_formulir_tambah_ikut(self):
         self.assertEqual(
             self.data('masalah_dokumen', judul=' Obat tertukar Tn. Budi ')['judul_masalah'],
-            'Obat tertukar Tn. [NAMA_PASIEN_DISAMARKAN]')
+            'Obat tertukar [NAMA_PASIEN_DISAMARKAN]')
         self.assertEqual(
             self.data('mitigasi', rincian='Telusur obat')['rincian_kegiatan'], 'Telusur obat')
         self.assertEqual(self.data('rincian_kegiatan', teks='Telusur')['teks'], 'Telusur')

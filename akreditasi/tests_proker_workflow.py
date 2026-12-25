@@ -88,6 +88,7 @@ class WorkflowProkerTests(SimpleTestCase):
         [aktif] = self.langkah_untuk(AKUN)
         self.assertIn('AKUN_UJI_PASSWORD: ${{ secrets.AKUN_UJI_PASSWORD }}', aktif)
         self.assertIn('if [ -z "${AKUN_UJI_PASSWORD}" ]', aktif)
+        self.assertIn('exit 1', aktif)
         self.assertIn('python manage.py siapkan_akun_uji_proker\n', aktif)
         [tutup] = self.langkah_untuk(NONAKTIF)
         self.assertIn('python manage.py siapkan_akun_uji_proker --nonaktifkan', tutup)

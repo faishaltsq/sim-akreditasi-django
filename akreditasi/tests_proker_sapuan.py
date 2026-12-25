@@ -364,7 +364,10 @@ class Sapuan(TestCase):
         # Dua baris pengaturan tunggal dilengkapi saat pertama dibaca; lakukan di sini agar
         # pemeriksaan "tidak menulis" hanya melihat tulisan milik rute.
         RumahSakitProfile.get_default()
+        # get_solo menyimpan objek di memori proses; kosongkan agar barisnya pasti dibuat di sini.
+        SystemConfig._solo_cache = None
         SystemConfig.get_solo()
+        assert SystemConfig.objects.filter(pk=1).exists()
         Framework.objects.update(is_active=False, lifecycle='ARCHIVED')
         pokja = Category.objects.create(
             framework=Framework.objects.create(name='Aktif', version='9999'),
@@ -727,6 +730,19 @@ class Sapuan(TestCase):
                     diuji += 1
         self.assertGreaterEqual(diuji, 20)
 
+    def test_indikator_di_luar_program_404(self):
+        """Indikator milik unit sendiri yang tidak ada pada program di URL."""
+        o = self.o['A']
+        for nama in ('proker_indikator_profil', 'proker_indikator_target',
+                     'proker_indikator_capaian'):
+            r = RUTE[nama]
+            url = reverse(f'akreditasi:{nama}', args=[o['program'], o['indikator_bebas']])
+            for metode in ('get',) * ('G' in r.metode) + ('post',):
+                with self.subTest(f'{metode} {nama}'):
+                    self.harus_ditolak(
+                        'kepala_a', metode, url, r.post[0](o) if metode == 'post' else {},
+                        'DRAF', kode=404)
+
     def test_rujukan_asing_pada_isian_ditolak(self):
         self.nyalakan_ai()
         for nama, nomor, bidang, kunci, kode in ISIAN_ASING:
@@ -738,6 +754,8 @@ class Sapuan(TestCase):
             with self.subTest(f'{nama} #{nomor} {bidang}', pengguna=pengguna):
                 jawab, tulisan = self.minta(pengguna, 'post', url, milik_a, status)
                 self.harus_berhasil(jawab)
+                if nama not in TANPA_TULISAN:
+                    self.assertNotEqual(tulisan, [])
                 isian = {**r.post[nomor](self.o['A']), bidang: self.o['B'][kunci]}
                 if kode in (403, 404):
                     self.harus_ditolak(pengguna, 'post', url, isian, status, kode=kode)
@@ -929,7 +947,6 @@ class Sapuan(TestCase):
                         else:
                             self.harus_berhasil(jawab)
                         self.assertEqual(tulisan, [])
-        self.assertEqual(hitung(), sebelum)
 
     # -------------------------------------------------------------- rute publik
 

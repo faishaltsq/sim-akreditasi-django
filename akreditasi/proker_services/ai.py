@@ -5,6 +5,7 @@ Teksnya dikirim ke layanan di luar rumah sakit, jadi yang boleh keluar ditentuka
 sedang disunting pada isian itu. ``sanitize_hospital_prompt`` hanya lapis kedua, karena nama
 tanpa sapaan lolos dari polanya. Tidak pernah menyimpan isian.
 """
+import itertools
 import json
 import logging
 import re
@@ -191,81 +192,38 @@ def peringatan(jenis) -> str:
             'insiden.')
 
 
+#: Penyamaran berlapis (F9-R59). Lapis 2 hanya menambah samaran atas hasil lapis 1.
+# Lapis 1: pola dan urutan langkah disalin dari versi 950a781; satu-satunya tambahan _ISTILAH.
 #: Penyamaran nama sendiri (F9-R41): pola bersama tidak membedakan huruf besar, sehingga
 #: "keselamatan pasien di ruang" ikut tersamar.
 _TANDA_NAMA = '[NAMA_PASIEN_DISAMARKAN]'
 _KATA = r"[A-Za-z][A-Za-z'\-]*"
-#: Inisial atau gelar bertitik di dalam nama, agar tidak menghentikan penyamaran.
-_INISIAL = r'(?:(?:Hj|Drs|Dr|dr|Ir|Moh|Muh|Mr|Mrs|St|[A-Z])\.)'
-_SAPAAN_TITIK = r'(?i:tn|ny|nn|an|sdr|by)\.'
-#: Sapaan bertanda baca yang diikuti kata lagi bukan bagian nama: ia memulai rangkaiannya sendiri.
-_BUKAN_SAPAAN = r'(?!(?i:tn|ny|nn|an|sdr|by|bpk|bapak|ibu|sdri|px)\b[.,]\s*[A-Za-z])'
-_KAPITAL = rf'{_BUKAN_SAPAAN}(?!(?i:pasien)\b)(?:{_INISIAL}|(?=[A-Z]){_KATA})'
-#: Deretan kata berhuruf besar; sesudah inisial boleh tanpa spasi.
-_DERET = rf'{_KAPITAL}(?:(?:\s+|(?<=\.)){_KAPITAL}){{0,15}}'
-# Sapaan sering dirangkai ("By. Ny. ..."), jadi rangkaian sapaan dibaca sebagai satu kelompok.
-_SELA = r'\.?[\s,]*'
-#: Sesudah sapaan bertitik: empat kata apa pun, juga huruf kecil, lalu yang berhuruf besar.
-#: "pasien" yang diikuti nama berhuruf besar ditinggalkan untuk polanya sendiri.
-_BUKAN_PASIEN_BERNAMA = (r'(?!(?i:pasien)(?:\s+(?i:bernama|atas\s+nama))?'
-                         r'(?:\s*[:(]\s*|\s+)'
-                         r'(?!(?i:tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by|bernama|atas)\b)(?=[A-Z]))')
-_BEBAS = rf'{_BUKAN_SAPAAN}{_BUKAN_PASIEN_BERNAMA}(?:(?i:a\.\s?n)\b\.?|{_INISIAL}|[A-Za-z]\.|{_KATA})'
-#: Sambungan rangkaian sesudah sapaan bertitik. "an" dan "by" juga nama atau kata biasa, jadi
-#: hanya dihitung sapaan bila bertanda baca atau diikuti sapaan lain.
-_SAPAAN_UMUM = r'(?i:tn|ny|nn|bpk|bapak|ibu|sdri|sdr|px)\b'
-_SAPAAN_KATA = r'(?i:an|by|a\.\s?n)\b'
-_SAMBUNG = (rf'(?:{_SAPAAN_UMUM}\.?'
-            rf'|{_SAPAAN_KATA}(?:[.,]|(?=\s+(?:{_SAPAAN_UMUM}|{_SAPAAN_KATA}))))[\s,]*')
-_SESUDAH_SAPAAN_TITIK = re.compile(
-    rf'\b({_SAPAAN_TITIK}[\s,]*(?:{_SAMBUNG}){{0,20}})'
-    rf'({_BEBAS}(?:(?:\s+|(?<=\.)){_BEBAS}){{0,3}}(?:(?:\s+|(?<=\.)){_KAPITAL}){{0,12}})')
-#: Sapaan lain atau tanpa titik, dan "pasien": hanya bila diikuti kata berhuruf besar.
 _SESUDAH_SAPAAN = re.compile(
-    rf'\b((?:(?:(?i:a\.\s?n)\b|(?i:tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by)\b){_SELA}){{1,20}})'
-    rf'({_DERET})')
+    rf'\b((?i:tn|ny|nn|an|sdr|by)\.\s*)({_KATA}(?:\s+{_KATA}){{0,3}})')
 _SESUDAH_PASIEN = re.compile(
-    rf'\b((?i:pasien)(?:\s+(?i:bernama|atas\s+nama))?(?:\s*[:(]\s*|\s+))({_DERET})')
-#: Kata umum yang bukan nama, termasuk singkatan (F9-R45). Kata sesudahnya yang tidak ada di sini
-#: tetap dianggap nama (F9-R47).
-_BUKAN_NAMA = frozenset(
-    # singkatan dan sapaan
-    'igd icu iccu picu nicu hcu bpjs jkn stemi hd tb tbc hiv aids dm ckd odgj covid ispa dbd ppok '
-    'vk ok vip ikp ktd knc hais ppi rm tn ny nn an bpk bapak ibu sdr sdri px by '
+    rf'\b((?i:pasien)\s+)((?=[A-Z]){_KATA}(?:\s+(?=[A-Z]){_KATA}){{0,3}})')
+#: Istilah yang harus tetap utuh sesudah "pasien" (butir B5 dan B7); bukan nama orang.
+_ISTILAH = frozenset(
+    'jkn stemi stroke tuberkulosis hipertensi diabetes melitus diare pediatri gagal jantung rentan '
+    'kronis menurun meningkat pra-operasi pasca-operasi'.split())
+#: Kata sesudah "pasien" yang bukan nama: daftar tetap, termasuk singkatan (F9-R45). Huruf besar
+#: semua tidak lagi cukup, agar "Pasien BUDI SANTOSO" tersamar.
+_BUKAN_NAMA = _ISTILAH | frozenset(
+    # singkatan
+    'igd icu iccu picu nicu hcu bpjs hd tb tbc hiv aids dm ckd odgj covid ispa dbd ppok vk ok '
+    'vip ikp ktd knc hais ppi '
     # kata sambung dan kata kerja
     'dan atau di ke dari yang dengan untuk pada dalam sebelum sesudah saat serta secara per antar '
-    'sudah belum tidak akan harus wajib ini itu tersebut terbanyak dilaporkan menurun meningkat '
-    'sampai '
+    'sudah belum tidak akan harus wajib ini itu tersebut terbanyak dilaporkan '
     # istilah rumah sakit
-    'rumah sakit daerah gawat darurat emergensi lansia anak dewasa bayi balita neonatus geriatri '
-    'pediatri bedah non baru lama umum rawat inap jalan jatuh pulang keluar masuk rujukan dirujuk '
-    'meninggal isolasi intensif kritis kronis terminal rentan risiko tinggi rendah jiwa kebidanan '
-    'obstetri kandungan hamil bersalin nifas menyusui saraf jantung gagal stroke tuberkulosis '
-    'hipertensi diabetes melitus diare paru mata gigi kulit operasi pasca pra pra-operasi '
-    'pasca-operasi hemodialisis hemodialisa poli poliklinik ruang ruangan instalasi unit kelas '
-    'keluarga infeksi terintegrasi safety keselamatan identifikasi komunikasi keamanan kepuasan '
-    'keluhan sasaran hak asesmen asuhan pemberian obat '
-    # awal kalimat sesudah "Ibu.", "Bapak.", atau "An."
-    'target melahirkan direktur ponek kota nasional post partum error '
+    'rumah sakit gawat darurat emergensi lansia anak dewasa bayi neonatus geriatri bedah non '
+    'baru lama umum rawat inap jalan jatuh pulang keluar masuk rujukan dirujuk meninggal isolasi '
+    'intensif kritis terminal risiko tinggi rendah jiwa kebidanan obstetri kandungan saraf '
+    'jantung paru mata gigi kulit operasi pasca pra hemodialisis hemodialisa poli poliklinik '
+    'ruang ruangan instalasi unit kelas keluarga infeksi terintegrasi safety keselamatan '
+    'identifikasi komunikasi keamanan kepuasan keluhan sasaran hak asesmen asuhan '
     # judul bab yang biasa mengikuti baris berakhiran "pasien"
     'latar belakang tujuan pendahuluan bab program kegiatan'.split())
-
-# Angka pengenal. Pemisah: spasi, titik, tanda hubung biasa maupun panjang.
-_PISAH = '[ \\t\\xa0.\\-\u2010-\u2015\u2212]'
-#: Nomor sesudah kata kunci, dengan jumlah angka paling sedikit.
-_SESUDAH_KUNCI = re.compile(
-    rf'(\b(?i:(?P<rm>rm|rekam\s+medis|reg(?:istrasi)?)|bpjs|nik|ktp|kk)\b\.?\s*(?:(?i:no|nomor)\b\.?\s*)?'
-    rf'[:#=]?\s*)(?P<nomor>\d(?:(?:{_PISAH}|/){{0,3}}\d)+)')
-_LAHIR = re.compile(
-    r'(\b(?i:(?:tanggal|tgl\.?)\s*lahir|lahir|dob|ttl)\b[^\d]{0,30}?)'
-    '(\\d{1,4}[/.\\-\u2010-\u2015]\\d{1,2}[/.\\-\u2010-\u2015]\\d{1,4})')
-#: Telepon berawalan 0, +62, atau 62 yang angkanya bersambung, bukan tanggal; dan 16 angka
-#: berkelompok empat, kecuali empat tahun. Angka 0 harus langsung diikuti angka agar "0.85" utuh.
-_TELEPON = re.compile(
-    r'(?<!\d)(?<!\d[.,])(?!\d{1,2}[-./ ]\d{1,2}[-./ ]\d{4}(?!\d))'
-    rf'(?:(?:\+62|62|0(?=[2-9]))\d{{8,13}}(?!\d)|(?:\+62|0(?=[2-9]))(?:{_PISAH}?\d){{8,13}}(?!\d|[-.]\d))')
-_ENAM_BELAS = re.compile(
-    rf'(?<!\d)(?!20\d\d(?:{_PISAH}20\d\d){{3}}(?!\d))\d{{4}}(?:{_PISAH}\d{{4}}){{3}}(?!\d)')
 #: Jaring terakhir (F9-R46): nomor rekam medis tanpa kata kunci dan deret angka panjang. Desimal,
 #: angka berpemisah ribuan, dan tanggal bertahun empat angka tidak cocok.
 _ANGKA = re.compile(
@@ -273,51 +231,182 @@ _ANGKA = re.compile(
 _TANDA_ANGKA = '[ANGKA_DISAMARKAN]'
 
 
-def _samar_kunci(cocok):
-    angka = sum(c.isdigit() for c in cocok['nomor'])
-    return cocok[1] + _TANDA_ANGKA if angka >= (4 if cocok['rm'] else 8) else cocok[0]
+def _samar_sapaan(cocok):
+    kata = cocok[2].split()
+    if kata[0][0].isupper():  # nama berhuruf besar: berhenti di kata kecil pertama
+        n = next((i for i, k in enumerate(kata) if not k[0].isupper()), len(kata))
+    else:
+        n = len(kata)
+    return ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
 
 
-def _samar_nama(cocok):
-    """Kata umum di awal dan akhir deretan dipertahankan; yang di antaranya disamarkan."""
-    kata = list(re.finditer(rf'{_INISIAL}|{_KATA}', cocok[2]))
-    nama = [i for i, k in enumerate(kata)
-            if k[0].lower().rstrip('-.') not in _BUKAN_NAMA or re.fullmatch(_INISIAL, k[0])]
-    if not nama:
-        return cocok[0]
-    deret = cocok[2]
-    return cocok[1] + deret[:kata[nama[0]].start()] + _TANDA_NAMA + deret[kata[nama[-1]].end():]
+def _samar_pasien(cocok):
+    kata = cocok[2].split()
+    n = next((i for i, k in enumerate(kata) if k.lower().rstrip('-') in _BUKAN_NAMA), len(kata))
+    return cocok[0] if not n else ' '.join([cocok[1] + _TANDA_NAMA, *kata[n:]])
 
 
-def _samar_sapaan_titik(cocok):
-    """Semua kata disamarkan. "An." juga singkatan lain, jadi kata umum sesudahnya dibiarkan."""
-    pertama = re.match(_KATA, cocok[2])[0].lower()
-    if cocok[1].rstrip(' \t\r\n,.').lower().endswith('an') and pertama in _BUKAN_NAMA:
-        return _samar_nama(cocok)
-    return cocok[1] + _TANDA_NAMA
+def _lapis1(teks):
+    """Pola bersama dulu (No. RM, NIK, tanggal lahir, telepon), baru nama: kebalikannya menelan
+    kata "RM" atau "Lahir" sehingga nomornya terkirim."""
+    teks = teks.replace('\x00', '').replace('\x01', '')
+    # Kata "pasien" disembunyikan agar pola nama bersama tidak mengenai frasa biasa.
+    asli = []
+    teks = re.sub(
+        r'(?i)\bpasien\b', lambda m: asli.append(m[0]) or '\x01', teks)
+    bagian = sanitize_hospital_prompt(teks).split('\x01')
+    teks = bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
+    teks = _SESUDAH_PASIEN.sub(_samar_pasien, _SESUDAH_SAPAAN.sub(_samar_sapaan, teks))
+    return _ANGKA.sub(_TANDA_ANGKA, teks)
 
 
-#: Deretan spasi panjang membuat beberapa pola di bawah sangat lambat.
+# Lapis 2: tiap pola hanya MENCARI. Semua pencarian berjalan atas teks yang sama, sehingga satu
+# temuan tidak dapat menelan konteks temuan lain.
+
+_TANDA = re.compile(r'\[[A-Z_]+_DISAMARKAN\]')
+# Pemisah angka: spasi, titik, tanda hubung biasa maupun panjang.
+_PISAH = '[ \\t\\xa0.\\-\u2010-\u2015\u2212]'
+# Contoh: "RM 12 34 56", "nik4458-2815-0789-0522", "no bpjs: 0001-2345-67890"
+_SESUDAH_KUNCI = re.compile(
+    r'\b(?i:(?P<rm>rm|rekam\s+medis|reg(?:istrasi)?)|bpjs|nik|ktp|kk)(?![A-Za-z])\.?\s*'
+    r'(?:(?i:no|nomor)(?![A-Za-z])\.?\s*)?[:#=\-]?\s*'
+    rf'(?P<isi>\d(?:(?:{_PISAH}|/){{0,3}}\d)+)')
+# Contoh: "lahir pada 01.02.1980", "TTL: Bandung, 01-02-1980"
+_LAHIR = re.compile(
+    r'\b(?i:(?:tanggal|tgl\.?)\s*lahir|lahir|dob|ttl)\b[^\d]{0,30}?'
+    '(?P<isi>\\d{1,4}[/.\\-\u2010-\u2015]\\d{1,2}[/.\\-\u2010-\u2015]\\d+)')
+# Contoh: "0812 3456 7890", "+62 812 3456 7890", "62 812 3456 7890" (tabel "62 75 80" utuh)
+_TELEPON = re.compile(
+    r'(?<!\d)(?<!\d[.,])(?!(?<=\b\d\d[-./])\d\d[-./]\d{4}(?!\d))(?!\d{1,2}[-./ ]\d{1,2}[-./ ]\d{4}(?!\d))'
+    rf'(?P<isi>(?:\+62|62(?={_PISAH}?8\d\d)|0(?=[2-9]))(?:{_PISAH}?\d){{8,}})')
+# Contoh: "3273 0123 4567 8901" (empat tahun berderet tetap utuh)
+_ENAM_BELAS = re.compile(
+    rf'(?<!\d)(?!20\d\d(?:{_PISAH}20\d\d){{3}}(?!\d))(?P<isi>\d{{4}}(?:{_PISAH}\d{{4}}){{3}})(?!\d)')
+_TANDA_NOMOR = r'(?:NO_RM|NO_ID|NO_HP|NIK|TGL_LAHIR|ANGKA)_DISAMARKAN\]'
+# Contoh: "[NO_RM_DISAMARKAN]56" (sisa nomor yang hanya sebagian tersamar lapis 1)
+_EKOR = re.compile(
+    rf'{_TANDA_NOMOR}(?P<isi>(?:[-./]?\d+|[-./]? \d{{2,}}(?!\d|,\d|%))+)')
+# Contoh: "12 34 56 [ANGKA_DISAMARKAN]" (awal nomor yang hanya sebagian tersamar lapis 1)
+_KEPALA = re.compile(
+    rf'(?<!\d)(?<!\d[.,])(?P<isi>(?:\d+[-./ \t]{{1,2}}){{0,6}}\d{{2,}})[-./ \t]{{1,2}}(?=\[{_TANDA_NOMOR})')
+
+#: Satu daftar sapaan untuk semua pola lapis 2.
+_SAPAAN = r'(?:a\.\s?n|tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by)'
+#: Sapaan yang bila bertitik juga mengenali nama berhuruf kecil.
+_BERTITIK = frozenset(('tn', 'ny', 'nn', 'an', 'sdr', 'by'))
+# Contoh: "Ny" pada "By. Ny. Siti", "Tn" pada "Tn-Budi", "Pasien:" pada "Pasien: Budi"
+_PEMICU = re.compile(
+    rf'(?<![A-Za-z])(?:(?i:pasien(?:\s+(?:bernama|atas\s+nama))?)\b[\s:(\-]*'
+    rf'|(?P<sapaan>(?i:{_SAPAAN}))\b(?P<titik>\.?)[\s,\-]*)')
+_INISIAL = r'(?:(?:Hj|Drs|Dr|dr|Ir|Moh|Muh|Mr|Mrs|St|[A-Z])\.)'
+_SATU_KATA = re.compile(rf'{_INISIAL}|{_KATA}')
+# Panjang kata dibatasi: tanpa batas, deretan bertanda hubung sangat lambat.
+_KATA_2 = r"[A-Za-z][A-Za-z'\-]{0,40}"
+_KAPITAL = rf'(?:{_INISIAL}|(?=[A-Z]){_KATA_2})'
+_BEBAS = rf'(?:{_INISIAL}|[A-Za-z]\.|{_KATA_2})'
+_SELA = r'(?:\s+|(?<=\.))'
+# Contoh: "bin M. Yusuf" pada "Tn Aminah bin M. Yusuf"
+_DERET_KAPITAL = re.compile(
+    rf'{_KAPITAL}(?:{_SELA}(?:(?:bin|binti)\s+(?=[A-Z]))?{_KAPITAL}){{0,15}}')
+# Contoh: "siti aminah" pada "NY.bapak. siti aminah" (sapaan di depannya dilewati)
+_DERET_BEBAS = re.compile(
+    rf'(?:(?i:{_SAPAAN})\b[.,]?\s*){{0,20}}{_BEBAS}(?:{_SELA}{_BEBAS}){{0,3}}(?:{_SELA}{_KAPITAL}){{0,12}}')
+#: Kata yang bukan nama bagi lapis 2 (butir B4 dan B5 brief 9.F).
+_BUKAN_NAMA_2 = _BUKAN_NAMA | frozenset(
+    'rm tn ny nn an bpk bapak ibu sdr sdri px by pasien bernama atas nama sampai daerah balita '
+    'hamil bersalin nifas menyusui pemberian obat target melahirkan direktur ponek kota nasional '
+    'post partum error'.split())
+
+
+def _kata_nama(asli):
+    """Kata nama sesudah sapaan dan "pasien". Dicari pada teks ASLI, karena tanda dari lapis 1
+    dapat sudah menggantikan sapaannya. Tiap pemicu diperiksa sendiri, sehingga rangkaian sapaan
+    tidak perlu pola khusus."""
+    ditemukan = set()
+    for cocok in _PEMICU.finditer(asli):
+        bebas = cocok['titik'] and cocok['sapaan'].lower() in _BERTITIK
+        deret = (_DERET_BEBAS if bebas else _DERET_KAPITAL).match(asli, cocok.end())
+        if deret:
+            ditemukan.update(_SATU_KATA.findall(deret[0]))
+    nama = set()
+    for kata in ditemukan:
+        kata = kata.lower().rstrip('-')
+        if kata.endswith('.') or kata in _BUKAN_NAMA_2:
+            continue
+        # Bagian kata ikut dicari: lapis 1 dapat berhenti di apostrof atau tanda hubung.
+        nama.update(b for b in (kata, *re.split("['-]", kata))
+                    if len(b) > 1 and b not in _BUKAN_NAMA_2)
+    return nama
+
+
+def _nomor(teks):
+    """Rentang (awal, akhir, tanda) nomor yang perlu ditambahkan."""
+    for pola, tanda in ((_SESUDAH_KUNCI, _TANDA_ANGKA), (_LAHIR, '[TGL_LAHIR_DISAMARKAN]'),
+                        (_TELEPON, _TANDA_ANGKA), (_ENAM_BELAS, '[NIK_DISAMARKAN]'),
+                        (_EKOR, _TANDA_ANGKA), (_KEPALA, _TANDA_ANGKA)):
+        for cocok in pola.finditer(teks):
+            # Nomor pendek sesudah kata kunci biasanya bukan pengenal ("RM 500").
+            if (pola is _SESUDAH_KUNCI
+                    and sum(c.isdigit() for c in cocok['isi']) < (4 if cocok['rm'] else 8)):
+                continue
+            yield (*cocok.span('isi'), tanda)
+
+
+def _nomor_asli(asli):
+    """Nomor yang dikenali pada teks asli tetapi kata kuncinya sudah tertelan tanda lapis 1."""
+    temuan = {asli[awal:akhir] for awal, akhir, _ in _nomor(asli)
+              if not _TANDA.search(asli, awal, akhir)}
+    # Kelompok empat angka atau lebih ikut dicari: lapis 1 dapat memotong nomornya.
+    return temuan.union(*(re.findall(r'\d{4,}', t) for t in temuan))
+
+
+def _letak(teks, nomor_asli):
+    """Tempat nomor-nomor itu masih terbaca, bukan sebagai potongan angka yang lebih panjang."""
+    for nomor in nomor_asli:
+        awal = teks.find(nomor)
+        while awal >= 0:
+            akhir = awal + len(nomor)
+            if not (teks[awal - 1:awal].isdigit() or teks[akhir:akhir + 1].isdigit()):
+                yield awal, akhir, _TANDA_ANGKA
+            awal = teks.find(nomor, akhir)
+
+
+def _lapis2(teks, nama, nomor_asli):
+    """Menambahkan samaran pada hasil lapis 1. Tanda yang sudah ada tidak pernah disentuh."""
+    tanda_di = [None] * len(teks)
+    for awal, akhir, tanda in itertools.chain(_nomor(teks), _letak(teks, nomor_asli)):
+        tanda_di[awal:akhir] = [lama or tanda for lama in tanda_di[awal:akhir]]
+    for cocok in re.finditer(_KATA, teks):
+        kata = cocok[0].lower()
+        if nama.intersection((kata.rstrip('-'), *re.split("['-]", kata))):
+            tanda_di[cocok.start():cocok.end()] = [_TANDA_NAMA] * len(kata)
+    for cocok in _TANDA.finditer(teks):
+        tanda_di[cocok.start():cocok.end()] = [None] * len(cocok[0])
+    # Nama yang hanya terpisah spasi atau titik dijadikan satu tanda.
+    for cocok in re.finditer(r'[\s.]+', teks):
+        sisi = tanda_di[cocok.start() - 1:cocok.start()] + tanda_di[cocok.end():cocok.end() + 1]
+        if sisi == [_TANDA_NAMA, _TANDA_NAMA]:
+            tanda_di[cocok.start():cocok.end()] = [_TANDA_NAMA] * len(cocok[0])
+    hasil = []
+    for tanda, kelompok in itertools.groupby(zip(teks, tanda_di), key=lambda pasangan: pasangan[1]):
+        potongan = ''.join(huruf for huruf, _ in kelompok)
+        # Potongan tanpa huruf atau angka (sisa tanda baca) dibiarkan.
+        isi = potongan.strip()
+        hasil.append(potongan.replace(isi, tanda) if tanda and re.search(r'[^\W_]', isi)
+                     else potongan)
+    return ''.join(hasil)
+
+
+#: Deretan spasi panjang membuat beberapa pola sangat lambat.
 _RUANG = re.compile(r'\s{3,}')
 
 
 def _samarkan(teks):
-    """Angka pengenal dulu, lalu pola bersama, baru nama: nama yang disamarkan lebih dulu
-    menelan kata "RM" atau "Lahir" sehingga nomornya terkirim."""
     teks = teks.replace('\x00', '').replace('\x01', '')
     teks = _RUANG.sub(lambda m: '\n\n' if '\n' in m[0] else '  ', teks)
-    teks = _LAHIR.sub(lambda m: m[1] + '[TGL_LAHIR_DISAMARKAN]', teks)
-    teks = _SESUDAH_KUNCI.sub(_samar_kunci, teks)
-    teks = _ENAM_BELAS.sub('[NIK_DISAMARKAN]', _TELEPON.sub(_TANDA_ANGKA, teks))
-    # "pasien" dan sapaan disembunyikan agar pola nama bersama tidak mengenai frasa biasa.
-    asli = []
-    teks = re.sub(
-        rf'\b(?:(?i:pasien)\b|{_SAPAAN_TITIK})', lambda m: asli.append(m[0]) or '\x01', teks)
-    bagian = sanitize_hospital_prompt(teks).split('\x01')
-    teks = bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
-    teks = _SESUDAH_SAPAAN_TITIK.sub(_samar_sapaan_titik, teks)
-    teks = _SESUDAH_PASIEN.sub(_samar_nama, _SESUDAH_SAPAAN.sub(_samar_nama, teks))
-    return _ANGKA.sub(_TANDA_ANGKA, teks)
+    nama, nomor = _kata_nama(teks), _nomor_asli(teks)
+    # Dua putaran: tanda dari putaran pertama memperlihatkan sisa nomor di sebelahnya.
+    return _lapis2(_lapis2(_lapis1(teks), nama, nomor), nama, nomor)
 
 
 def _bersih(nilai):
