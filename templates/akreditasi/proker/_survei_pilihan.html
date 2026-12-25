@@ -4,5 +4,6 @@
         {% for nilai, label in bf.field.choices %}
         <label class="survei-opsi"><input type="radio" name="{{ bf.html_name }}" value="{{ nilai }}"{% if bf.value == nilai %} checked{% endif %}> <span>{{ label }}</span></label>
         {% endfor %}
+        <label class="survei-opsi"><input type="radio" name="{{ bf.html_name }}" value=""{% if not bf.value %} checked{% endif %}> <span>Tidak diisi</span></label>
     </div>
 </fieldset>

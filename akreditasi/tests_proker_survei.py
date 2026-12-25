@@ -563,3 +563,61 @@ class KandidatSurveiTests(SurveiDasar):
         for _ in range(4):
             self.lampau()
         self.assertNotIn('respons belum cukup', self.client.get(url).content.decode())
+
+
+class KunciTerpakaiTests(SurveiDasar):
+    def isi(self, **ubah):
+        return {'saran_1': 'Ramah', 'saran_2': 'Kipas', 'kunci_kirim': self.kunci,
+                'identitas': {'hubungan': 'Pasien'}, **ubah}
+
+    def setUp(self):
+        super().setUp()
+        self.kunci = uuid.uuid4()
+
+    def test_isi_sama_setelah_dinormalkan_adalah_kiriman_ganda(self):
+        pertama = self.publik(**self.isi(saran_1='x' * 1000))
+        kedua = self.publik(**self.isi(
+            saran_1=' ' + 'x' * 1000 + 'lebih', saran_2='Ki\x00pas ',
+            identitas={'hubungan': 'Pasien', 'tanggal_pengisian': '2001-01-01', 'lain': 'y'}))
+        self.assertEqual(kedua.pk, pertama.pk)
+        self.assertEqual(ResponSurvei.objects.count(), 1)
+
+    def test_isi_berbeda_tidak_disimpan_dan_tidak_dianggap_berhasil(self):
+        self.publik(**self.isi())
+        for nama, jawaban, ubah in (
+                ('jawaban', self.jawaban(D1=5), {}),
+                ('saran_1', None, {'saran_1': 'Lain'}),
+                ('saran_2', None, {'saran_2': ''}),
+                ('identitas', None, {'identitas': {'hubungan': 'Keluarga'}})):
+            with self.subTest(nama=nama), self.assertRaises(survei.IsianBerbeda) as ditangkap:
+                self.publik(jawaban, **self.isi(**ubah))
+            self.assertNotIn('Ramah', str(ditangkap.exception))
+        self.assertEqual(ResponSurvei.objects.count(), 1)
+
+    def test_petugas_no_rm_atau_tanggal_berbeda(self):
+        isi = {'kunci_kirim': self.kunci, 'no_rm': '001',
+               'identitas': {'tanggal_pengisian': '2025-03-01'}}
+        pertama = self.petugas(**isi)
+        self.assertEqual(self.petugas(**{**isi, 'no_rm': ' 001 '}).pk, pertama.pk)
+        for ubah in ({'no_rm': '002'}, {'identitas': {'tanggal_pengisian': '2025-03-02'}}):
+            with self.subTest(ubah=ubah), self.assertRaises(survei.IsianBerbeda):
+                self.petugas(**{**isi, **ubah})
+        self.assertEqual(ResponSurvei.objects.count(), 1)
+
+    def test_isi_berbeda_pada_jalur_integrity_error(self):
+        pertama = self.publik(**self.isi())
+        for ubah, sama in (({}, True), ({'saran_1': 'Lain'}, False)):
+            with self.subTest(sama=sama), mock.patch.object(
+                    survei, '_respons_terkirim', side_effect=[None, pertama]):
+                if sama:
+                    self.assertEqual(self.publik(**self.isi(**ubah)).pk, pertama.pk)
+                    continue
+                with self.assertRaises(survei.IsianBerbeda) as ditangkap:
+                    self.publik(**self.isi(**ubah))
+                self.assertTrue(ditangkap.exception.__suppress_context__)
+
+    def test_petugas_menolak_unit_nonaktif(self):
+        type(self.unit).objects.filter(pk=self.unit.pk).update(is_active=False)
+        with self.assertRaisesMessage(survei.SurveiTidakValid, 'Unit ini tidak aktif'):
+            self.petugas()
+        self.assertFalse(ResponSurvei.objects.exists())

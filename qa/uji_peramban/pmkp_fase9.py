@@ -3,7 +3,7 @@
 Ruang, akun, program, dan tautan dibuat sendiri (kode UJI9-). Sandi acak hanya di memori; token
 tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2 (keyboard),
 3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
-6 (rekap), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
+6 (rekap), 11 (tombol Kembali lalu kirim isian lain), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
 AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil).
 """
 import io
@@ -155,6 +155,38 @@ def isi(keluaran, laporan, base, browser):
         jumlah = ResponSurvei.objects.filter(unit=ruang, mode='PUBLIK').count()
         return jumlah == 2, f'respons publik tersimpan {jumlah} (satu tanpa JavaScript)'
 
+    def b11():
+        publik = ResponSurvei.objects.filter(unit=ruang, mode='PUBLIK')
+        awal = publik.count()
+
+        def kirim():
+            with ponsel.expect_response(lambda r: r.request.method == 'POST') as info:
+                ponsel.click('.survei-kirim')
+            ponsel.wait_for_load_state('load')
+            return info.value.status
+
+        buka(ponsel, url_publik)
+        jawab(ponsel, 4)
+        kunci = ponsel.input_value('input[name="kunci_kirim"]')
+        kirim()
+        ponsel.go_back()
+        ponsel.wait_for_load_state('load')
+        kunci_kembali = ponsel.input_value('input[name="kunci_kirim"]')
+        # Sebagian peramban memulihkan halaman lama beserta kuncinya; ditiru di sini.
+        ponsel.locator('input[name="kunci_kirim"]').evaluate('(e, v) => e.value = v', kunci)
+        jawab(ponsel, 2)
+        pertama = kirim()
+        ponsel.wait_for_selector('.survei-galat')
+        ponsel.screenshot(path=str(keluaran / '11-kunci-terpakai.png'))
+        belum = publik.count() == awal + 1
+        galat_konsol[0].ambil_dan_kosongkan()  # peramban mencatat status 409
+        kedua = kirim()
+        ponsel.wait_for_url(lambda u: '/survei/terima-kasih/' in u)
+        nilai = set(publik.order_by('-pk').first().jawaban.values_list('nilai', flat=True))
+        ok = pertama == 409 and belum and kedua == 302 and publik.count() == awal + 2 and nilai == {2}
+        return ok, (f'Kembali memuat kunci {"lama" if kunci_kembali == kunci else "baru"}; dengan '
+                    f'kunci lama status {pertama} lalu {kedua}, respons bertambah {publik.count() - awal}')
+
     staf = halaman(LEBAR_UTAMA)
 
     def b5():
@@ -232,7 +264,8 @@ def isi(keluaran, laporan, base, browser):
 
     for nama, page, fungsi in (
             ('1 formulir publik 360 px', ponsel, b1), ('2 keyboard dan fieldset', ponsel, b2),
-            ('3 galat validasi', ponsel, b3), ('4 kirim', ponsel, b4), ('5 kelola dan QR', staf, b5),
+            ('3 galat validasi', ponsel, b3), ('4 kirim', ponsel, b4),
+            ('11 Kembali lalu kirim isian lain', ponsel, b11), ('5 kelola dan QR', staf, b5),
             ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
             ('10 tanpa tombol Saran AI', staf, b10),
             ('9 konsol', None, b9)):

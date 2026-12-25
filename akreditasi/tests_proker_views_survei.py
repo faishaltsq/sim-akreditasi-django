@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from akreditasi.models import AuditLog
 from akreditasi.proker_models import (
-    InstrumenSurvei, JawabanSurvei, ProgramIndikator, ResponSurvei, TautanSurvei,
+    ButirSurvei, InstrumenSurvei, JawabanSurvei, ProgramIndikator, ResponSurvei, TautanSurvei,
 )
 from akreditasi.proker_services import survei
 from akreditasi.proker_services.program import buat_program
@@ -240,6 +240,56 @@ class PublikTests(Dasar):
         self.assertNotIn('Ani', ''.join(log.output))
 
 
+class PublikUlangTests(Dasar):
+    def test_kunci_terpakai_isi_berbeda_409_lalu_kunci_baru_tersimpan(self):
+        data = self.data(saran_1='Rahasia pertama')
+        self.client.post(self.url, data)
+        ubah = {**data, 'butir_D1': '1', 'saran_1': 'Orang kedua'}
+        resp = self.client.post(self.url, ubah)
+        self.assertContains(resp, 'sudah terkirim', status_code=409)
+        self.assertContains(resp, 'tekan Kirim sekali lagi', status_code=409)
+        self.assertContains(resp, 'Orang kedua', status_code=409)
+        self.assertNotContains(resp, 'Rahasia pertama', status_code=409)
+        self.assertRegex(resp.content.decode(), r'name="butir_D1" value="1"[^>]*\schecked')
+        baru = re.search(r'name="kunci_kirim" value="([^"]*)"', resp.content.decode())[1]
+        self.assertNotEqual(baru, data['kunci_kirim'])
+        self.assertEqual(ResponSurvei.objects.count(), 1)
+        self.assertEqual(self.client.post(self.url, {**ubah, 'kunci_kirim': baru}).status_code, 302)
+        self.assertEqual(ResponSurvei.objects.count(), 2)
+
+    def test_csrf_dari_situs_lain_menampilkan_formulir_kosong(self):
+        ketat = Client(enforce_csrf_checks=True)
+        for kepala, terisi in (
+                ({}, True),
+                ({'HTTP_ORIGIN': 'http://testserver', 'HTTP_SEC_FETCH_SITE': 'same-origin'}, True),
+                ({'HTTP_ORIGIN': 'http://jahat.example'}, False),
+                ({'HTTP_ORIGIN': 'null'}, False),
+                ({'HTTP_SEC_FETCH_SITE': 'cross-site'}, False)):
+            with self.subTest(kepala=kepala):
+                resp = ketat.post(self.url, self.data(saran_1='Titipan'), **kepala)
+                self.assertContains(resp, 'tekan Kirim sekali lagi', status_code=403)
+                isi = resp.content.decode()
+                self.assertEqual('Titipan' in isi, terisi)
+                self.assertEqual(
+                    bool(re.search(r'name="butir_D1" value="4"[^>]*\schecked', isi)), terisi)
+        self.assertFalse(ResponSurvei.objects.exists())
+
+    def test_identitas_opsional_punya_pilihan_tidak_diisi(self):
+        isi = self.client.get(self.url).content.decode()
+        for nama in ('hubungan', 'kelas', 'pembiayaan'):
+            self.assertRegex(isi, rf'name="{nama}" value=""[^>]*\schecked')
+        self.assertEqual(isi.count('Tidak diisi'), 3)
+        resp = self.kirim(hubungan='', kelas='', pembiayaan='')
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(list(ResponSurvei.objects.get().identitas), ['tanggal_pengisian'])
+
+    def test_galat_pertanyaan_terhubung_ke_fieldset(self):
+        isi = self.kirim(tanpa=('D2',)).content.decode()
+        self.assertRegex(isi, r'<fieldset[^>]*id="tanya-D2"[^>]*aria-describedby="galat-D2"')
+        self.assertIn('id="galat-D2"', isi)
+        self.assertNotIn('galat-D1', isi)
+
+
 class PetugasTests(Dasar):
     def setUp(self):
         super().setUp()
@@ -285,6 +335,43 @@ class PetugasTests(Dasar):
         self.assertFalse(ResponSurvei.objects.exists())
 
 
+class PetugasUlangTests(Dasar):
+    def setUp(self):
+        super().setUp()
+        login(self.client, self.kepala)
+        self.url_petugas = u('petugas', self.unit.pk)
+
+    def test_unit_nonaktif_ditolak_dengan_pesan(self):
+        type(self.unit).objects.filter(pk=self.unit.pk).update(is_active=False)
+        resp = self.kirim(url=self.url_petugas, no_rm='77')
+        self.assertContains(resp, 'Unit ini tidak aktif', status_code=400)
+        self.assertContains(resp, 'value="77"', status_code=400)
+        self.assertFalse(ResponSurvei.objects.exists())
+
+    def test_instrumen_dinonaktifkan_antara_get_dan_post(self):
+        halaman = self.client.get(self.url_petugas)
+        self.assertContains(
+            halaman, f'name="instrumen" value="{self.instrumen.pk}"')
+        InstrumenSurvei.objects.update(aktif=False)
+        resp = self.kirim(
+            url=self.url_petugas, instrumen=self.instrumen.pk, no_rm='77', saran_1='Sudah diketik')
+        self.assertContains(resp, 'Instrumen survei ini tidak aktif', status_code=400)
+        self.assertContains(resp, 'Sudah diketik', status_code=400)
+        self.assertRegex(resp.content.decode(), r'name="butir_D1" value="4"[^>]*\schecked')
+        self.assertFalse(ResponSurvei.objects.exists())
+
+    def test_galat_tanggal_dan_no_rm_di_tempat(self):
+        besok = (timezone.localdate() + timedelta(days=1)).isoformat()
+        isi = self.kirim(
+            url=self.url_petugas, no_rm='9' * 31, tanggal_pengisian=besok).content.decode()
+        for nama in ('no_rm', 'tanggal_pengisian'):
+            self.assertRegex(
+                isi, rf'<input[^>]*name="{nama}"[^>]*aria-invalid="true"[^>]*'
+                     rf'aria-describedby="galat-{nama}"')
+            self.assertIn(f'id="galat-{nama}"', isi)
+        self.assertFalse(ResponSurvei.objects.exists())
+
+
 class KelolaTests(Dasar):
     def setUp(self):
         super().setUp()
@@ -317,6 +404,11 @@ class KelolaTests(Dasar):
         resp = self.client.get(u('qr_cetak', self.tautan.pk))
         self.assertContains(resp, 'Bangsal Melati')
         self.assertContains(resp, 'Pindai')
+        self.assertContains(resp, 'jawab 16 pertanyaan')
+        ButirSurvei.objects.create(
+            instrumen=self.instrumen, kode='T9', variabel='T', teks='Tambahan', urutan=99)
+        self.assertContains(
+            self.client.get(u('qr_cetak', self.tautan.pk)), 'jawab 17 pertanyaan')
         self.assertContains(resp, u('qr', self.tautan.pk))
 
     def test_buat_dan_toggle(self):

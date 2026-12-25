@@ -79,6 +79,8 @@ def _proses(request, form, simpan):
         return _konteks_isian(form, kunci, str(e)), 429
     except survei.SimpanGagal as e:
         return _konteks_isian(form, kunci, str(e)), 500
+    except survei.IsianBerbeda as e:
+        return _konteks_isian(form, galat=str(e)), 409  # kunci baru
     except survei.SurveiTidakValid as e:
         return _konteks_isian(form, galat=str(e)), 400
     return None, 0
@@ -143,15 +145,29 @@ def survei_publik(request, token):
     return _halaman_isian(request, tautan, konteks, status)
 
 
+def _dari_situs_sendiri(request):
+    """Origin kosong atau sama dengan host, dan bukan lintas situs ("null" dianggap asing)."""
+    origin = request.META.get('HTTP_ORIGIN')
+    return (request.META.get('HTTP_SEC_FETCH_SITE') != 'cross-site'
+            and (not origin or urlsplit(origin).netloc == request.get_host()))
+
+
 @never_cache
 def halaman_csrf_gagal(request, token):
-    """Dipanggil custom_csrf_failure: 403 dengan jawaban tetap terisi dan token CSRF baru."""
+    """Dipanggil custom_csrf_failure: 403 dengan token CSRF baru.
+
+    Jawaban dipertahankan hanya bila kiriman berasal dari situs ini, agar situs lain tidak bisa
+    mengisikan formulir lalu meminta korban menekan Kirim.
+    """
     tautan = _tautan_publik(token)
     if tautan is None:
         return _tidak_ada(request)
-    form = SurveiForm(request.POST, butir=tautan.instrumen.butir.order_by('urutan', 'kode'))
+    sendiri = _dari_situs_sendiri(request)
+    form = SurveiForm(
+        request.POST if sendiri else None,
+        butir=tautan.instrumen.butir.order_by('urutan', 'kode'))
     konteks = _konteks_isian(
-        form, _kunci_sah(request.POST.get('kunci_kirim')), PESAN_CSRF)
+        form, _kunci_sah(request.POST.get('kunci_kirim')) if sendiri else None, PESAN_CSRF)
     konteks['daftar_galat'] = []
     return _halaman_isian(request, tautan, konteks, 403)
 
@@ -176,7 +192,13 @@ def _unit_catat(request, uid):
 @require_http_methods(['GET', 'POST'])
 def survei_petugas(request, uid):
     unit = _unit_catat(request, uid)
-    instrumen = _instrumen_ranap()
+    instrumen = None
+    if request.method == 'POST':
+        # Instrumen yang sedang diisi, walau baru dinonaktifkan: isian tetap tampil dan
+        # layanan menolaknya dengan pesan.
+        instrumen = InstrumenSurvei.objects.filter(
+            pk=_angka(request.POST.get('instrumen')), jenis='RANAP').first()
+    instrumen = instrumen or _instrumen_ranap()
     konteks, status = {'instrumen': None}, 200
     if instrumen is not None:
         butir = instrumen.butir.order_by('urutan', 'kode')
@@ -296,6 +318,7 @@ def survei_qr_cetak(request, tid):
     tautan = _tautan_berlaku(request, tid)
     return render(request, 'akreditasi/proker/survei_qr_cetak.html', {
         'tautan': tautan, 'unit': tautan.unit, 'alamat': _alamat(request, tautan),
+        'jumlah_pertanyaan': tautan.instrumen.butir.count(),
     })
 
 

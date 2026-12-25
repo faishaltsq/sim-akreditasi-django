@@ -13,6 +13,7 @@
 <form method="post" class="survei-form" data-sekali novalidate>
     {% csrf_token %}
     <input type="hidden" name="kunci_kirim" value="{{ kunci }}">
+    {% if form.petugas %}<input type="hidden" name="instrumen" value="{{ instrumen.pk|unlocalize }}">{% endif %}
 
     <section aria-labelledby="bagian-identitas">
         <h2 id="bagian-identitas">Tentang Anda</h2>
@@ -21,11 +22,13 @@
         {% if form.petugas %}
         <div class="survei-isian" id="isian-no_rm">
             <label for="no_rm">Nomor Rekam Medis (Opsional)</label>
-            <input type="text" id="no_rm" name="no_rm" maxlength="30" autocomplete="off" value="{{ form.no_rm.value|default_if_none:'' }}">
+            {% if form.no_rm.errors %}<p class="survei-pesan" id="galat-no_rm">{{ form.no_rm.errors|join:' ' }}</p>{% endif %}
+            <input type="text" id="no_rm" name="no_rm" maxlength="30" autocomplete="off" value="{{ form.no_rm.value|default_if_none:'' }}"{% if form.no_rm.errors %} aria-invalid="true" aria-describedby="galat-no_rm"{% endif %}>
         </div>
         <div class="survei-isian" id="isian-tanggal_pengisian">
             <label for="tanggal_pengisian">Tanggal Pengisian</label>
-            <input type="date" id="tanggal_pengisian" name="tanggal_pengisian" value="{{ form.tanggal_pengisian.value|default_if_none:'' }}" min="{{ form.tanggal_min|date:'Y-m-d' }}" max="{{ form.tanggal_maks|date:'Y-m-d' }}">
+            {% if form.tanggal_pengisian.errors %}<p class="survei-pesan" id="galat-tanggal_pengisian">{{ form.tanggal_pengisian.errors|join:' ' }}</p>{% endif %}
+            <input type="date" id="tanggal_pengisian" name="tanggal_pengisian" value="{{ form.tanggal_pengisian.value|default_if_none:'' }}" min="{{ form.tanggal_min|date:'Y-m-d' }}" max="{{ form.tanggal_maks|date:'Y-m-d' }}"{% if form.tanggal_pengisian.errors %} aria-invalid="true" aria-describedby="galat-tanggal_pengisian"{% endif %}>
         </div>
         {% endif %}
 
@@ -49,9 +52,9 @@
     <section aria-labelledby="variabel-{{ forloop.counter }}">
         <h2 id="variabel-{{ forloop.counter }}">{{ judul }}</h2>
         {% for p in daftar %}
-        <fieldset class="survei-butir{% if p.salah %} survei-salah{% endif %}" id="tanya-{{ p.kode }}">
+        <fieldset class="survei-butir{% if p.salah %} survei-salah{% endif %}" id="tanya-{{ p.kode }}"{% if p.salah %} aria-describedby="galat-{{ p.kode }}"{% endif %}>
             <legend><span class="survei-nomor">{{ p.nomor|unlocalize }}.</span> {{ p.teks }}</legend>
-            {% if p.salah %}<p class="survei-pesan">Pertanyaan {{ p.nomor }} belum dijawab.</p>{% endif %}
+            {% if p.salah %}<p class="survei-pesan" id="galat-{{ p.kode }}">Pertanyaan {{ p.nomor }} belum dijawab.</p>{% endif %}
             {% for nilai, label in p.opsi %}
             <label class="survei-opsi"><input type="radio" name="{{ p.nama }}" value="{{ nilai }}"{% if p.dipilih == nilai %} checked{% endif %}> <span class="survei-angka">{{ nilai }}</span> <span>{{ label }}</span></label>
             {% endfor %}

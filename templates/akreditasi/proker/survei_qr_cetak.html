@@ -11,7 +11,7 @@
     <h1>Survei Kepuasan Pasien dan Keluarga</h1>
     <p class="survei-ruang">{{ unit.name }}</p>
     <img src="{% url 'akreditasi:proker_survei_qr' tautan.pk %}" alt="Kode QR survei {{ unit.name }}">
-    <p class="survei-ruang">Pindai dengan kamera ponsel, lalu jawab 16 pertanyaan.</p>
+    <p class="survei-ruang">Pindai dengan kamera ponsel, lalu jawab {{ jumlah_pertanyaan }} pertanyaan.</p>
     <p class="survei-alamat">{{ alamat }}</p>
 </div>
 <script src="{% static 'js/proker_survei.js' %}" defer></script>

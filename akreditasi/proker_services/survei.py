@@ -21,7 +21,7 @@ from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_akses import bisa_catat, wajib
 from akreditasi.proker_models import (
     InstrumenSurvei, JawabanSurvei, ProgramIndikator, ResponSurvei, TautanSurvei,
-    ValidasiDataIndikator,
+    ValidasiDataIndikator, bersihkan_identitas,
 )
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu
 
@@ -41,6 +41,18 @@ class SurveiTidakValid(Exception):
 
 class BatasTerlampaui(SurveiTidakValid):
     """Batas kiriman publik per jam tercapai (tampilan menjawab 429)."""
+
+
+class IsianBerbeda(SurveiTidakValid):
+    """Kunci sekali pakai sudah dipakai untuk isian lain (tampilan menjawab 409).
+
+    Terjadi bila halaman yang sudah terkirim dipulihkan lalu diisi lagi.
+    """
+
+    def __init__(self):
+        super().__init__(
+            'Jawaban sebelumnya dari halaman ini sudah terkirim. Bila ini jawaban orang lain, '
+            'tekan Kirim sekali lagi.')
 
 
 class SimpanGagal(SurveiTidakValid):
@@ -135,6 +147,25 @@ def _respons_terkirim(unit, kunci):
     return ResponSurvei.objects.filter(unit=unit, kunci_kirim=kunci).first()
 
 
+def _kiriman_ganda(lama, isi, nilai):
+    """``lama`` bila isiannya sama persis dengan yang akan disimpan; selain itu ditolak.
+
+    Tanggal pengisian mode PUBLIK diisi server, jadi tidak ikut dibandingkan.
+    """
+    identitas, tersimpan = bersihkan_identitas(isi['identitas']), dict(lama.identitas)
+    if isi['mode'] == 'PUBLIK':
+        identitas.pop('tanggal_pengisian', None)
+        tersimpan.pop('tanggal_pengisian', None)
+    sama = (
+        all(getattr(lama, k) == isi[k] for k in ('mode', 'no_rm', 'saran_1', 'saran_2'))
+        and tersimpan == identitas
+        and dict(lama.jawaban.values_list('butir_id', 'nilai'))
+        == {b.pk: n for b, n in nilai.items()})
+    if not sama:
+        raise IsianBerbeda() from None
+    return lama
+
+
 def _periksa_jawaban(instrumen, jawaban):
     """{butir: nilai}; semua butir wajib, kode asing ditolak."""
     butir = list(instrumen.butir.all())
@@ -157,7 +188,8 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
     PUBLIK: ``tautan_atau_unit`` adalah TautanSurvei (penentu unit dan instrumen); ``ip_hash``
     wajib; No. RM dan pengguna diabaikan. PETUGAS: ``tautan_atau_unit`` adalah UnitKerja,
     ``instrumen`` wajib, dan ``user`` harus boleh mencatat data unit itu; tanpa batas kiriman.
-    ``kunci_kirim`` yang sudah tersimpan mengembalikan respons lama.
+    ``kunci_kirim`` yang sudah tersimpan mengembalikan respons lama bila isiannya sama;
+    isian lain dengan kunci itu ditolak (``IsianBerbeda``).
     """
     kunci = _kunci(kunci_kirim)
     if mode == 'PUBLIK' and isinstance(tautan_atau_unit, TautanSurvei):
@@ -171,6 +203,7 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
     elif mode == 'PETUGAS' and isinstance(tautan_atau_unit, UnitKerja) and instrumen is not None:
         unit, tautan, ip_hash = tautan_atau_unit, None, ''
         wajib(bisa_catat(user, unit))
+        _wajib_unit_aktif(unit)
     else:
         raise SurveiTidakValid('Cara pengisian survei tidak dikenal.')
     _wajib_aktif(instrumen)
@@ -178,6 +211,11 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
     no_rm = _teks(no_rm)
     if len(no_rm) > NO_RM_MAKS:
         raise SurveiTidakValid(f'Nomor rekam medis paling panjang {NO_RM_MAKS} karakter.')
+    # Bentuk yang disimpan; dipakai juga untuk mengenali kiriman ganda.
+    isi = {
+        'mode': mode, 'no_rm': no_rm, 'identitas': identitas or {},
+        'saran_1': _teks(saran_1)[:SARAN_MAKS], 'saran_2': _teks(saran_2)[:SARAN_MAKS],
+    }
 
     try:
         with transaction.atomic():
@@ -186,7 +224,7 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
             UnitKerja.objects.select_for_update(no_key=True).get(pk=unit.pk)
             lama = _respons_terkirim(unit, kunci)
             if lama is not None:
-                return lama
+                return _kiriman_ganda(lama, isi, nilai)
             sekarang = timezone.now()
             if mode == 'PUBLIK' and batas_terlampaui(unit, ip_hash, sekarang):
                 raise BatasTerlampaui(
@@ -199,16 +237,14 @@ def simpan_respons(tautan_atau_unit, jawaban, *, mode, ip_hash='', identitas=Non
             try:
                 with transaction.atomic():
                     respons = ResponSurvei.objects.create(
-                        unit=unit, instrumen=instrumen, tautan=tautan, mode=mode, no_rm=no_rm,
-                        identitas=identitas or {}, saran_1=_teks(saran_1)[:SARAN_MAKS],
-                        saran_2=_teks(saran_2)[:SARAN_MAKS], ip_hash=ip_hash, kunci_kirim=kunci,
-                        dibuat_oleh=user)
+                        unit=unit, instrumen=instrumen, tautan=tautan, ip_hash=ip_hash,
+                        kunci_kirim=kunci, dibuat_oleh=user, **isi)
                     JawabanSurvei.objects.bulk_create(
                         JawabanSurvei(respons=respons, butir=b, nilai=n) for b, n in nilai.items())
             except IntegrityError:
                 lama = _respons_terkirim(unit, kunci)
                 if lama is not None:
-                    return lama
+                    return _kiriman_ganda(lama, isi, nilai)
                 if kunci is not None and ResponSurvei.objects.filter(kunci_kirim=kunci).exists():
                     raise SurveiTidakValid(
                         'Formulir tidak sah. Muat ulang halaman lalu isi kembali.') from None
