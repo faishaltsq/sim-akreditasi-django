@@ -37,7 +37,7 @@ def _jadwal_aktif(visit):
 
 
 def _kembali(pk):
-    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9&lapis=12')
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9&lapis=123')
 
 
 def _pesan_galat(request, exc):

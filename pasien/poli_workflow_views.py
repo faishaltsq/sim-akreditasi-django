@@ -134,7 +134,8 @@ def poli_workflow(request, pk):
         from .services.poli_rencana import nilai_rencana
 
         values = nilai_rencana(workflow.draft_payload) if workflow else {}
-    layer_mode = _layer_mode(request, role)
+    lapis_maks = lapis_maksimum(poli, step)
+    layer_mode = _layer_mode(request, role, lapis_maks)
     # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
@@ -174,7 +175,13 @@ def poli_workflow(request, pk):
              if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical),
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
-        'layer2_filled': _layer2_filled(spec, values, dipanel),
+        'layer2_filled': _layer_filled(spec, values, 2, dipanel),
+        'fields_l3': _with_derived(
+            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
+             if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical),
+        'layer3_filled': _layer_filled(spec, values, 3, dipanel),
+        # Poli Bedah Langkah 7 sampai 10 memakai panel berlapis, bukan hanya isian.
+        'sebut_tanpa_lapis2': not (poli.service_line == 'RAJAL_BEDAH' and step >= 7),
         'can_fill': can_fill,
         'bisa_simpan': bisa_simpan,
         # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
@@ -190,10 +197,12 @@ def poli_workflow(request, pk):
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),
         'missing_sections': _missing_step_numbers(visit, workflow, steps_schema),
-        'data_wajib_kurang': _data_wajib_kurang_context(workflow),
+        'data_wajib_kurang': _data_wajib_kurang_context(workflow, poli),
         'layer_mode': layer_mode,
-        'layer_modes': [{'value': 'L1', 'label': 'Lapis 1'},
-                        {'value': 'L12', 'label': 'Lapis 1 + 2'}],
+        'layer_modes': [{'value': mode, 'label': label}
+                        for mode, label in LAYER_MODES[:lapis_maks]],
+        # Angka lapis tertinggi yang tampil; dipakai penanda data-poli-layer di template.
+        'lapis_aktif': len(layer_mode) - 1,
         'step_total': len(steps_schema),
         'next_step': step + 1 if step + 1 in steps_schema else None,
         'rollout_enabled': poli.enabled(),
@@ -286,30 +295,37 @@ def _dpjp_display(visit, workflow=None):
     return names[0]
 
 
-def _layer_mode(request, role):
-    """Mode tampilan Lapis: ``L1`` (isian cepat) atau ``L12`` (mendalam).
+LAYER_MODES = (('L1', 'Lapis 1'), ('L12', 'Lapis 1 + 2'), ('L123', 'Lapis 1 + 2 + 3'))
 
-    Default mengikuti peran menurut matriks: perawat memulai dari Lapis 1,
-    DPJP dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan pengguna bertahan
-    saat berpindah langkah.
+
+def lapis_maksimum(poli, step):
+    """Jumlah lapis layar satu langkah: Poli Bedah Langkah 8 dan 9 tiga, lainnya dua."""
+    return 3 if poli.service_line == 'RAJAL_BEDAH' and step in (8, 9) else 2
+
+
+def _layer_mode(request, role, lapis_maks):
+    """Mode tampilan Lapis: ``L1``, ``L12``, atau ``L123`` (kumulatif).
+
+    Default mengikuti peran: perawat memulai dari Lapis 1, DPJP dari mode
+    tertinggi, peran lain dari Lapis 1 + 2. ``?lapis=`` menang supaya pilihan
+    pengguna bertahan saat berpindah langkah.
     """
-    raw = (request.GET.get('lapis') or '').upper()
-    if raw in ('1', 'L1'):
-        return 'L1'
-    if raw in ('12', 'L12', '2'):
-        return 'L12'
-    return 'L1' if role == PERAWAT else 'L12'
+    raw = (request.GET.get('lapis') or '').upper().removeprefix('L')
+    jumlah = {'1': 1, '12': 2, '2': 2, '123': 3}.get(raw)
+    if jumlah is None:
+        jumlah = 1 if role == PERAWAT else (lapis_maks if role == DPJP else 2)
+    return LAYER_MODES[min(jumlah, lapis_maks) - 1][0]
 
 
-def _layer2_filled(spec, values, kecuali=()):
-    """``[{'label','text'}]`` nilai Lapis 2 yang sudah terisi.
+def _layer_filled(spec, values, lapis, kecuali=()):
+    """``[{'label','text'}]`` nilai satu lapis yang sudah terisi.
 
-    Dipakai mode "Lapis 1" supaya isian mendalam yang sudah ada tetap terbaca
+    Dipakai saat lapis itu dilipat, supaya isian yang sudah ada tetap terbaca
     sebagai teks (bukan hilang bersama fieldset yang dilipat).
     """
     out = []
     for item in spec.fields:
-        if item.layer != 2 or item.tersembunyi or item.name in kecuali:
+        if item.layer != lapis or item.tersembunyi or item.name in kecuali:
             continue
         text = _readable(item, values.get(item.name))
         if text:
@@ -1498,13 +1514,15 @@ def _mark_locked(view, item, role, poli):
 
 
 
-def _data_wajib_kurang_context(workflow):
+def _data_wajib_kurang_context(workflow, poli):
     """K5: kelompokkan isian wajib yang kurang per langkah untuk Layar Langkah 8."""
     from .services.poli_completeness import data_wajib_kurang
     grouped = {}
     for number, label in data_wajib_kurang(workflow):
         grouped.setdefault(number, []).append(label)
-    return [{'number': number, 'items': items} for number, items in sorted(grouped.items())]
+    # Tautan membuka semua lapis langkah tujuan supaya isian yang kurang terlihat.
+    return [{'number': number, 'items': items, 'lapis': '123'[:lapis_maksimum(poli, number)]}
+            for number, items in sorted(grouped.items())]
 
 
 

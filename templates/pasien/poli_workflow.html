@@ -115,7 +115,7 @@
         {% endfor %}
       </div>
     </div>
-    {% if not fields_l2 and not langkah_tanpa_isian %}
+    {% if not fields_l2 and not langkah_tanpa_isian and sebut_tanpa_lapis2 %}
     <p class="pj-field__hint mb-0">Langkah ini tidak memiliki isian Lapis 2; pilihan mode berlaku di langkah lain.</p>
     {% endif %}
 
@@ -161,27 +161,10 @@
       </div>
 
       {% if fields_l2 %}
-      <section class="pj-layer2-read" aria-labelledby="pj-layer2-read-heading" data-poli-layer2-read{% if layer_mode != 'L1' or not layer2_filled %} hidden{% endif %}>
-        <h3 id="pj-layer2-read-heading" class="pj-legend">Lapis 2 sudah terisi</h3>
-        <dl>
-          {% for row in layer2_filled %}
-          <dt>{{ row.label }}</dt>
-          <dd>{{ row.text }}</dd>
-          {% endfor %}
-        </dl>
-        <p class="pj-field__hint" data-poli-layer2-hint>Pilih "Lapis 1 + 2" untuk menyunting isian ini.</p>
-      </section>
-
-      <fieldset class="pj-layer2" data-poli-layer="2"{% if layer_mode == 'L1' %} hidden{% endif %}>
-        <legend>Lapis 2: asesmen mendalam</legend>
-        <div class="pj-grid">
-          {% for item in fields_l2 %}
-          {% if not item.hidden %}
-          {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
-          {% endif %}
-          {% endfor %}
-        </div>
-      </fieldset>
+      {% include "pasien/_poli_lapis.html" with nomor=2 judul="asesmen mendalam" isian=fields_l2 terisi=layer2_filled %}
+      {% endif %}
+      {% if fields_l3 %}
+      {% include "pasien/_poli_lapis.html" with nomor=3 judul="klasifikasi dan asuhan lanjutan" isian=fields_l3 terisi=layer3_filled %}
       {% endif %}
       {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
       {% if not fields and not langkah_tanpa_isian %}
@@ -230,7 +213,7 @@
       <ul class="poli-data-wajib-langkah">
         {% for langkah in data_wajib_kurang %}
         <li>
-          <a href="?step={{ langkah.number }}&amp;lapis=12">Langkah {{ langkah.number }}</a>
+          <a href="?step={{ langkah.number }}&amp;lapis={{ langkah.lapis }}">Langkah {{ langkah.number }}</a>
           <ul>
             {% for isian in langkah.items %}
             <li>{{ isian }}</li>
@@ -300,7 +283,7 @@
     {% endif %}
 
     {% if step9 %}
-    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}{% include 'pasien/_poli_tindakan_bedah.html' %}{% endif %}{% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% include 'pasien/_poli_tindakan_bedah.html' %}</div>{% endif %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
@@ -505,7 +488,7 @@
     {% endif %}
 
     {% if step9 %}
-    <section aria-labelledby="poli-cppt-heading" data-poli-cppt>
+    <section aria-labelledby="poli-cppt-heading" data-poli-cppt{% if bedah %} data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}{% endif %}>
       <div class="pj-cppt-judul">
         <h3 id="poli-cppt-heading">CPPT multiprofesi</h3>
         <div class="pj-cppt-judul__alat">
@@ -771,7 +754,8 @@
 
     <section aria-labelledby="poli-tindakan-heading" data-poli-tindakan
              data-add-url="{% url 'pasien:poli_tindakan_tambah' kunjungan.pk %}"
-             data-void-url="{% url 'pasien:poli_tindakan_void' kunjungan.pk %}">
+             data-void-url="{% url 'pasien:poli_tindakan_void' kunjungan.pk %}"{% if bedah %}
+             data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}{% endif %}>
       <h3 id="poli-tindakan-heading">Tindakan poliklinik (matriks S9-L2-01/S9-L2-02)</h3>
       {% if step9.tindakan_options %}
       <p class="poli-hint">
@@ -1105,7 +1089,9 @@
       {% endif %}
     </dl>
     {% if step9 %}
+    <div{% if bedah %} data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}{% endif %}>
     {% include "pasien/_poli_right_panel.html" %}
+    </div>
     {% endif %}
   </aside>
 </div>

@@ -720,7 +720,8 @@ class StepField:
     children: tuple = ()
     #: Hanya untuk ``kind='group'``: field kondisional antar sub-field.
     conditional: tuple = ()
-    #: Lapis matriks v2.2: 1 = Lapis 1 (isian cepat), 2 = Lapis 2 (asesmen mendalam).
+    #: Lapis matriks v2.2: 1 = isian cepat, 2 = asesmen mendalam, 3 = lapis lanjutan
+    #: (Poli Bedah).
     layer: int = 1
     #: Field warisan: diterima ``clean`` dan tidak pernah ditawarkan kosong;
     #: hanya dirender bila draf sudah memuat nilainya.
@@ -1436,16 +1437,16 @@ RAJAL_BEDAH_STEPS = {
     )),
     7: StepSpec(7, 'Pemeriksaan Penunjang', (
         StepField('status_radiologi_bedah', 'select', label='Status pemeriksaan radiologi',
-                  choices=_sb.CHOICES['status_radiologi_bedah']),
+                  choices=_sb.CHOICES['status_radiologi_bedah'], layer=2),
         StepField('interpretasi_radiologi_bedah', 'select', label='Interpretasi klinis radiologi',
-                  choices=_sb.CHOICES['interpretasi_radiologi_bedah']),
+                  choices=_sb.CHOICES['interpretasi_radiologi_bedah'], layer=2),
         StepField('status_pa_bedah', 'select', label='Status pemeriksaan patologi anatomi',
-                  choices=_sb.CHOICES['status_pa_bedah']),
+                  choices=_sb.CHOICES['status_pa_bedah'], layer=2),
         StepField('interpretasi_pa_bedah', 'select', label='Interpretasi klinis patologi anatomi',
-                  choices=_sb.CHOICES['interpretasi_pa_bedah']),
-        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60),
+                  choices=_sb.CHOICES['interpretasi_pa_bedah'], layer=2),
+        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60, layer=2),
         StepField('lokasi_pengambilan_pa', 'text', label='Lokasi pengambilan jaringan',
-                  max_length=200),
+                  max_length=200, layer=2),
         StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
     )),
     8: StepSpec(8, 'Penetapan Diagnosis', (
@@ -1458,10 +1459,10 @@ RAJAL_BEDAH_STEPS = {
         StepField('status_kepastian_diagnosis', 'select', label='Status kepastian',
                   choices=_sb.CHOICES['status_kepastian_diagnosis'], roles=frozenset({'DPJP'})),
         StepField('klasifikasi_urgensi_bedah', 'select', label='Klasifikasi kasus dan urgensi bedah',
-                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=2,
+                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=3,
                   roles=frozenset({'DPJP'})),
         StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
-                  max_length=2000, layer=2, roles=frozenset({'DPJP'})),
+                  max_length=2000, layer=3, roles=frozenset({'DPJP'})),
     )),
     9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
