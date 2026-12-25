@@ -535,8 +535,12 @@ class PutaranSatuTests(Dasar):
                 baris = list(resp.context['halaman'])
                 self.assertEqual(
                     {(r.indeks, r.saran_1, r.saran_2) for r in baris}, {(None, '', '')})
-                for teks in ('SARAN-TAMPAK', 'SARAN-BUANG', '80,0', 'Kosongkan saran'):
+                for teks in ('SARAN-TAMPAK', 'SARAN-BUANG', '80,0'):
                     self.assertNotContains(resp, teks)
+                # Rekap setahun masih menampilkan saran itu, jadi pencatat tetap bisa menghapusnya.
+                penanda = 5 if user == self.kepala else 0
+                for teks in ('Kosongkan saran', 'Ada saran; tampil setelah sedikitnya 5 respons.'):
+                    self.assertContains(resp, teks, count=penanda)
                 for teks in ('10-03-2025', 'Bersama petugas', 'Dikeluarkan', 'Dihitung',
                              'sedikitnya 5 respons'):
                     self.assertContains(resp, teks)
@@ -546,6 +550,19 @@ class PutaranSatuTests(Dasar):
         resp = self.buka(self.kepala, url)
         self.assertContains(resp, 'SARAN-TAMPAK')
         self.assertContains(resp, '80,0')
+
+    def test_di_bawah_5_tombol_hanya_pada_respons_bersaran_dan_bisa_dipakai(self):
+        self.isi(1)
+        r = self.isi(1, saran_2='SARAN-NAMA')[0]
+        url = u('respons', self.unit.pk) + f'?tahun={TAHUN}&bulan=3'
+        resp = self.buka(self.kepala, url)
+        self.assertContains(resp, 'Kosongkan saran', count=1)
+        self.assertContains(resp, u('kosongkan_saran', r.pk))
+        self.assertNotContains(resp, 'SARAN-NAMA')
+        self.client.post(u('kosongkan_saran', r.pk), {'konfirmasi': '1'})
+        r.refresh_from_db()
+        self.assertEqual(r.saran_2, '')
+        self.assertNotContains(self.buka(self.kepala, url), 'Kosongkan saran')
 
     # 2
     def test_tabel_susulan_dan_pencatatan_sepakat(self):

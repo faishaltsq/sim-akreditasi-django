@@ -486,6 +486,7 @@ def survei_respons(request, uid):
     rahasia = survei.jumlah_dihitung(unit, tahun, bulan) < survei.RESPONS_MINIMAL
     for r in halaman:
         r.indeks = None if rahasia else survei.indeks_respons(r)
+        r.ada_saran = bool(r.saran_1 or r.saran_2)  # tombol kosongkan tetap ada tanpa teksnya
         if rahasia:
             r.saran_1 = r.saran_2 = ''  # hanya di objek tampilan; tidak disimpan
     konteks.update(

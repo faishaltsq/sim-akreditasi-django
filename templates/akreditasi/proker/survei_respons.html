@@ -42,6 +42,7 @@
             {% if r.no_rm %}<p class="small mb-1">No. RM: {{ r.no_rm }}</p>{% endif %}
             {% if r.saran_1 %}<p class="small mb-1">Hal terbaik: {{ r.saran_1|linebreaksbr }}</p>{% endif %}
             {% if r.saran_2 %}<p class="small mb-1">Perlu diperbaiki: {{ r.saran_2|linebreaksbr }}</p>{% endif %}
+            {% if rahasia and r.ada_saran %}<p class="small mb-1">Ada saran; tampil setelah sedikitnya {{ minimal }} respons.</p>{% endif %}
             {% endif %}
             <div class="d-flex flex-wrap align-items-end gap-2">
                 {% if bisa_keluarkan and not tervalidasi %}
@@ -61,7 +62,7 @@
                 </form>
                 {% endif %}
                 {% endif %}
-                {% if bisa_catat %}{% if r.saran_1 or r.saran_2 %}
+                {% if bisa_catat %}{% if r.ada_saran %}
                 <form method="post" action="{% url 'akreditasi:proker_survei_kosongkan_saran' r.pk %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Kosongkan saran</button>
