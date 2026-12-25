@@ -1,6 +1,8 @@
 from django.urls import path
 
-from . import proker_views, proker_views_analisis, proker_views_unduh
+from . import (
+    proker_views, proker_views_analisis, proker_views_dokumen_wajib, proker_views_unduh,
+)
 
 urlpatterns = [
     path('', proker_views.program_daftar, name='proker_program_daftar'),
@@ -14,6 +16,8 @@ urlpatterns = [
     path('kapasitas/', proker_views.kapasitas_dasbor, name='proker_kapasitas'),
     path('unit/<int:uid>/kapasitas/segarkan/', proker_views.kapasitas_segarkan,
          name='proker_kapasitas_segarkan'),
+    path('unit/<int:uid>/dokumen-wajib/', proker_views_dokumen_wajib.dokumen_wajib,
+         name='proker_dokumen_wajib'),
     path('struktur/', proker_views.struktur, name='proker_struktur'),
     path('struktur/ubah/', proker_views.struktur_ubah, name='proker_struktur_ubah'),
     path('struktur/anak/', proker_views.struktur_anak, name='proker_struktur_anak'),

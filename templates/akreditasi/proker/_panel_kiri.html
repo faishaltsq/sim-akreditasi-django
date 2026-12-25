@@ -10,6 +10,7 @@
     {% endfor %}
 
     <h3 class="h6 small mt-3 mb-1">Regulasi dan acuan</h3>
+    {% include "akreditasi/proker/_tautan_dokumen_wajib.html" %}
     <form method="post" action="{% url 'akreditasi:proker_program_regulasi' program.pk %}">
         {% csrf_token %}
         <input type="hidden" name="tahap" value="{{ tahap }}">
