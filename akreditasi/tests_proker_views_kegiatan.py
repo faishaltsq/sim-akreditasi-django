@@ -850,7 +850,6 @@ class PeringatanCetakTests(Dasar):
         kegiatan = self.keg()
         layar = self.url('proker_program_layar')
         daftar = [
-            (f'{layar}?tahap=4', 'name="pendahuluan"'),
             (f'{layar}?tahap=5', 'data-form-masalah'),
             (f'{layar}?tahap=7', 'name="mitigasi"'),
             (f'{layar}?tahap=7', 'data-form-rab'),
@@ -861,6 +860,12 @@ class PeringatanCetakTests(Dasar):
             with self.subTest(url=url, penanda=penanda):
                 for form in self.formulir(url, penanda):
                     self.assertEqual(form.count(self.KALIMAT), 1)
+        # Tahap 4 RK-UNIT tidak dicetak, jadi peringatannya hanya pada jenis program lain.
+        self.client.force_login(self.kepala_irin)
+        for form in self.formulir(
+                f'{self.url("proker_program_layar", self.prog_irin)}?tahap=4',
+                'name="pendahuluan"'):
+            self.assertEqual(form.count(self.KALIMAT), 1)
 
 
 class TeksDokumenTests(Dasar):

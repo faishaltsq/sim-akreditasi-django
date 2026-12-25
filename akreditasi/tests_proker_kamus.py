@@ -112,8 +112,8 @@ class IsiKamusTests(DasarKamus):
         self.assertEqual(dok.judul, 'Kamus Indikator Mutu Instalasi Rawat Inap Tahun 2027')
         daftar = tabel(dok.bagian[0], 'Kode', 'Jenis')
         self.assertEqual(daftar.baris, [
-            ['1', 'K86-A', 'Indikator K86-A', 'IMP-Unit', '>= 99,5 %'],
-            ['2', 'K86-B', 'Indikator K86-B', 'INM', '-']])
+            ['1', 'K86-A', 'Indikator K86-A', 'IMP-Unit', '>= 99,5%'],
+            ['2', 'K86-B', 'Indikator K86-B', 'INM', '>= 90% (target umum)']])
         self.assertEqual([b.judul for b in dok.bagian[1:]], [
             '1. Indikator K86-A (IMP-Unit)', '2. Indikator K86-B (INM)'])
 
@@ -125,7 +125,8 @@ class IsiKamusTests(DasarKamus):
         dok = susun_kamus_indikator(self.program)
         target = tabel(dok.bagian[1], 'Tahunan')
         self.assertEqual(target.kepala, ['Tahunan', 'TW I', 'TW II', 'TW III', 'TW IV'])
-        self.assertEqual(target.baris, [['>= 99,5 %', '>= 88 %', '-', '-', '>= 100 %']])
+        self.assertEqual(target.baris, [[
+            '>= 99,5%', '>= 88%', '>= 99,5% (tahunan)', '>= 99,5% (tahunan)', '>= 100%']])
         layar = self.client.get(
             reverse('akreditasi:proker_program_layar', args=[self.program.pk]), {'tahap': 6})
         self.assertIn('Tahunan: 99,5<br>', layar.content.decode())
@@ -199,8 +200,9 @@ class TargetSatuSumberTests(DasarKamus):
         dok = susun_kamus_indikator(self.program)
         self.assertEqual(self.elemen_10(dok),
                          '>= 90 % (target umum, target tahun 2027 belum diisi)')
-        self.assertEqual(tabel(dok.bagian[0], 'Kode').baris[0][4], '-')
-        self.assertEqual(tabel(dok.bagian[1], 'Tahunan').baris, [['-'] * 5])
+        umum = '>= 90% (target umum)'
+        self.assertEqual(tabel(dok.bagian[0], 'Kode').baris[0][4], umum)
+        self.assertEqual(tabel(dok.bagian[1], 'Tahunan').baris, [[umum] * 5])
 
     def test_elemen_10_hanya_target_triwulan(self):
         self.target(self.indikator('K86-A'), 2, '93')
@@ -232,10 +234,10 @@ class TargetSatuSumberTests(DasarKamus):
         self.indikator('K86-B', unit=self.lain)
         self.indikator('K86-C', unit=None)
         dok = susun_kamus_indikator(self.program)
-        self.assertEqual([b.blok[0].teks for b in dok.bagian[1:]], [
-            'Kode Indikator: K86-A | Unit: Instalasi Rawat Inap',
-            'Kode Indikator: K86-B | Unit: Instalasi Lain',
-            'Kode Indikator: K86-C | Unit: Belum diisi'])
+        self.assertEqual([[p.teks for p in b.blok[:2]] for b in dok.bagian[1:]], [
+            ['Kode Indikator: K86-A', 'Unit: Instalasi Rawat Inap'],
+            ['Kode Indikator: K86-B', 'Unit: Instalasi Lain'],
+            ['Kode Indikator: K86-C', 'Unit: Belum diisi']])
 
     def test_kriteria_kosong_disebut_pada_bagiannya(self):
         for kode, isi, teks in (
@@ -284,6 +286,7 @@ class RuteKamusTests(DasarKamus):
         self.assertEqual(self.client.get(self.url('pdf')).status_code, 200)
 
     def test_tombol_di_tahap_6(self):
+        self.indikator('K86-A')
         html = self.client.get(
             reverse('akreditasi:proker_program_layar', args=[self.program.pk]),
             {'tahap': 6}).content.decode()
@@ -295,9 +298,10 @@ class UkuranKamusTests(TestCase):
     def test_tiga_puluh_indikator_berteks_panjang_di_bawah_4_mb(self):
         program = program_besar()
         panjang = '\n'.join(['Jumlah pasien <= 24 jam & >= 18 tahun yang dinilai lengkap.'] * 15)
+        # numerator dan denominator varchar(300); teks lebih panjang hanya di kolom bebas.
         IndikatorMutu.objects.filter(kode_indikator__startswith='K82-').update(
-            dasar_pemikiran=panjang, definisi_operasional=panjang, numerator=panjang,
-            denominator=panjang)
+            dasar_pemikiran=panjang, definisi_operasional=panjang, numerator=panjang[:300],
+            denominator=panjang[:300])
         dok = susun_kamus_indikator(program)
         self.assertEqual(len(dok.bagian), 31)
         pdf = render_pdf(dok)

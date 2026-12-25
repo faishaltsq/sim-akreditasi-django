@@ -12,6 +12,7 @@ from akreditasi.proker_services.alur import CATATAN_MINIMAL, AlurDitolak
 from akreditasi.risiko_models import CatatanIndikator
 
 KEPUTUSAN = {'SETUJUI': 'DISETUJUI', 'TOLAK': 'DITOLAK'}
+SUDAH_DITETAPKAN = 'Program sudah ditetapkan. Buka revisi untuk mengubah indikator.'
 PERIODE = ('triwulan', 'semester', 'tahunan', 'bulanan')
 JUMLAH_IMUT_UNIT = 5
 
@@ -58,6 +59,8 @@ def putuskan_indikator(pi, keputusan, user, catatan=''):
             'program__unit', 'indikator').get(pk=pi.pk)
         if user is None or not bisa_setujui(user, terkini.program.unit):
             raise AlurDitolak('Hanya kepala unit induk yang dapat memutuskan usulan indikator ini.')
+        if terkini.program.status == 'DITETAPKAN':
+            raise ValidationError(SUDAH_DITETAPKAN)
         if terkini.status_penetapan != 'USULAN':
             raise ValidationError(
                 f'Indikator sudah berstatus {terkini.get_status_penetapan_display()}; '
@@ -108,6 +111,14 @@ def target_berubah(indikator, tahun, tahunan, tw):
         if nilai is not None:
             diajukan[nomor] = nilai
     return {k: Decimal(v) for k, v in ada.items()} != {k: Decimal(v) for k, v in diajukan.items()}
+
+
+def program_ditetapkan_lain(program, indikator):
+    """Nomor program lain tahun itu yang sudah ditetapkan dan memakai ``indikator`` (F8-R45)."""
+    return list(ProgramIndikator.objects.filter(
+        indikator=indikator, program__tahun=program.tahun, program__status='DITETAPKAN',
+    ).exclude(program=program).exclude(status_penetapan='DITOLAK')
+        .order_by('program__nomor').values_list('program__nomor', flat=True))
 
 
 def indikator_disetujui(program):

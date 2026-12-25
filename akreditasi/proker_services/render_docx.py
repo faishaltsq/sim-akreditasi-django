@@ -22,9 +22,8 @@ MARGIN_SISI_MM = 15
 MARGIN_TEGAK_MM = 18
 #: Baris yang diperkirakan lebih tinggi dari bagian halaman ini boleh terbelah: Word tidak
 #: memindahkan isi baris ``cantSplit`` yang melebihi halaman, melainkan memotongnya.
-BARIS_UTUH_MAKS = 2 / 3
-#: Perkiraan lebar rata-rata huruf dan tinggi baris, sebagai kelipatan ukuran huruf.
-LEBAR_HURUF = 0.55
+BARIS_UTUH_MAKS = 1 / 2
+#: Perkiraan tinggi baris sebagai kelipatan ukuran huruf.
 TINGGI_BARIS = 1.2
 #: Nama gaya paragraf tambahan dan ukuran hurufnya (pt).
 GAYA = {'Sel': 8, 'Sel rapat': 7.5, 'Kop': 8.5, 'Pemisah': 1}
@@ -131,17 +130,38 @@ def _ukuran_isi(seksi):
     return lebar // 635, tinggi / 12700
 
 
-def _tinggi_teks(teks, lebar_pt, ukuran):
+def _jumlah_baris(teks, lebar_pt, ukuran, tebal):
+    """Perkiraan jumlah baris satu paragraf yang dibungkus per kata, menurut lebar tiap huruf."""
+    # Metrik Helvetica sama dengan Arial, huruf dokumen ini.
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    huruf = 'Helvetica-Bold' if tebal else 'Helvetica'
+    spasi = stringWidth(' ', huruf, ukuran)
+    baris, isi = 1, 0
+    for kata in teks.split(' '):
+        lebar = stringWidth(kata, huruf, ukuran)
+        perlu = isi + spasi + lebar if isi else lebar
+        if perlu <= lebar_pt:
+            isi = perlu
+            continue
+        baris += bool(isi)
+        # Kata yang lebih lebar dari kolom dipotong Word di tengah kata.
+        potongan = max(1, math.ceil(lebar / lebar_pt))
+        baris += potongan - 1
+        isi = lebar - (potongan - 1) * lebar_pt
+    return baris
+
+
+def _tinggi_teks(teks, lebar_pt, ukuran, tebal=False):
     """Perkiraan tinggi (pt) teks pada lebar tertentu; Word yang menentukan tata letak asli."""
     baris = sum(
-        max(1, math.ceil(len(t) * LEBAR_HURUF * ukuran / max(lebar_pt, 1)))
-        for t in _bersih(teks).split('\n'))
+        _jumlah_baris(t, max(lebar_pt, 1), ukuran, tebal) for t in _bersih(teks).split('\n'))
     return baris * TINGGI_BARIS * ukuran
 
 
-def _tinggi_baris(sel, lebar, ukuran):
+def _tinggi_baris(sel, lebar, ukuran, tebal=False):
     """``lebar`` dalam twip per sel."""
-    return 4 + max(_tinggi_teks(t, w / 20 - 6, ukuran) for t, w in zip(sel, lebar))
+    return 4 + max(_tinggi_teks(t, w / 20 - 6, ukuran, tebal) for t, w in zip(sel, lebar))
 
 
 def _bagi_lebar(bobot, total):
@@ -195,7 +215,7 @@ def _tabel(doc, blok):
     tabel, baris = _buat_tabel(doc, len(blok.baris) + 1, lebar, 'Table Grid')
     _batas_sel(tabel, 45 if rapat else 57)
     for y, (row, teks) in enumerate(zip(baris, [blok.kepala, *blok.baris])):
-        tinggi = _tinggi_baris(teks, lebar, ukuran)
+        tinggi = _tinggi_baris(teks, lebar, ukuran, tebal=not y)
         ulang = not y and tinggi <= tinggi_isi * KEPALA_MAKS
         if ulang:
             _elemen(row._tr.get_or_add_trPr(), 'w:tblHeader')
@@ -350,6 +370,20 @@ def _kepala_dan_kaki(seksi, dok):
     _field(kaki, 'PAGE')
     _tulis(kaki, ' dari ')
     _field(kaki, 'NUMPAGES')
+    cetak = seksi.footer.add_paragraph()
+    cetak.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    cetak.paragraph_format.space_after = 0
+    _tulis(cetak, dok.kop['dicetak'], ukuran=8)
+
+
+def _buang_bawaan_templat(doc):
+    """docProps/app.xml templat menyebut "Microsoft Macintosh Word"; gambar mininya kosong."""
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    hubungan = doc.part.package.rels
+    for kunci in [k for k, r in hubungan.items()
+                  if r.reltype in (RT.EXTENDED_PROPERTIES, RT.THUMBNAIL)]:
+        del hubungan[kunci]
 
 
 def _properti(doc, dok):
@@ -367,6 +401,7 @@ def render_docx(dok: Dokumen) -> bytes:
     from docx import Document
 
     doc = Document()
+    _buang_bawaan_templat(doc)
     _properti(doc, dok)
     _siapkan_gaya(doc)
     _atur_halaman(doc.sections[0], mendatar=False)

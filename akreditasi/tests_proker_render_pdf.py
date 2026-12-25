@@ -24,6 +24,7 @@ def dokumen(*bagian, tanda=TANDA_DRAF):
     kop = {
         'rumah_sakit': 'RS Contoh', 'alamat': 'Jalan Uji 1', 'kontak': '021-000',
         'unit': 'Instalasi Uji', 'tahun': '2027', 'nomor': NOMOR, 'tanda': tanda,
+        'dicetak': 'Dicetak 1 Maret 2027 09.00 WIB. Data dibaca pada waktu itu.',
     }
     return Dokumen(judul='Program Kerja Instalasi Uji Tahun 2027', nomor=NOMOR, kop=kop,
                    bagian=list(bagian))

@@ -302,7 +302,7 @@ class IsiBabTests(Dasar):
         rendah = self.tabel(bab, 'Indikator', 'Capaian 2026')
         self.assertEqual(
             rendah.baris,
-            [['IMU-RENDAH - Indikator IMU-RENDAH', '70% (dicatat manual)', '>= 90%', '77,78%']])
+            [['IMU-RENDAH - Indikator IMU-RENDAH', '70% (dicatat manual)', '>= 90% (target umum)', '77,78%']])
         masalah = self.tabel(bab, 'Masalah', 'EP STARKES')
         self.assertEqual(masalah.baris, [
             ['1', 'Asesmen terlambat', 'Instalasi Rawat Inap', 'PP 1 EP 1', '14']])
@@ -335,8 +335,8 @@ class IsiBabTests(Dasar):
             ['1', 'Audit harian', 'Telusur lapangan', '2 kali setahun (Januari, Maret)']])
         sasaran = self.tabel(self.bab('Bab VI.', dok), 'TW I')
         self.assertEqual(sasaran.baris[0][:7], [
-            '1. Audit harian', 'IMU-1 - Indikator IMU-1', '>= 90%', '>= 87,5%', '>= 90%',
-            '>= 90%', '>= 90%'])
+            '1. Audit harian', 'IMU-1 - Indikator IMU-1', '>= 90% (target umum)', '>= 87,5%',
+            '>= 90% (target umum)', '>= 90% (target umum)', '>= 90% (target umum)'])
         gantt = self.tabel(self.bab('Bab VII.', dok), 'Penanggung Jawab')
         self.assertEqual(gantt.kepala, ['No', 'Kegiatan', *BULAN, 'Penanggung Jawab'])
         self.assertEqual(gantt.baris, [
@@ -551,5 +551,14 @@ class KueriTests(Dasar):
         for n in range(unit):
             l4 = make_unit(f'K81-U{awal}-{n}', f'Unit {awal}-{n}', level=4, jenjang_proker=4,
                            induk_proker=self.l3)
-            ProgramKerja.objects.create(
+            anak = ProgramKerja.objects.create(
                 jenis='RK_UNIT', unit=l4, tahun=2027, nomor=f'RK-{awal}-{n}', induk=self.program)
+            # Program bawahan berisi indikator, kegiatan, dan RAB.
+            indikator_anak = IndikatorMutu.objects.create(
+                nama_indikator='Anak', kode_indikator=f'IMU-A{awal}-{n}', unit=l4, jenis='IMU',
+                target_nilai=90)
+            pi = ProgramIndikator.objects.create(
+                program=anak, indikator=indikator_anak, status_penetapan='DISETUJUI')
+            keg = KegiatanProker.objects.create(
+                program=anak, urutan=1, rincian='Anak', jadwal_bulan=[1], program_indikator=pi)
+            ItemRAB.objects.create(kegiatan=keg, uraian='B', volume=1, satuan='x', harga_satuan=10)

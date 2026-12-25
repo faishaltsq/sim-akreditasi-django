@@ -246,7 +246,7 @@ class RingkasanTest(Dasar):
         self.taut(self.berkas('d.pdf'), 'BGS_REG_PROGRAM')
         poli = make_unit('UJI-POLI', 'Poliklinik Uji', level=4, jenjang_proker=4,
                          induk_proker=self.lain)
-        with self.assertNumQueries(5):
+        with self.assertNumQueries(4):
             hasil = layanan.ringkasan_dokumen_wajib([self.ruang.pk, self.ruang2.pk, poli.pk])
         self.assertEqual(set(hasil), {self.ruang.pk, self.ruang2.pk})
         self.assertEqual({k: hasil[self.ruang.pk][k] for k in ('ada', 'draf', 'belum')},
@@ -315,8 +315,9 @@ class RawatInapTest(Dasar):
         tempat_tidur(rajal, jenis='RAJAL')
         semua = [self.irin.pk, self.ruang.pk, berbed.pk, mati.pk, rajal.pk, self.poli.pk]
         self.assertEqual(unit_rawat_inap(semua), {self.ruang.pk, berbed.pk})
+        # Dua kueri pada daftar pendek pun: poli butuh pemeriksaan tempat tidur.
         with CaptureQueriesContext(connection) as sedikit:
-            unit_rawat_inap([self.ruang.pk])
+            unit_rawat_inap([self.poli.pk])
         with CaptureQueriesContext(connection) as banyak:
             unit_rawat_inap(semua)
         self.assertEqual(len(sedikit), len(banyak))

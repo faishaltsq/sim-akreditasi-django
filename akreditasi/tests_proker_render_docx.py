@@ -2,7 +2,7 @@
 import ast
 import io
 import pathlib
-import time
+import zipfile
 
 from django.test import SimpleTestCase, TestCase
 from docx import Document
@@ -165,9 +165,22 @@ class RenderDocxTest(SimpleTestCase):
         for row in tabel.rows[:-1]:
             for sel in row.cells:
                 self.assertTrue(sel.paragraphs[0].paragraph_format.keep_with_next)
-        for p in doc.paragraphs:
-            if p.text == 'Kalimat penutup.':
-                self.assertTrue(p.paragraph_format.keep_with_next)
+        penutup = [p for p in doc.paragraphs if p.text == 'Kalimat penutup.']
+        self.assertEqual(len(penutup), 1)
+        self.assertTrue(penutup[0].paragraph_format.keep_with_next)
+
+    def test_baris_huruf_besar_di_kolom_sempit_boleh_terbelah(self):
+        # Kolom 27 mm (0,15 dari 180 mm): 782 huruf besar lebih tinggi dari setengah halaman.
+        teks = ('EVALUASI KEPATUHAN IDENTIFIKASI PASIEN ' * 21)[:782]
+        tabel = Tabel(['Uraian', 'Isi'], [[teks, 'pendek'], ['pendek', 'pendek']], [0.15, 0.85])
+        baris = buka(render_docx(dokumen(Bagian('Bab', [tabel])))).tables[0].rows
+        self.assertFalse(ada(baris[1]._tr, 'w:cantSplit'))
+        self.assertTrue(ada(baris[2]._tr, 'w:cantSplit'))
+
+    def test_tanpa_properti_aplikasi_dan_gambar_mini_templat(self):
+        nama = zipfile.ZipFile(io.BytesIO(render_docx(dokumen(Bagian('Bab', isian(1)))))).namelist()
+        self.assertIn('docProps/core.xml', nama)
+        self.assertEqual([n for n in nama if 'app.xml' in n or 'thumbnail' in n], [])
 
     def test_kolom_rata_kanan_dan_lebar_kolom(self):
         tabel = Tabel(['Uraian', 'Jumlah'], [['a', 'Rp 1']], [0.75, 0.25], ['kiri', 'kanan'])
@@ -212,8 +225,9 @@ class RenderDocxTest(SimpleTestCase):
                          ['PAGE', 'NUMPAGES'])
         self.assertEqual([c.get(qn('w:fldCharType')) for c in kaki.iter(qn('w:fldChar'))],
                          ['begin', 'separate', 'end'] * 2)
-        teks = ''.join(t.text for t in kaki.iter(qn('w:t')))
-        self.assertEqual(teks, f'{NOMOR} | Halaman 1 dari 1')
+        self.assertEqual([p.text for p in seksi.footer.paragraphs], [
+            f'{NOMOR} | Halaman 1 dari 1',
+            'Dicetak 1 Maret 2027 09.00 WIB. Data dibaca pada waktu itu.'])
 
     def test_dokumen_final_tanpa_tanda_draf(self):
         doc = buka(render_docx(dokumen(Bagian('Bab', isian(1)), tanda='')))
@@ -317,9 +331,7 @@ class RenderDocxProgramBesarTest(TestCase):
     def test_program_besar_di_bawah_batas_ukuran(self):
         program = program_besar()
         dok = susun_dokumen(program)
-        mulai = time.perf_counter()
         data = render_docx(dok)
-        print(f'\ndocx program besar: {len(data)} byte, {time.perf_counter() - mulai:.2f} detik')
         self.assertLess(len(data), BATAS_UKURAN)
         teks = semua(buka(data))
         self.assertIn('Belanja bahan habis pakai 199', teks)

@@ -11,7 +11,9 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from akreditasi.proker_models import ItemRAB
-from akreditasi.proker_services.dokumen import BULAN_GANTT, TANDA_DRAF, TANDA_JADWAL
+from akreditasi.proker_services.dokumen import (
+    BULAN_GANTT, TANDA_DRAF, TANDA_JADWAL, teks_dicetak,
+)
 from akreditasi.proker_services.kegiatan import (
     jumlah_konsolidasi, matriks_gantt, rab_konsolidasi, total_rab_program,
 )
@@ -25,6 +27,8 @@ _BUKAN_XML = str.maketrans('', '', '\ufffe\uffff')
 _TEBAL = Font(bold=True)
 _ISIAN_KEPALA = PatternFill('solid', fgColor='E2E8F0')
 _BUNGKUS = Alignment(wrap_text=True, vertical='top')
+#: Judul dan waktu cetak meluber ke sel kosong di kanannya, tidak dilipat di kolom A yang sempit.
+_UTUH = Alignment(vertical='top')
 #: Penanda "lingkup belum disebut": konsolidasi tidak punya bawaan yang membuka semuanya.
 _WAJIB = object()
 
@@ -71,14 +75,20 @@ def _kepala_tabel(ws, judul):
     for sel in ws[nomor]:
         sel.fill = _ISIAN_KEPALA
     ws.freeze_panes = f'A{nomor + 1}'  # teks, agar tidak membuat sel kosong
+    ws.print_title_rows = f'{nomor}:{nomor}'
+    ws.page_setup.orientation = 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToHeight = 0  # selebar satu halaman, tingginya sebanyak perlu
 
 
-def _identitas(ws, judul, program):
-    _tulis(ws, [judul], tebal=True)
+def _identitas(ws, judul, program, dicetak):
+    ws.cell(_tulis(ws, [judul], tebal=True), 1).alignment = _UTUH
     _tulis(ws, ['Nomor Dokumen', program.nomor])
     _tulis(ws, ['Unit Kerja', program.unit.name])
     _tulis(ws, ['Tahun Anggaran', program.tahun])
     _tulis(ws, ['Status', program.get_status_display()])
+    ws.cell(_tulis(ws, [dicetak]), 1).alignment = _UTUH
     if program.status != 'DITETAPKAN':
         _tulis(ws, [TANDA_DRAF], tebal=True)
     _tulis(ws, [''])
@@ -103,9 +113,9 @@ def _nama_sheet(nama, terpakai):
     return hasil
 
 
-def _sheet_rab(ws, program, item, total):
+def _sheet_rab(ws, program, item, total, dicetak):
     _lebar(ws, 40, 40, 10, 12, 18, 18, 12)
-    _identitas(ws, f'Rencana Anggaran Biaya Tahun {program.tahun}', program)
+    _identitas(ws, f'Rencana Anggaran Biaya Tahun {program.tahun}', program, dicetak)
     _kepala_tabel(ws, [
         'Kegiatan', 'Uraian', 'Volume', 'Satuan', 'Harga Satuan', 'Total', 'Kode COA'])
     for i in item:
@@ -124,9 +134,9 @@ def _item_per_program(program_ids):
     return hasil
 
 
-def _ringkasan(ws, program, turunan, total_sendiri):
+def _ringkasan(ws, program, turunan, total_sendiri, dicetak):
     _lebar(ws, 48, 34, 16, 20)
-    _identitas(ws, f'Ringkasan Konsolidasi RAB Tahun {program.tahun}', program)
+    _identitas(ws, f'Ringkasan Konsolidasi RAB Tahun {program.tahun}', program, dicetak)
     _kepala_tabel(ws, ['Unit', 'Nomor Program', 'Status', 'Total'])
     _tulis(ws, [program.unit.name, program.nomor, program.get_status_display(), total_sendiri])
     # Yang sudah ditetapkan dipisah dari yang belum (F8-R25).
@@ -162,18 +172,21 @@ def rab_xlsx(program, konsolidasi: bool = False, unit_terbaca=_WAJIB) -> bytes:
     buku = Workbook()
     ws = buku.active
     total = total_rab_program(program)
+    dicetak = teks_dicetak()
     if not konsolidasi:
         ws.title = 'RAB'
-        _sheet_rab(ws, program, _item_per_program([program.pk])[program.pk], total)
+        _sheet_rab(
+            ws, program, _item_per_program([program.pk])[program.pk], total, dicetak)
         return _bytes(buku)
     turunan = rab_konsolidasi(program)
     ws.title = 'Ringkasan'
-    _ringkasan(ws, program, turunan, total)
+    _ringkasan(ws, program, turunan, total, dicetak)
     terbuka = [b for b in turunan if unit_terbaca is None or b['unit'].pk in unit_terbaca]
     item = _item_per_program([program.pk, *[b['program'].pk for b in terbuka]])
     terpakai = {'ringkasan'}
     for p, nilai in [(program, total), *[(b['program'], b['total']) for b in terbuka]]:
-        _sheet_rab(buku.create_sheet(_nama_sheet(p.unit.name, terpakai)), p, item[p.pk], nilai)
+        _sheet_rab(
+            buku.create_sheet(_nama_sheet(p.unit.name, terpakai)), p, item[p.pk], nilai, dicetak)
     return _bytes(buku)
 
 
@@ -183,13 +196,11 @@ def renop_xlsx(program) -> bytes:
     ws = buku.active
     ws.title = 'Renop'
     _lebar(ws, 16, 48, *[6] * 12, 28)
-    _identitas(ws, f'Matriks Rencana Operasional Tahun {program.tahun}', program)
+    _identitas(
+        ws, f'Matriks Rencana Operasional Tahun {program.tahun}', program, teks_dicetak())
     _kepala_tabel(ws, ['No', 'Kegiatan', *BULAN_GANTT, 'Penanggung Jawab'])
     for b in matriks_gantt(program):
         _tulis(ws, [
             b['kegiatan'].urutan, b['kegiatan'].rincian,
             *[TANDA_JADWAL if ada else '' for ada in b['bulan']], b['pj']])
-    ws.page_setup.orientation = 'landscape'
-    ws.sheet_properties.pageSetUpPr.fitToPage = True
-    ws.page_setup.fitToHeight = 0
     return _bytes(buku)

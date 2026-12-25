@@ -11,10 +11,12 @@
 
 {% block proker_content %}
 <div class="container-fluid py-3" data-dokumen-wajib>
+{% if mode != 'bukan_rawat_inap' %}
     <div class="pmkp-bar mb-3">
         <h2 class="h5 mb-0">Dokumen wajib bangsal: {{ unit.name }}</h2>
         <span>14 kategori, berlaku untuk semua tahun program</span>
     </div>
+{% endif %}
 
 {% if mode == 'bukan_rawat_inap' %}
     <p>Daftar ini berlaku untuk unit rawat inap.</p>

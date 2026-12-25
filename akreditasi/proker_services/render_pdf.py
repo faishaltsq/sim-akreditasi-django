@@ -291,8 +291,9 @@ def _kop(dok, gaya):
     return isi
 
 
-def _latar_halaman(canvas, doc, tanda, nomor):
-    """Digambar sebelum isi: tanda draf (cap air dan kepala halaman) serta nomor program."""
+def _latar_halaman(canvas, doc, tanda, nomor, dicetak):
+    """Digambar sebelum isi: tanda draf (cap air dan kepala halaman), nomor program, dan waktu
+    cetak."""
     lebar, tinggi = canvas._pagesize
     canvas.saveState()
     if tanda:
@@ -309,6 +310,7 @@ def _latar_halaman(canvas, doc, tanda, nomor):
     canvas.setFillColor(pu.MUTED)
     canvas.setFont('Helvetica', 8)
     canvas.drawString(MARGIN_SISI, 10 * mm, nomor)
+    canvas.drawString(MARGIN_SISI, 6 * mm, dicetak)
     canvas.restoreState()
 
 
@@ -343,7 +345,9 @@ def render_pdf(dok: Dokumen, orientasi: str = 'portrait') -> bytes:
     """
     ukuran = {'dasar': UKURAN[orientasi], 'mendatar': landscape(A4)}
     gaya = _gaya()
-    latar = partial(_latar_halaman, tanda=winansi(dok.kop['tanda']), nomor=winansi(dok.nomor))
+    latar = partial(
+        _latar_halaman, tanda=winansi(dok.kop['tanda']), nomor=winansi(dok.nomor),
+        dicetak=winansi(dok.kop['dicetak']))
     # Lebar dan tinggi ruang isi tiap templat.
     ruang = {
         nama: (w - 2 * (MARGIN_SISI + BANTALAN_BINGKAI), h - 2 * (MARGIN_TEGAK + BANTALAN_BINGKAI))

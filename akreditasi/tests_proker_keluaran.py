@@ -16,7 +16,7 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services.alur import jalankan_aksi
 from akreditasi.proker_services.dokumen import Paragraf, Tabel, TandaTangan
 from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
-from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
+from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx, teks_sel_aman
 from akreditasi.proker_services.kegiatan import matriks_gantt
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_services.render_docx import render_docx
@@ -228,17 +228,6 @@ class LembarRkUnitTests(DasarUnit):
         self.insiden_bgs()
         self.assertIn('Rata-rata waktu lapor insiden: Belum ada data', self.blok_a())
 
-    def test_checklist_bukti_uang_program_induk(self):  # L6
-        self.rk.induk = self.program
-        self.rk.save()
-        k = self.kegiatan(program=self.program)
-        PelaksanaanKegiatan.objects.create(
-            kegiatan=k, bulan=1, status='DILAKUKAN', tanggal=date(2027, 1, 5))
-        bagian = self.bagian(susun_lembar_rk_unit(self.rk), 'Program Induk Diwarisi')
-        self.assertIn('Checklist Bukti (UANG)', self.teks(bagian))
-        baris = dict(self.tabel(bagian, 'Bukti').baris)
-        self.assertEqual(baris['Undangan'], '0 dari 1')
-
     def test_nama_lengkap_profil_tercetak_dan_tetap(self):  # L10
         self.k4.profile.full_name = 'Siti Rahma, S.Kep'
         self.k4.profile.save()
@@ -390,8 +379,10 @@ class RabXlsxTests(DasarUnit):
         self.assertIn('DRAF - belum ditetapkan', [c.value for r in ws.iter_rows() for c in r])
 
     def test_xlsx_formula_injection_dinetralkan(self):
+        # Hanya teks yang bisa disimpan PostgreSQL (tanpa NUL, sepanjang kolomnya); karakter NUL
+        # dan pemotongan diuji langsung pada pembersih sel.
         jahat = ['=HYPERLINK("http://x","y")', '+1+1', '-2', '@SUM(A1)', '\tx', '\rx', '#N/A',
-                 'a\x00\x07b', 'p' * 40000]
+                 'a\x07b']
         k = self.kegiatan(rincian='=1+1')
         for teks in jahat:
             self.item(k, uraian=teks)
@@ -408,8 +399,10 @@ class RabXlsxTests(DasarUnit):
         self.assertTrue(uraian[5].startswith("'"))
         self.assertEqual(uraian[6], '#N/A')
         self.assertEqual(uraian[7], 'ab')
-        self.assertEqual(len(uraian[8]), 32767)
-        self.assertTrue(uraian[8].endswith('...'))
+        self.assertEqual(teks_sel_aman('a\x00\x07\ufffeb'), 'ab')
+        panjang = teks_sel_aman('p' * 40000)
+        self.assertEqual(len(panjang), 32767)
+        self.assertTrue(panjang.endswith('...'))
 
     def test_rab_konsolidasi_sheet_per_unit(self):
         self.item(self.kegiatan(program=self.program), harga=1000)

@@ -223,14 +223,75 @@ class PaketBesarTests(PaketDasar):
 
     def test_dibagi_per_halaman_bila_lebih_dari_200(self):
         self.kegiatan.ep_terkait.add(self.ep_satu, self.ep_dua)
-        self.isi_banyak(200)
+        self.isi_banyak(100)  # 200 baris tercetak
         self.assertNotIn('data-halaman', self.halaman().content.decode())
-        self.isi_banyak(1, mulai=200)
+        self.isi_banyak(1, mulai=100)  # 101 bukti, 202 baris
+        self.assertEqual(self.halaman().content.decode().count('data-butir='), 200)
+        self.isi_banyak(100, mulai=101)
         satu, tiga = (self.halaman(hal=n).content.decode() for n in (1, 3))
         self.assertEqual(satu.count('data-butir='), 200)
         self.assertEqual(tiga.count('data-butir='), 2)  # 201 bukti x 2 EP = 402 baris
         self.assertIn('data-halaman', satu)
         self.assertIn('?hal=2#ep-', satu)  # daftar EP menunjuk halaman tempat EP itu mulai
+
+    def test_jumlah_kueri_tetap_dengan_semua_pemilik_dan_salinan_ep(self):
+        tahun = self.prog_a.tahun
+        masalah = self.masalah(self.prog_a)
+        masalah.ep_terkait.add(self.ep_satu)
+        self.kegiatan.ep_terkait.add(self.ep_dua)
+        pemilik = (
+            {'program': self.prog_a}, {'masalah': masalah},
+            {'tor': TorKegiatan.objects.create(kegiatan=self.kegiatan)}, {},
+            {'rapat': RapatMonev.objects.create(
+                program=self.prog_a, jenis='BULANAN', tahun=tahun, bulan=1,
+                tanggal=timezone.localdate())},
+            {'data_unit': DataUnitTahunan.objects.create(unit=self.unit_a, tahun=tahun - 1)})
+
+        def isi(putaran):
+            for n, milik in enumerate(pemilik):
+                if milik:
+                    milik = {'pelaksanaan': None, **milik}
+                bukti = self.bukti_a(f'p{putaran}-{n}.pdf', **milik)
+                layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
+
+        def ukur():
+            with CaptureQueriesContext(connection) as halaman:
+                self.assertEqual(self.halaman().status_code, 200)
+            with CaptureQueriesContext(connection) as pdf:
+                self.assertEqual(self.pdf().status_code, 200)
+            return len(halaman), len(pdf)
+
+        isi(1)
+        self.halaman()  # pemanasan cache
+        sedikit = ukur()
+        for putaran in range(2, 7):
+            isi(putaran)
+        self.assertEqual(ukur(), sedikit)
+        self.assertEqual(kumpulkan_bukti(self.prog_a, self.kepala_a).total, 36)
+
+    def test_nilai_hal_yang_salah_tetap_menampilkan_halaman(self):
+        self.kegiatan.ep_terkait.add(self.ep_satu, self.ep_dua)
+        self.isi_banyak(101)
+        for nilai, nomor in (('abc', 1), ('', 1), ('-1', 2), ('0', 2), ('999', 2), ('1.5', 1)):
+            with self.subTest(hal=nilai):
+                resp = self.halaman(hal=nilai)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.context['halaman'].number, nomor)
+
+    def test_kalimat_halaman_memakai_konstanta_layanan(self):
+        self.kegiatan.ep_terkait.add(self.ep_dua)
+        bukti = self.bukti_a('hilang.pdf', pelaksanaan=None, program=self.prog_a)
+        layanan.cerminkan_bukti(bukti, self.ep_satu, self.kepala_a)
+        EvidenceFile.objects.filter(pk=BuktiProker.objects.get(pk=bukti.pk).salinan_ep_id).update(
+            sumber_dihapus=True)
+        self.bukti_a('lepas.pdf', pelaksanaan=None, program=self.prog_a)
+        modul = 'akreditasi.proker_services.paket_bukti.'
+        with mock.patch(modul + 'BELUM_ADA_BUKTI', 'Kalimat-kosong'), \
+                mock.patch(modul + 'BELUM_TERTAUT', 'Kalimat-tanpa-EP'), \
+                mock.patch(modul + 'SUMBER_DIHAPUS', 'Kalimat-terhapus'):
+            html = self.halaman().content.decode()
+        for teks in ('Kalimat-kosong', 'Kalimat-tanpa-EP', 'Kalimat-terhapus'):
+            self.assertIn(teks, html)
 
     def test_seribu_bukti_di_bawah_4_mb(self):
         self.kegiatan.ep_terkait.add(self.ep_satu, self.ep_dua)

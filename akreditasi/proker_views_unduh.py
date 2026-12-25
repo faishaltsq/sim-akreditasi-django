@@ -24,6 +24,7 @@ from akreditasi.proker_services.dokumen import susun_dokumen
 from akreditasi.proker_services.dokumen_kamus import susun_kamus_indikator
 from akreditasi.proker_services.dokumen_unit import susun_laporan_triwulan, susun_lembar_rk_unit
 from akreditasi.proker_services.ekspor_xlsx import rab_xlsx, renop_xlsx
+from akreditasi.proker_services import paket_bukti as layanan_paket
 from akreditasi.proker_services.paket_bukti import (
     kumpulkan_bukti, pesan_tersembunyi, susun_paket_bukti,
 )
@@ -37,6 +38,8 @@ DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 PESAN_GAGAL = 'Berkas belum dapat dibuat. Coba lagi; bila tetap gagal, hubungi admin.'
 BUKTI_PER_HALAMAN = 200
+#: Di atas ini berkas tidak dikirim: batas respons Vercel 4,5 MB.
+UKURAN_MAKS = 4 * 1024 * 1024
 
 
 def _berkas(request, program, susun, tipe, awalan, akhiran, kembali):
@@ -45,6 +48,13 @@ def _berkas(request, program, susun, tipe, awalan, akhiran, kembali):
         isi = susun()
     except Exception:
         logger.exception('Gagal menyusun unduhan program #%s: %s', program.pk, request.path)
+        isi = None
+    else:
+        if len(isi) > UKURAN_MAKS:
+            logger.error('Unduhan program #%s terlalu besar (%s byte): %s',
+                         program.pk, len(isi), request.path)
+            isi = None
+    if isi is None:
         messages.error(request, PESAN_GAGAL)
         return redirect(kembali)
     # Garis miring diganti dulu: sanitize_filename hanya mengambil bagian sesudahnya.
@@ -130,7 +140,7 @@ def unduh_triwulan(request, pk, tw):
 
 
 def _halaman_paket(paket, nomor):
-    """Bagian EP pada halaman ``nomor``; dibagi hanya bila bukti lebih dari 200 (F8-R38).
+    """Bagian EP pada halaman ``nomor``; dibagi hanya bila baris tercetak lebih dari 200 (F8-R38).
 
     Satu baris per bukti per EP; EP tanpa baris tetap menempati satu baris agar tidak hilang.
     Kembalikan (halaman, bagian di halaman itu, daftar (kelompok, halaman awalnya)).
@@ -139,7 +149,7 @@ def _halaman_paket(paket, nomor):
     for kelompok in paket.kelompok:
         awal.append((kelompok, len(baris)))
         baris += [(kelompok, butir) for butir in kelompok.butir or [None]]
-    per = BUKTI_PER_HALAMAN if paket.total > BUKTI_PER_HALAMAN else max(len(baris), 1)
+    per = BUKTI_PER_HALAMAN if len(baris) > BUKTI_PER_HALAMAN else max(len(baris), 1)
     halaman = Paginator(baris, per).get_page(nomor)
     bagian = []
     for posisi, (kelompok, butir) in enumerate(halaman.object_list, halaman.start_index() - 1):
@@ -170,6 +180,9 @@ def paket_bukti(request, pk):
         'program': program, 'paket': paket, 'halaman': halaman, 'bagian': bagian,
         'daftar_ep': daftar_ep, 'url_program': inti._url_layar(program),
         'pesan_tersembunyi': pesan_tersembunyi(paket.tersembunyi),
+        'label_belum_ada': layanan_paket.BELUM_ADA_BUKTI,
+        'label_belum_tertaut': layanan_paket.BELUM_TERTAUT,
+        'label_sumber_dihapus': layanan_paket.SUMBER_DIHAPUS,
     })
 
 

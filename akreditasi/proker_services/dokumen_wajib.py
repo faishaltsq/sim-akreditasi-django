@@ -9,7 +9,7 @@ from django.utils import timezone
 from akreditasi.models import TautanKelengkapanUnit, UnitKerja
 from akreditasi.pusat_berkas import KELOMPOK
 from akreditasi.pusat_berkas_regulasi import status_dari, status_kelengkapan
-from akreditasi.proker_services.struktur import cakupan_ids, unit_rawat_inap
+from akreditasi.proker_services.struktur import ada_rawat_inap_di_cakupan, unit_rawat_inap
 
 KELOMPOK_DOKUMEN = (
     ('REGULASI', 'Regulasi'),
@@ -114,15 +114,7 @@ KODE_BANGSAL = frozenset(k['kode'] for k in KATEGORI_BANGSAL)
 
 def ada_dokumen_wajib(unit):
     """Apakah layar unit ini punya isi: unit rawat inap, atau membawahi setidaknya satu."""
-    if unit.jenjang_proker is None:
-        return False
-    if unit.jenjang_proker == 4:
-        ids = [unit.pk]
-    else:
-        ids = list(UnitKerja.objects.filter(
-            pk__in=cakupan_ids(unit), is_active=True, jenjang_proker=4,
-        ).values_list('pk', flat=True))
-    return bool(unit_rawat_inap(ids))
+    return ada_rawat_inap_di_cakupan(unit)
 
 
 def _tautan_dihitung(kode_unit):
@@ -155,13 +147,13 @@ def status_bangsal(unit_kode):
 
 
 def ringkasan_dokumen_wajib(unit_ids):
-    """{unit_id: {'ada', 'draf', 'belum', 'status': {kode: status}}}; lima kueri.
+    """{unit_id: {'ada', 'draf', 'belum', 'status': {kode: status}}}; empat kueri.
 
-    Unit yang bukan rawat inap tidak dimuat. Pemanggil yang menentukan unit mana yang boleh
+    Unit nonaktif dan yang bukan rawat inap tidak dimuat. Pemanggil yang menentukan unit mana yang boleh
     dilihat penggunanya.
     """
-    kode_unit = dict(UnitKerja.objects.filter(pk__in=unit_rawat_inap(unit_ids))
-                     .values_list('pk', 'code'))
+    kode_unit = dict(UnitKerja.objects.filter(
+        pk__in=unit_rawat_inap(unit_ids), is_active=True).values_list('pk', 'code'))
     berkas = {}
     for t in _tautan_dihitung(kode_unit.values()).select_related('berkas'):
         berkas.setdefault((t.unit_kode, t.kategori), []).append(t.berkas)

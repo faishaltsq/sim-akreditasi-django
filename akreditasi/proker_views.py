@@ -45,7 +45,7 @@ from akreditasi.proker_services import kegiatan as layanan_kegiatan
 from akreditasi.proker_services import pelaksanaan as layanan_pelaksanaan
 from akreditasi.proker_services import prioritas as layanan_prioritas
 from akreditasi.proker_services import rtl as layanan_rtl
-from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi
+from akreditasi.proker_services.perubahan import IsiDiubah, sidik_isi, sidik_teks
 from akreditasi.proker_services import insiden as layanan_insiden
 from akreditasi.proker_services import validasi as layanan_validasi
 from akreditasi.proker_services.bav_pdf import bav_pdf
@@ -56,7 +56,7 @@ from akreditasi.proker_services.kapasitas import PITA_DEPKES, di_luar_pita
 from akreditasi.proker_services.kesiapan import kekurangan_unit, kesiapan_alur, nama_tampil
 from akreditasi.proker_services.prioritas import LABEL_TINGKAT
 from akreditasi.proker_services.program import (
-    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, perbarui_sumber, warisan,
+    BAB_FIELD, BAB_TAHAP_4, BAB_TAHAP_7, TAHAP_STEPPER, TAHAP_TEMPLATE, buat_program, simpan_isian, warisan,
     tahun_data as _tahun_data,
 )
 from akreditasi.proker_services.struktur import JENJANG_NAMA, cakupan_ids, jalur_unit, ubah_struktur
@@ -439,10 +439,21 @@ def _konteks_bukti_ep(user, program, katalog):
             'pilihan_ep_bukti': [(ep.code, ep.description[:80]) for ep in daftar]}
 
 
-def _isian_bab(program, daftar):
-    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan)."""
-    return [(f, program._meta.get_field(f).verbose_name, getattr(program, f), bantuan)
-            for f, bantuan in daftar]
+def _isian_bab(program, daftar, kiriman=None):
+    """Baris ``_isian_bab.html``: (field, label, nilai, kalimat bantuan, sidik).
+
+    ``kiriman`` (isian, sidik) formulir yang ditolak: teks yang diubah pengguna dipertahankan
+    bersama sidik lamanya; bab yang tidak disentuh menampilkan isi terkini.
+    """
+    isian, sidik = kiriman or ({}, {})
+    hasil = []
+    for f, bantuan in daftar:
+        nilai = getattr(program, f)
+        tanda = sidik_teks(nilai)
+        if f in isian and sidik_teks(isian[f]) != sidik.get(f):
+            nilai, tanda = isian[f], sidik.get(f, tanda)
+        hasil.append((f, program._meta.get_field(f).verbose_name, nilai, bantuan, tanda))
+    return hasil
 
 
 @login_required
@@ -460,6 +471,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
     """Layar program; ``isian_tahap_5`` membawa form masalah yang ditolak beserta isiannya,
     ``isian_validasi`` data POST formulir validasi yang ditolak, ``tahun_tahap_2`` tahunnya.
     Formulir Tahap 7, 8, dan 9 yang ditolak dibawa lewat argumen yang sama."""
+    isian_bab = isian_tahap_5.pop('isian_bab', None)
     bisa_tulis = akses.bisa_sunting(request.user, program.unit, program.status)
     aksi = aksi_tersedia(program, request.user)
     kode_filter = request.GET.get('berkas') if request.GET.get('berkas') in FILTER_BERKAS else 'semua'
@@ -483,7 +495,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         'templat_tahap': TAHAP_TEMPLATE.get(tahap),
         # Tahun selain bawaan (hanya Tahap 2) ikut di tautan dan formulir panel kiri.
         'tahun_bawa': tahun_tahap_2 if tahap == 2 and tahun_tahap_2 != _tahun_data(program) else None,
-        'bab': _isian_bab(program, [(f, '') for f in BAB_TAHAP_4]),
+        'bab': _isian_bab(program, [(f, '') for f in BAB_TAHAP_4], isian_bab),
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
@@ -526,7 +538,7 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         konteks.update(_konteks_tahap_6(program, request.user, bisa_tulis))
     elif tahap == 7:
         if program.jenis != 'RK_UNIT':  # lembar RK-UNIT tidak memuat bab-bab ini
-            konteks['bab_dokumen'] = _isian_bab(program, BAB_TAHAP_7)
+            konteks['bab_dokumen'] = _isian_bab(program, BAB_TAHAP_7, isian_bab)
         konteks.update(_konteks_tahap_7(
             program, request.user, bisa_tulis, katalog, **isian_tahap_5))
     elif tahap == 8:
@@ -544,20 +556,26 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
 def program_isian(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
     data = {k: v for k, v in request.POST.items() if k not in ('csrfmiddlewaretoken', 'tahap')}
+    sidik = {f: data.pop(f'sidik_{f}') for f in BAB_FIELD if f'sidik_{f}' in data}
     asing = [k for k in data if k not in BAB_FIELD]
     if asing or not data:
         return HttpResponseBadRequest('Isian tidak dikenal atau kosong.')
-    bidang = ['diubah_at']
-    for field, nilai in data.items():
-        # Peramban mengirim baris baru textarea sebagai CRLF; simpan sebagai LF.
-        nilai = nilai.replace('\r\n', '\n').replace('\r', '\n')
-        if perbarui_sumber(program, field, nilai):
-            bidang.append('sumber_isian')
-        setattr(program, field, nilai)
-        bidang.append(field)
-    program.save(update_fields=list(dict.fromkeys(bidang)))
-    messages.success(request, 'Isian berhasil disimpan.')
-    return redirect(_url_layar(program, tahap=_int_atau_none(request.POST.get('tahap')) or 4))
+    # Peramban mengirim baris baru textarea sebagai CRLF; simpan sebagai LF.
+    data = {k: v.replace('\r\n', '\n').replace('\r', '\n') for k, v in data.items()}
+    tahap = _int_atau_none(request.POST.get('tahap')) or 4
+    try:
+        berubah = simpan_isian(program, data, sidik, request.user)
+    except IsiDiubah as exc:
+        messages.error(request, str(exc))
+        tahap = tahap if tahap == 7 else 4
+        return _render_layar(
+            request, program, tahap, url_layar=_url_layar(program, tahap=tahap),
+            isian_bab=(data, sidik))
+    if berubah:
+        messages.success(request, 'Isian berhasil disimpan.')
+    else:
+        messages.info(request, 'Tidak ada perubahan yang disimpan.')
+    return redirect(_url_layar(program, tahap=tahap))
 
 
 @login_required
@@ -1602,7 +1620,7 @@ def _konteks_tahap_6(program, user, bisa_tulis):
     for t in TargetIndikator.objects.filter(
             indikator_id__in=[pi.indikator_id for pi in daftar], tahun=program.tahun):
         target.setdefault(t.indikator_id, {})[t.triwulan] = t.nilai
-    bisa_putus = akses.bisa_setujui(user, program.unit)
+    bisa_putus = program.status != 'DITETAPKAN' and akses.bisa_setujui(user, program.unit)
     ids = [pi.indikator_id for pi in daftar]
     ada_bulanan = set(CatatanIndikator.objects.filter(
         indikator_id__in=ids, tahun=tahun_capaian).values_list('indikator_id', flat=True))
@@ -1627,6 +1645,7 @@ def _konteks_tahap_6(program, user, bisa_tulis):
             'bisa_putus': bisa_putus and pi.status_penetapan == 'USULAN',
         })
     konteks = {'baris_indikator': baris, 'tahun_capaian': tahun_capaian,
+               'ada_disetujui': any(pi.status_penetapan == 'DISETUJUI' for pi in daftar),
                'bisa_putus_indikator': bisa_putus,
                'imut_unit_dipilih': sum(
                    pi.status_penetapan != 'DITOLAK' and pi.indikator.jenis_standar == 'IMU'
@@ -1693,6 +1712,16 @@ def _simpan_bila_berubah(request, pi, program, indikator, simpan, alasan, pesan_
         simpan()
         _audit_indikator(request, 'UPDATE', indikator, alasan)
         kembali = layanan_indikator.kembalikan_ke_usulan(pi, request.user, alasan)
+        lain = ', '.join(layanan_indikator.program_ditetapkan_lain(program, indikator))
+        if lain:
+            _audit_indikator(
+                request, 'UPDATE', indikator,
+                f'Indikator juga dipakai program yang sudah ditetapkan: {lain}. '
+                f'Diubah lewat program {program.nomor}.')
+    if lain:
+        messages.warning(
+            request, f'Indikator ini juga dipakai program yang sudah ditetapkan: {lain}. '
+                     'Dokumen program itu ikut memakai isi yang baru.')
     if kembali:
         messages.info(request, 'Perubahan disimpan. Indikator kembali menjadi usulan dan perlu '
                                'disetujui ulang oleh atasan.')

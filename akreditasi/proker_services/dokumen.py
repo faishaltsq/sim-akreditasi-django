@@ -33,7 +33,9 @@ from akreditasi.proker_services.pelaksanaan import UANG
 from akreditasi.proker_services.prioritas import semua_prioritas
 from akreditasi.proker_services.program import tahun_data, warisan
 from akreditasi.proker_services.struktur import cakupan_ids
-from akreditasi.risiko_models import IndikatorMutu, InsidenKeselamatan, RenstraRoadmap
+from akreditasi.risiko_models import (
+    IndikatorMutu, InsidenKeselamatan, RenstraRoadmap, angka_target,
+)
 from akreditasi.templatetags.akreditasi_tags import rupiah
 
 BAB_11 = (
@@ -68,6 +70,8 @@ KEPALA_MAKS = 1 / 3
 @dataclass
 class Paragraf:
     teks: str
+    #: Selalu sehalaman dengan blok sesudahnya, sepanjang apa pun.
+    lekat: bool = False
 
 
 @dataclass
@@ -98,7 +102,8 @@ class Bagian:
 class Dokumen:
     judul: str
     nomor: str
-    #: rumah_sakit, alamat, kontak, unit, tahun, nomor, tanda (tanda draf atau kosong).
+    #: rumah_sakit, alamat, kontak, unit, tahun, nomor, tanda (tanda draf atau kosong),
+    #: dicetak (kalimat waktu cetak).
     kop: dict
     bagian: list[Bagian]
 
@@ -129,6 +134,8 @@ def kolom_bulan(blok):
 def peran_paragraf(blok, berikut):
     """'pengantar' (tebal, bersama isinya), 'lekat' (bersama isinya), atau 'isi'."""
     teks = blok.teks
+    if blok.lekat:
+        return 'lekat'
     if len(teks) <= PANJANG_PENGANTAR and '\n' not in teks:
         if teks.endswith(':') or (isinstance(berikut, Tabel) and len(teks) <= PANJANG_LABEL
                                   and teks != BELUM_DIISI):
@@ -166,15 +173,25 @@ def _nilai_indikator(indikator, nilai):
     return f'{_angka(nilai)} {indikator.satuan or ""}'.strip()
 
 
-def _target(indikator, nilai):
+def sel_target(indikator, peta, triwulan=0):
+    """Isi sel target di semua dokumen (F8-R43); ``triwulan`` 0 berarti target tahunan.
+
+    ``peta`` {(indikator_id, triwulan): nilai} milik satu tahun. Urutan cadangannya sama dengan
+    ``target_efektif``, dan angka yang bukan milik periode itu diberi keterangan asalnya.
+    """
+    nilai, asal = peta.get((indikator.pk, triwulan)), ''
+    if nilai is None and triwulan:
+        nilai, asal = peta.get((indikator.pk, 0)), ' (tahunan)'
     if nilai is None:
-        return '-'
-    tanda = '<=' if indikator.arah_target == 'MAX' else '>='
-    return f'{tanda} {_nilai_indikator(indikator, nilai)}'
+        nilai, asal = indikator.target_nilai, ' (target umum)'
+    arah = '<=' if indikator.arah_target == 'MAX' else '>='
+    satuan = '%' if indikator.tipe_pengukuran == 'persen' else f' {indikator.satuan}'.rstrip()
+    return f'{arah} {angka_target(nilai)}{satuan}{asal}'
 
 
 def _sebutan_indikator(indikator):
-    return f'{indikator.kode_indikator} - {indikator.nama_indikator}'
+    nonaktif = '' if indikator.aktif else ' (nonaktif)'
+    return f'{indikator.kode_indikator} - {indikator.nama_indikator}{nonaktif}'
 
 
 def _kode_ep(objek):
@@ -203,10 +220,6 @@ class _Bahan:
         self.imut = [pi.indikator for pi in indikator_disetujui(program)]
         self.peta_target = DataEvaluasi(self.imut, (program.tahun,)).target[program.tahun]
         self.id_imut = {i.pk for i in self.imut}
-
-    def target(self, indikator, periode, nomor=None):
-        return target_efektif(
-            indikator, self.program.tahun, periode, nomor, peta=self.peta_target)
 
     def indikator_kegiatan(self, kegiatan):
         """Sebutan indikator kegiatan; hanya indikator yang disetujui yang masuk dokumen."""
@@ -388,7 +401,7 @@ def _di_bawah_target(program, tahun):
         if lampu(persen) != 'HIJAU':
             manual = ' (dicatat manual)' if sumber == 'MANUAL' else ''
             baris.append([
-                _sebutan_indikator(i), _nilai_indikator(i, nilai) + manual, _target(i, target),
+                _sebutan_indikator(i), _nilai_indikator(i, nilai) + manual, sel_target(i, peta),
                 f'{_angka(persen)}%'])
     if baris:
         blok = [judul, _tabel(
@@ -446,7 +459,7 @@ def _tujuan(bahan):
                  f'RCA diselesaikan paling lambat {TENGGAT_INVESTIGASI["MERAH"][0]} hari.'),
     ]
     if bahan.imut:
-        baris = [[_sebutan_indikator(i), _target(i, bahan.target(i, 'tahunan'))]
+        baris = [[_sebutan_indikator(i), sel_target(i, bahan.peta_target)]
                  for i in bahan.imut]
         blok.append(_tabel(('Indikator Mutu', f'Target {program.tahun}'), baris, (3, 1)))
     return blok
@@ -494,8 +507,7 @@ def _sasaran(bahan):
             if k.program_indikator and k.program_indikator.indikator_id == i.pk]
         baris.append([
             '\n'.join(kegiatan) or 'Belum ada kegiatan', _sebutan_indikator(i),
-            _target(i, bahan.target(i, 'tahunan')),
-            *[_target(i, bahan.target(i, 'triwulan', tw)) for tw in (1, 2, 3, 4)],
+            *[sel_target(i, bahan.peta_target, tw) for tw in (0, 1, 2, 3, 4)],
             i.periode_analisis or '-'])
     if not baris:
         return [Paragraf(BELUM_DIISI)]
@@ -650,8 +662,15 @@ def _penutup(bahan):
     return [_isian(bahan.program.penutup), *_tanda_tangan(bahan.program)]
 
 
+def teks_dicetak():
+    """Waktu cetak satu berkas (F8-R44); diambil penyusun, sekali per berkas."""
+    saat = date_format(timezone.localtime(), 'j F Y H.i')
+    return f'Dicetak {saat} WIB. Data dibaca pada waktu itu.'
+
+
 def _kop(program, rs):
     return {
+        'dicetak': teks_dicetak(),
         'rumah_sakit': rs.name if rs else BELUM_DIISI,
         'alamat': ', '.join(filter(None, (rs.alamat, rs.kota))) if rs else '',
         'kontak': ', '.join(filter(None, (rs.telepon, rs.email, rs.website))) if rs else '',
