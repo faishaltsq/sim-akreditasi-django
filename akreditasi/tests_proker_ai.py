@@ -1,4 +1,5 @@
 """Tes bantuan AI isian naratif Program Kerja (Task 9.4). Layanan luar tidak pernah dipanggil."""
+import itertools
 import json
 import os
 import socket
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
+from django.test import SimpleTestCase
 from django.urls import reverse
 
 from akreditasi.models import AuditLog
@@ -313,6 +315,108 @@ class TeksPanjangTest(AiDasar):
         with mock.patch(PANGGIL, return_value=jawaban('a' * 2001)):
             hasil = self.minta('narasi_benchmark', objek=self.indikator.pk).json()
         self.assertEqual((hasil['teks'], hasil['error']), ('', ai.PESAN_GAGAL))
+
+
+class RangkaianSapaanTest(SimpleTestCase):
+    """Ruling F9-R58. Kalimat dibangkitkan, bukan didaftar satu per satu."""
+
+    SAPAAN = ('Tn', 'Ny', 'Nn', 'An', 'Bpk', 'Bapak', 'Ibu', 'Sdr', 'Sdri', 'Px', 'By', 'a.n')
+    #: Sapaan yang dengan titik juga mengenali nama berhuruf kecil.
+    BERTITIK = ('tn', 'ny', 'nn', 'an', 'sdr', 'by')
+
+    def bersih(self, kalimat):
+        """``kalimat``: pasangan (teks, kata nama yang tidak boleh tersisa)."""
+        for teks, nama in kalimat:
+            sisa = ai._samarkan(teks).lower()
+            if any(n in sisa for n in nama):
+                self.fail(f'nama lolos: {teks!r} -> {ai._samarkan(teks)!r}')
+
+    def test_semua_rangkaian_sapaan(self):
+        def kalimat():
+            nama_uji = (('Budi', ('budi',)), ('Siti Aminah', ('siti', 'aminah')),
+                        ('M. Yusuf', ('yusuf',)))
+            for panjang in (1, 2, 3):
+                for rangkaian in itertools.product(self.SAPAAN, repeat=panjang):
+                    for pemisah in ('.', '. ', ' ', ', '):
+                        deret = pemisah.join(rangkaian) + pemisah
+                        for nama, kata in nama_uji:
+                            yield f'{deret}{nama} dirawat.', kata
+                            yield f'Keluhan dari {deret}{nama} dicatat.', kata
+        self.bersih(kalimat())
+
+    def test_rangkaian_huruf_kecil_bertitik(self):
+        semua = [s.lower() for s in self.SAPAAN]
+
+        def kalimat():
+            for panjang in (1, 2, 3):
+                for depan in itertools.product(semua, repeat=panjang - 1):
+                    for akhir in self.BERTITIK:
+                        for pemisah in ('.', '. '):
+                            deret = pemisah.join((*depan, akhir)) + pemisah
+                            yield f'{deret}siti aminah', ('siti', 'aminah')
+                            yield f'laporan {deret}budi.', ('budi',)
+
+        def campuran():
+            # Pemisah berbeda dalam satu rangkaian, sesudah sapaan bertitik.
+            sela = ('.', '. ', ' ', ', ')
+            for awal in self.BERTITIK:
+                for dua, tiga in itertools.product(self.SAPAAN, repeat=2):
+                    for x, y in itertools.product(sela, repeat=2):
+                        # "an" dan "by" tanpa tanda baca dibaca sebagai nama.
+                        yield f'{awal}. {dua}{x}{tiga}{y}Budi dirawat.', ('budi',)
+        self.bersih(kalimat())
+        self.bersih(campuran())
+
+    def test_nama_sesudah_sapaan_bertitik_disamarkan_utuh(self):
+        self.bersih((t, n) for t, n in (
+            ('Ny. Siti aminah', ('siti', 'aminah')), ('Ny. Siti binti Ahmad', ('siti', 'ahmad')),
+            ('tn. budi Santoso', ('budi', 'santoso')), ('Ny. Siti Ny. Aminah', ('siti', 'aminah')),
+            ('Ibu Siti By. ani', ('siti', 'ani')), ('Tn. Budi, An. By. Ny. Siti', ('budi', 'siti')),
+            ('Px, Ani\nBAPAK.Siti', ('ani', 'siti')), ('tn. Ani Bpk. Siti', ('ani', 'siti')),
+            ('pasien Budi Ibu, Siti', ('budi', 'siti')), ('Ibu Nur pasien Budi', ('nur', 'budi')),
+            ('NY.budi\npasien bernama siti', ('budi', 'siti')),
+            ('BY. Nn. Santoso  A.N. a.n Ahmad', ('santoso', 'ahmad')),
+            ('By. SDR. budi PASIEN Sdri ahmad', ('budi', 'ahmad')),
+            ('tn. Nur ani pasien (Al-Amin)', ('nur', 'ani', 'amin')),
+            ('nn, M. Ani Al-Amin M. Aminah Ibu A.N.Siti', ('aminah', 'siti'))))
+
+    def test_tabel_angka_utuh(self):
+        for teks in ('Capaian 0.85 0.90 0.95', 'Rata-rata 62.5 70.2 80.1 90.3 95.4',
+                     '62 75 80 90 100', '62\t75\t80\t90\t100', '2023 2024 2025 2026',
+                     '2023\t2024\t2025\t2026\t2027'):
+            self.assertEqual(ai._samarkan(teks), teks)
+
+    def test_telepon_dan_nik_tetap_disamarkan(self):
+        for nomor in ('0812-3456-7890', '0812 3456 7890', '0812.3456.7890', '+62 812 3456 7890',
+                      '022-7654321', '6281234567890', '0812 3456 7890 12-34-56', '+6281234567890', '3273 0123 4567 8901',
+                      '3273.0123.4567.8901', '3273-0123-4567-8901', '2023 2024 2025 8901'):
+            self.assertNotIn(nomor[-4:], ai._samarkan(f'Hubungi {nomor}.'), nomor)
+        # Nomor sesudah telepon tetap disamarkan utuh.
+        for teks in ('+6281234567890 12-34-56', '0812 3456 7890 12-34-56'):
+            self.assertNotIn('34-56', ai._samarkan(teks), teks)
+
+    def test_kalimat_baru_sesudah_ibu_bapak_an(self):
+        for sapaan in ('Ibu', 'Bapak', 'An'):
+            for kata in ('Target', 'Melahirkan', 'Direktur', 'PONEK', 'Kota', 'Nasional', 'Post',
+                         'Partum', 'Error'):
+                teks = f'Angka Kematian {sapaan}. {kata} 2027'
+                self.assertEqual(ai._samarkan(teks), teks)
+        self.bersih((f'{s}. Budi', ('budi',)) for s in ('Ibu', 'Bapak', 'An'))
+
+    def test_waktu_pada_deretan_spasi(self):
+        kunci = ('rm', 'no. rm', 'rekam medis', 'reg', 'registrasi', 'bpjs', 'nik', 'ktp', 'kk',
+                 'no', 'lahir', 'tanggal lahir', 'tgl', 'dob', 'ttl', 'pasien', 'pasien (',
+                 'pasien bernama', *self.SAPAAN, *(f'{s}.' for s in self.SAPAAN))
+        teks_uji = [k + isi * 12000 for k in kunci for isi in (' ', '\t', '\n', ' \n', '\r\n')]
+        teks_uji += [(f'{s} ' * 6000)[:12000] for s in ('tn', 'tn.', 'Ibu,', 'an. an')]
+        teks_uji += ['tn' + ',' * 12000]
+        for teks in teks_uji:
+            mulai = time.perf_counter()
+            ai._samarkan(teks)
+            self.assertLess(time.perf_counter() - mulai, 1, repr(teks[:30]))
+
+    def test_deretan_spasi_dirapatkan_tanpa_membuang_baris_baru(self):
+        self.assertEqual(ai._samarkan('Satu      dua\n\n\n\n\ntiga'), 'Satu  dua\n\ntiga')
 
 
 class PenyamaranTest(AiDasar):

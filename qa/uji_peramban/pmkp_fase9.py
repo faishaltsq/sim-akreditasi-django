@@ -445,7 +445,7 @@ def isi(keluaran, laporan, base, browser):
                 ".textContent.includes('Sesi')")
             hasil['sesi berakhir'] = (
                 status.inner_text()
-                == 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.'
+                == 'Sesi berakhir. Salin tulisan Anda, masuk lagi, lalu buka ulang halaman ini.'
                 and isian.input_value() == USULAN)
             staf.screenshot(path=str(keluaran / '12d-sesi.png'))
 
@@ -630,7 +630,7 @@ def isi(keluaran, laporan, base, browser):
                 '([p, t]) => document.querySelector(p).textContent.includes(t)',
                 arg=[pemilih, potongan])
 
-        sesi = 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.'
+        sesi = 'Sesi berakhir. Salin tulisan Anda, masuk lagi, lalu buka ulang halaman ini.'
         usangkan = ("document.querySelectorAll('[name=csrfmiddlewaretoken]')"
                     ".forEach(i => i.value = 'u'.repeat(64))")
         cfg = SystemConfig.get_solo()

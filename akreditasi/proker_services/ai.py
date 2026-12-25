@@ -197,16 +197,33 @@ _TANDA_NAMA = '[NAMA_PASIEN_DISAMARKAN]'
 _KATA = r"[A-Za-z][A-Za-z'\-]*"
 #: Inisial atau gelar bertitik di dalam nama, agar tidak menghentikan penyamaran.
 _INISIAL = r'(?:(?:Hj|Drs|Dr|dr|Ir|Moh|Muh|Mr|Mrs|St|[A-Z])\.)'
-_KAPITAL = rf'(?:{_INISIAL}|(?=[A-Z]){_KATA})'
-#: Deretan kata berhuruf besar; sesudah inisial boleh tanpa spasi.
-_DERET = rf'{_KAPITAL}(?:(?:\s+|(?<=\.)){_KAPITAL}){{0,7}}'
 _SAPAAN_TITIK = r'(?i:tn|ny|nn|an|sdr|by)\.'
-#: Sapaan bertitik diikuti kata apa pun, juga huruf kecil.
-_SESUDAH_SAPAAN_KECIL = re.compile(
-    rf'\b({_SAPAAN_TITIK}\s*)((?=[a-z]){_KATA}(?:\s+{_KATA}){{0,3}})')
+#: Sapaan bertanda baca yang diikuti kata lagi bukan bagian nama: ia memulai rangkaiannya sendiri.
+_BUKAN_SAPAAN = r'(?!(?i:tn|ny|nn|an|sdr|by|bpk|bapak|ibu|sdri|px)\b[.,]\s*[A-Za-z])'
+_KAPITAL = rf'{_BUKAN_SAPAAN}(?!(?i:pasien)\b)(?:{_INISIAL}|(?=[A-Z]){_KATA})'
+#: Deretan kata berhuruf besar; sesudah inisial boleh tanpa spasi.
+_DERET = rf'{_KAPITAL}(?:(?:\s+|(?<=\.)){_KAPITAL}){{0,15}}'
+# Sapaan sering dirangkai ("By. Ny. ..."), jadi rangkaian sapaan dibaca sebagai satu kelompok.
+_SELA = r'\.?[\s,]*'
+#: Sesudah sapaan bertitik: empat kata apa pun, juga huruf kecil, lalu yang berhuruf besar.
+#: "pasien" yang diikuti nama berhuruf besar ditinggalkan untuk polanya sendiri.
+_BUKAN_PASIEN_BERNAMA = (r'(?!(?i:pasien)(?:\s+(?i:bernama|atas\s+nama))?'
+                         r'(?:\s*[:(]\s*|\s+)'
+                         r'(?!(?i:tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by|bernama|atas)\b)(?=[A-Z]))')
+_BEBAS = rf'{_BUKAN_SAPAAN}{_BUKAN_PASIEN_BERNAMA}(?:(?i:a\.\s?n)\b\.?|{_INISIAL}|[A-Za-z]\.|{_KATA})'
+#: Sambungan rangkaian sesudah sapaan bertitik. "an" dan "by" juga nama atau kata biasa, jadi
+#: hanya dihitung sapaan bila bertanda baca atau diikuti sapaan lain.
+_SAPAAN_UMUM = r'(?i:tn|ny|nn|bpk|bapak|ibu|sdri|sdr|px)\b'
+_SAPAAN_KATA = r'(?i:an|by|a\.\s?n)\b'
+_SAMBUNG = (rf'(?:{_SAPAAN_UMUM}\.?'
+            rf'|{_SAPAAN_KATA}(?:[.,]|(?=\s+(?:{_SAPAAN_UMUM}|{_SAPAAN_KATA}))))[\s,]*')
+_SESUDAH_SAPAAN_TITIK = re.compile(
+    rf'\b({_SAPAAN_TITIK}[\s,]*(?:{_SAMBUNG}){{0,20}})'
+    rf'({_BEBAS}(?:(?:\s+|(?<=\.)){_BEBAS}){{0,3}}(?:(?:\s+|(?<=\.)){_KAPITAL}){{0,12}})')
 #: Sapaan lain atau tanpa titik, dan "pasien": hanya bila diikuti kata berhuruf besar.
 _SESUDAH_SAPAAN = re.compile(
-    rf'\b((?:(?i:a\.\s?n)\b|(?i:tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by)\b)\.?\s*)({_DERET})')
+    rf'\b((?:(?:(?i:a\.\s?n)\b|(?i:tn|ny|nn|an|bpk|bapak|ibu|sdri|sdr|px|by)\b){_SELA}){{1,20}})'
+    rf'({_DERET})')
 _SESUDAH_PASIEN = re.compile(
     rf'\b((?i:pasien)(?:\s+(?i:bernama|atas\s+nama))?(?:\s*[:(]\s*|\s+))({_DERET})')
 #: Kata umum yang bukan nama, termasuk singkatan (F9-R45). Kata sesudahnya yang tidak ada di sini
@@ -228,6 +245,8 @@ _BUKAN_NAMA = frozenset(
     'pasca-operasi hemodialisis hemodialisa poli poliklinik ruang ruangan instalasi unit kelas '
     'keluarga infeksi terintegrasi safety keselamatan identifikasi komunikasi keamanan kepuasan '
     'keluhan sasaran hak asesmen asuhan pemberian obat '
+    # awal kalimat sesudah "Ibu.", "Bapak.", atau "An."
+    'target melahirkan direktur ponek kota nasional post partum error '
     # judul bab yang biasa mengikuti baris berakhiran "pasien"
     'latar belakang tujuan pendahuluan bab program kegiatan'.split())
 
@@ -240,11 +259,13 @@ _SESUDAH_KUNCI = re.compile(
 _LAHIR = re.compile(
     r'(\b(?i:(?:tanggal|tgl\.?)\s*lahir|lahir|dob|ttl)\b[^\d]{0,30}?)'
     '(\\d{1,4}[/.\\-\u2010-\u2015]\\d{1,2}[/.\\-\u2010-\u2015]\\d{1,4})')
-#: Telepon berawalan 0 atau 62, bukan tanggal; dan 16 angka berkelompok empat.
+#: Telepon berawalan 0, +62, atau 62 yang angkanya bersambung, bukan tanggal; dan 16 angka
+#: berkelompok empat, kecuali empat tahun. Angka 0 harus langsung diikuti angka agar "0.85" utuh.
 _TELEPON = re.compile(
     r'(?<!\d)(?<!\d[.,])(?!\d{1,2}[-./ ]\d{1,2}[-./ ]\d{4}(?!\d))'
-    rf'(?:\+62|62|0(?={_PISAH}?[2-9]))(?:{_PISAH}?\d){{8,13}}(?!\d)')
-_ENAM_BELAS = re.compile(rf'(?<!\d)\d{{4}}(?:{_PISAH}\d{{4}}){{3}}(?!\d)')
+    rf'(?:(?:\+62|62|0(?=[2-9]))\d{{8,13}}(?!\d)|(?:\+62|0(?=[2-9]))(?:{_PISAH}?\d){{8,13}}(?!\d|[-.]\d))')
+_ENAM_BELAS = re.compile(
+    rf'(?<!\d)(?!20\d\d(?:{_PISAH}20\d\d){{3}}(?!\d))\d{{4}}(?:{_PISAH}\d{{4}}){{3}}(?!\d)')
 #: Jaring terakhir (F9-R46): nomor rekam medis tanpa kata kunci dan deret angka panjang. Desimal,
 #: angka berpemisah ribuan, dan tanggal bertahun empat angka tidak cocok.
 _ANGKA = re.compile(
@@ -268,14 +289,23 @@ def _samar_nama(cocok):
     return cocok[1] + deret[:kata[nama[0]].start()] + _TANDA_NAMA + deret[kata[nama[-1]].end():]
 
 
-def _samar_sapaan_kecil(cocok):
+def _samar_sapaan_titik(cocok):
+    """Semua kata disamarkan. "An." juga singkatan lain, jadi kata umum sesudahnya dibiarkan."""
+    pertama = re.match(_KATA, cocok[2])[0].lower()
+    if cocok[1].rstrip(' \t\r\n,.').lower().endswith('an') and pertama in _BUKAN_NAMA:
+        return _samar_nama(cocok)
     return cocok[1] + _TANDA_NAMA
+
+
+#: Deretan spasi panjang membuat beberapa pola di bawah sangat lambat.
+_RUANG = re.compile(r'\s{3,}')
 
 
 def _samarkan(teks):
     """Angka pengenal dulu, lalu pola bersama, baru nama: nama yang disamarkan lebih dulu
     menelan kata "RM" atau "Lahir" sehingga nomornya terkirim."""
     teks = teks.replace('\x00', '').replace('\x01', '')
+    teks = _RUANG.sub(lambda m: '\n\n' if '\n' in m[0] else '  ', teks)
     teks = _LAHIR.sub(lambda m: m[1] + '[TGL_LAHIR_DISAMARKAN]', teks)
     teks = _SESUDAH_KUNCI.sub(_samar_kunci, teks)
     teks = _ENAM_BELAS.sub('[NIK_DISAMARKAN]', _TELEPON.sub(_TANDA_ANGKA, teks))
@@ -285,7 +315,7 @@ def _samarkan(teks):
         rf'\b(?:(?i:pasien)\b|{_SAPAAN_TITIK})', lambda m: asli.append(m[0]) or '\x01', teks)
     bagian = sanitize_hospital_prompt(teks).split('\x01')
     teks = bagian[0] + ''.join(a + b for a, b in zip(asli, bagian[1:]))
-    teks = _SESUDAH_SAPAAN_KECIL.sub(_samar_sapaan_kecil, teks)
+    teks = _SESUDAH_SAPAAN_TITIK.sub(_samar_sapaan_titik, teks)
     teks = _SESUDAH_PASIEN.sub(_samar_nama, _SESUDAH_SAPAAN.sub(_samar_nama, teks))
     return _ANGKA.sub(_TANDA_ANGKA, teks)
 
