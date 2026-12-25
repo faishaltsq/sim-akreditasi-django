@@ -5,7 +5,8 @@ tautan tidak ditulis ke laporan. Butir: 1 (formulir publik 360 px tanpa sesi), 2
 3 (galat validasi), 4 (kirim, juga tanpa JavaScript), 5 (tautan dari Tahap 6, kelola, QR, cetak),
 6 (rekap), 11 (tombol Kembali lalu kirim isian lain), 7 (isian petugas), 8 (nonaktifkan tautan), 9 (konsol dan galat server), 10 (tombol Saran
 AI tidak ada selagi gerbang mati; layanan AI tidak pernah dipanggil), 12 (skrip Saran AI:
-gerbang menyala dengan kunci palsu di basis data uji, rute saran dijawab buatan oleh Playwright).
+gerbang menyala dengan kunci palsu di basis data uji, rute saran dijawab buatan oleh Playwright),
+13 (usulan masalah dari PDF buatan skrip, dengan cegatan yang sama; simpan lewat "Jadikan masalah").
 """
 import io
 import json
@@ -259,7 +260,7 @@ def isi(keluaran, laporan, base, browser):
         for tahap in (4, 5, 7):
             buka(staf, reverse('akreditasi:proker_program_layar', args=[data['program'].pk])
                  + f'?tahap={tahap}')
-            jumlah.append(staf.locator('[data-ai]').count()
+            jumlah.append(staf.locator('[data-ai], [data-ai-dokumen]').count()
                           + staf.get_by_text('Saran AI').count())
         d.screenshot(staf, keluaran, '10-tanpa-saran-ai')
         return jumlah == [0, 0, 0], f'tombol atau wadah Saran AI di tahap 4, 5, 7: {jumlah}'
@@ -380,6 +381,17 @@ def isi(keluaran, laporan, base, browser):
                 and isian.input_value() == USULAN)
             staf.screenshot(path=str(keluaran / '12d-sesi.png'))
 
+            tombol.click()
+            batas = time.time() + 10
+            while not tertahan and time.time() < batas:
+                staf.wait_for_timeout(50)
+            tertahan.pop().fulfill(status=403, content_type='application/json', body=json.dumps(
+                {'success': False, 'error': 'Anda tidak lagi bisa menyunting program ini.'}))
+            staf.wait_for_function(
+                "document.querySelector('[data-bidang=pendahuluan] [data-ai-status]')"
+                ".textContent.includes('menyunting')")
+            hasil['hak dicabut berpesan sendiri'] = tombol.is_enabled()
+
             buka(staf, layar + '?tahap=5')
             formulir = staf.locator('form[data-form-masalah]')
             formulir.locator('[name="judul"]').fill('Judul yang baru diketik')
@@ -405,6 +417,127 @@ def isi(keluaran, laporan, base, browser):
         gagal = [nama for nama, ok in hasil.items() if not ok]
         return not gagal, f'{len(hasil)} periksa, gagal {gagal}, host lain {asing}'
 
+    def b13():
+        from urllib.parse import urlsplit
+
+        from reportlab.pdfgen import canvas
+
+        from akreditasi.models import AuditLog
+        from akreditasi.proker_models import MasalahUnit
+        from akreditasi.system_models import SystemConfig
+
+        def buat_pdf(baris):
+            buf = io.BytesIO()
+            kanvas = canvas.Canvas(buf)
+            for i, teks in enumerate(baris):
+                kanvas.drawString(20, 800 - 14 * i, teks)
+            kanvas.save()
+            return {'name': 'notulen.pdf', 'mimeType': 'application/pdf', 'buffer': buf.getvalue()}
+
+        cfg = SystemConfig.get_solo()
+        semula = (cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key)
+        panggilan_server = AuditLog.objects.filter(model_name='AI_DEEPSEEK').count()
+        asing, tertahan = [], []
+        server_uji = urlsplit(base).netloc
+        judul_baru = f'Judul disunting {int(time.time())}'
+
+        def saring(route):
+            alamat = urlsplit(route.request.url)
+            if alamat.netloc == server_uji or (
+                    alamat.netloc == HOST_ASET and route.request.method == 'GET'):
+                route.fallback()
+            else:
+                asing.append(route.request.url)
+                route.abort()
+
+        def tahan():
+            batas = time.time() + 10
+            while not tertahan and time.time() < batas:
+                staf.wait_for_timeout(50)
+            return tertahan.pop()
+
+        hasil = {}
+        staf.context.route('**/*', saring)
+        try:
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = True, True, 'sk-palsu-uji'
+            cfg.save()
+            time.sleep(11)  # server menyimpan SystemConfig paling lama 10 detik
+            staf.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+            buka(staf, reverse('akreditasi:proker_program_layar', args=[data['program'].pk])
+                 + '?tahap=5')
+            kotak = staf.locator('[data-ai-dokumen]')
+            status = kotak.locator('[data-dokumen-status]')
+            tombol = kotak.locator('[data-dokumen-minta]')
+            berkas = kotak.locator('input[type=file]')
+            hasil['formulir tampil'] = kotak.is_visible()
+
+            # Tanpa cegatan: server menolak PDF tanpa teks sebelum layanan AI dipanggil.
+            berkas.set_input_files(buat_pdf(['pendek']))
+            kotak.locator('[name="setuju"]').check()
+            tombol.click()
+            staf.wait_for_function(
+                "document.querySelector('[data-dokumen-status]').textContent.includes('berteks')")
+            hasil['pdf tanpa teks ditolak server'] = tombol.is_enabled()
+
+            staf.context.route('**/ai/masalah-dokumen/', lambda route: tertahan.append(route))
+            berkas.set_input_files(buat_pdf(['Kepatuhan kebersihan tangan masih rendah.'] * 10))
+            tombol.click()
+            staf.wait_for_timeout(300)
+            hasil['tombol mati saat menunggu'] = tombol.is_disabled()
+            route = tahan()
+            kirim = route.request.post_data_buffer or b''
+            hasil['berkas dan pernyataan terkirim'] = b'%PDF' in kirim and b'name="setuju"' in kirim
+            route.fulfill(status=200, content_type='application/json', body=json.dumps({
+                'success': True, 'terpotong': True, 'error': '', 'usulan': [
+                    {'judul': USULAN.splitlines()[1], 'uraian': USULAN, 'sumber_data': ''},
+                    {'judul': 'Usulan kedua', 'uraian': '', 'sumber_data': '5'}]}))
+            butir = kotak.locator('form[data-dokumen-simpan]')
+            butir.first.wait_for()
+            satu = butir.first
+            hasil['dua usulan'] = butir.count() == 2
+            hasil['HTML jadi teks'] = (
+                kotak.locator('img, b').count() == 0 and not staf.evaluate('window.__xss')
+                and satu.locator('[name="uraian"]').input_value() == USULAN)
+            hasil['bagian awal disebut'] = 'hanya bagian awalnya' in status.inner_text()
+
+            simpan = satu.locator('button')
+            simpan.click()  # sumber belum dipilih: peramban menahan
+            staf.wait_for_timeout(300)
+            hasil['tanpa sumber data tidak terkirim'] = (
+                satu.locator('[data-simpan-status]').inner_text() == '')
+            satu.locator('[name="judul"]').fill(judul_baru)
+            satu.locator('[name="sumber_data"]').select_option('2')
+            kotak.scroll_into_view_if_needed()
+            staf.screenshot(path=str(keluaran / '13a-usulan.png'))
+            simpan.click()
+            staf.wait_for_function(
+                "document.querySelector('[data-simpan-status]').textContent.includes('Disimpan')")
+            masalah = MasalahUnit.objects.filter(program=data['program'], judul=judul_baru)
+            hasil['tersimpan sesuai suntingan'] = (
+                masalah.count() == 1 and masalah.get().sumber_data == '2')
+            hasil['butir terkunci, lainnya tetap'] = (
+                simpan.is_disabled() and butir.nth(1).locator('button').is_enabled())
+            staf.screenshot(path=str(keluaran / '13b-tersimpan.png'))
+            staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})
+            kotak.scroll_into_view_if_needed()
+            hasil['360 px tanpa gulir samping'] = staf.evaluate(
+                'document.documentElement.scrollWidth') <= LEBAR_PONSEL
+            staf.screenshot(path=str(keluaran / '13c-ponsel.png'))
+            kotak.locator('[data-dokumen-muat] a').click()
+            staf.wait_for_load_state('load')
+            hasil['muat ulang menampilkan masalah'] = (
+                judul_baru in staf.locator('[data-daftar-masalah]').inner_text())
+        finally:
+            cfg.ai_enabled, cfg.ai_enable_proker, cfg.ai_api_key = semula
+            cfg.save()
+            staf.context.unroute('**/ai/masalah-dokumen/')
+            staf.context.unroute('**/*')
+        hasil['tidak ada host lain'] = not asing
+        hasil['server tidak memanggil AI'] = (
+            AuditLog.objects.filter(model_name='AI_DEEPSEEK').count() == panggilan_server)
+        gagal = [nama for nama, ok in hasil.items() if not ok]
+        return not gagal, f'{len(hasil)} periksa, gagal {gagal}, host lain {asing}'
+
     def b9():
         sisa = [g for p in galat_konsol for g in p.galat]
         return not sisa and not galat_5xx, f'galat konsol {sisa}, 5xx {galat_5xx}'
@@ -416,6 +549,7 @@ def isi(keluaran, laporan, base, browser):
             ('6 rekap', staf, b6), ('7 petugas', staf, b7), ('8 nonaktifkan tautan', staf, b8),
             ('10 tanpa tombol Saran AI', staf, b10),
             ('12 skrip Saran AI', staf, b12),
+            ('13 usulan dari PDF', staf, b13),
             ('9 konsol', None, b9)):
         uji(nama, page, fungsi)
 

@@ -3,15 +3,20 @@
 Pembacaan berbasis aturan (nama berkas dan teks halaman pertama PDF).
 Hasilnya hanya usulan: pemanggil wajib menampilkannya sebagai "perlu dikonfirmasi".
 Kontrak utama: baca_metadata() dan teks_halaman_pertama_pdf() TIDAK PERNAH melempar.
+teks_pdf() (usulan masalah dari dokumen) hanya melempar PdfDitolak berpesan.
 """
 
 from __future__ import annotations
 
 import calendar
 import datetime
+import io
 import re
+import threading
 
-__all__ = ["PANJANG_MAKS_NOMOR", "baca_metadata", "teks_halaman_pertama_pdf"]
+__all__ = [
+    "PANJANG_MAKS_NOMOR", "PdfDitolak", "baca_metadata", "teks_halaman_pertama_pdf", "teks_pdf",
+]
 
 # Sama dengan max_length kolom EvidenceFile.nomor_dokumen.
 PANJANG_MAKS_NOMOR = 100
@@ -375,3 +380,79 @@ def teks_halaman_pertama_pdf(berkas) -> str:
                 asal.seek(0)
             except Exception:
                 pass
+
+
+# --------------------------------------------------------------------------
+# Teks beberapa halaman dari berkas yang tidak dipercaya
+# --------------------------------------------------------------------------
+
+#: Membaca berhenti sesudah teksnya melewati angka ini; pemanggil memotongnya.
+BATAS_HURUF_PDF = 12000
+#: Detik. Bersama tenggat layanan AI (45) harus di bawah batas fungsi 60 detik.
+BATAS_WAKTU_PDF = 8
+#: Byte hasil urai satu aliran. pdfplumber (pdfminer) mengurai tanpa batas, sehingga berkas kecil
+#: bisa menghabiskan memori; karena itu di sini dipakai pypdf, yang membatasinya.
+_BATAS_URAI = 5_000_000
+
+
+class PdfDitolak(ValueError):
+    """PDF tidak dibaca; pesannya untuk ditampilkan kepada pengguna."""
+
+
+def _teks_halaman(halaman) -> str:
+    return halaman.extract_text() or ""
+
+
+def _baca_pdf(data: bytes, maks_halaman: int, henti: threading.Event) -> str:
+    import pypdf
+
+    batas = {nama: _BATAS_URAI for nama in (
+        "zlib_maximum_output_length", "lzw_maximum_output_length",
+        "run_length_maximum_output_length", "array_based_stream_maximum_output_length",
+        "brotli_maximum_output_length", "jbig2_maximum_output_length")}
+    # Berlaku hanya untuk thread ini (ContextVar).
+    with pypdf.apply_configuration(
+            stream_decoding_work_maximum_length=4 * _BATAS_URAI,
+            xform_maximum_invocations_per_extraction=200, **batas):
+        pdf = pypdf.PdfReader(io.BytesIO(data))
+        if pdf.is_encrypted:
+            raise PdfDitolak("PDF dilindungi sandi. Unggah salinan tanpa sandi.")
+        if len(pdf.pages) > maks_halaman:
+            raise PdfDitolak(f"PDF lebih dari {maks_halaman} halaman. Unggah bagian yang perlu saja.")
+        bagian, panjang = [], 0
+        for halaman in pdf.pages:
+            if henti.is_set() or panjang > BATAS_HURUF_PDF:
+                break
+            teks = _teks_halaman(halaman)
+            bagian.append(teks)
+            panjang += len(teks)
+        return "\n".join(bagian)
+
+
+def teks_pdf(berkas, maks_halaman: int = 20) -> str:
+    """Teks PDF dari bytes atau objek berkas, dibatasi halaman, ukuran urai, dan waktu.
+
+    Thread yang lewat tenggat ditinggalkan; ia berhenti di halaman berikutnya.
+    """
+    data = bytes(berkas) if isinstance(berkas, (bytes, bytearray)) else berkas.read()
+    if not data[:1024].lstrip().startswith(b"%PDF"):
+        raise PdfDitolak("Berkas bukan PDF.")
+    hasil, henti, selesai = {}, threading.Event(), threading.Event()
+
+    def kerja():
+        try:
+            hasil["teks"] = _baca_pdf(data, maks_halaman, henti)
+        except PdfDitolak as galat:
+            hasil["galat"] = galat
+        except Exception:  # isi berkas tidak diteruskan ke pesan maupun log
+            hasil["galat"] = PdfDitolak("PDF tidak dapat dibaca: berkasnya rusak atau terlalu besar.")
+        finally:
+            selesai.set()
+
+    threading.Thread(target=kerja, daemon=True).start()
+    if not selesai.wait(BATAS_WAKTU_PDF):
+        henti.set()
+        raise PdfDitolak("PDF terlalu lama dibaca. Unggah bagian yang lebih sederhana.")
+    if "teks" not in hasil:
+        raise hasil.get("galat") or PdfDitolak("PDF tidak dapat dibaca: berkasnya rusak atau terlalu besar.")
+    return hasil["teks"]

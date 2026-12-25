@@ -8,6 +8,9 @@
     var GAGAL = 'Permintaan gagal. Salin tulisan Anda lebih dulu, lalu coba lagi.';
     var SESI = 'Sesi berakhir. Salin tulisan Anda, lalu masuk lagi di tab lain.';
 
+    var GAGAL_UNGGAH = 'Permintaan gagal. Coba lagi sebentar.';
+    var GAGAL_SIMPAN = 'Gagal menyimpan. Salin tulisan Anda, muat ulang halaman, lalu coba lagi.';
+
     function isian(kotak, nama) {
         return kotak.closest('form').querySelector('[name="' + nama + '"]');
     }
@@ -77,6 +80,92 @@
         tujuan.focus();
     }
 
+    // Usulan masalah dari PDF. Berkas hanya dikirim; usulan disimpan lewat "Jadikan masalah".
+    function kirim(url, data, csrf) {
+        return fetch(url, {
+            method: 'POST',
+            body: data,
+            headers: { 'Accept': 'application/json', 'X-CSRFToken': csrf }
+        }).then(function (respons) {
+            if (respons.redirected || respons.status === 401) { return { error: SESI }; }
+            if (respons.status === 403) {
+                return respons.json().catch(function () { return { error: SESI }; });
+            }
+            return respons.json();
+        });
+    }
+
+    function tampilkan(kotak, usulan) {
+        var daftar = kotak.querySelector('[data-dokumen-hasil]');
+        var contoh = kotak.querySelector('[data-dokumen-contoh]');
+        usulan.forEach(function (satu) {
+            var butir = contoh.content.cloneNode(true);
+            ['judul', 'uraian', 'sumber_data'].forEach(function (nama) {
+                butir.querySelector('[name="' + nama + '"]').value = satu[nama];
+            });
+            daftar.appendChild(butir);
+        });
+    }
+
+    function mintaDokumen(formulir) {
+        var kotak = formulir.closest('[data-ai-dokumen]');
+        var status = kotak.querySelector('[data-dokumen-status]');
+        var tombol = formulir.querySelector('[data-dokumen-minta]');
+        if (formulir.berkas.files[0].size > 4 * 1024 * 1024) {
+            status.textContent = 'Ukuran PDF melebihi 4 MB.';
+            return;
+        }
+        tombol.disabled = true;
+        kotak.querySelector('[data-dokumen-hasil]').textContent = '';
+        kotak.querySelector('[data-dokumen-muat]').hidden = true;
+        status.textContent = 'Membaca dokumen dan menyusun usulan, tunggu sebentar.';
+        kirim(formulir.action, new FormData(formulir), formulir.csrfmiddlewaretoken.value)
+            .then(function (hasil) {
+                if (!hasil.success) { status.textContent = hasil.error || GAGAL_UNGGAH; return; }
+                tampilkan(kotak, hasil.usulan);
+                status.textContent = hasil.usulan.length + ' usulan. Periksa dan sesuaikan, lalu '
+                    + 'simpan yang diperlukan.' + (hasil.terpotong
+                        ? ' Dokumen panjang: hanya bagian awalnya yang dibaca.' : '');
+            }).catch(function () {
+                status.textContent = GAGAL_UNGGAH;
+            }).then(function () {
+                tombol.disabled = false;
+            });
+    }
+
+    function simpan(formulir) {
+        var kotak = formulir.closest('[data-ai-dokumen]');
+        var status = formulir.querySelector('[data-simpan-status]');
+        var tombol = formulir.querySelector('button');
+        var csrf = kotak.querySelector('[name="csrfmiddlewaretoken"]').value;
+        tombol.disabled = true;
+        status.textContent = 'Menyimpan.';
+        kirim(kotak.getAttribute('data-url-simpan'), new URLSearchParams(new FormData(formulir)), csrf)
+            .then(function (hasil) {
+                status.textContent = hasil.pesan || hasil.error || GAGAL_SIMPAN;
+                if (!hasil.success) { tombol.disabled = false; return; }
+                formulir.querySelectorAll('input, textarea, select').forEach(function (isi) {
+                    isi.disabled = true;
+                });
+                var muat = kotak.querySelector('[data-dokumen-muat]');
+                muat.querySelector('a').href = kotak.getAttribute('data-url-muat');
+                muat.hidden = false;
+            }).catch(function () {
+                status.textContent = GAGAL_SIMPAN;
+                tombol.disabled = false;
+            });
+    }
+
+    document.addEventListener('submit', function (e) {
+        if (e.target.matches('[data-dokumen-form]')) {
+            e.preventDefault();
+            mintaDokumen(e.target);
+        } else if (e.target.matches('[data-dokumen-simpan]')) {
+            e.preventDefault();
+            simpan(e.target);
+        }
+    });
+
     document.addEventListener('click', function (e) {
         var tombol = e.target.closest('[data-ai-minta], [data-ai-pakai]');
         if (!tombol) { return; }
@@ -84,5 +173,5 @@
         if (tombol.hasAttribute('data-ai-minta')) { minta(kotak, tombol); } else { pakai(kotak); }
     });
 
-    document.querySelectorAll('[data-ai]').forEach(function (kotak) { kotak.hidden = false; });
+    document.querySelectorAll('[data-ai], [data-ai-dokumen]').forEach(function (kotak) { kotak.hidden = false; });
 }());

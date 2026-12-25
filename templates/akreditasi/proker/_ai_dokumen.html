@@ -1,0 +1,39 @@
+{% load proker_tags %}{% proker_ai_aktif as ai_aktif %}{% if ai_aktif %}
+{# Usulan masalah dari PDF; tampil hanya lewat js/proker_ai.js. Konteks: program. #}
+<div class="border rounded p-2 mb-3" data-ai-dokumen data-url-simpan="{% url 'akreditasi:proker_masalah_jadikan' program.pk %}" data-url-muat="{% url 'akreditasi:proker_program_layar' program.pk %}?tahap=5" hidden>
+    <h3 class="h6">Usulan masalah dari dokumen PDF</h3>
+    <form method="post" enctype="multipart/form-data" action="{% url 'akreditasi:proker_ai_masalah_dokumen' program.pk %}" data-dokumen-form>
+        {% csrf_token %}
+        <label class="form-label small" for="ai-dokumen-berkas">PDF berteks, paling besar 4 MB dan 20 halaman. Hanya 12.000 huruf pertama yang dibaca.</label>
+        <input type="file" class="form-control form-control-sm" id="ai-dokumen-berkas" name="berkas" accept="application/pdf,.pdf" required>
+        <div class="form-check mt-1">
+            <input class="form-check-input" type="checkbox" id="ai-dokumen-setuju" name="setuju" required>
+            <label class="form-check-label small" for="ai-dokumen-setuju">Dokumen ini tidak memuat nama pasien, nomor rekam medis, atau identitas lain.</label>
+        </div>
+        {% proker_ai_peringatan_dokumen as peringatan_dokumen %}
+        <p class="form-text small mb-1">{{ peringatan_dokumen }}</p>
+        <button type="submit" class="btn btn-sm btn-outline-secondary" data-dokumen-minta>Usulkan masalah dengan AI</button>
+    </form>
+    <p class="small mb-0 mt-1" role="status" data-dokumen-status></p>
+    <ul class="list-unstyled mb-0" data-dokumen-hasil></ul>
+    <p class="small mb-0" data-dokumen-muat hidden><a href="#">Muat ulang untuk melihat daftar masalah</a>. Usulan yang belum disimpan akan hilang.</p>
+    <template data-dokumen-contoh>
+        <li class="border rounded p-2 mt-2">
+            <form data-dokumen-simpan>
+                <input type="hidden" name="usulan" value="dokumen">
+                <label class="form-label small mb-0 d-block">Judul masalah
+                    <input type="text" class="form-control form-control-sm" name="judul" maxlength="250" required></label>
+                <label class="form-label small mb-0 d-block">Uraian
+                    <textarea class="form-control form-control-sm" name="uraian" rows="3" maxlength="4000"></textarea></label>
+                <label class="form-label small mb-1 d-block">Sumber data
+                    <select class="form-select form-select-sm" name="sumber_data" required>
+                        <option value="">Pilih sumber data</option>
+                        {% proker_sumber_data as daftar_sumber %}{% for kode, label in daftar_sumber %}<option value="{{ kode }}">{{ kode }}. {{ label }}</option>{% endfor %}
+                    </select></label>
+                <button type="submit" class="btn btn-sm pmkp-btn-primer">Jadikan masalah</button>
+                <span class="small ms-2" role="status" data-simpan-status></span>
+            </form>
+        </li>
+    </template>
+</div>
+{% endif %}

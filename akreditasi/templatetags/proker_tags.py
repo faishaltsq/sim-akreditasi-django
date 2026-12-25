@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from akreditasi import proker_akses
 from akreditasi import pusat_berkas as pb
-from akreditasi.proker_models import ProgramKerja
+from akreditasi.proker_models import ProgramKerja, SUMBER_DATA_CHOICES
 from akreditasi.proker_services import ai as layanan_ai
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,16 @@ def _kelompok_program(user, tahun_ini):
 def proker_ai_aktif():
     """Gerbang tombol "Saran AI": tidak dirender sama sekali bila mati."""
     return layanan_ai.ai_proker_aktif()
+
+
+@register.simple_tag
+def proker_ai_peringatan_dokumen():
+    return layanan_ai.peringatan_dokumen()
+
+
+@register.simple_tag
+def proker_sumber_data():
+    return SUMBER_DATA_CHOICES
 
 
 @register.filter

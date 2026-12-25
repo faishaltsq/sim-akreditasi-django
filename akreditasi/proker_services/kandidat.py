@@ -31,6 +31,24 @@ def _kunci(kandidat):
     return f"{kandidat['jenis']}|{kandidat['judul']}"
 
 
+def kandidat_dokumen(post):
+    """Kandidat dari usulan dokumen yang sudah diperiksa pengguna: (kandidat, pesan galat).
+
+    Usulannya tidak disimpan server, jadi isiannya datang dari klien dan diperiksa di sini.
+    """
+    judul = post.get('judul', '')
+    uraian = post.get('uraian', '').replace('\r\n', '\n').strip()
+    sumber = post.get('sumber_data', '')
+    batas = MasalahUnit._meta.get_field('judul').max_length
+    if not judul.strip() or len(' '.join(judul.split())) > batas:
+        return None, f'Isi judul masalah, paling banyak {batas} huruf.'
+    if len(uraian) > 4000:
+        return None, 'Uraian paling banyak 4.000 huruf.'
+    if sumber not in SUMBER_VALID:
+        return None, 'Pilih sumber data dulu.'
+    return _kandidat('dokumen', judul, uraian, sumber, ''), ''
+
+
 def _indikator(S, tahun, tidak_dinilai):
     hasil = []
     daftar = list(IndikatorMutu.objects.filter(unit_id__in=S, aktif=True).order_by('kode_indikator'))

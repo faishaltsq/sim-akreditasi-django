@@ -883,6 +883,13 @@ def masalah_ubah(request, pk, mid):
 @require_POST
 def masalah_jadikan(request, pk):
     program = _program_atau_403(request, pk, tulis=True)
+    if request.POST.get('usulan') == 'dokumen':  # Task 9.5: dijawab JSON, daftar usulan tetap ada
+        cocok, galat = layanan_kandidat.kandidat_dokumen(_tanpa_nul(request.POST))
+        if galat:
+            return JsonResponse({'success': False, 'pesan': galat})
+        _, dibuat = layanan_kandidat.jadikan_masalah(program, cocok, request.user)
+        return JsonResponse({'success': True, 'pesan': (
+            'Disimpan sebagai masalah.' if dibuat else 'Usulan ini sudah menjadi masalah.')})
     kunci = request.POST.get('kunci', '')
     # Kandidat dihitung ulang di server; isian dari klien tidak dipercaya.
     cocok = next((k for k in layanan_kandidat.kandidat_masalah(program)

@@ -78,6 +78,8 @@
     </form>
     {% endif %}
 
+    {% if bisa_tulis %}{% include "akreditasi/proker/_ai_dokumen.html" %}{% endif %}
+
     <h3 class="h6">Kandidat masalah dari data</h3>
     {% if tidak_dinilai %}
     <p class="small" data-tidak-dinilai>Tidak dinilai karena datanya perlu koreksi: {{ tidak_dinilai|join:", " }}.</p>
