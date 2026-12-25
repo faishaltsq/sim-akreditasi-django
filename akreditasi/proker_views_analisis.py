@@ -408,7 +408,7 @@ def _formulir(baris, sumber=None):
     """Nilai isian satu formulir benchmark dari baris tersimpan atau dari POST yang ditolak."""
     if sumber is not None:
         return {k: sumber.get(k, '') for k in (
-            'metode', 'label_anonim', 'nilai', 'sumber', 'catatan', 'sidik')}
+            'metode', 'label_anonim', 'nilai', 'sumber', 'catatan', 'sidik', 'ai_hash_catatan')}
     if baris is None:
         return dict.fromkeys(('metode', 'label_anonim', 'nilai', 'sumber', 'catatan', 'sidik'), '')
     return {
@@ -633,7 +633,7 @@ def benchmark_simpan(request, pk):
             sumber=isian.get('sumber', '').replace('\r\n', '\n'),
             catatan=isian.get('catatan', '').replace('\r\n', '\n'),
             label_anonim=isian.get('label_anonim', '') if metode == 'RS_SETARA' else '',
-            sidik=isian.get('sidik', ''))
+            sidik=isian.get('sidik', ''), hash_ai=isian.get('ai_hash_catatan'))
     except (layanan_benchmark.BenchmarkDitolak, IsiDiubah) as exc:
         return _tolak_benchmark(request, program, indikator_id, isian, str(exc))
     if berubah:

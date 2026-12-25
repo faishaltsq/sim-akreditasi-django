@@ -23,6 +23,7 @@ from akreditasi.proker_services.render_docx import render_docx
 from akreditasi.proker_services.render_pdf import render_pdf
 from akreditasi.risiko_models import CatatanIndikator
 from akreditasi.tests_proker_dokumen import Dasar
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_utils import make_unit, make_user
 
 BLOK_A = 'BLOK A — DATA TERVALIDASI & REKAP INSIDEN OTOMATIS'
@@ -537,6 +538,7 @@ class UkuranDanKueriTests(DasarUnit):
 
     def test_tidak_menulis_data(self):
         self.item(self.kegiatan())
+        SystemConfig._solo_cache = None  # salinan memori dari kelas lain: barisnya belum tentu ada
         susun_lembar_rk_unit(self.rk)  # pemanasan baris konfigurasi malas
         with CaptureQueriesContext(connection) as q:
             susun_lembar_rk_unit(self.rk)

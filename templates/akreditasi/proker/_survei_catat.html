@@ -1,0 +1,23 @@
+{% load l10n %}
+    <h3 class="h6 mt-4">Catat ke indikator mutu</h3>
+    {% if not bulan %}
+        <p class="small text-muted">Pilih satu bulan untuk mencatat indeks sebagai capaian indikator.</p>
+    {% elif not bulan_selesai %}
+        <p class="small text-muted">Bulan ini belum selesai; capaian dicatat setelah bulan berakhir.</p>
+    {% elif not indikator %}
+        <p class="small text-muted">Belum ada indikator persentase unit ini yang disetujui dan dapat Anda isi.</p>
+    {% else %}
+        <form method="post" action="{% url 'akreditasi:proker_survei_catat_indikator' unit.pk %}" class="d-flex flex-wrap align-items-end gap-2">
+            {% csrf_token %}
+            <input type="hidden" name="tahun" value="{{ tahun|unlocalize }}">
+            <input type="hidden" name="bulan" value="{{ bulan }}">
+            <div class="mw-100">
+                <label class="form-label small mb-1" for="catat-indikator">Indikator</label>
+                <select class="form-select form-select-sm" id="catat-indikator" name="indikator" required>
+                    <option value="">Pilih indikator</option>
+                    {% for i in indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Catat capaian</button>
+        </form>
+    {% endif %}

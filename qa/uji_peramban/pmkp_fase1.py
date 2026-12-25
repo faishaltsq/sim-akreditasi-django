@@ -466,6 +466,9 @@ def isi(keluaran, laporan, base, browser):
     uji('v1 Lebar 1366 dan 768 px: tanpa geser horizontal; pada 768 keempat zona tidak saling menimpa',
         pg('l4a'), v1)
 
+    #: Penolakan isian pada program yang tidak lagi dapat diubah: layar 200, tidak ada yang disimpan.
+    PESAN_TERKUNCI = 'Program ini tidak lagi dapat Anda ubah'
+
     # ---- b6
     def b6():
         pk = perlu('rk')
@@ -505,7 +508,7 @@ def isi(keluaran, laporan, base, browser):
         ok = ('Isian berhasil disimpan.' in pesan_simpan and pendahuluan_db == PENDAHULUAN
               and 'Masalah berhasil ditambahkan.' in pesan_masalah and n_masalah == 1
               and program.status == 'DIAJUKAN' and n_jejak == 1 and setujui_draf == 0 and setujui_ajukan == 0
-              and r_isian.status == 403 and sebelum == sesudah_isian
+              and r_isian.status == 200 and PESAN_TERKUNCI in r_isian.text() and sebelum == sesudah_isian
               and r_aksi.status != 500 and sebelum == sesudah_aksi)
         return ok, (f'pesan simpan="{pesan_simpan}"; masalah Tahap 5={n_masalah} ("{pesan_masalah}"); '
                     f'pesan ajukan="{pesan_ajukan}"; status={program.status}; '
@@ -513,7 +516,7 @@ def isi(keluaran, laporan, base, browser):
                     f'Zona 3: {potong(zona3, 120)}; POST isian setelah diajukan -> {r_isian.status} (DB tetap='
                     f'{sebelum == sesudah_isian}); POST AJUKAN kedua -> {r_aksi.status} (status dan jejak tetap='
                     f'{sebelum == sesudah_aksi})')
-    uji('b6 Kepala L4-A: isi Pendahuluan, Ajukan (jejak 1, tanpa Setujui); POST isian 403; AJUKAN ganda bukan 500',
+    uji('b6 Kepala L4-A: isi Pendahuluan, Ajukan (jejak 1, tanpa Setujui); POST isian ditolak dengan pesan tanpa menyimpan; AJUKAN ganda bukan 500',
         pg('l4a'), b6)
 
     # ---- b7
@@ -727,7 +730,8 @@ def isi(keluaran, laporan, base, browser):
         r_isian_prg = kirim('l3', f'/proker/program/{pk_prg}/isian/', {'tujuan_umum': 'diubah setelah ditetapkan', 'tahap': '4'})
         ok = (peringatan_ok and s_ajukan == 'DIAJUKAN' and s_teruskan == 'DIREVIEW' and s_tetapkan == 'DITETAPKAN'
               and s_rk == 'DITETAPKAN' and tetap_rk == 1 and tombol == 0 and kolom == 0 and teks_kunci
-              and r_isian.status == 403 and sebelum == sesudah and tombol_prg == 0 and r_isian_prg.status == 403
+              and r_isian.status == 200 and PESAN_TERKUNCI in r_isian.text() and sebelum == sesudah
+              and tombol_prg == 0 and r_isian_prg.status == 200 and PESAN_TERKUNCI in r_isian_prg.text()
               and prog('prg').tujuan_umum == TUJUAN)
         return ok, (f'peringatan unit tanpa RK-UNIT ({[u.code for u in tanpa_rk]}) tampil di Zona 3={peringatan_ok} '
                     f'(teks: {potong(peringatan, 160)}); PRG-INST: ajukan={s_ajukan}, teruskan={s_teruskan}, '

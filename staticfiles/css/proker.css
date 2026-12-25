@@ -327,3 +327,83 @@
   .modul-pmkp [data-paket-bukti] .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .modul-pmkp [data-paket-bukti] a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
+
+/* Survei kepuasan: halaman publik (tanpa Bootstrap) dan isian petugas. Target sentuh 48px. */
+.modul-pmkp.survei-halaman {
+  margin: 0;
+  background: #FFFFFF;
+  color: #111827;
+  font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.modul-pmkp .survei-publik { max-width: 40rem; margin: 0 auto; padding: 1rem; overflow-wrap: break-word; }
+.modul-pmkp .survei-publik h1 { font-size: 1.35rem; line-height: 1.3; margin: 0 0 0.75rem; }
+.modul-pmkp .survei-publik .survei-form h2 {
+  font-size: 1.05rem;
+  margin: 2rem 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: #1E3A5F;
+  color: #FFFFFF;
+  border-radius: 0.375rem;
+}
+.modul-pmkp .survei-publik p { margin: 0 0 0.75rem; }
+.modul-pmkp .survei-form dt { font-weight: 700; }
+.modul-pmkp .survei-form dd { margin: 0 0 0.5rem; }
+.modul-pmkp .survei-form fieldset { min-width: 0; margin: 0 0 1.25rem; }
+.modul-pmkp .survei-form legend { float: none; width: auto; font-size: inherit; font-weight: 600; margin-bottom: 0.5rem; padding: 0; }
+/* Legend diapungkan agar teks pertanyaan berada di dalam kotak, bukan menimpa garisnya. */
+.modul-pmkp .survei-form .survei-butir legend { float: left; width: 100%; }
+.modul-pmkp .survei-form .survei-butir legend + * { clear: left; }
+.modul-pmkp .survei-form .survei-butir { border: 2px solid #6B7280; border-radius: 0.5rem; padding: 0.5rem 0.75rem 0.75rem; }
+.modul-pmkp .survei-form fieldset.survei-isian { border: 0; padding: 0; }
+.modul-pmkp .survei-form .survei-isian { margin-bottom: 1.25rem; }
+.modul-pmkp .survei-form .survei-isian > label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+.modul-pmkp .survei-form input[type=text], .modul-pmkp .survei-form input[type=date], .modul-pmkp .survei-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  border: 1px solid #4B5563;
+  border-radius: 0.375rem;
+}
+.modul-pmkp .survei-form .survei-opsi {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.75rem;
+  margin-top: 0.4rem;
+  border: 1px solid #9CA3AF;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.modul-pmkp .survei-form .survei-opsi input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: #1E3A5F; }
+.modul-pmkp .survei-form .survei-opsi:has(input:checked) { background: #FEF9C3; border: 2px solid #1E3A5F; font-weight: 700; }
+.modul-pmkp .survei-angka { flex: none; min-width: 1ch; font-weight: 700; }
+.modul-pmkp .survei-deret { display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
+.modul-pmkp .survei-deret .survei-opsi { flex: 1 1 7rem; }
+.modul-pmkp .survei-form :focus-visible, .modul-pmkp .survei-galat:focus { outline: 3px solid #1D4ED8; outline-offset: 2px; }
+.modul-pmkp .survei-galat { border: 3px solid #B91C1C; border-radius: 0.5rem; padding: 0.75rem 1rem; margin: 1rem 0; }
+.modul-pmkp .survei-galat a { color: #991B1B; display: inline-block; padding: 0.6rem 0; }
+.modul-pmkp .survei-form .survei-butir.survei-salah { border-color: #B91C1C; border-width: 3px; }
+.modul-pmkp .survei-pesan { color: #991B1B; font-weight: 700; }
+.modul-pmkp .survei-kirim {
+  width: 100%;
+  min-height: 3.25rem;
+  font: inherit;
+  font-weight: 700;
+  background: #1E3A5F;
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.modul-pmkp .survei-kirim:disabled { opacity: 0.6; }
+.modul-pmkp .survei-perangkap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.modul-pmkp .survei-cetak { text-align: center; }
+.modul-pmkp .survei-cetak img { width: min(100%, 26rem); height: auto; image-rendering: pixelated; }
+.modul-pmkp .survei-cetak .survei-ruang { font-size: 1.3rem; font-weight: 700; }
+.modul-pmkp .survei-cetak .survei-alamat { font-size: 0.85rem; overflow-wrap: anywhere; }
+.modul-pmkp .survei-cetak a { display: inline-block; padding: 0.75rem 0; }
+@media print { .modul-pmkp .survei-bukan-cetak { display: none; } }

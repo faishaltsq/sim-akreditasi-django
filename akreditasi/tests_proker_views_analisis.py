@@ -21,7 +21,8 @@ from akreditasi.proker_services.data_unit import segarkan_data_unit
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_views import _konteks_insiden
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.system_models import SystemConfig
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 SEKARANG = timezone.make_aware(dt.datetime(2027, 5, 10, 9))
 TULIS = ('INSERT', 'UPDATE', 'DELETE')
@@ -153,6 +154,7 @@ class AksesTests(Dasar):
     def test_get_analisis_tidak_menulis(self):
         self.catat(1, 90)
         self.pembanding(nilai=90)
+        SystemConfig._solo_cache = None  # salinan memori dari kelas lain: barisnya belum tentu ada
         self.html(3)  # cache basis data dihangatkan dulu
         self.html(10)
         with CaptureQueriesContext(connection) as kueri:
@@ -529,11 +531,8 @@ class CapaianSeragamTests(Dasar):  # 7.F E2
 
     def test_kueri_tahap_1_dan_6_tidak_bertambah_per_indikator(self):
         def hitung():
-            self.isi(6)
-            with CaptureQueriesContext(connection) as layar:
-                self.isi(6)
-            with CaptureQueriesContext(connection) as segarkan:
-                self.baseline()
+            _, layar = hitung_kueri(lambda: self.isi(6))
+            _, segarkan = hitung_kueri(self.baseline, pemanas=lambda: self.isi(6))
             return len(layar), len(segarkan)
 
         self.catat(1, 50)
@@ -638,11 +637,13 @@ class UkuranRumahSakitTests(Dasar):  # 7.F E7
             for i in indikator for b in range(1, 13)])
 
     def ukur(self, program):
-        self.html(10, program)
-        with CaptureQueriesContext(connection) as kueri:
+
+        def buka():
             mulai = time.perf_counter()
             html = self.html(10, program)
-            lama = time.perf_counter() - mulai
+            return html, time.perf_counter() - mulai
+
+        (html, lama), kueri = hitung_kueri(buka)
         return len(kueri), len(html.encode()), lama, html
 
     def test_tahap_10_tingkat_rumah_sakit(self):
@@ -756,9 +757,7 @@ class UkuranTests(Dasar):
             self.turunan.append(unit)
 
     def ukur(self, tahap, program):
-        self.html(tahap, program)  # cache basis data dihangatkan dulu
-        with CaptureQueriesContext(connection) as kueri:
-            html = self.html(tahap, program)
+        html, kueri = hitung_kueri(lambda: self.html(tahap, program))
         return len(kueri), len(html.encode())
 
     def test_kueri_tetap_dan_respons_di_bawah_1_mb(self):

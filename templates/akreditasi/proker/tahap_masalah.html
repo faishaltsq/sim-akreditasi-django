@@ -29,6 +29,7 @@
                 <strong>{{ item.masalah.judul }}</strong>
                 <span class="small">USG {{ item.usg }}{% if item.masalah.metode_analisis %} &middot; {{ item.masalah.metode_analisis }}{% endif %}</span>
             </div>
+            {% with asal=item.masalah.sumber_isian.asal %}{% if asal %}<p class="small text-muted mb-1" data-asal-masalah>Dari {{ asal.program }} ({{ asal.tahun|stringformat:"d" }}){% if asal.risiko %}; risiko tahun lama tercatat di Risk Register{% endif %}</p>{% if item.usg == 3 and item.masalah.dampak == 1 and item.masalah.probabilitas == 1 %}<p class="small fw-semibold mb-1" data-nilai-ulang>Skor perlu dinilai ulang</p>{% endif %}{% endif %}{% endwith %}
             {% if item.masalah.uraian %}<p class="small mb-1">{{ item.masalah.uraian }}</p>{% endif %}
             {% with ep_daftar=item.masalah.ep_terkait.all %}
             {% if ep_daftar %}
@@ -78,10 +79,15 @@
     </form>
     {% endif %}
 
+    {% if bisa_tulis %}{% include "akreditasi/proker/_ai_dokumen.html" %}{% endif %}
+
     <h3 class="h6">Kandidat masalah dari data</h3>
     {% if tidak_dinilai %}
     <p class="small" data-tidak-dinilai>Tidak dinilai karena datanya perlu koreksi: {{ tidak_dinilai|join:", " }}.</p>
     {% endif %}
+    {% for jumlah in survei_kurang %}
+    <p class="small" data-survei-kurang>Survei kepuasan {{ tahun_data }}: respons belum cukup ({{ jumlah }} dari minimal 5). <a href="{% url 'akreditasi:proker_survei_rekap' program.unit.pk %}?tahun={{ tahun_data|stringformat:'d' }}">Buka layar survei</a></p>
+    {% endfor %}
     {% if kandidat %}
     <ul class="list-unstyled" data-daftar-kandidat>
         {% for k in kandidat %}

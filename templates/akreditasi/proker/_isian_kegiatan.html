@@ -1,4 +1,5 @@
-{# Isian satu formulir kegiatan beserta galatnya. Konteks: form. #}
+{# Isian satu formulir kegiatan beserta galatnya. Konteks: form, program. #}
+{% load proker_tags %}
 {% for galat in form.non_field_errors %}<div class="small text-danger">{{ galat }}</div>{% endfor %}
 {% include "akreditasi/proker/_peringatan_cetak.html" %}
 <div class="row g-2">
@@ -18,6 +19,7 @@
         {% else %}
         <div class="{% if field.name == 'rincian' or field.name == 'mitigasi' %}col-12{% else %}col-12 col-xl-6{% endif %}">
             <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+            {% if field.name == "rincian" %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="rincian_kegiatan" bidang="rincian" objek=form.instance.pk hash=form|ai_hash:"rincian" %}{% elif field.name == "mitigasi" %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="mitigasi" bidang="mitigasi" objek=form.instance.pk hash=form|ai_hash:"mitigasi" %}{% endif %}
             {% if field.help_text %}<div class="form-text small mt-0">{{ field.help_text }}</div>{% endif %}
             {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
         </div>

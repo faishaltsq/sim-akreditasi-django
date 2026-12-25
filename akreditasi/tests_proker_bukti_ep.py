@@ -2,9 +2,7 @@
 import os
 from unittest import mock
 
-from django.db import connection
 from django.test import override_settings
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from akreditasi.models import (
@@ -17,7 +15,7 @@ from akreditasi.proker_models import (
 from akreditasi.proker_services import bukti as layanan
 from akreditasi.storage import SupabaseMediaStorage
 from akreditasi.tests_proker_views_data import PDF, DataViewDasar
-from akreditasi.tests_utils import make_user
+from akreditasi.tests_utils import make_user, hitung_kueri
 from akreditasi.unggah_langsung import BerkasTersimpan, HapusGagal
 
 AWAN = 'https://berkas.example/storage/v1/object/public/bucket/'
@@ -413,9 +411,8 @@ class HapusTests(BuktiEpDasar):
             self.bukti_a(f'menunggu-{nama}', ep_terkait=self.ep_dua)
 
         def hitung():
-            self.client.get(layar, isian)
-            with CaptureQueriesContext(connection) as kueri:
-                self.assertEqual(self.client.get(layar, isian).status_code, 200)
+            resp, kueri = hitung_kueri(lambda: self.client.get(layar, isian))
+            self.assertEqual(resp.status_code, 200)
             return len(kueri)
 
         tambah('1.pdf')

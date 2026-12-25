@@ -1,15 +1,14 @@
 """Layar penugasan PJ PMKP, pengumpul, dan validator data."""
 from datetime import timedelta
 
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
+from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.proker_models import PenugasanPMKP
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 
 class PenugasanViewsTests(TestCase):
@@ -245,14 +244,20 @@ class PenugasanViewsTests(TestCase):
         mati.refresh_from_db()
         self.assertEqual((mati.aktif, mati.selesai), (False, self.hari_ini))
 
+    def test_hitungan_kueri_tidak_bergantung_pada_umur_cache(self):
+        self.buat()
+        _, sebelum = hitung_kueri(self.layar)
+        cache.clear()  # seperti cache 60 detik atau 5 menit yang habis di antara dua hitungan
+        _, sesudah = hitung_kueri(self.layar)
+        self.assertEqual(len(sebelum), len(sesudah))
+
     def test_jumlah_kueri_tetap(self):
         def hitung():
-            with CaptureQueriesContext(connection) as ctx:
-                self.assertEqual(self.layar().status_code, 200)
+            resp, ctx = hitung_kueri(self.layar)
+            self.assertEqual(resp.status_code, 200)
             return len(ctx)
 
         self.buat()
-        self.layar()  # panaskan cache: di Postgres DatabaseCache menambah kueri pada permintaan pertama
         sebelum = hitung()
         for i in range(5):
             self.buat(user=make_user(f't3b3_q{i}', 'STAF_NAKES'))

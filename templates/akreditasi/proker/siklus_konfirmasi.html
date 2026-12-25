@@ -1,0 +1,39 @@
+{% extends "akreditasi/proker/base_proker.html" %}
+
+{% block title %}Siapkan Program Tahun Berikutnya | ARIMA{% endblock %}
+{% block page_title %}Draf tahun {{ tahun_baru|stringformat:"d" }}{% endblock %}
+{% block page_subtitle %}Periksa sebelum membuat draf{% endblock %}
+{% block breadcrumb %}
+<li><a href="{% url 'akreditasi:proker_program_layar' program.pk %}">{{ program.nomor }}</a></li>
+<li class="current" aria-current="page">Konfirmasi</li>
+{% endblock %}
+
+{% block proker_content %}
+<div class="container-fluid py-3" data-konfirmasi-siklus>
+    <p>Draf program tahun {{ tahun_baru|stringformat:"d" }} untuk <strong>{{ program.unit.name }}</strong> dibuat dari {{ program.nomor }}. Program {{ program.nomor }} tidak diubah.</p>
+    <h2 class="h6">Dibawa ke draf</h2>
+    <ul>
+        <li>Tujuan umum dan tujuan khusus.</li>
+        <li>Indikator yang disetujui, sebagai usulan: <strong data-jumlah-indikator>{{ rencana.indikator|length }}</strong></li>
+        <li>Masalah dengan rencana tindak lanjut yang belum selesai: <strong data-jumlah-masalah>{{ rencana.masalah|length }}</strong></li>
+    </ul>
+    <h2 class="h6">Tidak dibawa</h2>
+    <ul>
+        <li>Kegiatan, RAB, bukti, target, pelaksanaan, rapat, dan rencana tindak lanjut.</li>
+        <li>Bab narasi lain (pendahuluan, latar belakang, cara melaksanakan, evaluasi, pencatatan, penutup), dasar hukum atau regulasi acuan, pilihan mode anggaran, dan TOR.</li>
+        <li>Skor USG dan risiko masalah: kembali ke nilai awal 1 dan perlu dinilai ulang.</li>
+        <li>Metode analisis dan tautan risiko masalah: risiko baru dibuat pada tahun baru.</li>
+        {% if rencana.belum_disetujui %}<li>{{ rencana.belum_disetujui }} indikator belum disetujui (usulan atau ditolak).</li>{% endif %}
+        {% if rencana.masalah_tanpa_rtl %}<li>{{ rencana.masalah_tanpa_rtl }} masalah tanpa rencana tindak lanjut yang belum selesai.</li>{% endif %}
+        {% if rencana.nonaktif %}<li>{{ rencana.nonaktif }} indikator nonaktif.</li>{% endif %}
+        {% if rencana.luar_cakupan %}<li>{{ rencana.luar_cakupan }} indikator di luar cakupan unit.</li>{% endif %}
+        {% if rencana.rtl_lepas %}<li>{{ rencana.rtl_lepas }} rencana tindak lanjut yang belum selesai tidak terhubung ke masalah. Periksa kandidat masalah di Tahap 5 draf baru atau tambahkan sendiri sebagai masalah.</li>{% endif %}
+    </ul>
+    <p>Draf hanya dapat disiapkan sekali. Rencana tindak lanjut yang dibuat sesudahnya tidak ikut dibawa.</p>
+    <form method="post" action="{% url 'akreditasi:proker_program_tahun_berikut' program.pk %}" class="d-flex flex-wrap gap-2">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Buat draf {{ tahun_baru|stringformat:"d" }}</button>
+        <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_program_layar' program.pk %}">Batal</a>
+    </form>
+</div>
+{% endblock %}

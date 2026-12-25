@@ -78,7 +78,9 @@
 
             {% elif kel.kunci == 'risiko_umpan_balik' %}
                 <p class="small mb-1">Risiko menurut tingkat: {% for k, v in risiko_tingkat %}{{ k }} {{ v }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
-                <p class="small mb-0">Survei kepuasan: {% if otomatis.survei %}tersedia{% else %}belum tersedia{% endif %}.</p>
+                {% with s=otomatis.survei %}
+                <p class="small mb-0" data-survei-data>Survei kepuasan: {% if not s %}belum tersedia.{% else %}{{ s.responden }} responden.{% if s.indeks is None %} Hasil tampil setelah sedikitnya 5 respons.{% else %} Indeks {{ s.indeks|floatformat:1 }} dari 100; jawaban puas {{ s.puas_persen|floatformat:1 }}%.{% endif %} Sumber: formulir survei kepuasan rawat inap ARIMA.{% endif %}</p>
+                {% endwith %}
             {% endif %}
         </section>
         {% endfor %}

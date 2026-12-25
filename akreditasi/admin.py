@@ -158,7 +158,9 @@ class TautanRegulasiEksternalAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
 
-from .proker_models import PenugasanPMKP, SasaranBSC  # noqa: E402
+from .proker_models import (  # noqa: E402
+    ButirSurvei, InstrumenSurvei, PenugasanPMKP, SasaranBSC,
+)
 
 
 @admin.register(PenugasanPMKP)
@@ -175,3 +177,27 @@ class SasaranBSCAdmin(admin.ModelAdmin):
     list_display = ['kode', 'perspektif', 'sasaran', 'aktif']
     list_filter = ['aktif', 'perspektif']
     search_fields = ['kode', 'sasaran']
+
+
+class ButirSurveiInline(admin.TabularInline):
+    model = ButirSurvei
+    fields = ['urutan', 'kode', 'variabel', 'teks']
+    readonly_fields = fields
+    can_delete = False
+    max_num = 0
+
+
+# Hanya untuk menyalakan atau mematikan instrumen; teksnya milik seed_proker_master.
+# Respons, jawaban, dan tautan sengaja tidak didaftarkan (data pasien dan token publik).
+@admin.register(InstrumenSurvei)
+class InstrumenSurveiAdmin(admin.ModelAdmin):
+    list_display = ['kode', 'judul', 'jenis', 'aktif']
+    list_filter = ['aktif']
+    readonly_fields = ['kode', 'judul', 'jenis']
+    inlines = [ButirSurveiInline]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

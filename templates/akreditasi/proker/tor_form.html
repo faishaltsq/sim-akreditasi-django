@@ -1,8 +1,9 @@
 {% extends "akreditasi/proker/base_proker.html" %}
 {% load static %}
 {% load akreditasi_tags %}
+{% load proker_tags %}
 
-{% block extra_js %}<script src="{% static 'js/proker_stepper.js' %}" defer></script><script src="{% static 'js/proker_unggah.js' %}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/proker_stepper.js' %}" defer></script><script src="{% static 'js/proker_unggah.js' %}" defer></script><script src="{% static 'js/proker_ai.js' %}" defer></script>{% endblock %}
 
 {% block title %}TOR kegiatan {{ kegiatan.urutan }} | ARIMA{% endblock %}
 {% block page_title %}Kerangka acuan (TOR){% endblock %}
@@ -34,6 +35,7 @@
             {% for field in form %}
             <div class="mb-2">
                 <label class="form-label small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                {% if field.name != "jadwal_teks" and field.name != "pj" %}{% include "akreditasi/proker/_tombol_ai.html" with jenis="tor" bidang=field.name objek=kegiatan.pk hash=form|ai_hash:field.name %}{% endif %}
                 {% for galat in field.errors %}<div class="small text-danger" data-galat="{{ field.name }}">{{ galat }}</div>{% endfor %}
             </div>
             {% endfor %}

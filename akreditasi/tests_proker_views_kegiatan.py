@@ -9,9 +9,7 @@ from django.contrib import admin
 from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
 from django.test import TestCase, override_settings
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from akreditasi import unggah_langsung as ul
@@ -27,7 +25,7 @@ from akreditasi.proker_services.program import buat_program
 from akreditasi.tests_unggah_langsung import (
     BASIS, BUCKET, KUNCI, PDF as PDF_GUDANG, balasan_tanda_tangan, objek,
 )
-from akreditasi.tests_utils import make_unit, make_user
+from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 PDF = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'
 HASIL_UNGGAH = {'success': True, 'path': 'x', 'url': 'https://berkas.example/x.pdf', 'is_cloud': True}
@@ -509,9 +507,8 @@ class RabTests(Dasar):
 
         def hitung():
             ProgramKerja.objects.filter(pk=self.prog_irin.pk).update(status='DRAF')
-            self.layar(self.prog_irin)
-            with CaptureQueriesContext(connection) as kueri:
-                self.assertEqual(self.layar(self.prog_irin).status_code, 200)
+            resp, kueri = hitung_kueri(lambda: self.layar(self.prog_irin))
+            self.assertEqual(resp.status_code, 200)
             return len(kueri)
 
 
@@ -927,7 +924,13 @@ class TeksDokumenTests(Dasar):
                 self.assertIn(self.JUDUL, html)
                 self.assertIn('Sudah ditulis', html)
                 self.assertNotIn('name="penutup"', html)
-                self.assertEqual(self.kirim(tahap='7', penutup='Ubah').status_code, 403)
+                resp = self.kirim(tahap='7', penutup='Ubah')
+                if status == 'DIAJUKAN':  # penyunting: pesan, bukan 403 (Task 9.F C1)
+                    self.assertContains(resp, 'Tidak ada bab yang disimpan.')
+                else:
+                    self.assertEqual(resp.status_code, 403)
+                self.prog_irin.refresh_from_db()
+                self.assertEqual(self.prog_irin.penutup, 'Sudah ditulis')
 
     def test_rk_unit_tidak_menampilkan_blok_teks_dokumen(self):
         html = self.html()

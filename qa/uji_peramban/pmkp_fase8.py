@@ -4,7 +4,7 @@ Unit, akun, program, dan isinya dibuat sendiri (kode UJI8-), karena database CI 
 demo. Sandi acak hanya hidup di memori. Butir: 1 (PDF 11 Bab), 2 (Word 11 Bab), 3 (Lembar
 RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembaca dan unit lain),
 8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator), 11 (dokumen wajib bangsal). Berkas hasil
-unduhan disimpan di folder keluaran. 12 (paket bukti telusur per EP).
+unduhan disimpan di folder keluaran. 12 (paket bukti telusur per EP), 13 (bentrok isian bab).
 """
 import datetime
 import io
@@ -490,6 +490,57 @@ def isi(keluaran, laporan, base, browser):
                     f'unduh bukti={unduh_bukti}; PDF={nama} ({ok_pdf}); tanpa JS={butir_tanpa_js}; '
                     f'unit lain={lain}; ' + '; '.join(obs))
     uji('12 paket bukti telusur per EP: halaman, PDF, 1366 dan 390 px', None, b12)
+
+    def b13():
+        page = pg('l3')
+        # Orang kedua memakai sesi langsung: login dibatasi 3 kali per menit.
+        from django.contrib.auth.models import User
+        from accounts.models import UserProfile
+        kedua = User.objects.create_user(f'{PREFIKS}kedua{data["cap"]}', password=sandi)
+        UserProfile.objects.update_or_create(
+            user=kedua, defaults={'role': 'KEPALA_UNIT', 'unit_kerja': data['irin'],
+                                  'full_name': 'Orang Pertama Uji'})
+        klien = Client()
+        klien.force_login(kedua)
+        ctx = browser.new_context()
+        ctx.add_cookies([{'name': settings.SESSION_COOKIE_NAME, 'url': base,
+                          'value': klien.cookies[settings.SESSION_COOKIE_NAME].value}])
+        satu = ctx.new_page()
+        obs, ok = [], True
+        for tahap, bab in ((4, 'pendahuluan'), (7, 'evaluasi_pelaporan')):
+            isian, pertama = f'#bab-{bab}', f'Teks orang pertama tahap {tahap}'
+            ketikan = f'Ketikan saya tahap {tahap}'
+            buka(page, layar(prog, tahap))
+            buka(satu, layar(prog, tahap))
+            satu.fill(isian, pertama)
+            with satu.expect_navigation():
+                satu.locator(f'form:has({isian}) button[type="submit"]').click()
+            page.fill(isian, ketikan)
+            with page.expect_navigation():
+                page.locator(f'form:has({isian}) button[type="submit"]').click()
+            pesan = 'Tidak ada bab yang disimpan. Salin isian Anda di bawah' in (
+                page.locator('body').inner_text())
+            terlihat = page.input_value(isian) == ketikan
+            alamat = page.url.endswith(layar(prog, tahap))
+            page.locator(f'form:has({isian})').screenshot(
+                path=str(keluaran / f'b13_bentrok_tahap{tahap}.png'))
+            metode = []
+
+            def catat(r):
+                if r.is_navigation_request():
+                    metode.append(r.method)
+            page.on('request', catat)
+            page.reload()
+            page.wait_for_load_state('load')
+            page.remove_listener('request', catat)
+            muat = page.input_value(isian) == pertama and metode == ['GET']
+            ok = ok and pesan and terlihat and alamat and muat
+            obs.append(f'tahap {tahap}: pesan={pesan}; ketikan terlihat={terlihat}; '
+                       f'alamat layar={alamat}; muat ulang={metode}, teks pertama={muat}')
+        ctx.close()
+        return ok, '; '.join(obs)
+    uji('13 bentrok isian bab Tahap 4 dan 7: ketikan tetap, muat ulang menampilkan teks pertama',
+        None, b13)
 
     galat = [g for k in pengumpul.values() for g in k.galat]
     laporan.butir('9 tanpa galat konsol dan tanpa 5xx', bool(konteks) and not galat and not galat_5xx,

@@ -13,6 +13,17 @@
     </section>
     {% endif %}
 
+    {% if bisa_survei or bisa_rekap_survei %}
+    <section class="mb-3" data-survei aria-labelledby="judul-survei">
+        <h3 class="h6" id="judul-survei">Survei kepuasan pasien rawat inap</h3>
+        {% if bisa_survei %}
+        <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_kelola' program.unit.pk %}"><i class="bi bi-qr-code me-1" aria-hidden="true"></i>Kelola survei dan kode QR</a>
+        {% else %}
+        <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_rekap' program.unit.pk %}">Rekap survei</a>
+        {% endif %}
+    </section>
+    {% endif %}
+
     {% if baris_indikator %}
     <div class="table-responsive">
     <table class="table table-sm align-middle" data-tabel-indikator>
