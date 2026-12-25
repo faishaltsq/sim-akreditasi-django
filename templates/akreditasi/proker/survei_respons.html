@@ -31,10 +31,11 @@
 
     {% if halaman %}
     <p class="small text-muted">{{ halaman.paginator.count }} respons pada {{ periode }}.</p>
+    {% if rahasia %}<p class="small">Indeks dan saran per respons tampil setelah sedikitnya {{ minimal }} respons.</p>{% endif %}
     {% for r in halaman %}
     <section class="card mb-2" data-respons="{{ r.pk|unlocalize }}">
         <div class="card-body py-2 text-break">
-            <p class="mb-1">{{ r.tanggal_periode|date:'d-m-Y' }}, {% if r.mode == 'PUBLIK' %}Diisi sendiri{% else %}Bersama petugas{% endif %}. Indeks <strong>{{ r.indeks|floatformat:1 }}</strong>.
+            <p class="mb-1">{{ r.tanggal_periode|date:'d-m-Y' }}, {% if r.mode == 'PUBLIK' %}Diisi sendiri{% else %}Bersama petugas{% endif %}.{% if r.indeks is not None %} Indeks <strong>{{ r.indeks|floatformat:1 }}</strong>.{% endif %}
                 <span class="badge {% if r.dikeluarkan_at %}text-bg-secondary{% else %}text-bg-success{% endif %}">{% if r.dikeluarkan_at %}Dikeluarkan{% else %}Dihitung{% endif %}</span></p>
             {% if r.dikeluarkan_at %}<p class="small mb-1">Alasan: {{ r.alasan_keluar }}</p>{% endif %}
             {% if bisa_catat %}
@@ -60,12 +61,12 @@
                 </form>
                 {% endif %}
                 {% endif %}
-                {% if r.saran_1 or r.saran_2 %}
+                {% if bisa_catat %}{% if r.saran_1 or r.saran_2 %}
                 <form method="post" action="{% url 'akreditasi:proker_survei_kosongkan_saran' r.pk %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh">Kosongkan saran</button>
                 </form>
-                {% endif %}
+                {% endif %}{% endif %}
             </div>
         </div>
     </section>

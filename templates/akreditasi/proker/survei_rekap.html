@@ -5,7 +5,7 @@
 {% block page_title %}Rekap Survei Kepuasan{% endblock %}
 {% block page_subtitle %}Indeks dan persentase puas (nilai 4 dan 5){% endblock %}
 {% block breadcrumb %}
-<li>{% if bisa_catat %}<a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a>{% else %}Survei {{ unit.name }}{% endif %}</li>
+<li>{% if bisa_kelola %}<a href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Survei {{ unit.name }}</a>{% else %}Survei {{ unit.name }}{% endif %}</li>
 <li class="current" aria-current="page">Rekap</li>
 {% endblock %}
 
@@ -31,13 +31,14 @@
 
     {% if rekap %}
     <p class="small mb-2" data-komposisi>{{ komposisi.sendiri }} diisi sendiri, {{ komposisi.petugas }} bersama petugas, {{ komposisi.dikeluarkan }} dikeluarkan.</p>
-    {% if susulan == 'catat' %}<div class="alert alert-warning small" data-susulan>Ada jawaban baru sejak capaian dicatat. Tekan Catat lagi.</div>
-    {% elif susulan == 'valid' %}<div class="alert alert-secondary small" data-susulan>Bulan ini sudah divalidasi; jawaban susulan tidak mengubah capaian.</div>{% endif %}
+    {% if susulan %}<div class="alert {% if susulan == 'valid' %}alert-secondary{% else %}alert-warning{% endif %} small" data-susulan>{% if susulan == 'valid' %}Bulan ini sudah divalidasi; jawaban susulan tidak mengubah capaian.{% elif susulan == 'kosong' %}Tidak ada respons yang tersisa. Perbaiki capaian bulan ini lewat Indikator Mutu.{% else %}Jawaban bulan ini berubah sejak capaian dicatat.{% if ajakan %} Tekan Catat lagi.{% endif %}{% endif %}</div>{% endif %}
+    {% if bisa_kelola %}<p><a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_kelola' unit.pk %}">Kelola tautan survei</a></p>{% endif %}
     {% if bisa_daftar %}<p><a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{% url 'akreditasi:proker_survei_respons' unit.pk %}?tahun={{ tahun|unlocalize }}{% if bulan %}&amp;bulan={{ bulan }}{% endif %}">Daftar respons</a></p>{% endif %}
     {% if not rekap.jumlah_respons %}
     <p data-rekap-kosong>Belum ada respons pada {{ periode }}.</p>
     {% elif not tampil %}
     <p data-rekap-sedikit>{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons. Hasil tampil setelah sedikitnya {{ minimal }} respons.</p>
+    {% if indikator %}{% include "akreditasi/proker/_survei_catat.html" %}{% endif %}
     {% else %}
     <div data-rekap-total class="mb-3">
         <p class="mb-1">{{ periode }}: <strong>{{ rekap.jumlah_respons }}</strong> respons.</p>
@@ -68,28 +69,7 @@
     <h4 class="small fw-bold">Yang perlu segera diperbaiki</h4>
     <ul class="small text-break">{% for s in saran_2 %}<li>{{ s|linebreaksbr }}</li>{% empty %}<li class="text-muted">Belum ada.</li>{% endfor %}</ul>
 
-    <h3 class="h6 mt-4">Catat ke indikator mutu</h3>
-    {% if not bulan %}
-        <p class="small text-muted">Pilih satu bulan untuk mencatat indeks sebagai capaian indikator.</p>
-    {% elif not bulan_selesai %}
-        <p class="small text-muted">Bulan ini belum selesai; capaian dicatat setelah bulan berakhir.</p>
-    {% elif not indikator %}
-        <p class="small text-muted">Belum ada indikator persentase unit ini yang disetujui dan dapat Anda isi.</p>
-    {% else %}
-        <form method="post" action="{% url 'akreditasi:proker_survei_catat_indikator' unit.pk %}" class="d-flex flex-wrap align-items-end gap-2">
-            {% csrf_token %}
-            <input type="hidden" name="tahun" value="{{ tahun|unlocalize }}">
-            <input type="hidden" name="bulan" value="{{ bulan }}">
-            <div class="mw-100">
-                <label class="form-label small mb-1" for="catat-indikator">Indikator</label>
-                <select class="form-select form-select-sm" id="catat-indikator" name="indikator" required>
-                    <option value="">Pilih indikator</option>
-                    {% for i in indikator %}<option value="{{ i.pk }}">{{ i.kode_indikator }} - {{ i.nama_indikator }}</option>{% endfor %}
-                </select>
-            </div>
-            <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Catat capaian</button>
-        </form>
-    {% endif %}
+    {% include "akreditasi/proker/_survei_catat.html" %}
     {% endif %}
     {% endif %}
     {% endif %}

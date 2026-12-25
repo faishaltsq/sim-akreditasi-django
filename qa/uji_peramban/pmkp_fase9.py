@@ -278,8 +278,15 @@ def isi(keluaran, laporan, base, browser):
         d.screenshot(layar, keluaran, '15b-rekap-validator')
         teks = layar.inner_text('body')
         hitung = ('1 dikeluarkan' in teks and 'sedikitnya 5 respons' in teks)
-        ok = tersembunyi and keluar and hitung
-        return ok, f'RM dan saran tersembunyi {tersembunyi}, dikeluarkan {keluar}, rekap {hitung}'
+        # Tinggal 4 respons: daftar tidak lagi menampilkan indeks per respons.
+        buka(layar, reverse('akreditasi:proker_survei_respons', args=[ruang.pk]))
+        layar.screenshot(path=str(keluaran / '15c-daftar-di-bawah-5.png'))
+        teks = layar.inner_text('body')
+        tanpa_nilai = ('sedikitnya 5 respons' in teks
+                       and '80,0' not in layar.locator('[data-respons]').all_inner_texts().__str__())
+        ok = tersembunyi and keluar and hitung and tanpa_nilai
+        return ok, (f'RM dan saran tersembunyi {tersembunyi}, dikeluarkan {keluar}, rekap {hitung}, '
+                    f'indeks tersembunyi di bawah 5 {tanpa_nilai}')
 
     def b7():
         staf.set_viewport_size({'width': LEBAR_PONSEL, 'height': TINGGI})

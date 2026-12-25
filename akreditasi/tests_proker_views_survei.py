@@ -534,8 +534,10 @@ class RekapTampilanTests(Dasar):
             self.respons()
         ind = self.indikator()
         self.assertContains(self.rekap(), u('catat_indikator', self.unit.pk))
-        resp = self.client.post(u('catat_indikator', self.unit.pk), {
-            'tahun': '2025', 'bulan': '3', 'indikator': ind.pk, 'konfirmasi': '1'})
+        data = {'tahun': '2025', 'bulan': '3', 'indikator': ind.pk}
+        dilihat = self.client.post(u('catat_indikator', self.unit.pk), data).context['dilihat']
+        resp = self.client.post(u('catat_indikator', self.unit.pk),
+                                {**data, **dilihat, 'konfirmasi': '1'})
         self.assertEqual(resp.status_code, 302)
         catatan = CatatanIndikator.objects.get(indikator=ind)
         self.assertEqual((catatan.nilai_numerator, catatan.nilai_denominator), (4, 5))

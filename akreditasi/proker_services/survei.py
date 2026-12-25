@@ -21,6 +21,7 @@ from django.utils.formats import localize
 from akreditasi.models import AuditLog, UnitKerja
 from akreditasi.mutu_laporan import BULAN_NAMA
 from akreditasi.proker_akses import _profil, bisa_catat, bisa_validasi, wajib
+from akreditasi.proker_services.validasi import status_pemicu
 from akreditasi.proker_models import (
     InstrumenSurvei, JawabanSurvei, ProgramIndikator, ResponSurvei, TautanSurvei,
     ValidasiDataIndikator, bersihkan_identitas,
@@ -68,6 +69,14 @@ class SimpanGagal(SurveiTidakValid):
 
     Pesannya umum: galat asli PostgreSQL memuat isi baris, yaitu saran dan No. RM.
     """
+
+
+class AngkaBerubah(SurveiTidakValid):
+    """Angka survei tidak lagi sama dengan yang dilihat saat konfirmasi."""
+
+    def __init__(self):
+        super().__init__(
+            'Angka survei berubah sejak halaman ini dibuka. Periksa lagi sebelum menyimpan.')
 
 
 def _audit(user, aksi, obj, repr_, detail):
@@ -402,34 +411,75 @@ def indeks_respons(respons):
     return sum(nilai) * 100 / (len(nilai) * NILAI_MAKS) if nilai else None
 
 
+def jumlah_dihitung(unit, tahun, bulan):
+    return _respons_dan_jawaban([unit.pk], tahun, bulan)[0].count()
+
+
+def bulan_terakhir(unit, tahun):
+    """Bulan terakhir tahun itu yang punya respons; None bila tidak ada."""
+    hari = _semua_respons([unit.pk], tahun).order_by('-tanggal_periode').values_list(
+        'tanggal_periode', flat=True).first()
+    return hari and hari.month
+
+
+def _indikator_survei(unit, tahun, bulan):
+    """Indikator unit yang capaiannya bulan itu berasal dari survei."""
+    return IndikatorMutu.objects.filter(
+        unit=unit, pk__in=CatatanIndikator.objects.filter(
+            tahun=tahun, bulan=bulan).exclude(jejak_survei='').values('indikator_id'))
+
+
+def _terkunci(indikator, tahun, bulan):
+    """Id indikator yang capaian bulan itu sudah diterima validasi.
+
+    Arti status mengikuti ``validasi``: TERVALIDASI dan MENUNGGU_PENGESAHAN menerima capaian;
+    PERLU_KOREKSI (status terburuk) membuka bulan itu lagi, begitu pula validasi yang gugur karena
+    nilainya tidak lagi sama.
+    """
+    indikator = list(indikator)
+    status = status_pemicu(indikator, tahun)
+    hasil = set()
+    for i in indikator:
+        nilai = set((status[(i.pk, bulan)] or {}).values())
+        if 'PERLU_KOREKSI' not in nilai and nilai & {'TERVALIDASI', 'MENUNGGU_PENGESAHAN'}:
+            hasil.add(i.pk)
+    return hasil
+
+
 def bulan_tervalidasi(unit, tahun, bulan):
-    """Capaian hasil survei bulan itu sudah divalidasi."""
-    return ValidasiDataIndikator.objects.filter(
-        tahun=tahun, bulan=bulan, indikator__in=CatatanIndikator.objects.filter(
-            indikator__unit=unit, tahun=tahun, bulan=bulan,
-        ).exclude(jejak_survei='').values('indikator_id')).exists()
+    """Capaian hasil survei bulan itu sudah diterima validasi."""
+    return bool(_terkunci(_indikator_survei(unit, tahun, bulan), tahun, bulan))
 
 
 def _ubah_pengeluaran(respons, user, alasan):
-    """Keluarkan (``alasan`` terisi) atau batalkan (None)."""
+    """Keluarkan (``alasan`` terisi) atau batalkan (None).
+
+    Urutan kunci: unit, indikator yang diisi dari survei (urut id), respons. Pencatatan capaian
+    dan validasi mengunci baris indikator, jadi keduanya tidak menyela pemeriksaan di sini.
+    """
     wajib(boleh_mengeluarkan(user, respons.unit))
+    hari = respons.tanggal_periode
     with transaction.atomic():
         UnitKerja.objects.select_for_update(no_key=True).get(pk=respons.unit_id)
+        list(_indikator_survei(respons.unit, hari.year, hari.month)
+             .select_for_update(no_key=True).order_by('pk'))
+        tervalidasi = bulan_tervalidasi(respons.unit, hari.year, hari.month)
         r = ResponSurvei.objects.select_for_update().get(pk=respons.pk)
         if (r.dikeluarkan_at is None) == (alasan is None):
             return
-        hari = r.tanggal_periode
-        if bulan_tervalidasi(respons.unit, hari.year, hari.month):
+        if tervalidasi:
             raise SurveiTidakValid(
                 f'Data {BULAN_NAMA[hari.month - 1]} {hari.year} sudah divalidasi; daftar '
                 'respons yang dihitung tidak diubah.')
+        semula = r.alasan_keluar
         r.dikeluarkan_at = None if alasan is None else timezone.now()
         r.dikeluarkan_oleh = None if alasan is None else user
         r.alasan_keluar = alasan or ''
         r.save(update_fields=['dikeluarkan_at', 'dikeluarkan_oleh', 'alasan_keluar'])
-        kata = 'dikembalikan ke hitungan' if alasan is None else 'dikeluarkan dari hitungan'
+        kata = (f'dikembalikan ke hitungan. Alasan pengeluaran semula: {semula}'
+                if alasan is None else f'dikeluarkan dari hitungan. Alasan: {alasan}')
         _audit(user, 'UPDATE', r, f'Respons survei {respons.unit.code}',
-               f'Respons survei nomor {r.pk} unit {respons.unit.code} {kata}.')
+               f'Respons survei nomor {r.pk} unit {respons.unit.code} {kata}')
 
 
 def keluarkan_respons(respons, alasan, user):
@@ -448,7 +498,7 @@ def batalkan_pengeluaran(respons, user):
 
 def kosongkan_saran(respons, user):
     """Hapus teks saran (memuat identitas); tidak bisa dibatalkan, teksnya tidak dicatat."""
-    wajib(bisa_catat(user, respons.unit) or bisa_validasi(user, respons.unit))
+    wajib(bisa_catat(user, respons.unit))  # validator tidak melihat teksnya
     with transaction.atomic():
         ResponSurvei.objects.filter(pk=respons.pk).update(saran_1='', saran_2='')
         _audit(user, 'UPDATE', respons, f'Respons survei {respons.unit.code}',
@@ -470,17 +520,21 @@ def _boleh_mencatat(user, indikator):
         getattr(user, 'profile', None), IndikatorMutu.objects.filter(pk=indikator.pk)).exists()
 
 
-def indikator_bisa_diisi(unit, user):
-    """Indikator unit yang dapat menerima capaian dari survei oleh ``user``.
+def _indikator_layak(unit):
+    """Indikator unit yang dapat diisi dari survei.
 
-    Indikator yang makin rendah makin baik (arah_target MAX) tidak ditawarkan.
+    Indikator yang makin rendah makin baik (arah_target MAX) tidak termasuk.
     """
-    calon = IndikatorMutu.objects.filter(
+    return IndikatorMutu.objects.filter(
         unit=unit, aktif=True, tipe_pengukuran='persen', arah_target='MIN',
         pk__in=ProgramIndikator.objects.filter(
             status_penetapan='DISETUJUI').values('indikator_id'),
     ).order_by('kode_indikator')
-    return [i for i in calon if _boleh_mencatat(user, i)]
+
+
+def indikator_bisa_diisi(unit, user):
+    """Indikator unit yang dapat menerima capaian dari survei oleh ``user``."""
+    return [i for i in _indikator_layak(unit) if _boleh_mencatat(user, i)]
 
 
 def _catatan_bulan(indikator, tahun, bulan):
@@ -515,26 +569,42 @@ def angka_bulan(unit, tahun, bulan):
     }
 
 
+def angka_dilihat(angka):
+    """Bentuk teks yang dibawa formulir konfirmasi; hanya dibandingkan, tidak disimpan."""
+    return {'responden': str(angka['responden']), 'indeks': f"{angka['indeks']:.4f}"}
+
+
 def status_susulan(unit, tahun, bulan):
-    """None, 'catat', atau 'valid': hitungan survei berubah sejak capaian bulan itu dicatat."""
-    tercatat = [
-        c for c in CatatanIndikator.objects.filter(
-            indikator__unit=unit, tahun=tahun, bulan=bulan).exclude(jejak_survei='')
-        if c.jejak_survei == _jejak(c.nilai_numerator, c.nilai_denominator)]
-    if not tercatat:
-        return None
+    """(status, id indikator yang dapat dicatat ulang) sejak capaian bulan itu dicatat.
+
+    Status: None (belum pernah dicatat, disunting manual, atau tidak berubah), 'catat', 'kosong'
+    (tidak ada respons tersisa), 'valid' (sudah divalidasi), 'berubah' (indikatornya tidak lagi
+    dapat diisi). Daftar id hanya terisi pada 'catat' dan sejalan dengan ``catat_ke_indikator``.
+    """
     angka = angka_bulan(unit, tahun, bulan)
     kini = _jejak(angka['numerator'], angka['responden']) if angka else ''
-    if all(c.jejak_survei == kini for c in tercatat):
-        return None
-    return 'valid' if bulan_tervalidasi(unit, tahun, bulan) else 'catat'
+    berubah = [
+        c.indikator_id for c in CatatanIndikator.objects.filter(
+            indikator__unit=unit, tahun=tahun, bulan=bulan).exclude(jejak_survei='')
+        if c.jejak_survei == _jejak(c.nilai_numerator, c.nilai_denominator) != kini]
+    if not berubah:
+        return None, []
+    terbuka = set(berubah) - _terkunci(_indikator_survei(unit, tahun, bulan), tahun, bulan)
+    if not terbuka:
+        return 'valid', []
+    if angka is None:
+        return 'kosong', []
+    layak = [i.pk for i in _indikator_layak(unit) if i.pk in terbuka]
+    return ('catat', layak) if layak else ('berubah', [])
 
 
-def catat_ke_indikator(unit, tahun, bulan, indikator, user, *, pratinjau=False):
+def catat_ke_indikator(unit, tahun, bulan, indikator, user, *, pratinjau=False, dilihat=None):
     """Tulis indeks survei satu bulan sebagai capaian (lihat ``angka_bulan``).
 
     Capaian yang tidak berasal dari survei, sudah disunting manual, atau sudah divalidasi tidak
-    ditimpa. ``pratinjau`` menjalankan seluruh pemeriksaan tanpa menulis.
+    ditimpa. ``pratinjau`` menjalankan seluruh pemeriksaan tanpa menulis. ``dilihat`` (lihat
+    ``angka_dilihat``) menolak penyimpanan bila angkanya sudah berubah sejak konfirmasi.
+    Pencatatan pertama menuntut ``RESPONS_MINIMAL``; pencatatan ulang cukup satu respons.
     """
     wajib(bisa_catat(user, unit) and _boleh_mencatat(user, indikator))
     if bulan is None:  # _periode menerimanya sebagai setahun penuh
@@ -560,18 +630,17 @@ def catat_ke_indikator(unit, tahun, bulan, indikator, user, *, pratinjau=False):
         angka = angka_bulan(unit, tahun, bulan)
         if angka is None:
             raise SurveiTidakValid(f'Belum ada respons survei pada {nama_bulan}.')
-        if angka['responden'] < RESPONS_MINIMAL:
-            raise SurveiTidakValid(
-                f'Capaian dicatat setelah sedikitnya {RESPONS_MINIMAL} responden; '
-                f'{nama_bulan} baru {angka["responden"]}.')
-        if ValidasiDataIndikator.objects.filter(
-                indikator=indikator, tahun=tahun, bulan=bulan).exists():
+        if _terkunci([indikator], tahun, bulan):
             raise SurveiTidakValid(
                 f'Data {nama_bulan} sudah divalidasi; tidak diubah dari survei.')
 
         kalimat = KALIMAT_CATATAN.format(angka['responden'])
         catatan = _catatan_bulan(indikator, tahun, bulan)
         baru = catatan is None
+        if baru and angka['responden'] < RESPONS_MINIMAL:
+            raise SurveiTidakValid(
+                f'Capaian dicatat setelah sedikitnya {RESPONS_MINIMAL} responden; '
+                f'{nama_bulan} baru {angka["responden"]}.')
         if baru:
             catatan = CatatanIndikator(
                 indikator=indikator, tahun=tahun, bulan=bulan, catatan=kalimat)
@@ -585,7 +654,10 @@ def catat_ke_indikator(unit, tahun, bulan, indikator, user, *, pratinjau=False):
         catatan.nilai_denominator = angka['responden']
         catatan.jejak_survei = _jejak(catatan.nilai_numerator, catatan.nilai_denominator)
         if pratinjau:
+            catatan.angka = angka
             return catatan
+        if dilihat is not None and dilihat != angka_dilihat(angka):
+            raise AngkaBerubah()
         try:
             with transaction.atomic():
                 catatan.save(update_fields=None if baru else [

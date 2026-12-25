@@ -412,7 +412,8 @@ class CatatKeIndikatorTests(SurveiDasar):
         self.catat()
         ValidasiDataIndikator.objects.create(
             indikator=self.indikator, tahun=TAHUN, bulan=BULAN, pemicu='RUTIN',
-            metode='REABSTRAKSI', populasi=16, sampel=16, sesuai=16, status='TERVALIDASI')
+            metode='REABSTRAKSI', populasi=16, sampel=16, sesuai=16, status='TERVALIDASI',
+            nilai_numerator=4, nilai_denominator=5)
         self.lampau(self.jawaban(5))
         with self.assertRaisesMessage(survei.SurveiTidakValid, 'divalidasi'):
             self.catat()

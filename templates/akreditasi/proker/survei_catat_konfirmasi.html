@@ -12,6 +12,8 @@
 {% block proker_content %}
 <div class="container-fluid py-3">
     <p>Indikator <strong>{{ indikator.kode_indikator }} - {{ indikator.nama_indikator }}</strong>, {{ periode }}.</p>
+    {% if berubah %}<div class="alert alert-warning small">{{ berubah }}</div>{% endif %}
+    {% if sedikit %}<p>Tinggal {{ angka.responden }} respons yang dihitung untuk bulan ini.</p>{% endif %}
     <p data-angka>Indeks {{ angka.indeks|floatformat:1 }} dari {{ angka.responden }} responden (dicatat {{ catatan.nilai_numerator|floatformat:-2 }}/{{ angka.responden }}).</p>
     <form method="post" action="{% url 'akreditasi:proker_survei_catat_indikator' unit.pk %}" class="d-flex flex-wrap gap-2">
         {% csrf_token %}
@@ -19,6 +21,8 @@
         <input type="hidden" name="bulan" value="{{ bulan }}">
         <input type="hidden" name="indikator" value="{{ indikator.pk|unlocalize }}">
         <input type="hidden" name="konfirmasi" value="1">
+        <input type="hidden" name="responden" value="{{ dilihat.responden }}">
+        <input type="hidden" name="indeks" value="{{ dilihat.indeks }}">
         <button type="submit" class="btn btn-sm pmkp-btn-primer pmkp-tautan-sentuh">Simpan capaian</button>
         <a class="btn btn-sm btn-outline-secondary pmkp-tautan-sentuh" href="{{ batal }}">Batal</a>
     </form>

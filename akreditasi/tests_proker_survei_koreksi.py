@@ -9,6 +9,7 @@ from unittest import mock
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.db import connection, connections
+from django.db.models import QuerySet
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -18,7 +19,7 @@ from akreditasi.proker_models import (
     DataUnitTahunan, InstrumenSurvei, PenugasanPMKP, ProgramIndikator, ProgramKerja,
     ResponSurvei, TautanSurvei, ValidasiDataIndikator,
 )
-from akreditasi.proker_services import statistik, survei
+from akreditasi.proker_services import statistik, survei, validasi
 from akreditasi.proker_services.data_unit import segarkan_data_unit
 from akreditasi.proker_services.evaluasi import evaluasi_periode
 from akreditasi.proker_services.kandidat import kandidat_masalah
@@ -72,10 +73,12 @@ class Dasar(TestCase):
         return survei.simpan_respons(
             tautan, {k: 4 for k in self.kode}, mode='PUBLIK', ip_hash=ip_hash, **lain)
 
-    def validasi(self, indikator, bulan=3):
+    def validasi(self, indikator, bulan=3, status='TERVALIDASI'):
+        c = CatatanIndikator.objects.get(indikator=indikator, tahun=TAHUN, bulan=bulan)
         return ValidasiDataIndikator.objects.create(
             indikator=indikator, tahun=TAHUN, bulan=bulan, pemicu='RUTIN', metode='REABSTRAKSI',
-            populasi=5, sampel=5, sesuai=5, status='TERVALIDASI')
+            populasi=5, sampel=5, sesuai=5, status=status,
+            nilai_numerator=c.nilai_numerator, nilai_denominator=c.nilai_denominator)
 
     def buka(self, user, url):
         login(self.client, user)
@@ -139,12 +142,12 @@ class TanggalPeriodeTests(Dasar):
         ind = self.indikator()
         self.isi(5)
         survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
-        self.assertNotContains(self.rekap(), 'Ada jawaban baru')
+        self.assertNotContains(self.rekap(), 'berubah sejak capaian')
         self.isi(1, nilai=1)
         self.assertContains(
-            self.rekap(), 'Ada jawaban baru sejak capaian dicatat. Tekan Catat lagi.')
+            self.rekap(), 'Jawaban bulan ini berubah sejak capaian dicatat. Tekan Catat lagi.')
         survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
-        self.assertNotContains(self.rekap(), 'Ada jawaban baru')
+        self.assertNotContains(self.rekap(), 'berubah sejak capaian')
 
     def test_susulan_pada_bulan_tervalidasi(self):
         ind = self.indikator()
@@ -228,9 +231,10 @@ class PengeluaranTests(Dasar):
 
     def test_kosongkan_saran(self):
         r = self.isi(1, saran_1='Nama Suster Ani', saran_2='Kipas')[0]
-        with self.assertRaises(PermissionDenied):
-            survei.kosongkan_saran(r, self.pembaca)
-        survei.kosongkan_saran(r, self.validator)
+        for user in (self.pembaca, self.validator):  # validator tidak melihat teksnya
+            with self.subTest(user=user.username), self.assertRaises(PermissionDenied):
+                survei.kosongkan_saran(r, user)
+        survei.kosongkan_saran(r, self.kepala)
         r.refresh_from_db()
         self.assertEqual((r.saran_1, r.saran_2), ('', ''))
         log = AuditLog.objects.get(model_name='ResponSurvei', aksi='UPDATE')
@@ -238,6 +242,7 @@ class PengeluaranTests(Dasar):
 
     def test_daftar_respons_menurut_peran(self):
         self.isi(1, no_rm='RM-7788', saran_1='SARAN-TAMPAK', ip_hash='')
+        self.isi(4)  # indeks dan saran per respons tampil mulai 5 respons
         url = u('respons', self.unit.pk) + f'?tahun={TAHUN}&bulan=3'
         kepala = self.buka(self.kepala, url)
         self.assertContains(kepala, 'RM-7788')
@@ -249,7 +254,7 @@ class PengeluaranTests(Dasar):
         self.assertNotContains(validator, 'RM-7788')
         self.assertNotContains(validator, 'SARAN-TAMPAK')
         self.assertContains(validator, 'Keluarkan respons')
-        self.assertContains(validator, 'Kosongkan saran')
+        self.assertNotContains(validator, 'Kosongkan saran')
         for user in (self.pembaca, self.kepala_lain):
             self.assertEqual(self.buka(user, url).status_code, 403)
 
@@ -263,6 +268,7 @@ class PengeluaranTests(Dasar):
 
     def test_aksi_lewat_layar_dengan_konfirmasi(self):
         r = self.isi(1, saran_1='Nama Suster Ani')[0]
+        self.isi(4)
         login(self.client, self.kepala)
         url = u('kosongkan_saran', r.pk)
         halaman = self.client.post(url)
@@ -318,7 +324,7 @@ class CatatTests(Dasar):
         for teks in ('Ind SK-PUAS', 'Maret 2025', '80,0', '5 responden'):
             self.assertContains(halaman, teks)
         self.assertFalse(CatatanIndikator.objects.exists())
-        self.client.post(url, {**data, 'konfirmasi': '1'})
+        self.client.post(url, {**data, 'konfirmasi': '1', **halaman.context['dilihat']})
         self.assertEqual(
             CatatanIndikator.objects.get().catatan, 'Dari survei kepuasan: 5 responden.')
 
@@ -496,6 +502,194 @@ class LainLainTests(Dasar):
         self.assertNotContains(asing, 'Jawaban Anda masih ada', status_code=403)
         sendiri = ketat.post(u('publik', tautan.token), {})
         self.assertContains(sendiri, 'Jawaban Anda masih ada', status_code=403)
+
+
+class PutaranSatuTests(Dasar):
+    """Task 9.6 putaran 1 (F9-R55 sampai F9-R57)."""
+
+    def keluarkan_paksa(self, bulan, sisa):
+        """Sisakan ``sisa`` respons dihitung pada bulan itu, tanpa lewat layanan."""
+        qs = ResponSurvei.objects.filter(unit=self.unit, tanggal_periode__month=bulan)
+        buang = list(qs.order_by('pk').values_list('pk', flat=True)[sisa:])
+        ResponSurvei.objects.filter(pk__in=buang).update(dikeluarkan_at=timezone.now())
+
+    def siapkan(self, ind, bulan, keadaan, sisa):
+        self.isi(6, tanggal=dt.date(TAHUN, bulan, 10))
+        if keadaan != 'belum':
+            c = survei.catat_ke_indikator(self.unit, TAHUN, bulan, ind, self.kepala)
+            if keadaan == 'disunting':
+                CatatanIndikator.objects.filter(pk=c.pk).update(nilai_numerator=1)
+            elif keadaan == 'tervalidasi':
+                self.validasi(ind, bulan)
+        self.keluarkan_paksa(bulan, sisa)
+
+    # 1
+    def test_daftar_di_bawah_5_tanpa_indeks_dan_saran(self):
+        self.isi(4, no_rm='RM-7788', saran_1='SARAN-TAMPAK')
+        buang = self.isi(1, saran_2='SARAN-BUANG')[0]
+        survei.keluarkan_respons(buang, 'ganda', self.validator)
+        url = u('respons', self.unit.pk) + f'?tahun={TAHUN}&bulan=3'
+        for user in (self.kepala, self.validator):
+            with self.subTest(user=user.username):
+                resp = self.buka(user, url)
+                baris = list(resp.context['halaman'])
+                self.assertEqual(
+                    {(r.indeks, r.saran_1, r.saran_2) for r in baris}, {(None, '', '')})
+                for teks in ('SARAN-TAMPAK', 'SARAN-BUANG', '80,0', 'Kosongkan saran'):
+                    self.assertNotContains(resp, teks)
+                for teks in ('10-03-2025', 'Bersama petugas', 'Dikeluarkan', 'Dihitung',
+                             'sedikitnya 5 respons'):
+                    self.assertContains(resp, teks)
+                self.assertEqual('RM-7788' in resp.content.decode(), user == self.kepala)
+        self.assertEqual(ResponSurvei.objects.filter(saran_1='SARAN-TAMPAK').count(), 4)
+        self.isi(1)
+        resp = self.buka(self.kepala, url)
+        self.assertContains(resp, 'SARAN-TAMPAK')
+        self.assertContains(resp, '80,0')
+
+    # 2
+    def test_tabel_susulan_dan_pencatatan_sepakat(self):
+        ind = self.indikator()
+        tabel = (  # keadaan, sisa, status susulan, boleh dicatat
+            ('belum', 0, None, False), ('belum', 3, None, False), ('belum', 5, None, True),
+            ('tercatat', 0, 'kosong', False), ('tercatat', 3, 'catat', True),
+            ('tercatat', 5, 'catat', True),
+            ('disunting', 0, None, False), ('disunting', 3, None, False),
+            ('disunting', 5, None, False),
+            ('tervalidasi', 0, 'valid', False), ('tervalidasi', 3, 'valid', False),
+            ('tervalidasi', 5, 'valid', False),
+        )
+        for bulan, (keadaan, sisa, status, boleh) in enumerate(tabel, start=1):
+            with self.subTest(keadaan=keadaan, sisa=sisa):
+                self.siapkan(ind, bulan, keadaan, sisa)
+                self.assertEqual(
+                    survei.status_susulan(self.unit, TAHUN, bulan),
+                    (status, [ind.pk] if status == 'catat' else []))
+                try:
+                    survei.catat_ke_indikator(self.unit, TAHUN, bulan, ind, self.kepala)
+                    hasil = True
+                except survei.SurveiTidakValid:
+                    hasil = False
+                self.assertEqual(hasil, boleh)
+
+    def test_layar_susulan_di_bawah_5(self):
+        ind = self.indikator()
+        self.siapkan(ind, 3, 'tercatat', 3)
+        resp = self.rekap()
+        self.assertContains(
+            resp, 'Jawaban bulan ini berubah sejak capaian dicatat. Tekan Catat lagi.')
+        self.assertContains(resp, 'id="catat-indikator"')
+        self.assertNotContains(resp, 'data-rekap-total')
+        konfirmasi = self.client.post(u('catat_indikator', self.unit.pk), {
+            'tahun': TAHUN, 'bulan': 3, 'indikator': ind.pk})
+        self.assertContains(konfirmasi, 'Tinggal 3 respons')
+        validator = self.rekap(self.validator)
+        self.assertContains(validator, 'Jawaban bulan ini berubah sejak capaian dicatat.')
+        self.assertNotContains(validator, 'Tekan Catat')
+        self.assertNotContains(validator, 'catat-indikator')
+        self.keluarkan_paksa(3, 0)
+        resp = self.rekap()
+        self.assertContains(
+            resp, 'Tidak ada respons yang tersisa. Perbaiki capaian bulan ini lewat Indikator Mutu.')
+        self.assertNotContains(resp, 'Tekan Catat')
+        self.assertNotContains(resp, 'catat-indikator')
+
+    # 3
+    def test_daftar_dari_rekap_setahun_membuka_bulan_terakhir_berisi(self):
+        self.isi(1, tanggal=dt.date(TAHUN, 2, 1))
+        self.isi(2, tanggal=dt.date(TAHUN, 7, 1))
+        resp = self.buka(self.kepala, u('respons', self.unit.pk) + f'?tahun={TAHUN}')
+        self.assertEqual((resp.context['bulan'], len(resp.context['halaman'])), (7, 2))
+
+    # 4
+    def test_urutan_kunci_pengeluaran(self):
+        ind = self.indikator()
+        r = self.isi(6)[0]
+        survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
+        asli, urutan = QuerySet.select_for_update, []
+
+        def catat(qs, *a, **kw):
+            urutan.append(qs.model.__name__)
+            return asli(qs, *a, **kw)
+
+        with mock.patch.object(QuerySet, 'select_for_update', catat):
+            survei.keluarkan_respons(r, 'uji', self.validator)
+        self.assertEqual(urutan, ['UnitKerja', 'IndikatorMutu', 'ResponSurvei'])
+
+    # 5
+    def test_hanya_validasi_yang_menerima_capaian_mengunci(self):
+        ind = self.indikator()
+        self.isi(7)
+        survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
+        r = ResponSurvei.objects.first()
+        v = self.validasi(ind, status='PERLU_KOREKSI')
+        survei.keluarkan_respons(r, 'uji', self.validator)
+        self.assertEqual(survei.status_susulan(self.unit, TAHUN, 3), ('catat', [ind.pk]))
+        c = survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
+        self.assertEqual(c.nilai_denominator, 6)
+        v.delete()
+        self.validasi(ind, status='MENUNGGU_PENGESAHAN')
+        with self.assertRaisesMessage(survei.SurveiTidakValid, 'divalidasi'):
+            survei.batalkan_pengeluaran(r, self.validator)
+        with self.assertRaisesMessage(survei.SurveiTidakValid, 'divalidasi'):
+            survei.catat_ke_indikator(self.unit, TAHUN, 3, ind, self.kepala)
+
+    # 8
+    def test_admin_dan_superuser_mendapat_tautan_kelola(self):
+        superuser = make_user('super_p1', 'STAF')
+        superuser.is_superuser = True
+        superuser.save()
+        for user in (self.admin, superuser):
+            with self.subTest(user=user.username):
+                self.assertContains(self.rekap(user), u('kelola', self.unit.pk))
+        self.assertNotContains(self.rekap(self.validator), u('kelola', self.unit.pk))
+
+    # 9
+    def test_angka_berubah_setelah_konfirmasi_tidak_disimpan(self):
+        ind = self.indikator()
+        self.isi(5)
+        login(self.client, self.kepala)
+        url = u('catat_indikator', self.unit.pk)
+        data = {'tahun': TAHUN, 'bulan': 3, 'indikator': ind.pk}
+        dilihat = self.client.post(url, data).context['dilihat']
+        self.assertEqual(dilihat['responden'], '5')
+        self.isi(1, nilai=1)
+        for kiriman in ({**data, **dilihat}, data, {**data, **dilihat, 'indeks': '<x>'}):
+            resp = self.client.post(url, {**kiriman, 'konfirmasi': '1'})
+            self.assertContains(resp, 'Angka survei berubah sejak halaman ini dibuka.')
+            self.assertContains(resp, '6 responden')
+            self.assertFalse(CatatanIndikator.objects.exists())
+        self.client.post(url, {**data, 'konfirmasi': '1', **resp.context['dilihat']})
+        self.assertEqual(CatatanIndikator.objects.get().nilai_denominator, 6)
+
+    # 10
+    def test_audit_pengeluaran_memuat_alasan(self):
+        r = self.isi(1, saran_1='RAHASIA-ISI')[0]
+        survei.keluarkan_respons(r, 'Diisi dua kali', self.validator)
+        survei.batalkan_pengeluaran(r, self.validator)
+        rinci = [a.detail for a in AuditLog.objects.filter(
+            model_name='ResponSurvei', aksi='UPDATE')]
+        self.assertEqual(len(rinci), 2)
+        for teks in rinci:
+            self.assertIn('Diisi dua kali', teks)
+            self.assertNotIn('RAHASIA-ISI', teks)
+
+    # 11
+    def test_lonjakan_desember_berpopulasi_paling_banyak_20(self):
+        induk = make_unit('SK-IRNA', 'Instalasi', level=3, jenjang_proker=3)
+        type(self.unit).objects.filter(pk=self.unit.pk).update(induk_proker=induk)
+        self.unit.refresh_from_db()
+        ind = self.indikator(target=90)
+        for bulan in range(1, 12):
+            CatatanIndikator.objects.create(
+                indikator=ind, tahun=TAHUN, bulan=bulan, nilai_numerator=95, nilai_denominator=100)
+        self.isi(20, tanggal=dt.date(TAHUN, 12, 10))
+        survei.catat_ke_indikator(self.unit, TAHUN, 12, ind, self.kepala)
+        self.assertIn('LONJAKAN', validasi.pemicu_validasi(ind, TAHUN, 12))
+        v = validasi.catat_validasi(
+            ind, TAHUN, 12, pemicu='LONJAKAN', validator=self.validator, pengumpul=self.kepala,
+            penjelasan_kasus=[{'kasus': 'A', 'bukti': 'B', 'penyebab': 'C', 'jumlah': 16}])
+        self.assertLessEqual(v.populasi, 20)
 
 
 @unittest.skipUnless(connection.vendor == 'postgresql', 'penguncian baris hanya di PostgreSQL')
