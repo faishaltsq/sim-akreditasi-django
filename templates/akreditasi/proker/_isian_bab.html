@@ -27,7 +27,12 @@
         <div class="mb-3">
             <h2 class="h6">{{ label }}</h2>
             {% if bantuan %}<p class="form-text small mt-0 mb-1">{{ bantuan }}</p>{% endif %}
+            {% if field in bab_diketik %}
+            <label class="form-label small mb-0" for="diketik-{{ field }}">Yang Anda ketik, belum tersimpan</label>
+            <textarea class="form-control" id="diketik-{{ field }}" rows="5" readonly>{{ nilai }}</textarea>
+            {% else %}
             <p class="mb-0" style="white-space: pre-wrap;">{{ nilai|default:"Belum diisi." }}</p>
+            {% endif %}
         </div>
     {% endfor %}
     <p class="small text-muted mb-0">Isian hanya dapat diubah saat program berstatus Draf atau Dikembalikan.</p>

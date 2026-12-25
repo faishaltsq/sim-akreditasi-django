@@ -501,6 +501,9 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
         # Tahun selain bawaan (hanya Tahap 2) ikut di tautan dan formulir panel kiri.
         'tahun_bawa': tahun_tahap_2 if tahap == 2 and tahun_tahap_2 != _tahun_data(program) else None,
         'bab': _isian_bab(program, [(f, '') for f in BAB_TAHAP_4], isian_bab),
+        # Bab yang diketik pada kiriman yang ditolak.
+        'bab_diketik': {f for f, v in isian_bab[0].items()
+                        if sidik_teks(v) != isian_bab[1].get(f)} if isian_bab else (),
         'bisa_tulis': bisa_tulis,
         'aksi': [(a, LABEL_AKSI[a]) for a in aksi],
         # Tampil bagi pengaju dan bagi penyetuju pada langkahnya.
@@ -559,7 +562,10 @@ def _render_layar(request, program, tahap, url_layar=None, isian_validasi=None, 
 @login_required
 @require_POST
 def program_isian(request, pk):
-    program = _program_atau_403(request, pk, tulis=True)
+    program = _program_atau_403(request, pk)
+    # Status tidak diperiksa di sini: ``simpan_isian`` memeriksanya pada baris terkunci dan
+    # menolak dengan pesan, sehingga ketikan tidak hilang bila rekan sudah mengajukan program.
+    akses.wajib(akses.bisa_sunting(request.user, program.unit, 'DRAF'))
     data = {k: v for k, v in request.POST.items() if k not in ('csrfmiddlewaretoken', 'tahap')}
     sidik = {f: data.pop(f'sidik_{f}') for f in BAB_FIELD if f'sidik_{f}' in data}
     hash_ai = hash_ai_kiriman(data)

@@ -157,7 +157,11 @@ class IsianTests(ProgramViewsDasar):
         self.client.force_login(self.kepala_a)
         for status in ('DIAJUKAN', 'DITETAPKAN'):
             ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status=status)
-            self.assertEqual(self.isian(self.prog_a, pendahuluan='x').status_code, 403, status)
+            # Penyunting mendapat halaman berpesan, bukan 403 (Task 9.F C1); tidak disimpan.
+            self.assertContains(
+                self.isian(self.prog_a, pendahuluan='x'), 'Tidak ada bab yang disimpan.')
+            self.prog_a.refresh_from_db()
+            self.assertEqual(self.prog_a.pendahuluan, '', status)
         ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status='DIKEMBALIKAN')
         self.assertEqual(self.isian(self.prog_a, pendahuluan='ok').status_code, 302)
         self.prog_a.refresh_from_db()
@@ -412,3 +416,31 @@ class MenuProgramTests(ProgramViewsDasar):
         banyak = hitung(self.admin)
         self.assertEqual(len(sedikit), 1)
         self.assertEqual(len(banyak), 1)
+
+
+class IsianDiajukanRekanTest(ProgramViewsDasar):
+    """Task 9.F C1: rekan mengajukan program selagi pengguna masih mengetik."""
+
+    def test_ketikan_tetap_tampil_dengan_pesan(self):
+        irin = buat_program(self.irin, self.tahun, self.admin)
+        self.assertNotEqual(irin.jenis, 'RK_UNIT')  # Tahap 7 RK-UNIT tidak memuat bab
+        for pengguna, program, tahap, bidang in (
+                (self.kepala_a, self.prog_a, 4, 'pendahuluan'),
+                (self.kepala_irin, irin, 7, 'cara_melaksanakan')):
+            self.client.force_login(pengguna)
+            ProgramKerja.objects.filter(pk=program.pk).update(status='DIAJUKAN')
+            resp = self.isian(program, tahap=tahap, **{bidang: f'Ketikan <b>{tahap}</b>'})
+            self.assertEqual(resp.status_code, 200, tahap)
+            self.assertContains(resp, 'Tidak ada bab yang disimpan.')
+            self.assertContains(resp, f'Ketikan &lt;b&gt;{tahap}&lt;/b&gt;</textarea>')
+            self.assertContains(resp, 'belum tersimpan')
+            program.refresh_from_db()
+            self.assertEqual(getattr(program, bidang), '')
+
+    def test_pembaca_yang_tak_pernah_berhak_tetap_403(self):
+        self.client.force_login(self.admin)
+        for status in ('DRAF', 'DIAJUKAN'):
+            ProgramKerja.objects.filter(pk=self.prog_a.pk).update(status=status)
+            resp = self.isian(self.prog_a, tahap=4, pendahuluan='x')
+            self.assertEqual(resp.status_code, 403, status)
+            self.assertEqual(self.layar(self.prog_a, tahap=4).status_code, 200)

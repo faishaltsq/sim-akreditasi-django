@@ -927,7 +927,13 @@ class TeksDokumenTests(Dasar):
                 self.assertIn(self.JUDUL, html)
                 self.assertIn('Sudah ditulis', html)
                 self.assertNotIn('name="penutup"', html)
-                self.assertEqual(self.kirim(tahap='7', penutup='Ubah').status_code, 403)
+                resp = self.kirim(tahap='7', penutup='Ubah')
+                if status == 'DIAJUKAN':  # penyunting: pesan, bukan 403 (Task 9.F C1)
+                    self.assertContains(resp, 'Tidak ada bab yang disimpan.')
+                else:
+                    self.assertEqual(resp.status_code, 403)
+                self.prog_irin.refresh_from_db()
+                self.assertEqual(self.prog_irin.penutup, 'Sudah ditulis')
 
     def test_rk_unit_tidak_menampilkan_blok_teks_dokumen(self):
         html = self.html()
