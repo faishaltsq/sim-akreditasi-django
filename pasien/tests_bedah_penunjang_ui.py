@@ -18,7 +18,8 @@ class PenunjangBedahFixture(BedahFixture):
     def setUpTestData(cls):
         super().setUpTestData()
         for kode, nama in (('LAB-BDRS', 'Laboratorium'), ('RAD', 'Radiologi'),
-                           ('PATOLOGI-MIKRO', 'Patologi'), ('POLI-JANTUNG', 'Poli Jantung')):
+                           ('PATOLOGI-MIKRO', 'Patologi'), ('POLI-JANTUNG', 'Poli Jantung'),
+                           ('KSM-PD', 'KSM Penyakit Dalam')):
             UnitKerja.objects.get_or_create(code=kode, defaults={'name': nama, 'level': 3})
         cls.reviewer = cls._account('peninjau_bedah', 'DOKTER_SPESIALIS', cls.unit_b)
         call_command('seed_poli_bedah_penunjang', reviewer=cls.reviewer.username, verbosity=0)

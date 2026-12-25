@@ -20,6 +20,8 @@ DEFAULT_MAP = {
     'RAD': 'RAD',
     'PA': 'PATOLOGI-MIKRO',
     'PRAANESTESI': 'POLI-JANTUNG',
+    'KONSUL_PD': 'KSM-PD',
+    'KONSUL_JANTUNG': 'POLI-JANTUNG',
 }
 
 _LAB = {'required': ['specimen']}
@@ -60,8 +62,11 @@ def _ct(regio, nama):
             _rad(f'ct-{regio}-kontras', f'CT-Scan {nama} Dengan Kontras', consent=True)]
 
 
-def _konsultasi(kode, nama):
-    return _item(kode, nama, 'LAINNYA', _TANPA)
+def _konsultasi(kode, nama, unit=None):
+    data = _item(kode, nama, 'LAINNYA', _TANPA)
+    if unit:
+        data['unit'] = unit  # Unit tujuan item ini berbeda dari unit kelompoknya.
+    return data
 
 
 def _kelompok(kode, nama, urutan, items):
@@ -145,12 +150,12 @@ def _tingkat():
         {'kode': PREFIX + 'anestesi', 'nama': 'Penunjang Pra-Anestesi', 'urutan': 4, 'children': [
             {'kode': PREFIX + 'anestesi-unit', 'nama': 'Unit Diagnostik Pra-Anestesi',
              'unit': 'PRAANESTESI', 'urutan': 1, 'children': [
-                 _kelompok('anestesi-kardiopulmoner', 'Evaluasi Kardiopolmonal', 1, [
+                 _kelompok('anestesi-kardiopulmoner', 'Evaluasi Kardiopulmonal', 1, [
                      _item('ekg-12-lead', 'EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid)',
                            'EKG', _TANPA),
                      _konsultasi('konsultasi-pra-anestesi', 'Konsultasi Pra-Anestesi'),
-                     _konsultasi('konsultasi-penyakit-dalam', 'Konsultasi Penyakit Dalam'),
-                     _konsultasi('konsultasi-jantung', 'Konsultasi Jantung'),
+                     _konsultasi('konsultasi-penyakit-dalam', 'Konsultasi Penyakit Dalam', 'KONSUL_PD'),
+                     _konsultasi('konsultasi-jantung', 'Konsultasi Jantung', 'KONSUL_JANTUNG'),
                  ]),
              ]},
         ]},

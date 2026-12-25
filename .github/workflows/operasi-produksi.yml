@@ -115,8 +115,9 @@ jobs:
             exit 1
           fi
           if [ -n "${REVIEWER}" ]; then
-            # Kode unit produksi: radiologi RAD-IMAGING, konsul pra-anestesi ke KSM-ANESTESI.
-            python manage.py seed_poli_bedah_penunjang --reviewer "${REVIEWER}" --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI
+            # Kode unit produksi: radiologi RAD-IMAGING, konsul pra-anestesi ke KSM-ANESTESI,
+            # konsul penyakit dalam ke KSM-PD, konsul jantung ke POLI-JANTUNG.
+            python manage.py seed_poli_bedah_penunjang --reviewer "${REVIEWER}" --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI --map KONSUL_PD=KSM-PD --map KONSUL_JANTUNG=POLI-JANTUNG
           else
             echo "::warning::Katalog penunjang Bedah dilewati: belum ada peninjau klinis (input reviewer)."
           fi

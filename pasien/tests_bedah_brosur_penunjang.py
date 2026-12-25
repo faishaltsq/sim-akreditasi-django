@@ -201,6 +201,23 @@ class EstimasiTest(_Dasar):
 
 
 @override_settings(STORAGES=TEST_STORAGES)
+class TujuanKonsultasiTest(_Dasar):
+    def test_konsultasi_dikirim_ke_unitnya_dan_terlihat_di_daftar_kerja(self):
+        for kode, unit in (('bedah-konsultasi-penyakit-dalam', 'KSM-PD'),
+                           ('bedah-konsultasi-jantung', 'POLI-JANTUNG')):
+            self.assertEqual(_item(kode).destination.code, unit)
+        dokter_pd = self._account('dokter_ksm_pd', 'DOKTER_SPESIALIS', UnitKerja.objects.get(code='KSM-PD'))
+        workflow = IgdAssessmentWorkflow.objects.get_or_create(
+            kunjungan=self.visit_b, defaults={'service_line': 'RAJAL_BEDAH'})[0]
+        order_batch(self.visit_b, workflow, self.dpjp_b, {'items': [{
+            'item_id': _item('bedah-konsultasi-penyakit-dalam').pk, 'prioritas': 'RUTIN',
+            'indication': 'Konsul pra-operasi', 'preparation': {}}]})
+        self.client.force_login(dokter_pd)
+        resp = self.client.get(reverse('pasien:ancillary_worklist'), {'jenis': 'LAINNYA'})
+        self.assertContains(resp, 'Konsultasi Penyakit Dalam')
+
+
+@override_settings(STORAGES=TEST_STORAGES)
 class BrosurTest(_Dasar):
     def buka_brosur(self, user, visit, *items):
         self.client.force_login(user)
@@ -230,6 +247,43 @@ class BrosurTest(_Dasar):
         self.assertNotIn('riwayat alergi', persiapan('bedah-ct-abdomen'))
         self.assertIn('pengencer darah', persiapan('bedah-fnab'))
         self.assertIn('pengencer darah', persiapan('bedah-histopatologi-kecil'))
+
+    def test_barium_tidak_memakai_risiko_kontras_suntik(self):
+        def semua(kode):
+            teks = brosur_penunjang.isi(_item(kode), 'UMUM')
+            return ' '.join(teks[k] for k in BAGIAN).lower()
+
+        for kode in ('bedah-barium-enema', 'bedah-appendicogram'):
+            with self.subTest(kode):
+                teks = semua(kode)
+                for dilarang in ('ginjal', 'hangat'):
+                    self.assertNotIn(dilarang, teks)
+                for wajib in ('barium', 'pencahar', 'nyeri perut hebat', 'bocor', 'hamil', 'pucat',
+                              'sembelit', 'sesuai petunjuk petugas', 'perdarahan'):
+                    self.assertIn(wajib, teks)
+        self.assertIn('datang kembali', semua('bedah-appendicogram'))
+        self.assertIn('cedera pada usus', semua('bedah-barium-enema'))
+        self.assertNotIn('cedera pada usus', semua('bedah-appendicogram'))
+        self.assertIn('ginjal', semua('bedah-ivp'))
+        self.assertIn('hangat', semua('bedah-ivp'))
+
+    def test_usg_ct_dan_jaringan(self):
+        usg = brosur_penunjang.isi(_item('bedah-usg-abdomen'), 'UMUM')['persiapan'].lower()
+        self.assertIn('air putih', usg)
+        self.assertIn('puasa makanan', usg)
+        for kode in ('bedah-ct-abdomen', 'bedah-ct-kepala-kontras'):
+            self.assertIn('kehamilan', brosur_penunjang.isi(_item(kode), 'UMUM')['risiko'])
+        for kode in ('bedah-fnab', 'bedah-histopatologi-besar'):
+            self.assertIn('pemeriksaan lanjutan', brosur_penunjang.isi(_item(kode), 'UMUM')['risiko'])
+
+    def test_pembebanan_bpjs_pada_brosur_memakai_bahasa_pasien(self):
+        self.visit_b.penjamin = 'BPJS'
+        self.visit_b.save(update_fields=['penjamin'])
+        resp = self.buka_brosur(self.dpjp_b, self.visit_b, _item('bedah-gds'))
+        self.assertContains(
+            resp, 'Termasuk paket klaim BPJS. Angka ini tarif rumah sakit sebagai informasi.')
+        self.assertNotContains(resp, 'shadow')
+        self.assertEqual(estimasi_item(_item('bedah-gds'), 'BPJS')['pembebanan'], TEKS_BPJS)
 
     def test_halaman_memuat_bagian_estimasi_dan_tanda_tinjauan(self):
         gds, ureum = _item('bedah-gds'), _item('bedah-ureum')

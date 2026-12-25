@@ -52,6 +52,20 @@ FOTO_KONTRAS = _blok(
     'Zat kontras diberikan lewat mulut, dubur atau pembuluh darah sesuai jenis pemeriksaan, '
     'lalu foto diambil beberapa kali.',
     f'{_RADIASI} {_KONTRAS_RISIKO} Perut dapat terasa kembung atau tidak nyaman.')
+BARIUM = _blok(
+    'Foto sinar X dengan bantuan barium, cairan putih yang membuat usus tampak jelas.',
+    'Melihat bentuk usus besar atau usus buntu.', _MANFAAT_GAMBAR,
+    'Beri tahu petugas sebelum pemeriksaan bila Anda mengalami nyeri perut hebat, diduga ada kebocoran '
+    f'usus, sedang hamil atau mungkin hamil. Obat pencahar atau pembersihan usus dan jadwal minum {_PETUGAS}.',
+    'Barium diberikan lalu foto diambil.',
+    f'{_RADIASI} Sesudahnya tinja dapat berwarna pucat dan dapat terjadi sembelit, jadi minum air '
+    f'{_PETUGAS}. Segera laporkan bila nyeri hebat atau terjadi perdarahan.')
+BARIUM_ENEMA = dict(
+    BARIUM, prosedur='Barium dimasukkan lewat dubur, lalu foto diambil dalam beberapa posisi.',
+    risiko=f'{BARIUM["risiko"]} Meski jarang, dapat terjadi cedera pada usus.')
+APPENDICOGRAM = dict(
+    BARIUM, prosedur='Barium biasanya diminum beberapa jam sebelum foto diambil, sehingga Anda mungkin '
+    f'perlu datang kembali pada waktu yang ditentukan {_PETUGAS}.')
 USG = _blok(
     'Pemeriksaan gambar tubuh memakai gelombang suara, tanpa sinar X.',
     'Melihat organ atau jaringan di bawah kulit.', _MANFAAT_GAMBAR,
@@ -63,7 +77,8 @@ CT = _blok(
     'Melihat organ dan jaringan lebih rinci daripada foto rontgen biasa.', _MANFAAT_GAMBAR,
     _BERITAHU_HAMIL,
     'Anda berbaring di meja yang bergerak masuk ke alat berbentuk cincin dan diminta tidak bergerak.',
-    'Menggunakan sinar X dengan jumlah lebih besar daripada foto rontgen biasa.')
+    'Menggunakan sinar X dengan jumlah lebih besar daripada foto rontgen biasa. '
+    'Pemeriksaan pada kehamilan hanya bila dokter menilai perlu.')
 CT_KONTRAS = dict(
     CT, definisi='Pemindaian sinar X gambar irisan tubuh dengan bantuan zat kontras.',
     persiapan=f'{_BERITAHU_HAMIL} {_KONTRAS_PERSIAPAN}',
@@ -83,7 +98,8 @@ JARINGAN = _blok(
     'Sampaikan riwayat mudah berdarah, alergi obat bius, dan obat yang diminum, terutama pengencer darah. '
     f'Jangan menghentikan obat tanpa petunjuk dokter. Puasa atau persiapan lain {_PETUGAS}.',
     'Contoh jaringan diambil saat biopsi atau operasi, lalu diperiksa di laboratorium patologi.',
-    'Nyeri, memar, perdarahan atau infeksi pada tempat pengambilan.')
+    'Nyeri, memar, perdarahan atau infeksi pada tempat pengambilan. Hasil dapat belum memberi '
+    'kesimpulan sehingga perlu pemeriksaan lanjutan.')
 FNAB = dict(
     JARINGAN, definisi='Pengambilan sel dari benjolan memakai jarum halus untuk diperiksa di bawah mikroskop.',
     prosedur='Dokter menusukkan jarum halus ke benjolan untuk mengambil sedikit sel.')
@@ -128,7 +144,7 @@ PER_KELOMPOK = {
 #: Item yang teksnya berbeda dari kelompoknya.
 PER_ITEM = {
     'urinalisis': URINE,
-    'barium-enema': FOTO_KONTRAS, 'appendicogram': FOTO_KONTRAS, 'ivp': FOTO_KONTRAS,
+    'barium-enema': BARIUM_ENEMA, 'appendicogram': APPENDICOGRAM, 'ivp': FOTO_KONTRAS,
     **{f'ct-{regio}': CT for regio in ('abdomen', 'kepala', 'toraks')},
     **{f'ct-{regio}-kontras': CT_KONTRAS for regio in ('abdomen', 'kepala', 'toraks')},
     'ct-scan-non-kontras': CT, 'ct-scan-kontras': CT_KONTRAS, 'mri': MRI,
@@ -142,8 +158,9 @@ PERSIAPAN = {
     'gds': 'Tidak ada persiapan khusus. Sampaikan waktu makan terakhir dan obat yang sedang diminum.',
     'gdp': f'Puasa sebelum darah diambil, lamanya {_PETUGAS} laboratorium. Selama puasa umumnya hanya '
            'boleh minum air putih. Tanyakan dulu tentang obat kencing manis atau insulin.',
-    'usg-abdomen': f'Puasa {_PETUGAS} untuk perut bagian atas. Untuk perut bagian bawah, minum air dan '
-                   'tahan kencing sampai pemeriksaan selesai.',
+    'usg-abdomen': f'Untuk perut bagian atas, puasa makanan {_PETUGAS}; air putih boleh atau justru '
+                   f'diminta diminum {_PETUGAS}. Untuk perut bagian bawah, minum air putih {_PETUGAS} '
+                   'dan tahan kencing sampai pemeriksaan selesai.',
 }
 
 
@@ -156,9 +173,15 @@ def _teks(item):
     return hasil
 
 
+#: Pengganti istilah internal pembebanan BPJS pada brosur pasien.
+PEMBEBANAN_BPJS_PASIEN = 'Termasuk paket klaim BPJS. Angka ini tarif rumah sakit sebagai informasi'
+
+
 def susun(items, penjamin):
     """Isi brosur beberapa item sekaligus, dengan satu query tarif."""
     estimasi = estimasi_massal([item.pk for item in items], penjamin)
+    if penjamin == 'BPJS':
+        estimasi = {pk: dict(e, pembebanan=PEMBEBANAN_BPJS_PASIEN) for pk, e in estimasi.items()}
     return [{'nama': item.nama, **_teks(item), 'estimasi': estimasi[item.pk]} for item in items]
 
 

@@ -45,7 +45,7 @@ KATALOG_DOKUMEN = {
             'Kultur Pus / Swab Luka & Uji Sensitivitas Antibiotik'],
     },
     'Penunjang Pra-Anestesi': {
-        'Evaluasi Kardiopolmonal': [
+        'Evaluasi Kardiopulmonal': [
             'EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid)', 'Konsultasi Pra-Anestesi',
             'Konsultasi Penyakit Dalam', 'Konsultasi Jantung'],
     },
@@ -73,7 +73,7 @@ class SeedPoliBedahPenunjangTests(TestCase):
         get_user_model().objects.create_user(username=REVIEWER, password='uji-bedah-2026')
         for kode, nama in (('LAB-BDRS', 'Laboratorium'), ('RAD', 'Radiologi'),
                            ('PATOLOGI-MIKRO', 'Patologi dan Mikrobiologi'),
-                           ('POLI-JANTUNG', 'Poli Jantung')):
+                           ('POLI-JANTUNG', 'Poli Jantung'), ('KSM-PD', 'KSM Penyakit Dalam')):
             UnitKerja.objects.get_or_create(code=kode, defaults={'name': nama, 'level': 3})
 
     def seed(self, **kwargs):
@@ -132,6 +132,9 @@ class SeedPoliBedahPenunjangTests(TestCase):
             'bedah-darah-lengkap': 'LAB-BDRS', 'bedah-rontgen-thorax': 'RAD',
             'bedah-fnab': 'PATOLOGI-MIKRO', 'bedah-kultur-resistensi': 'PATOLOGI-MIKRO',
             'bedah-ekg-12-lead': 'POLI-JANTUNG',
+            'bedah-konsultasi-pra-anestesi': 'POLI-JANTUNG',
+            'bedah-konsultasi-penyakit-dalam': 'KSM-PD',
+            'bedah-konsultasi-jantung': 'POLI-JANTUNG',
         }
         for kode, unit in tujuan.items():
             with self.subTest(kode):
@@ -157,6 +160,15 @@ class SeedPoliBedahPenunjangTests(TestCase):
     def test_kunci_map_tidak_dikenal_ditolak(self):
         with self.assertRaises(CommandError):
             self.seed(map=['KARDIO=POLI-JANTUNG'])
+
+    def test_tujuan_konsultasi_dapat_diganti_dengan_map(self):
+        for kode in ('UJI-PD', 'UJI-JTG'):
+            UnitKerja.objects.create(code=kode, name=kode, level=3)
+        self.seed(map=['KONSUL_PD=UJI-PD', 'KONSUL_JANTUNG=UJI-JTG'])
+        for kode, unit in (('bedah-konsultasi-penyakit-dalam', 'UJI-PD'),
+                           ('bedah-konsultasi-jantung', 'UJI-JTG'),
+                           ('bedah-konsultasi-pra-anestesi', 'POLI-JANTUNG')):
+            self.assertEqual(ItemPenunjang.objects.get(kode=kode).destination.code, unit)
 
     def test_tanpa_peninjau_ditolak(self):
         with self.assertRaises(CommandError):
@@ -185,7 +197,7 @@ class BundelBedahTests(TestCase):
         get_user_model().objects.create_user(username=REVIEWER, password='uji-bedah-2026')
         for kode, nama in (('LAB-BDRS', 'Laboratorium'), ('RAD', 'Radiologi'),
                            ('PATOLOGI-MIKRO', 'Patologi dan Mikrobiologi'),
-                           ('POLI-JANTUNG', 'Poli Jantung')):
+                           ('POLI-JANTUNG', 'Poli Jantung'), ('KSM-PD', 'KSM Penyakit Dalam')):
             UnitKerja.objects.get_or_create(code=kode, defaults={'name': nama, 'level': 3})
 
     def test_empat_bundel_bernama_sesuai_dokumen(self):

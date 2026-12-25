@@ -15,8 +15,8 @@ class Command(KatalogCommand):
         parser.add_argument('--reviewer', metavar='USERNAME',
                             help='Username peninjau klinis yang dicatat pada setiap item.')
         parser.add_argument('--map', action='append', default=[], metavar='KEY=KODE',
-                            help='Ganti kode unit tujuan untuk kunci LAB, RAD, PA atau PRAANESTESI. '
-                                 'Dapat diulang.')
+                            help='Ganti kode unit tujuan untuk kunci LAB, RAD, PA, PRAANESTESI, KONSUL_PD '
+                                 'atau KONSUL_JANTUNG. Dapat diulang.')
 
     def handle(self, *args, **options):
         options['data'] = ''
@@ -28,8 +28,18 @@ class Command(KatalogCommand):
             KategoriPenunjang.objects.filter(
                 kode__in=[prefix + k for k in poli_bedah_seed.KELOMPOK_PENSIUN]).update(active=False)
 
-    def sync_item(self, data, *args, **kwargs):
-        item = super().sync_item(data, *args, **kwargs)
+    def walk_units(self, node):
+        yield from super().walk_units(node)
+        yield from (i['unit'] for i in node.get('items', []) if i.get('unit'))
+
+    def resolve_units(self, payload, mapping):
+        self._units = super().resolve_units(payload, mapping)
+        return self._units
+
+    def sync_item(self, data, kelompok, unit, *args, **kwargs):
+        if data.get('unit'):
+            unit = self._units[data['unit']]
+        item = super().sync_item(data, kelompok, unit, *args, **kwargs)
         # Hanya menyalakan: consent yang dinyalakan lewat admin tidak pernah dimatikan seed.
         if data.get('butuh_consent') and not item.butuh_consent:
             item.butuh_consent = True
