@@ -39,6 +39,7 @@ MAKS_SIKI = 20
 URAIAN, NAMA, KODE = 2000, 300, 20
 MAKS_ALASAN = 500
 WAJIB = 'Wajib diisi.'
+BASI = 'Catatan ini sudah diubah orang lain. Muat ulang lalu periksa.'
 #: Isi salinan yang ditandatangani. Daftar tetap: digest tanda tangan bergantung padanya, jadi
 #: kunci tampilan baru ditambahkan di ``_butir``, bukan di sini.
 KOLOM_SALINAN = ('pk', 'profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'disetujui_oleh',
@@ -284,6 +285,20 @@ def _ambil(visit, pk, peran, profesi=None):
     return baris
 
 
+def penanda(baris):
+    """Penanda keadaan catatan yang dibawa formulir: waktu ubah terakhir, atau waktu catat."""
+    return (baris.diubah_at or baris.dicatat_at).isoformat()
+
+
+def _periksa_versi(baris, dibuka):
+    """Formulir yang dibuka sebelum perubahan orang lain tidak boleh menimpanya.
+
+    ``None`` berarti pemanggil tidak memegang formulir; rute web selalu mengirim penanda.
+    """
+    if dibuka is not None and dibuka != penanda(baris):
+        raise WorkflowConflict(BASI)
+
+
 def _nilai(baris):
     return {kolom: getattr(baris, kolom)
             for kolom in ('profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'active')}
@@ -297,7 +312,7 @@ def _audit(actor, aksi, baris, detail):
 
 
 @transaction.atomic
-def simpan(visit, actor, profesi, data, pk=None):
+def simpan(visit, actor, profesi, data, pk=None, versi=None):
     """Buat (``pk`` kosong) atau ubah satu catatan asuhan profesi ``profesi``."""
     visit, peran = _izin_menulis(visit.pk, actor)
     if not isinstance(profesi, str) or profesi not in PROFESI:
@@ -314,6 +329,7 @@ def simpan(visit, actor, profesi, data, pk=None):
         _audit(actor, 'CREATE', baris, {'sesudah': _nilai(baris)})
         return baris
     baris = _ambil(visit, pk, peran, profesi)
+    _periksa_versi(baris, versi)
     sebelum = _nilai(baris)
     baru = _bersihkan(profesi, data, baris)
     if all(sebelum[kolom] == nilai for kolom, nilai in baru.items()):
@@ -327,10 +343,11 @@ def simpan(visit, actor, profesi, data, pk=None):
 
 
 @transaction.atomic
-def hapus(visit, actor, pk, alasan):
+def hapus(visit, actor, pk, alasan, versi=None):
     """Tarik satu catatan: dinonaktifkan dengan alasan di jejak audit, tidak dihapus."""
     visit, peran = _izin_menulis(visit.pk, actor)
     baris = _ambil(visit, pk, peran)
+    _periksa_versi(baris, versi)
     alasan, pesan = _teks(alasan, MAKS_ALASAN)
     if pesan or not alasan:
         raise _galat('alasan', pesan or 'Alasan penarikan wajib diisi.')
@@ -361,7 +378,7 @@ def _butir(baris):
         'disetujui_oleh': _orang(baris.disetujui_oleh),
         'dicatat_oleh': _orang(baris.dicatat_oleh), 'dicatat_at': baris.dicatat_at,
         'diubah_oleh': _orang(baris.diubah_oleh), 'diubah_at': baris.diubah_at,
-        'warisan': False,
+        'warisan': False, 'versi': penanda(baris),
     }
 
 

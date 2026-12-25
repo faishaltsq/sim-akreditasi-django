@@ -1,0 +1,686 @@
+/*
+ * Layar Langkah 8 Poli Bedah: pilihan profesi, tab, catatan asuhan, dan diagnosis medis.
+ *
+ * Catatan asuhan dan diagnosis disimpan lewat rutenya sendiri, bukan draf langkah. Halaman tidak
+ * pernah dimuat ulang: hanya daftar yang berubah yang ditukar, sehingga isian lain yang belum
+ * disimpan tetap ada. Semua teks dibuat dengan textContent.
+ */
+(function () {
+  'use strict';
+
+  var layar = document.querySelector('[data-l8]');
+  var root = document.querySelector('[data-poli-root]');
+  if (!layar || !root) return;
+
+  function semua(induk, pemilih) {
+    return Array.prototype.slice.call(induk.querySelectorAll(pemilih));
+  }
+
+  function buat(tag, kelas, teks) {
+    var node = document.createElement(tag);
+    if (kelas) node.className = kelas;
+    if (teks !== undefined) node.textContent = teks;
+    return node;
+  }
+
+  function status(node, pesan, galat) {
+    if (!node) return;
+    node.textContent = pesan;
+    node.style.color = galat ? 'var(--danger)' : 'var(--success)';
+  }
+
+  function kirim(url, isi) {
+    var token = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRFToken': token ? token.value : ''
+      },
+      body: JSON.stringify(isi)
+    }).then(function (response) {
+      return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+    });
+  }
+
+  function ambil(url) {
+    // Saran hanya bantuan: galat jaringan tidak menghentikan pengisian.
+    return fetch(url, { credentials: 'same-origin' })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .catch(function () { return null; });
+  }
+
+  /* Ambil ulang halaman dan tukar hanya bagian yang disebut. */
+  function segarkan(pemilih, pesanNode) {
+    return fetch(window.location.href, { credentials: 'same-origin' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('halaman');
+        return response.text();
+      })
+      .then(function (html) {
+        var baru = new DOMParser().parseFromString(html, 'text/html');
+        pemilih.forEach(function (satu) {
+          var lama = layar.querySelector(satu);
+          var pengganti = baru.querySelector(satu);
+          if (!lama || !pengganti) throw new Error('bagian');
+          lama.replaceWith(document.importNode(pengganti, true));
+        });
+      })
+      .catch(function () {
+        status(pesanNode, 'Tersimpan. Muat ulang halaman untuk melihat daftar terbaru.', false);
+      });
+  }
+
+  function datalist(node, baris) {
+    if (!node) return;
+    node.textContent = '';
+    baris.forEach(function (satu) {
+      var opsi = document.createElement('option');
+      opsi.value = satu.kode || '';
+      opsi.label = satu.label || satu.nama || '';
+      node.appendChild(opsi);
+    });
+  }
+
+  function tunda(fungsi) {
+    var penunda = null;
+    return function (target) {
+      window.clearTimeout(penunda);
+      penunda = window.setTimeout(function () { fungsi(target); }, 250);
+    };
+  }
+
+  // Isian di luar draf langkah tidak boleh menandai formulir langkah berubah, dan Enter di
+  // kolom teks tidak boleh mengirim formulir langkah.
+  semua(layar, '[data-l8-luar-draf]').forEach(function (node) {
+    ['input', 'change'].forEach(function (jenis) {
+      node.addEventListener(jenis, function (event) { event.stopPropagation(); });
+    });
+    node.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+    });
+  });
+
+  /* ── Pilihan profesi, tab, metode input ──────────────────────────────── */
+  var tab = semua(layar, '[data-l8-tab]');
+  var panel = semua(layar, '[data-l8-panel]');
+  var pilihan = layar.querySelector('[data-l8-profesi]');
+  var petunjukProfesi = layar.querySelector('[data-l8-profesi-hint]');
+
+  function pilihTab(kode) {
+    tab.forEach(function (node) {
+      var aktif = node.getAttribute('data-l8-tab') === kode;
+      node.setAttribute('aria-selected', aktif ? 'true' : 'false');
+      node.tabIndex = aktif ? 0 : -1;
+    });
+    panel.forEach(function (node) { node.hidden = node.getAttribute('data-l8-panel') !== kode; });
+  }
+
+  tab.forEach(function (node, urutan) {
+    node.addEventListener('click', function () { pilihTab(node.getAttribute('data-l8-tab')); });
+    node.addEventListener('keydown', function (event) {
+      var geser = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!geser) return;
+      var berikut = tab[(urutan + geser + tab.length) % tab.length];
+      event.preventDefault();
+      pilihTab(berikut.getAttribute('data-l8-tab'));
+      berikut.focus();
+    });
+  });
+
+  pilihan.addEventListener('change', function () {
+    var opsi = pilihan.options[pilihan.selectedIndex];
+    var kode = opsi.value;
+    petunjukProfesi.textContent = opsi.getAttribute('data-l8-bisa')
+      ? 'Anda dapat mengisi bagian ' + opsi.textContent.trim() + '.'
+      : 'Hanya baca. Diisi oleh ' + opsi.getAttribute('data-l8-pengisi') + '.';
+    var tujuan = layar.querySelector('[data-l8-lapis="' + (kode === 'DOKTER' ? 1 : 2) + '"]');
+    if (kode !== 'DOKTER') {
+      pilihTab(kode);
+      var tombol = root.querySelector('[data-poli-layer-mode="L12"]');
+      if (tujuan.hidden && tombol) tombol.click();
+    }
+    tujuan.scrollIntoView({ block: 'start' });
+  });
+
+  function modeMaster() { return layar.getAttribute('data-l8-mode') === 'MASTER'; }
+
+  // Metode Manual melepas saran master; metode Master memasangnya kembali.
+  function pasangSaran(induk) {
+    semua(induk, '[data-l8-ref]').forEach(function (input) {
+      var daftar = input.getAttribute('list') || input.getAttribute('data-l8-list');
+      input.setAttribute('data-l8-list', daftar);
+      if (modeMaster()) input.setAttribute('list', daftar);
+      else input.removeAttribute('list');
+    });
+    semua(induk, '[data-l8-usulan]').forEach(function (node) {
+      node.hidden = !modeMaster() || !node.childNodes.length;
+    });
+  }
+
+  semua(layar, '[data-poli-mode]').forEach(function (tombol) {
+    tombol.addEventListener('click', function () {
+      if (tombol.disabled) return;
+      layar.setAttribute('data-l8-mode', tombol.getAttribute('data-poli-mode'));
+      pasangSaran(layar);
+    });
+  });
+
+  /* ── Catatan asuhan ──────────────────────────────────────────────────── */
+  var masterUrl = layar.getAttribute('data-l8-master-url');
+  var kamus = {};
+
+  function ingat(master, baris) {
+    kamus[master] = kamus[master] || {};
+    baris.forEach(function (satu) { kamus[master][satu.kode] = satu.label || satu.nama; });
+  }
+
+  function kodeDariNama(master, teks) {
+    var cari = teks.toLowerCase();
+    return Object.keys(kamus[master] || {}).filter(function (kode) {
+      return String(kamus[master][kode]).toLowerCase() === cari;
+    })[0];
+  }
+
+  function tulisTerpilih(input) {
+    var wadah = input.closest('.poli-l8-siki') || input.closest('.pj-field');
+    var node = wadah && wadah.querySelector('[data-l8-terpilih]');
+    if (!node) return;
+    var nilai = input.value.trim();
+    var nama = nilai === input.getAttribute('data-l8-awal')
+      ? input.getAttribute('data-l8-nama')
+      : (kamus[input.getAttribute('data-l8-ref')] || {})[nilai];
+    node.textContent = nama && nama !== nilai ? 'Terpilih: ' + nama : '';
+  }
+
+  var cariMaster = tunda(function (input) {
+    var master = input.getAttribute('data-l8-ref');
+    if (!modeMaster() || input.getAttribute('data-l8-kosong')) return;
+    var url = masterUrl + '?jenis=' + encodeURIComponent(master) +
+      '&q=' + encodeURIComponent(input.value.trim());
+    ambil(url).then(function (data) {
+      if (!data) return;
+      ingat(master, data.hasil);
+      // Nilai yang sudah berupa satu kode tidak mengganti daftar yang sedang dipilih.
+      datalist(document.getElementById(input.getAttribute('data-l8-list')), data.hasil);
+      tulisTerpilih(input);
+    });
+  });
+
+  function tombolUsulan(form, jenis, baris) {
+    var wadah = form.querySelector('[data-l8-usulan="' + jenis + '"]');
+    if (!wadah) return;
+    wadah.textContent = '';
+    if (baris.length) wadah.appendChild(buat('span', 'poli-hint', 'Usulan pemetaan 3S:'));
+    baris.forEach(function (satu) {
+      var tombol = buat('button', 'btn btn-sm btn-outline-secondary', satu.kode + ' ' + satu.nama);
+      tombol.type = 'button';
+      tombol.setAttribute('data-l8-pakai', satu.kode);
+      wadah.appendChild(tombol);
+    });
+    wadah.hidden = !modeMaster() || !baris.length;
+  }
+
+  function mintaUsulan(form, kode) {
+    var url = layar.getAttribute('data-l8-usulan-url') + '?sdki=' + encodeURIComponent(kode);
+    ambil(url).then(function (data) {
+      if (!data) return;
+      ingat('slki', data.slki);
+      ingat('siki', data.siki);
+      tombolUsulan(form, 'slki', data.slki);
+      tombolUsulan(form, 'siki', data.siki);
+    });
+  }
+
+  function barisSiki(form, butir) {
+    var wadah = form.querySelector('[data-l8-siki]');
+    var baris = form.querySelector('[data-l8-siki-baris]').content.firstElementChild.cloneNode(true);
+    wadah.appendChild(baris);
+    var input = baris.querySelector('[data-l8-ref]');
+    if (butir) {
+      baris.querySelector('[data-l8-siki-jenis]').value = butir.jenis || '';
+      setRujukan(input, butir.kode, butir.nama);
+    }
+    pasangSaran(baris);
+    return input;
+  }
+
+  function setRujukan(input, kode, nama) {
+    input.value = kode || nama || '';
+    input.setAttribute('data-l8-awal', input.value);
+    input.setAttribute('data-l8-kode', kode || '');
+    input.setAttribute('data-l8-nama', nama || '');
+    tulisTerpilih(input);
+  }
+
+  /* (kode, nama) yang dikirim untuk satu kolom rujukan master. */
+  function rujukan(input) {
+    var nilai = input.value.trim();
+    if (nilai && nilai === input.getAttribute('data-l8-awal')) {
+      return { kode: input.getAttribute('data-l8-kode'), nama: input.getAttribute('data-l8-nama') };
+    }
+    if (input.getAttribute('data-l8-kosong')) return { kode: '', nama: nilai };
+    return { kode: kodeDariNama(input.getAttribute('data-l8-ref'), nilai) || nilai, nama: '' };
+  }
+
+  function kosongkan(form) {
+    semua(form, 'input, textarea, select').forEach(function (node) {
+      if (node.tagName === 'SELECT') node.selectedIndex = 0;
+      else node.value = '';
+      ['data-l8-awal', 'data-l8-kode', 'data-l8-nama'].forEach(function (atribut) {
+        node.removeAttribute(atribut);
+      });
+    });
+    semua(form, '[data-l8-terpilih]').forEach(function (node) { node.textContent = ''; });
+    semua(form, '[data-l8-usulan]').forEach(function (node) {
+      node.textContent = '';
+      node.hidden = true;
+    });
+    if (form.querySelector('[data-l8-siki]')) {
+      form.querySelector('[data-l8-siki]').textContent = '';
+      barisSiki(form);
+    }
+    bersihkanGalat(form);
+    ['data-l8-pk', 'data-l8-versi', 'data-l8-sumber', 'data-poli-unsaved'].forEach(function (atribut) {
+      form.removeAttribute(atribut);
+    });
+    form.querySelector('[data-l8-form-judul]').textContent = 'Tambah catatan';
+    form.querySelector('[data-l8-batal]').hidden = true;
+  }
+
+  function isiFormulir(form, data) {
+    kosongkan(form);
+    var isi = data.isi || {};
+    form.setAttribute('data-l8-pk', data.pk);
+    form.setAttribute('data-l8-versi', data.versi);
+    form.setAttribute('data-l8-sumber', data.sumber);
+    semua(form, '[data-l8-kunci]').forEach(function (node) {
+      var kunci = node.getAttribute('data-l8-kunci');
+      var rujuk = node.getAttribute('data-l8-ref');
+      if (kunci === 'siki') return;
+      if (kunci === 'diagnosis') {
+        if (rujuk) setRujukan(node, data.kode, data.nama);
+        else node.value = data.nama;
+      } else if (kunci === 'slki') {
+        setRujukan(node, isi.slki_kode, isi.slki_nama);
+      } else if (kunci === 'masalah') {
+        setRujukan(node, isi.masalah, data.nama);
+      } else if (kunci === 'penyebab') {
+        setRujukan(node, isi.penyebab, isi.penyebab_nama);
+      } else {
+        node.value = kunci === 'status' ? data.status : (isi[kunci] || '');
+      }
+    });
+    if (form.querySelector('[data-l8-siki]')) {
+      form.querySelector('[data-l8-siki]').textContent = '';
+      (isi.siki && isi.siki.length ? isi.siki : [null]).forEach(function (butir) {
+        barisSiki(form, butir);
+      });
+    }
+    form.querySelector('[data-l8-form-judul]').textContent = 'Ubah catatan';
+    form.querySelector('[data-l8-batal]').hidden = false;
+    var pertama = form.querySelector('[data-l8-kunci]');
+    pertama.focus();
+    form.scrollIntoView({ block: 'start' });
+  }
+
+  function susunKiriman(form) {
+    var data = { kode: '', nama: '', isi: {} };
+    var utama = null;
+    semua(form, '[data-l8-kunci]').forEach(function (node) {
+      var kunci = node.getAttribute('data-l8-kunci');
+      var rujuk = node.getAttribute('data-l8-ref');
+      var nilai;
+      if (kunci === 'diagnosis') {
+        utama = node;
+        nilai = rujuk ? rujukan(node) : { kode: '', nama: node.value.trim() };
+        data.kode = nilai.kode;
+        data.nama = nilai.nama;
+      } else if (kunci === 'slki') {
+        nilai = rujukan(node);
+        data.isi.slki_kode = nilai.kode;
+        data.isi.slki_nama = nilai.nama;
+      } else if (kunci === 'siki') {
+        data.isi.siki = semua(node, '.poli-l8-siki').map(function (baris) {
+          var input = baris.querySelector('[data-l8-ref]');
+          var butir = input.value.trim() ? rujukan(input) : { kode: '', nama: '' };
+          butir.jenis = baris.querySelector('[data-l8-siki-jenis]').value;
+          return butir;
+        }).filter(function (butir) { return butir.kode || butir.nama || butir.jenis; });
+      } else if (kunci === 'status') {
+        data.status = node.value;
+      } else {
+        // DRP menyimpan kode (atau teks bila master kosong) langsung di isi.
+        if (kunci === 'masalah') utama = node;
+        nilai = node.value.trim();
+        if (rujuk && nilai && !node.getAttribute('data-l8-kosong') &&
+            nilai !== node.getAttribute('data-l8-awal')) {
+          nilai = kodeDariNama(rujuk, nilai) || nilai;
+        }
+        data.isi[kunci] = nilai;
+      }
+    });
+    // Sumber: tidak berubah tetap seperti tersimpan; pilihan master hanya pada metode Master.
+    var berMaster = utama && utama.getAttribute('data-l8-ref') && !utama.getAttribute('data-l8-kosong');
+    var tetap = berMaster && utama.value.trim() === utama.getAttribute('data-l8-awal');
+    data.sumber = !berMaster ? 'MANUAL'
+      : tetap ? form.getAttribute('data-l8-sumber') : (modeMaster() ? 'MASTER' : 'MANUAL');
+    var kiriman = { profesi: form.getAttribute('data-l8-form'), data: data };
+    if (form.getAttribute('data-l8-pk')) {
+      kiriman.pk = Number(form.getAttribute('data-l8-pk'));
+      kiriman.versi = form.getAttribute('data-l8-versi');
+    }
+    return kiriman;
+  }
+
+  function bersihkanGalat(form) {
+    semua(form, '[data-l8-galat]').forEach(function (node) {
+      node.textContent = '';
+      node.hidden = true;
+    });
+    semua(form, '[aria-invalid]').forEach(function (node) {
+      node.removeAttribute('aria-invalid');
+      node.removeAttribute('aria-describedby');
+    });
+  }
+
+  /* Galat per isian di bawah kolomnya; yang tanpa kolom masuk baris status. */
+  function tampilGalat(form, data) {
+    var peta = { nama: 'diagnosis', kode: 'diagnosis', slki_nama: 'slki', slki_kode: 'slki' };
+    var lain = [];
+    var pertama = null;
+    Object.keys(data.fields || {}).forEach(function (kunci) {
+      var tujuan = peta[kunci] || kunci;
+      if (form.getAttribute('data-l8-form') === 'FARMASI' && tujuan === 'diagnosis') tujuan = 'masalah';
+      var node = form.querySelector('[data-l8-galat="' + tujuan + '"]');
+      var pesan = [].concat(data.fields[kunci]).join(' ');
+      if (!node) {
+        lain.push(pesan);
+        return;
+      }
+      node.textContent = node.textContent ? node.textContent + ' ' + pesan : pesan;
+      node.hidden = false;
+      var kolom = node.closest('.pj-field').querySelector('input, select, textarea');
+      if (kolom) {
+        kolom.setAttribute('aria-invalid', 'true');
+        kolom.setAttribute('aria-describedby', node.id);
+        pertama = pertama || kolom;
+      }
+    });
+    var ringkas = pertama ? 'Periksa isian yang ditandai.' : (data.error || 'Catatan ditolak.');
+    status(form.querySelector('[data-l8-status]'), lain.length ? lain.join(' ') : ringkas, true);
+    if (pertama) pertama.focus();
+  }
+
+  /* Isian yang diperbaiki tidak lagi menampilkan galat lamanya. */
+  function hapusGalat(kolom) {
+    var wadah = kolom.closest('.pj-field');
+    if (!wadah) return;
+    var pesan = wadah.querySelector('[data-l8-galat]');
+    if (pesan) {
+      pesan.textContent = '';
+      pesan.hidden = true;
+    }
+    semua(wadah, '[aria-invalid]').forEach(function (node) {
+      node.removeAttribute('aria-invalid');
+      node.removeAttribute('aria-describedby');
+    });
+  }
+
+  function segarkanProfesi(profesi, pesanNode) {
+    return segarkan(['[data-l8-daftar="' + profesi + '"]', '[data-l8-ringkasan]'], pesanNode);
+  }
+
+  semua(layar, '[data-l8-form]').forEach(function (form) {
+    var profesi = form.getAttribute('data-l8-form');
+    var pesan = form.querySelector('[data-l8-status]');
+    var simpan = form.querySelector('[data-l8-simpan]');
+    if (form.querySelector('[data-l8-siki]')) barisSiki(form);
+
+    // Formulir baru yang dikosongkan lagi bukan isian yang belum disimpan.
+    function tandai() {
+      var terisi = form.getAttribute('data-l8-pk') ||
+        semua(form, 'input, textarea').some(function (node) { return node.value.trim(); }) ||
+        semua(form, 'select').some(function (node) { return node.selectedIndex > 0; });
+      if (terisi) form.setAttribute('data-poli-unsaved', form.getAttribute('data-l8-label'));
+      else form.removeAttribute('data-poli-unsaved');
+    }
+    form.addEventListener('input', function (event) {
+      tandai();
+      hapusGalat(event.target);
+      if (event.target.getAttribute('data-l8-ref')) {
+        tulisTerpilih(event.target);
+        cariMaster(event.target);
+      }
+    });
+    form.addEventListener('change', function (event) {
+      tandai();
+      hapusGalat(event.target);
+      var input = event.target;
+      if (input.getAttribute('data-l8-ref') === 'sdki' && !input.getAttribute('data-l8-kosong')) {
+        mintaUsulan(form, rujukan(input).kode);
+      }
+    });
+    form.addEventListener('focusin', function (event) {
+      if (event.target.getAttribute('data-l8-ref')) cariMaster(event.target);
+    });
+    form.addEventListener('click', function (event) {
+      var tombol = event.target.closest('button');
+      if (!tombol) return;
+      if (tombol.hasAttribute('data-l8-siki-tambah')) {
+        barisSiki(form).focus();
+        tandai();
+      } else if (tombol.hasAttribute('data-l8-siki-hapus')) {
+        tombol.closest('.poli-l8-siki').remove();
+        if (!form.querySelector('.poli-l8-siki')) barisSiki(form);
+        tandai();
+      } else if (tombol.hasAttribute('data-l8-pakai')) {
+        var kode = tombol.getAttribute('data-l8-pakai');
+        var input;
+        if (tombol.closest('[data-l8-usulan]').getAttribute('data-l8-usulan') === 'slki') {
+          input = form.querySelector('[data-l8-kunci="slki"]');
+        } else {
+          input = semua(form, '[data-l8-ref="siki"]').filter(function (node) {
+            return !node.value;
+          })[0] || barisSiki(form);
+        }
+        input.value = kode;
+        tulisTerpilih(input);
+        tandai();
+      } else if (tombol.hasAttribute('data-l8-batal')) {
+        kosongkan(form);
+        status(pesan, '', false);
+      } else if (tombol === simpan) {
+        bersihkanGalat(form);
+        status(pesan, 'Menyimpan catatan…', false);
+        simpan.disabled = true;
+        kirim(layar.getAttribute('data-l8-simpan-url'), susunKiriman(form))
+          .then(function (hasil) {
+            if (!hasil.ok) {
+              tampilGalat(form, hasil.data);
+              return null;
+            }
+            kosongkan(form);
+            status(pesan, 'Catatan tersimpan.', false);
+            return segarkanProfesi(profesi, pesan);
+          })
+          .catch(function () { status(pesan, 'Gagal menghubungi server.', true); })
+          .then(function () { simpan.disabled = false; });
+      }
+    });
+  });
+
+  // Daftar ditukar setelah menyimpan, jadi tombol barisnya didengar dari atas.
+  layar.addEventListener('click', function (event) {
+    var tombol = event.target.closest('button');
+    var kartu = tombol && tombol.closest('[data-l8-butir]');
+    if (!kartu) return;
+    var profesi = kartu.closest('[data-l8-daftar]').getAttribute('data-l8-daftar');
+    var form = layar.querySelector('[data-l8-form="' + profesi + '"]');
+    var data = JSON.parse(kartu.querySelector('script').textContent);
+    var isian = kartu.querySelector('[data-l8-tarik-isian]');
+    var pesan = kartu.querySelector('[data-l8-tarik-status]');
+    if (tombol.hasAttribute('data-l8-ubah')) {
+      isiFormulir(form, data);
+    } else if (tombol.hasAttribute('data-l8-tarik-buka')) {
+      isian.hidden = false;
+      isian.querySelector('[data-l8-alasan]').focus();
+    } else if (tombol.hasAttribute('data-l8-tarik-batal')) {
+      isian.hidden = true;
+    } else if (tombol.hasAttribute('data-l8-tarik')) {
+      status(pesan, 'Menarik catatan…', false);
+      kirim(layar.getAttribute('data-l8-hapus-url'), {
+        pk: data.pk, versi: data.versi, alasan: isian.querySelector('[data-l8-alasan]').value
+      }).then(function (hasil) {
+        if (!hasil.ok) {
+          var galat = hasil.data.fields || {};
+          status(pesan, [].concat(galat.alasan || galat.pk || hasil.data.error).join(' '), true);
+          return null;
+        }
+        if (form.getAttribute('data-l8-pk') === String(data.pk)) kosongkan(form);
+        var baris = form.querySelector('[data-l8-status]');
+        status(baris, 'Catatan ditarik.', false);
+        return segarkanProfesi(profesi, baris);
+      }).catch(function () { status(pesan, 'Gagal menghubungi server.', true); });
+    }
+  });
+
+  pasangSaran(layar);
+
+  /* ── Diagnosis medis ─────────────────────────────────────────────────── */
+  var diagnosis = layar.querySelector('[data-poli-diagnosis]');
+  var urlIcd = diagnosis.getAttribute('data-icd10-url');
+  var kelompok = document.getElementById('poli-field-diagnosis_utama_bedah');
+  var pesanDaftar = layar.querySelector('[data-l8-dx-status]');
+
+  function kelompokUntuk(input) {
+    var utama = input.closest('[data-l8-dx-tambah="utama"]');
+    return utama && kelompok ? kelompok.value : '';
+  }
+
+  var cariIcd = tunda(function (input) {
+    var q = input.value.trim();
+    var grup = kelompokUntuk(input);
+    var daftar = document.getElementById(input.getAttribute('list'));
+    if (q.length < 2 && (!grup || grup === 'LAINNYA')) {
+      datalist(daftar, []);
+      return;
+    }
+    var url = urlIcd + '?kategori=' + encodeURIComponent(grup) + '&q=' + encodeURIComponent(q);
+    ambil(url).then(function (data) { if (data) datalist(daftar, data); });
+  });
+
+  semua(layar, '[data-l8-dx-cari]').forEach(function (input) {
+    input.addEventListener('input', function () { cariIcd(input); });
+    input.addEventListener('focus', function () { cariIcd(input); });
+  });
+  if (kelompok) {
+    kelompok.addEventListener('change', function () {
+      var input = layar.querySelector('[data-l8-dx-tambah="utama"] [data-l8-dx-cari]');
+      if (input) cariIcd(input);
+    });
+  }
+
+  function idPermintaan() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  }
+
+  /* Janji bernilai benar bila server menerima perubahan. */
+  function aksiDiagnosis(changes, pesan, berhasil) {
+    status(pesan, 'Menyimpan diagnosis…', false);
+    return kirim(root.getAttribute('data-action-url'), {
+      operation: 'diagnosis_set',
+      fields: { changes: changes },
+      version: Number(root.getAttribute('data-version') || 0),
+      request_id: idPermintaan()
+    }).then(function (hasil) {
+      if (!hasil.ok) {
+        var galat = hasil.data.fields
+          ? Object.keys(hasil.data.fields).map(function (kunci) {
+            return [].concat(hasil.data.fields[kunci]).join(' ');
+          }).join(' ') : '';
+        status(pesan, galat || hasil.data.error || 'Diagnosis ditolak.', true);
+        return false;
+      }
+      var versi = String(Number(hasil.data.version));
+      root.setAttribute('data-version', versi);
+      var lencana = root.querySelector('[data-poli-version]');
+      if (lencana) lencana.textContent = versi;
+      status(pesan, berhasil, false);
+      return segarkan(['[data-l8-dx-utama]', '[data-l8-dx-sekunder]'], pesan)
+        .then(function () { return true; });
+    }).catch(function () {
+      status(pesan, 'Gagal menghubungi server.', true);
+      return false;
+    });
+  }
+
+  semua(layar, '[data-l8-dx-tambah]').forEach(function (wadah) {
+    var utama = wadah.getAttribute('data-l8-dx-tambah') === 'utama';
+    var kode = wadah.querySelector('[data-l8-dx-cari]');
+    var teks = wadah.querySelector('[data-l8-dx-teks]');
+    var tombol = wadah.querySelector('[data-l8-dx-tombol]');
+    var pesan = wadah.querySelector('[data-l8-status]');
+    var penanda = utama ? diagnosis : wadah;
+    // Kotak pencarian yang dikosongkan lagi bukan isian yang belum disimpan.
+    penanda.addEventListener('input', function () {
+      if (kode.value.trim() || teks.value.trim()) {
+        penanda.setAttribute('data-poli-unsaved', 'Isian diagnosis');
+      } else {
+        penanda.removeAttribute('data-poli-unsaved');
+      }
+    });
+    tombol.addEventListener('click', function () {
+      var code = kode.value.trim();
+      var text = teks.value.trim();
+      if (!code && !text) {
+        status(pesan, 'Isi kode diagnosis atau teks diagnosis.', true);
+        return;
+      }
+      var baru = {
+        op: 'upsert', temp_id: 'dx-' + idPermintaan(), ranah: 'MEDIS',
+        mode: code ? 'MASTER' : 'MANUAL', code: code, text: text, is_primary: utama
+      };
+      // Saran AI hanya diterima bila kodenya masih sama; server memeriksa tiketnya lagi.
+      if (utama && diagnosis.dataset.aiTicket && code && code === diagnosis.dataset.aiCode) {
+        baru.mode = 'AI';
+        baru.ai_ticket = diagnosis.dataset.aiTicket;
+      }
+      var changes = [];
+      // Satu diagnosis utama: yang lama turun menjadi sekunder dalam permintaan yang sama.
+      var lama = layar.querySelector('[data-l8-dx-utama]');
+      if (utama && lama.getAttribute('data-l8-primary-id')) {
+        changes.push({
+          op: 'upsert', id: Number(lama.getAttribute('data-l8-primary-id')),
+          mode: lama.getAttribute('data-l8-primary-mode'),
+          code: lama.getAttribute('data-l8-primary-code') || '',
+          text: lama.getAttribute('data-l8-primary-text') || '', is_primary: false
+        });
+      }
+      changes.push(baru);
+      tombol.disabled = true;
+      aksiDiagnosis(changes, pesan, 'Diagnosis tersimpan.').then(function (diterima) {
+        tombol.disabled = false;
+        if (!diterima) return;
+        kode.value = '';
+        teks.value = '';
+        delete diagnosis.dataset.aiTicket;
+        delete diagnosis.dataset.aiCode;
+        penanda.removeAttribute('data-poli-unsaved');
+      });
+    });
+  });
+
+  layar.addEventListener('click', function (event) {
+    var tombol = event.target.closest('[data-l8-dx-hapus]');
+    if (!tombol || !window.confirm(tombol.getAttribute('aria-label') + '?')) return;
+    aksiDiagnosis([{ op: 'cancel', id: Number(tombol.getAttribute('data-l8-dx-hapus')) }],
+      pesanDaftar, 'Diagnosis dihapus.');
+  });
+}());

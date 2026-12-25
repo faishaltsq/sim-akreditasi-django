@@ -295,6 +295,32 @@ class UbahDanHapusTest(AsuhanPpaFixture):
         log = AuditLog.objects.filter(model_name='AsuhanPpa').order_by('pk')
         self.assertEqual([x.user for x in log], [self.nurse_b, self.nurse2_b, self.bidan_b])
 
+    def teratasi_oleh_rekan(self):
+        """Catatan dan penanda formulir yang dibuka sebelum rekan menandainya Teratasi."""
+        baris = self.simpan_asuhan()
+        dibuka = asuhan_ppa.penanda(baris)
+        asuhan_ppa.simpan(self.visit_b, self.nurse2_b, 'PERAWAT',
+                          {**data_perawat(), 'status': 'TERATASI'}, pk=baris.pk, versi=dibuka)
+        return baris, dibuka
+
+    def test_simpan_dari_formulir_usang_ditolak(self):
+        baris, dibuka = self.teratasi_oleh_rekan()
+        with self.assertRaisesMessage(WorkflowConflict, 'Catatan ini sudah diubah orang lain. '
+                                                        'Muat ulang lalu periksa.'):
+            asuhan_ppa.simpan(self.visit_b, self.nurse_b, 'PERAWAT', data_perawat(),
+                              pk=baris.pk, versi=dibuka)
+        baris.refresh_from_db()
+        self.assertEqual(baris.status, 'TERATASI')
+
+    def test_tarik_dari_formulir_usang_ditolak(self):
+        baris, dibuka = self.teratasi_oleh_rekan()
+        with self.assertRaisesMessage(WorkflowConflict, 'sudah diubah orang lain'):
+            asuhan_ppa.hapus(self.visit_b, self.nurse_b, baris.pk, 'Salah isi.', versi=dibuka)
+        baris.refresh_from_db()
+        self.assertTrue(baris.active)
+        asuhan_ppa.hapus(self.visit_b, self.nurse_b, baris.pk, 'Salah isi.',
+                         versi=asuhan_ppa.penanda(baris))
+
     def test_profesi_lain_tidak_menarik_catatan(self):
         baris = self.simpan_asuhan()
         with self.assertRaises(PermissionDenied):

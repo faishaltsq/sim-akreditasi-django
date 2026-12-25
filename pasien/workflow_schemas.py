@@ -1449,7 +1449,7 @@ RAJAL_BEDAH_STEPS = {
                   max_length=200, layer=2),
         StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
     )),
-    8: StepSpec(8, 'Penetapan Diagnosis', (
+    8: StepSpec(8, 'Penetapan Diagnosis Medis, Asuhan Keperawatan & Multiprofesi', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('diagnosis_utama_bedah', 'select', label='Diagnosis kerja utama',
                   choices=_sb.CHOICES['diagnosis_utama_bedah'], roles=frozenset({'DPJP'})),

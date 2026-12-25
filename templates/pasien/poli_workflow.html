@@ -152,7 +152,7 @@
 
     <form id="poli-step-form" method="post" action="{{ request.path }}">
       {% csrf_token %}
-      <div class="pj-grid">
+      {% if l8 %}{% include 'pasien/_poli_bedah_langkah8.html' %}{% else %}<div class="pj-grid">
         {% for item in fields_l1 %}
         {% if not item.hidden %}
         {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
@@ -166,7 +166,7 @@
       {% if fields_l3 %}
       {% include "pasien/_poli_lapis.html" with nomor=3 judul="klasifikasi dan asuhan lanjutan" isian=fields_l3 terisi=layer3_filled %}
       {% endif %}
-      {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
+      {% endif %}{% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
       {% if not fields and not langkah_tanpa_isian %}
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
@@ -225,7 +225,7 @@
     </section>
     {% endif %}
     {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
-    <section aria-labelledby="poli-dx-heading" data-poli-diagnosis
+    {% if not l8 %}<section aria-labelledby="poli-dx-heading" data-poli-diagnosis
              data-poli-icd10-url="{% url 'pasien:api_icd10_master' %}"
              data-poli-sdki-url="{% url 'pasien:api_sdki' %}">
       <h3 id="poli-dx-heading">Diagnosis episode (ICD-10)</h3>
@@ -278,7 +278,7 @@
         <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
       </div>
       {% endif %}
-    </section>
+    </section>{% endif %}
 
     {% endif %}
 
@@ -1111,5 +1111,5 @@
 {% if bedah or cek_rujukan %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}{% if bedah %}<script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
 {% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
 {% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
-{% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
+{% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}{% if l8 %}<script src="{% static 'js/poli-bedah-langkah8.js' %}"></script>{% endif %}
 {% endblock %}

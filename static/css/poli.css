@@ -976,3 +976,34 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .poli-hambatan div { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
 .poli-hambatan dt { font-weight: 600; color: var(--ink-700); min-width: 9rem; }
 .poli-hambatan dd { margin: 0; color: var(--ink-900); overflow-wrap: anywhere; white-space: pre-line; }
+
+/* Layar Langkah 8 Poli Bedah: tiga lapis, tab profesi, catatan asuhan. */
+.poli-l8 { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.poli-l8 > *, .poli-l8-lapis > *, .poli-l8-form > *, [data-l8-panel] > * { min-width: 0; max-width: 100%; }
+.poli-l8 h5 { font-size: .85rem; font-weight: 600; margin: .6rem 0 .35rem; color: var(--ink-900); overflow-wrap: anywhere; }
+.poli-l8 .btn, .poli-l8 summary, .poli-l8 select, .poli-l8 textarea,
+.poli-l8 input:not([type="hidden"]):not([type="checkbox"]), .poli-l8 .poli-toolbar__btn { min-height: 48px; min-width: 48px; }
+.poli-l8 select, .poli-l8 textarea, .poli-l8 input:not([type="hidden"]):not([type="checkbox"]) { max-width: 100%; }
+.poli-l8 summary { display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.poli-l8 .btn { white-space: normal; }
+.poli-l8-tabs, .poli-l8-aksi, .poli-l8-usulan { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.poli-l8-usulan[hidden] { display: none; }
+.poli-l8-tabs button[aria-selected="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.poli-l8-kartu { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .75rem; margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.poli-l8-kartu dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 .75rem; margin: 0 0 .35rem; font-size: .85rem; }
+.poli-l8-kartu dt { font-weight: 600; color: var(--ink-700); }
+.poli-l8-kartu dd { margin: 0; white-space: pre-line; }
+@media (min-width: 768px) { .poli-l8-kartu dl { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); } }
+.poli-l8-stempel { display: block; font-size: .78rem; color: var(--ink-500); margin: 0 0 .35rem; }
+.poli-l8-tarik { display: grid; gap: .35rem; margin-top: .5rem; }
+.poli-l8-form { border-top: 1px solid var(--line); padding-top: .5rem; }
+.poli-l8-siki { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+.poli-l8-siki input { flex: 1 1 12rem; }
+.poli-l8-galat { color: var(--danger); font-size: .8rem; margin: .2rem 0 0; }
+.poli-l8 [aria-invalid="true"] { border-color: var(--danger); }
+.poli-l8 .poli-dx-list, .poli-l8-klasifikasi ul { overflow-wrap: anywhere; }
+.poli-l8 [data-poli-diagnosis] { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); margin-top: .5rem; }
+.poli-l8-cari { flex-direction: column; align-items: stretch; }
+.poli-l8-cari input[type="text"] { flex: 0 0 auto; width: 100%; }
+.poli-l8-cari .btn { align-self: flex-start; }
+.poli-l8 [data-poli-pintasan] button { min-height: 48px; }
