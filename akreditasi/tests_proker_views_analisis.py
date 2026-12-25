@@ -21,6 +21,7 @@ from akreditasi.proker_services.data_unit import segarkan_data_unit
 from akreditasi.proker_services.program import buat_program
 from akreditasi.proker_views import _konteks_insiden
 from akreditasi.risiko_models import CatatanIndikator, IndikatorMutu, InsidenKeselamatan
+from akreditasi.system_models import SystemConfig
 from akreditasi.tests_utils import make_unit, make_user, hitung_kueri
 
 SEKARANG = timezone.make_aware(dt.datetime(2027, 5, 10, 9))
@@ -153,6 +154,7 @@ class AksesTests(Dasar):
     def test_get_analisis_tidak_menulis(self):
         self.catat(1, 90)
         self.pembanding(nilai=90)
+        SystemConfig._solo_cache = None  # salinan memori dari kelas lain: barisnya belum tentu ada
         self.html(3)  # cache basis data dihangatkan dulu
         self.html(10)
         with CaptureQueriesContext(connection) as kueri:
