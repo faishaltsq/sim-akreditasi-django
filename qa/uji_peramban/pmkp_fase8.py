@@ -4,7 +4,7 @@ Unit, akun, program, dan isinya dibuat sendiri (kode UJI8-), karena database CI 
 demo. Sandi acak hanya hidup di memori. Butir: 1 (PDF 11 Bab), 2 (Word 11 Bab), 3 (Lembar
 RK-UNIT), 4 (RAB, konsolidasi, jadwal), 5 (laporan triwulan), 6 (TOR), 7 (pembaca dan unit lain),
 8 (1366 dan 390 px), 9 (galat), 10 (Kamus Indikator), 11 (dokumen wajib bangsal). Berkas hasil
-unduhan disimpan di folder keluaran.
+unduhan disimpan di folder keluaran. 12 (paket bukti telusur per EP).
 """
 import datetime
 import io
@@ -28,9 +28,13 @@ def siapkan_data(sandi):
     from django.utils import timezone
 
     from accounts.models import UserProfile
-    from akreditasi.models import EvidenceFile, TautanKelengkapanUnit, UnitKerja
+    from akreditasi.models import (
+        EvidenceFile, Framework, StandardItem, TautanKelengkapanUnit, UnitKerja,
+    )
     from pasien.models import Bed, Ruangan
-    from akreditasi.proker_models import ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator
+    from akreditasi.proker_models import (
+        BuktiProker, ItemRAB, KegiatanProker, MasalahUnit, ProgramIndikator,
+    )
     from akreditasi.proker_services.program import buat_program
     from akreditasi.risiko_models import IndikatorMutu
 
@@ -91,7 +95,19 @@ def siapkan_data(sandi):
         status_metadata='DIKONFIRMASI', file_url=f'https://berkas.test/sk-{cap}.pdf',
         berlaku_sampai=timezone.localdate() - datetime.timedelta(days=30))
     TautanKelengkapanUnit.objects.create(unit_kode=ruang.code, kategori='BGS_REG_SDM', berkas=lama)
-    return {'poli': poli, 'cap': cap, 'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
+    # Paket bukti: masalah ber-EP dengan bukti, kegiatan ber-EP tanpa bukti, dan satu bukti lepas.
+    eps = list(StandardItem.objects.filter(category__framework=Framework.active()).order_by(
+        'category__code', 'code', 'pk')[:2])
+    masalah = MasalahUnit.objects.get(program=prog)
+    masalah.ep_terkait.add(eps[0])
+    prog.kegiatan.order_by('urutan').first().ep_terkait.add(eps[1])
+    for pemilik, nama in (({'masalah': masalah}, f'Notulen identifikasi pasien {cap}.pdf'),
+                          ({'program': prog}, f'Undangan rapat mutu dengan nama berkas yang sangat '
+                                              f'panjang untuk menguji lebar layar ponsel {cap}.pdf')):
+        BuktiProker.objects.create(
+            jenis='NOTULEN', nama=nama, file_url=f'https://berkas.test/{cap}.pdf', **pemilik)
+
+    return {'eps': eps, 'poli': poli, 'cap': cap, 'u': u, 'prog': prog, 'rk': rk, 'keg': prog.kegiatan.order_by('urutan').first(),
             'ruang': ruang, 'irin': irin}
 
 
@@ -421,6 +437,59 @@ def isi(keluaran, laporan, base, browser):
                     f'poli={ok_poli}; '
                     + '; '.join(obs_pilih + obs_lepas + obs_daftar))
     uji('11 dokumen wajib bangsal: taut, lepas, ringkasan, 1366 dan 390 px', None, b11)
+
+    def b12():
+        page = pg('l3')
+        kosong, terisi = data['eps'][1], data['eps'][0]
+        buka(page, layar(prog, 1))
+        page.get_by_role('link', name='Paket bukti telusur per EP', exact=True).click()
+        page.wait_for_load_state('load')
+        url = page.url
+        judul = page.locator('[data-paket-bukti] h3').all_inner_texts()
+        tanda = page.locator(f'[data-ep="ep-{kosong.pk}"] [data-ep-kosong]').count()
+        lepas = page.locator('[data-ep="ep-tanpa"] [data-butir]').count()
+        tautan = page.locator(f'[data-ep="ep-{terisi.pk}"] [data-butir] a')
+        # Tujuan unduh diperiksa tanpa mengikuti pengalihan ke penyimpanan.
+        unduh_bukti = page.context.request.get(
+            base + tautan.get_attribute('href'), max_redirects=0).status
+        ok, obs = True, []
+        for lebar in (LEBAR_UTAMA, LEBAR_PONSEL):
+            page.set_viewport_size({'width': lebar, 'height': TINGGI})
+            page.reload()
+            geser = page.evaluate(
+                'document.documentElement.scrollWidth - document.documentElement.clientWidth')
+            tinggi = [round(t.bounding_box()['height'])
+                      for t in page.locator('[data-paket-bukti] a:visible').all()]
+            ok = ok and geser <= 0 and bool(tinggi) and (lebar > 991 or min(tinggi) >= 44)
+            obs.append(f'{lebar}px: geser={geser}, tinggi min={min(tinggi, default=0)}')
+            page.screenshot(path=str(keluaran / f'b12_paket_{lebar}.png'), full_page=True)
+        page.set_viewport_size({'width': LEBAR_UTAMA, 'height': TINGGI})
+        path, nama = unduh(page, 'Indeks bukti (PDF)')
+        teks = ' '.join('\n'.join(buka_pdf(path)).split())
+        gambar_halaman(path, 'Paket Bukti Telusur', keluaran / 'b12_paket_pdf.png')
+        ok_pdf = (nama.startswith('Paket-bukti-') and terisi.code in teks and kosong.code in teks
+                  and 'Belum ada bukti' in teks and 'Belum tertaut EP' in teks
+                  and 'berkas.test' not in teks)
+        tanpa_js = browser.new_context(java_script_enabled=False)
+        tanpa_js.add_cookies(page.context.cookies())
+        polos = tanpa_js.new_page()
+        polos.goto(url)
+        butir_tanpa_js = polos.locator('[data-butir]').count()
+        tanpa_js.close()
+        klien = Client()
+        klien.force_login(data['u']['lain'])
+        ctx = browser.new_context()
+        ctx.add_cookies([{'name': settings.SESSION_COOKIE_NAME, 'url': base,
+                          'value': klien.cookies[settings.SESSION_COOKIE_NAME].value}])
+        lain = [ctx.request.get(base + reverse(f'akreditasi:{n}', args=[prog.pk])).status
+                for n in ('proker_paket_bukti', 'proker_unduh_paket_bukti')]
+        ctx.close()
+        ok = (ok and ok_pdf and len(judul) == 2 and tanda == 1 and lepas == 1
+              and unduh_bukti == 302 and butir_tanpa_js == 2 and lain == [403, 403])
+        return ok, (f'EP={len(judul)}; tanda kosong={tanda}; belum tertaut={lepas}; '
+                    f'unduh bukti={unduh_bukti}; PDF={nama} ({ok_pdf}); tanpa JS={butir_tanpa_js}; '
+                    f'unit lain={lain}; ' + '; '.join(obs))
+    uji('12 paket bukti telusur per EP: halaman, PDF, 1366 dan 390 px', None, b12)
 
     galat = [g for k in pengumpul.values() for g in k.galat]
     laporan.butir('9 tanpa galat konsol dan tanpa 5xx', bool(konteks) and not galat and not galat_5xx,
