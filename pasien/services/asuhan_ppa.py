@@ -5,6 +5,7 @@ tidak pernah berkonflik versi. Tanda tangan DPJP yang sudah ada menjadi usang ka
 aktif ikut dalam salinan klinis yang ditandatangani (``salinan``).
 """
 import json
+from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
@@ -374,9 +375,12 @@ def daftar(visit):
 def drp_belum_teratasi(batas):
     """Masalah terkait obat yang masih terbuka lintas kunjungan, terbaru dulu, satu query.
 
-    Paling banyak ``batas + 1`` baris supaya pemanggil tahu bila daftarnya terpotong.
+    Hanya kunjungan tujuh hari terakhir: catatan kunjungan yang sudah final tidak dapat ditutup
+    lagi. Paling banyak ``batas + 1`` baris supaya pemanggil tahu bila daftarnya terpotong.
     """
-    return list(AsuhanPpa.objects.filter(profesi='FARMASI', active=True)
+    sejak = timezone.now() - timedelta(days=7)
+    return list(AsuhanPpa.objects.filter(profesi='FARMASI', active=True,
+                                         kunjungan__tanggal_masuk__gte=sejak)
                 .exclude(status='TERATASI').exclude(kunjungan__status='BATAL')
                 .select_related('kunjungan__pasien', 'dicatat_oleh', 'diubah_oleh')
                 .order_by('-dicatat_at', '-pk')[:batas + 1])

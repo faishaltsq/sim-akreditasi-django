@@ -1,5 +1,6 @@
 """Layar Langkah 8 Poli Bedah: diagnosis medis, asuhan per profesi, klasifikasi, dan rutenya."""
 import json
+from datetime import timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from uuid import uuid4
@@ -9,6 +10,7 @@ from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from klinis.models import MasterIcd10
 from pasien.models import AsuhanPpa, DiagnosisKunjungan, KunjunganPasien, PharmacyServiceGrant
@@ -634,6 +636,17 @@ class DrpDiAntreanFarmasiTest(Layar):
         asuhan_ppa.simpan(self.visit_b, self.farmasi_b, 'FARMASI',
                           {**data_farmasi(), 'status': 'TERATASI'}, pk=baris.pk)
         self.assertNotIn(self.JUDUL, self.antrean())
+
+    def test_hanya_kunjungan_tujuh_hari_terakhir(self):
+        self.catat()
+
+        def masuk(hari):
+            KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(
+                tanggal_masuk=timezone.now() - timedelta(days=hari))
+            return self.antrean()
+
+        self.assertNotIn(self.JUDUL, masuk(8))
+        self.assertIn(f'{self.JUDUL} (kunjungan 7 hari terakhir)', masuk(6))
 
     def test_kunjungan_batal_tidak_tampil(self):
         self.catat()
