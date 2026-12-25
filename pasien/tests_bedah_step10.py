@@ -112,9 +112,11 @@ class SkemaLangkah10BedahTest(Langkah10Bedah):
         self.assertEqual(wf.draft_payload['10']['disposisi_bedah'], 'PULANG')
         self.assertEqual(wf.draft_payload['10']['ttv_pulang_rr'], 18)
 
-    def test_perawat_tidak_mengisi_langkah_10(self):
+    def test_perawat_tidak_mengisi_disposisi_langkah_10(self):
         with self.assertRaises(PermissionDenied):
             self.simpan10(LANGKAH10, user=self.nurse_b)
+        wf = self.simpan10({'ttv_pulang_nadi': 80}, user=self.nurse_b)
+        self.assertEqual(wf.draft_payload['10'], {'ttv_pulang_nadi': 80})
 
 
 class TtvAkhirTest(Langkah10Bedah):

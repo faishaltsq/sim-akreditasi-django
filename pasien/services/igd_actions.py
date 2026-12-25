@@ -58,7 +58,8 @@ def order(visit, workflow, user, data):
 
 
 #: Profesi PPA pada CPPT Poli Bedah untuk profesi di luar dokter dan perawat (Task 8.2).
-PROFESI_CPPT_BEDAH = {'APOTEKER': 'FARMASI', 'TTK': 'FARMASI', 'NUTRISIONIS': 'GIZI', 'FISIOTERAPIS': 'REHAB'}
+PROFESI_CPPT_BEDAH = {'APOTEKER': 'FARMASI', 'TTK': 'FARMASI', 'NUTRISIONIS': 'GIZI', 'FISIOTERAPIS': 'REHAB',
+                      'PSIKOLOG': 'LAINNYA', 'ROHANIAWAN': 'LAINNYA'}
 
 
 def _kunjungan_bedah(visit):

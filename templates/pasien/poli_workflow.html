@@ -242,7 +242,9 @@
              data-poli-icd10-url="{% url 'pasien:api_icd10_master' %}"
              data-poli-sdki-url="{% url 'pasien:api_sdki' %}">
       <h3 id="poli-dx-heading">Diagnosis episode (ICD-10)</h3>
+      {% if not bedah or ranah_boleh_medis %}
       {% include "pasien/_poli_ai.html" with jenis="diagnosis" label="Saran diagnosis (AI)" %}
+      {% endif %}
       <p class="poli-hint">
         Satu diagnosis utama aktif per episode, ditegakkan oleh basis data dan
         oleh server. Diagnosis lain tersimpan sebagai sekunder/komorbid.

@@ -28,7 +28,8 @@ from .services.igd_assessment_workflow import (
     WorkflowConflict, WorkflowValidation, get_visit, poli_for_pk, save_step,
 )
 from .services.poli_rbac import (
-    DPJP, FILL_ROLES, KASIR, PERAWAT, ROLE_LABELS, authorize_step, resolve_role,
+    DPJP, KASIR, PERAWAT, authorize_step, bisa_finalisasi, fill_roles, label_peran, peran_pesan,
+    resolve_role,
 )
 
 logger = logging.getLogger(__name__)
@@ -162,25 +163,24 @@ def poli_workflow(request, pk):
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields if not item.tersembunyi],
         'fields_l1': _with_derived(
-            [_mark_locked(_field_view(item, values), item, role) for item in spec.fields
+            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
              if item.layer == 1 and not item.tersembunyi and item.name not in dipanel], clinical),
         'fields_l2': _with_derived(
-            [_mark_locked(_field_view(item, values), item, role) for item in spec.fields
+            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
              if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical),
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer2_filled(spec, values, dipanel),
         'can_fill': can_fill,
         # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
-        # perawat yang boleh mengisi Langkah 2 tetap tidak boleh finalisasi.
-        'can_finalize': not alasan_hanya_baca(request.user, visit, 10, workflow),
+        # perawat yang boleh mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
+        'can_finalize': bisa_finalisasi(request.user, visit, workflow),
         'readonly': not can_fill,
         'readonly_reason': alasan_baca,
         'readonly_antrean_url': (
             _antrean_rawat_jalan_url() if alasan_baca == READONLY_TANPA_DPJP else ''
         ),
-        'role_label': ('DPJP Sp.B' if role == 'DPJP' and poli.service_line == 'RAJAL_BEDAH'
-                       else ROLE_LABELS.get(role, 'Tanpa peran asesmen')),
+        'role_label': label_peran(role, visit),
         # K1: menulis e-resep adalah kewenangan DPJP, bukan semua pengisi.
         'can_prescribe': can_fill and role == 'DPJP',
         'is_final': bool(workflow and workflow.status == 'FINAL'),
@@ -557,7 +557,7 @@ def _cek_rujukan_context(poli, visit, role):
     """Tombol Cek rujukan: hanya Poli Bedah, peran pengisi, dan mode BPJS aktif (predikat sama dengan APM)."""
     from .services import bpjs_vclaim
 
-    if poli.service_line != 'RAJAL_BEDAH' or role not in FILL_ROLES[9]:
+    if poli.service_line != 'RAJAL_BEDAH' or role not in fill_roles(9, visit):
         return None
     if not (bpjs_vclaim._is_live_mode() or bpjs_vclaim.simulation_allowed()):
         return None
@@ -577,7 +577,7 @@ def poli_cek_rujukan(request, pk):
     from .services import bpjs_vclaim, throttle
 
     visit, _workflow = _kunjungan_bedah(request, pk, tulis=False)
-    if resolve_role(request.user, visit) not in FILL_ROLES[9]:
+    if resolve_role(request.user, visit) not in fill_roles(9, visit):
         raise PermissionDenied
     if not throttle.cek('cek-rujukan', str(request.user.pk), limit=10, window_detik=60):
         return _json_cek(False, _CEK_RUJUKAN_DIBATASI, status=429)
@@ -1476,14 +1476,17 @@ def poli_bukti_ep_cetak(request, pk):
 
 
 
-def _mark_locked(view, item, role):
+def _mark_locked(view, item, role, poli):
     """Tandai field ber-``roles`` yang tidak boleh diubah peran ini.
 
     Matriks langkah mengizinkan beberapa peran mengisi Langkah 9; field
     rencana di dalamnya tetap milik DPJP, jadi template merendernya hanya baca.
     """
     if item.roles and role not in item.roles:
-        return dict(view, locked=True)
+        terkunci = dict(view, locked=True)
+        if poli.service_line == 'RAJAL_BEDAH':
+            terkunci['locked_by'] = peran_pesan(item.roles)
+        return terkunci
     return view
 
 
@@ -1518,7 +1521,7 @@ def _konteks_penunjang(user, visit, can_fill):
     if poli.service_line == 'RAJAL_BEDAH':
         konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
         konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
-        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in FILL_ROLES[7]
+        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in fill_roles(7, visit)
         konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
             non_katalog=True, status='DIPROSES', hasil_eksternal=False)
         from klinis.services.poli_bedah_seed import bundel_bedah

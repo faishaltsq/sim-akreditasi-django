@@ -33,6 +33,8 @@ FARMASI = 'FARMASI'
 GIZI = 'GIZI'
 FISIOTERAPI = 'FISIOTERAPI'
 KASIR = 'KASIR'
+PSIKOLOG = 'PSIKOLOG'
+ROHANIAWAN = 'ROHANIAWAN'
 #: Dokter yang belum ditugaskan sebagai DPJP episode. Bukan salah satu dari 6
 #: peran matriks; ada supaya penolakan ADR-11 dapat dinyatakan eksplisit.
 DOKTER_NON_DPJP = 'DOKTER_NON_DPJP'
@@ -46,6 +48,8 @@ ROLE_LABELS = {
     GIZI: 'Gizi',
     FISIOTERAPI: 'Fisioterapi',
     KASIR: 'Kasir / Rekam Medis',
+    PSIKOLOG: 'Psikolog Klinis',
+    ROHANIAWAN: 'Rohaniawan',
     DOKTER_NON_DPJP: 'Dokter non-DPJP',
     VIEWER: 'Asesor / Viewer',
 }
@@ -56,8 +60,11 @@ FARMASI_PROFESSIONS = frozenset({'APOTEKER', 'TTK'})
 GIZI_PROFESSIONS = frozenset({'NUTRISIONIS'})
 FISIOTERAPI_PROFESSIONS = frozenset({'FISIOTERAPIS'})
 KASIR_PROFESSIONS = frozenset({'PEREKAM_MEDIS'})
+#: Profesi yang hanya dikenal sebagai anggota tim pada episode Poli Bedah.
+BEDAH_PROFESSIONS = {'PSIKOLOG': PSIKOLOG, 'ROHANIAWAN': ROHANIAWAN}
 
-_READ_ALL = frozenset({PERAWAT, DPJP, FARMASI, GIZI, FISIOTERAPI, KASIR, DOKTER_NON_DPJP, VIEWER})
+_READ_ALL = frozenset({PERAWAT, DPJP, FARMASI, GIZI, FISIOTERAPI, KASIR, PSIKOLOG, ROHANIAWAN,
+                       DOKTER_NON_DPJP, VIEWER})
 
 #: Peran yang boleh **mengisi** tiap langkah.
 FILL_ROLES = {
@@ -73,6 +80,15 @@ FILL_ROLES = {
     10: frozenset({DPJP}),
 }
 
+#: Matriks Poli Bedah: perawat dan PPA lain ikut mengisi Langkah 8 sampai 10. Isian medis
+#: tetap milik DPJP lewat ``StepField.roles``; finalisasi lewat ``bisa_finalisasi``.
+FILL_ROLES_BEDAH = {
+    **FILL_ROLES,
+    8: frozenset({PERAWAT, DPJP, FARMASI, GIZI, FISIOTERAPI, PSIKOLOG, ROHANIAWAN}),
+    9: FILL_ROLES[9] | {PSIKOLOG, ROHANIAWAN},
+    10: frozenset({PERAWAT, DPJP}),
+}
+
 #: Verifikasi klinis per langkah — hanya DPJP.
 VERIFY_ROLES = {number: frozenset({DPJP}) for number in RAJAL_JANTUNG_STEP_NUMBERS}
 
@@ -85,7 +101,8 @@ ACTION_LABELS = {'fill': 'mengisi', 'read': 'membaca', 'verify': 'memverifikasi'
 
 
 _NAMA_PESAN = {PERAWAT: 'Perawat', DPJP: 'DPJP', FARMASI: 'Farmasi', GIZI: 'Gizi',
-               FISIOTERAPI: 'Fisioterapi'}
+               FISIOTERAPI: 'Fisioterapi', PSIKOLOG: 'Psikolog Klinis',
+               ROHANIAWAN: 'Rohaniawan'}
 
 
 def peran_pesan(roles):
@@ -134,6 +151,29 @@ def episode_dpjp(visit):
 LAPIS1_TANPA_DPJP = frozenset({1, 2, 3, 4, 5, 6})
 
 
+def _poli_bedah(visit):
+    """True bila kunjungan ini berada di unit Poli Bedah."""
+    unit = getattr(visit, 'unit_kerja', None)
+    if unit is None:
+        return False
+    from .. import poli_registry
+    spec = poli_registry.by_unit_code(unit.code)
+    return spec is not None and spec.service_line == 'RAJAL_BEDAH'
+
+
+def fill_roles(step, visit=None):
+    """Peran yang boleh mengisi Langkah ``step`` pada kunjungan ini."""
+    matriks = FILL_ROLES_BEDAH if _poli_bedah(visit) else FILL_ROLES
+    return matriks.get(step, frozenset())
+
+
+def label_peran(role, visit=None):
+    """Label layar satu peran; DPJP mengikuti spesialisasi polinya."""
+    if role == DPJP and _poli_bedah(visit):
+        return 'DPJP Sp.B'
+    return ROLE_LABELS.get(role, 'Tanpa peran asesmen')
+
+
 def boleh_tanpa_dpjp(visit, step, user=None, role=None):
     """True bila akun ini boleh menulis Langkah ``step`` tanpa DPJP aktif (S13, khusus Bedah).
 
@@ -142,14 +182,7 @@ def boleh_tanpa_dpjp(visit, step, user=None, role=None):
     """
     if step not in LAPIS1_TANPA_DPJP:
         return False
-    if getattr(visit, 'jenis_kunjungan', '') != 'RAJAL':
-        return False
-    unit = getattr(visit, 'unit_kerja', None)
-    if unit is None:
-        return False
-    from .. import poli_registry
-    spec = poli_registry.by_unit_code(unit.code)
-    if spec is None or spec.service_line != 'RAJAL_BEDAH':
+    if getattr(visit, 'jenis_kunjungan', '') != 'RAJAL' or not _poli_bedah(visit):
         return False
     if role is None:
         if user is None:
@@ -195,6 +228,8 @@ def resolve_role(user, visit):
         return FISIOTERAPI
     if profesi in KASIR_PROFESSIONS:
         return KASIR
+    if profesi in BEDAH_PROFESSIONS and _poli_bedah(visit):
+        return BEDAH_PROFESSIONS[profesi]
     return None
 
 
@@ -209,8 +244,10 @@ def authorize_step(user, visit, step, action):
     allowed = STEP_ACCESS.get(action, {}).get(step)
     if allowed is None:
         raise PermissionDenied('Langkah tidak dikenal pada matriks kewenangan.')
+    if action == 'fill':
+        allowed = fill_roles(step, visit)
     if role is None or role not in allowed:
-        label = ROLE_LABELS.get(role, 'Peran tidak dikenal')
+        label = label_peran(role, visit) if role else 'Peran tidak dikenal'
         raise PermissionDenied(f'{label} tidak berwenang {ACTION_LABELS[action]} langkah {step}.')
     return role
 
@@ -243,16 +280,16 @@ READONLY_DITUTUP = 'Episode yang sudah ditutup hanya dapat dibaca.'
 READONLY_DPJP_GANDA = 'Penugasan DPJP ambigu; selesaikan penugasan sebelum mengisi asesmen.'
 
 _ROLE_ORDER = {role: index for index, role in enumerate(
-    (DPJP, PERAWAT, FARMASI, GIZI, FISIOTERAPI, KASIR))}
+    (DPJP, PERAWAT, FARMASI, GIZI, FISIOTERAPI, PSIKOLOG, ROHANIAWAN, KASIR))}
 
 
-def fill_role_labels(step):
+def fill_role_labels(step, visit=None):
     """Label peran yang berwenang mengisi langkah, urut seperti matriks."""
-    roles = FILL_ROLES.get(step) or frozenset()
+    roles = fill_roles(step, visit)
     if not roles:
         return 'peran yang berwenang'
     return ', '.join(
-        ROLE_LABELS[role]
+        label_peran(role, visit)
         for role in sorted(roles, key=lambda item: _ROLE_ORDER.get(item, len(_ROLE_ORDER)))
     )
 
@@ -260,7 +297,7 @@ def fill_role_labels(step):
 def alasan_hanya_baca(user, visit, step, workflow):
     """Sebab akun ini hanya dapat membaca Langkah ``step``; kosong berarti boleh isi.
 
-    Satu-satunya sumber mode baca: dipakai untuk ``can_fill``, ``can_finalize``,
+    Satu-satunya sumber mode baca: dipakai untuk ``can_fill``, ``bisa_finalisasi``,
     ``can_fill_step9``, dan banner. Urutannya disengaja. Penonton dan dokter
     non-DPJP diperiksa lebih dulu supaya mereka membaca sebab tentang dirinya
     sendiri, bukan kalimat matriks langkah yang berlaku untuk semua orang.
@@ -284,9 +321,15 @@ def alasan_hanya_baca(user, visit, step, workflow):
         return READONLY_DPJP_GANDA
     if role == DOKTER_NON_DPJP:
         return READONLY_BUKAN_DPJP
-    if role not in FILL_ROLES.get(step, frozenset()):
-        return f'Langkah {step} diisi oleh {fill_role_labels(step)}.'
+    if role not in fill_roles(step, visit):
+        return f'Langkah {step} diisi oleh {fill_role_labels(step, visit)}.'
     return ''
+
+
+def bisa_finalisasi(user, visit, workflow):
+    """Penutupan dan tanda tangan medis hanya DPJP, walau perawat boleh mengisi Langkah 10."""
+    return (resolve_role(user, visit) == DPJP
+            and not alasan_hanya_baca(user, visit, 10, workflow))
 
 
 

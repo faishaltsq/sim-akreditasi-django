@@ -132,6 +132,8 @@ class UserProfile(models.Model):
         ('NUTRISIONIS', 'Nutrisionis / Dietisien'),
         ('FISIOTERAPIS', 'Fisioterapis'),
         ('PEREKAM_MEDIS', 'Perekam Medis & Informasi Kesehatan'),
+        ('PSIKOLOG', 'Psikolog Klinis'),
+        ('ROHANIAWAN', 'Rohaniawan'),
         ('LAINNYA', 'Tenaga Kesehatan Lainnya'),
     ]
 

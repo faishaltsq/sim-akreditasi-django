@@ -17,6 +17,7 @@ import re
 from datetime import date
 
 from django.core import signing
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from akreditasi.ai_service import _call_deepseek
@@ -112,9 +113,11 @@ def _catat(user, objek):
 
 def saran_diagnosis(visit, workflow, user):
     """Saran kode ICD-10 untuk Langkah 8; hanya dari 30 kandidat katalog."""
-    from pasien.services.poli_rbac import authorize_step
+    from pasien.services.poli_rbac import DPJP, authorize_step
 
-    authorize_step(user, visit, 8, 'fill')
+    # Saran kode diagnosis medis: perawat dan PPA lain yang ikut mengisi Langkah 8 tidak memakainya.
+    if authorize_step(user, visit, 8, 'fill') != DPJP:
+        raise PermissionDenied('Saran diagnosis medis hanya untuk DPJP.')
     if not ai_poli_aktif():
         return _gagal(PESAN_NONAKTIF)
     konteks = konteks_poli(visit, workflow)

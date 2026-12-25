@@ -14,7 +14,7 @@ from akreditasi.models import UnitKerja
 from pasien.models import CPPT, IgdAssessmentWorkflow, KunjunganPasien
 from pasien.services.igd_actions import perform_action
 from pasien.services.poli_rbac import (
-    DPJP, FARMASI, FISIOTERAPI, GIZI, KASIR, PERAWAT, FILL_ROLES, resolve_role,
+    DPJP, FARMASI, FISIOTERAPI, GIZI, KASIR, PERAWAT, PSIKOLOG, ROHANIAWAN, fill_roles, resolve_role,
 )
 from pasien.services.bedah_dokumen import DOKUMEN_BARU
 from pasien.tests_bedah_step10 import Langkah10Bedah
@@ -29,12 +29,15 @@ BEDAH = 'RAJAL_BEDAH'
 SEMUA = range(1, 11)
 #: Ditulis ulang dari ADR-11 + dokumen v2.3 (bukan dibaca dari kode). Perawat juga mengisi Langkah 7
 #: (order penunjang) dan Langkah 9 (CPPT dan edukasi); keduanya sudah menjadi keputusan ADR-11.
+#: Langkah 8 dan 10: isian non-medis oleh perawat dan PPA lain; isian medis dijaga per field.
 HARAPAN_ISI = {
-    PERAWAT: {1, 2, 3, 4, 5, 6, 7, 9},
+    PERAWAT: set(SEMUA),
     DPJP: set(SEMUA),
-    FARMASI: {9},
-    GIZI: {5, 9},
-    FISIOTERAPI: {9},
+    FARMASI: {8, 9},
+    GIZI: {5, 8, 9},
+    FISIOTERAPI: {8, 9},
+    PSIKOLOG: {8, 9},
+    ROHANIAWAN: {8, 9},
     KASIR: set(),
 }
 
@@ -47,6 +50,8 @@ class BedahRbacBase(Langkah10Bedah):
         cls.gizi_b = cls._account('gizi_bedah', 'NUTRISIONIS', cls.unit_b)
         cls.fisio_b = cls._account('fisio_bedah', 'FISIOTERAPIS', cls.unit_b)
         cls.kasir_b = cls._account('rekam_medis_bedah', 'PEREKAM_MEDIS', cls.unit_b)
+        cls.psikolog_b = cls._account('psikolog_rbac', 'PSIKOLOG', cls.unit_b)
+        cls.rohaniawan_b = cls._account('rohaniawan_rbac', 'ROHANIAWAN', cls.unit_b)
         cls.dokter_lain_b = cls._account('dokter_lain_bedah', 'DOKTER_SPESIALIS', cls.unit_b)
         cls.nurse_pd = cls._account('perawat_pd_uji', 'PERAWAT', cls.other_unit)
         cls.admin_rs = User.objects.create_user('admin_rs_bedah', password='fixture-only')
@@ -66,6 +71,7 @@ class BedahRbacBase(Langkah10Bedah):
         return {
             PERAWAT: self.nurse_b, DPJP: self.dpjp_b, FARMASI: self.farmasi_b, GIZI: self.gizi_b,
             FISIOTERAPI: self.fisio_b, KASIR: self.kasir_b,
+            PSIKOLOG: self.psikolog_b, ROHANIAWAN: self.rohaniawan_b,
         }[peran]
 
     def masuk(self, user):
@@ -84,7 +90,7 @@ class BedahRbacBase(Langkah10Bedah):
 @override_settings(POLI_BEDAH_WORKFLOW_ENABLED=True, STORAGES=TEST_STORAGES)
 class MatriksIsiBedahTest(BedahRbacBase):
     def test_matriks_fill_bedah_sama_dengan_keputusan(self):
-        nyata = {p: {s for s, roles in FILL_ROLES.items() if p in roles} for p in HARAPAN_ISI}
+        nyata = {p: {s for s in SEMUA if p in fill_roles(s, self.visit_b)} for p in HARAPAN_ISI}
         self.assertEqual(nyata, HARAPAN_ISI)
 
     def test_peran_diurai_per_kunjungan_bedah(self):
@@ -99,16 +105,14 @@ class MatriksIsiBedahTest(BedahRbacBase):
             else:
                 self.assertEqual(status, 403, f'{peran} langkah {langkah}')
 
-    def test_perawat_bedah_langkah_1_sampai_6_dan_tidak_8_10(self):
+    def test_perawat_bedah_langkah_1_sampai_10(self):
         self.cek(PERAWAT)
-        for langkah in range(1, 7):
-            self.assertIn(langkah, HARAPAN_ISI[PERAWAT])
 
     def test_dpjp_sp_b_langkah_1_sampai_10(self):
         self.cek(DPJP)
 
     def test_farmasi_gizi_fisioterapi_hanya_langkah_sesuai_profesi(self):
-        for peran in (FARMASI, GIZI, FISIOTERAPI):
+        for peran in (FARMASI, GIZI, FISIOTERAPI, PSIKOLOG, ROHANIAWAN):
             with self.subTest(peran):
                 self.cek(peran)
 
@@ -188,7 +192,7 @@ class TulisIbsDanTindakanBedahTest(BedahRbacBase):
     def test_peran_bukan_dpjp_tidak_menjadwalkan_atau_membatalkan(self):
         self.jadwalkan()
         for user in (self.nurse_b, self.farmasi_b, self.gizi_b, self.fisio_b, self.kasir_b,
-                     self.admin_rs, self.dokter_lain_b):
+                     self.psikolog_b, self.rohaniawan_b, self.admin_rs, self.dokter_lain_b):
             with self.subTest(user.username):
                 hasil = self.tulis(user)
                 self.assertEqual(hasil['ibs_simpan'], 403, hasil)
@@ -198,8 +202,8 @@ class TulisIbsDanTindakanBedahTest(BedahRbacBase):
 
     def test_kasir_admin_dan_profesi_penunjang_tidak_menulis_tindakan_dan_persiapan_ibs(self):
         self.jadwalkan()
-        for user in (self.farmasi_b, self.gizi_b, self.fisio_b, self.kasir_b, self.admin_rs,
-                     self.dokter_lain_b):
+        for user in (self.farmasi_b, self.gizi_b, self.fisio_b, self.kasir_b, self.psikolog_b,
+                     self.rohaniawan_b, self.admin_rs, self.dokter_lain_b):
             with self.subTest(user.username):
                 hasil = self.tulis(user)
                 for nama in ('tindakan_bedah_simpan', 'ibs_site_marking', 'ibs_daftar_periksa'):
