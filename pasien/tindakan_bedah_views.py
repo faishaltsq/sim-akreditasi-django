@@ -52,6 +52,9 @@ def tindakan_simpan(request, pk):
         _pesan_galat(request, exc)
         return _kembali(request, pk)
     messages.success(request, f'Tindakan {tindakan.master.nama} tersimpan ({tindakan_poli.status_tagihan(tindakan).lower()}).')
+    # Hanya peringatan: keputusan klinis tetap pada dokter.
+    if tindakan.informed_consent and tindakan.master_id in tindakan_poli.master_ditolak(visit):
+        messages.warning(request, tindakan_poli.PERINGATAN_PENOLAKAN)
     return _kembali(request, pk)
 
 

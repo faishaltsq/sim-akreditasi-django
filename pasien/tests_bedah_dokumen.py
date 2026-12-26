@@ -215,7 +215,7 @@ class RmLengkapTest(DokumenBedahBase):
                      'Benjolan perut kanan bawah.'):
             self.assertIn(kata, isi)
 
-    def test_hanya_cppt_terverifikasi_yang_dimuat(self):
+    def test_cppt_belum_diverifikasi_tetap_dimuat_dengan_penanda(self):
         self.isi_langkah_1_sampai_9()
         with mock.patch('pasien.services.bedah_dokumen.snapshot_professional_care',
                         return_value=self._cppt(terverifikasi=True)):
@@ -225,7 +225,8 @@ class RmLengkapTest(DokumenBedahBase):
         with mock.patch('pasien.services.bedah_dokumen.snapshot_professional_care',
                         return_value=self._cppt(terverifikasi=False)):
             isi = teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content)
-        self.assertNotIn('Keluhan CPPT terverifikasi uji', isi)
+        self.assertIn('Keluhan CPPT terverifikasi uji', isi)
+        self.assertIn('Belum diverifikasi DPJP', isi)
 
     def test_kunjungan_jantung_ditolak(self):
         self.client.force_login(self.dpjp_user)

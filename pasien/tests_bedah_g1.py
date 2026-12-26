@@ -1,19 +1,24 @@
 """Poli Bedah: verifikasi CPPT pada penutupan, peran pencatat, antrean verifikasi DPJP,
 persetujuan tindakan bertanda tangan, dan draf lokal CPPT."""
 import json
+import re
 import shutil
+import subprocess
 import tempfile
 import uuid
 from datetime import timedelta
+from html import unescape
 from pathlib import Path
+from unittest import mock, skipUnless
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
-from django.test import override_settings
+from django.db import connection
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from pasien.models import CPPT, IgdAssessmentWorkflow
+from pasien.models import CPPT, IgdAssessmentWorkflow, KunjunganPasien
 from pasien.services import bedah_dokumen, bedah_penutupan, tindakan_poli
 from pasien.services.igd_actions import perform_action
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation
@@ -114,6 +119,7 @@ class PenutupanCpptTest(G1Base):
                          (9, f'?step=9&lapis=12#cppt-note-{note.pk}'))
         self.assertIn('Perawat', butir['teks'])
         self.assertIn(f'id="cppt-note-{note.pk}"', self.html(step=9))
+        self.assertNotIn('mandat verifikasi', self.html(step=10))
         self.verifikasi(note)
         self.assertEqual(self.menunggu(), [])
 
@@ -137,6 +143,39 @@ class PenutupanCpptTest(G1Base):
         self.assertEqual(self.workflow().status, 'FINAL')
 
 
+    def cabut_mandat(self):
+        from sdm.models import PrivilegeSnapshot
+        PrivilegeSnapshot.objects.filter(action_code__code='verify_cppt').update(
+            revoked_at=timezone.now())
+
+    def test_dpjp_tanpa_mandat_tidak_menahan_tetapi_diperingatkan(self):
+        self.isi_langkah_1_sampai_9()
+        self.simpan10(LANGKAH10)
+        self.buat(plan='Catatan menunggu mandat.')
+        self.cabut_mandat()
+        self.assertEqual(self.menunggu(), [])
+        for user in (self.dpjp_b, self.nurse_b):
+            html = self.html(user, step=10)
+            self.assertIn('1 catatan CPPT belum diverifikasi', html)
+            self.assertIn('mandat verifikasi CPPT', html)
+        self.tanda()
+        self.aksi('finalize', {'resume': 'Kontrol.'})
+        self.assertEqual(self.workflow().status, 'FINAL')
+        isi = self.teks_rm()
+        self.assertIn('Catatan menunggu mandat.', isi)
+        self.assertIn('Belum diverifikasi DPJP', isi)
+
+    def test_mandat_diperiksa_di_dalam_transaksi_tersendiri(self):
+        self.isi_langkah_1_sampai_9()
+        self.buat()
+        kedalaman = []
+        luar = len(connection.savepoint_ids)
+        with mock.patch('pasien.services.professional_cppt.verification_authority',
+                        side_effect=lambda *a: kedalaman.append(len(connection.savepoint_ids))):
+            self.assertEqual(len(self.menunggu()), 1)
+        self.assertEqual(kedalaman, [luar + 1])
+
+
 # ── 2. Rekam medis lengkap tidak membuang catatan beraddendum ────────────────
 
 class RekamMedisAddendumTest(G1Base):
@@ -155,10 +194,17 @@ class RekamMedisAddendumTest(G1Base):
         self.assertIn('Rawat luka asal.', isi)
         self.assertIn('Salah menulis rencana.', isi)
 
-    def test_tanpa_verifikasi_dan_tanpa_addendum_tetap_tidak_dimuat(self):
+    def test_tanpa_verifikasi_tetap_tercetak_dengan_penanda(self):
         self.isi_langkah_1_sampai_9()
         self.buat(plan='Belum disahkan sama sekali.')
-        self.assertNotIn('Belum disahkan sama sekali.', self.teks_rm())
+        isi = self.teks_rm()
+        self.assertIn('Belum disahkan sama sekali.', isi)
+        self.assertIn('Belum diverifikasi DPJP', isi)
+
+    def test_draf_tidak_tercetak(self):
+        self.isi_langkah_1_sampai_9()
+        self.buat(ttd=False, plan='Masih berupa draf.')
+        self.assertNotIn('Masih berupa draf.', self.teks_rm())
 
 
 # ── 3. Dokter bukan DPJP hanya menulis CPPT ──────────────────────────────────
@@ -339,11 +385,24 @@ class ConsentTindakanTtdTest(G1Base):
         data.update(tambahan)
         return data
 
-    def kirim(self, user=None, **tambahan):
+    def dari_halaman(self, jenis='persetujuan', kode='uji-ttd'):
+        """Yang dikirim peramban dari halaman DPJP: isian tersembunyi dan kotak penjelasan."""
+        html = self.cetak(tindakan=kode, jenis=jenis).content.decode()
+        data = dict(re.findall(r'<input type="hidden" name="(sidik)" value="([^"]*)"', html))
+        for nama, isi in re.findall(
+                r'<textarea[^>]*name="(tujuan|risiko|komplikasi|alternatif)"[^>]*>(.*?)</textarea>',
+                html, re.S):
+            data[nama] = unescape(isi)
+        return data
+
+    def kirim(self, user=None, layar=None, **tambahan):
+        if layar is None:
+            layar = self.dari_halaman(
+                'penolakan' if tambahan.get('jenis') == 'penolakan' else 'persetujuan')
         self.client.force_login(user or self.dpjp_b)
         return self.client.post(
             reverse('pasien:poli_consent_tindakan_simpan', args=[self.visit_b.pk]),
-            self.isian(**tambahan))
+            {**self.isian(), **layar, **tambahan})
 
     def cetak(self, user=None, visit=None, **param):
         self.client.force_login(user or self.dpjp_b)
@@ -391,7 +450,8 @@ class ConsentTindakanTtdTest(G1Base):
         for tambahan in ({'ttd_pasien_wali': ''}, {'ttd_dokter': ''},
                          {'ttd_penanda': 'WALI'}, {'ttd_saksi': PNG_DATA_URL},
                          {'jenis': 'lain'}, {'pemberi': ' '}, {'master_kode': 'tidak-ada'},
-                         {'ttd_dokter': 'data:image/png;base64,AAAA'}):
+                         {'ttd_dokter': 'data:image/png;base64,AAAA'},
+                         {'tujuan': ''}, {'risiko': ' '}):
             with self.subTest(isian=list(tambahan)):
                 res = self.kirim(**tambahan)
                 self.assertEqual(res.status_code, 400)
@@ -434,6 +494,97 @@ class ConsentTindakanTtdTest(G1Base):
         perawat = self.cetak(self.nurse_b, tindakan='uji-ttd', jenis='persetujuan').content.decode()
         self.assertIn('class="garis"', perawat)
         self.assertNotIn('data-ttd-consent-kanvas', perawat)
+
+    def test_halaman_dpjp_memuat_penjelasan_sebagai_isian_dari_master(self):
+        layar = self.dari_halaman()
+        self.assertEqual(
+            (layar.get('tujuan'), layar.get('risiko'), layar.get('komplikasi'), layar.get('alternatif')),
+            ('Mengangkat benjolan', 'Perdarahan <b>ringan</b>', '', ''))
+        self.assertNotIn('<textarea', self.cetak(
+            self.nurse_b, tindakan='uji-ttd', jenis='persetujuan').content.decode())
+
+    def test_tautan_tidak_dapat_mengisi_penjelasan(self):
+        html = self.cetak(tindakan='uji-ttd', jenis='persetujuan',
+                          risiko='Teks dari tautan').content.decode()
+        self.assertNotIn('Teks dari tautan', html)
+
+    def test_penjelasan_kosong_di_master_diisi_dokter_lalu_dibekukan(self):
+        type(self.master).objects.create(kode='uji-kosong', nama='Tindakan tanpa teks',
+                                         perawat_peran='ASISTENSI')
+        layar = self.dari_halaman(kode='uji-kosong')
+        self.assertEqual(self.kirim(layar=layar, master_kode='uji-kosong').status_code, 400)
+        layar.update(tujuan='Tujuan dari dokter.', risiko='Risiko dari dokter.')
+        self.assertEqual(self.kirim(layar=layar, master_kode='uji-kosong').status_code, 302)
+        rekam, = self.rekam()
+        self.assertEqual((rekam.isi['tujuan'], rekam.isi['risiko'], rekam.isi['komplikasi']),
+                         ('Tujuan dari dokter.', 'Risiko dari dokter.', ''))
+        html = self.cetak(rekam=rekam.pk).content.decode()
+        self.assertIn('Tujuan dari dokter.', html)
+        self.assertIn('Risiko dari dokter.', html)
+
+    def test_yang_dibekukan_adalah_teks_yang_tampil(self):
+        layar = self.dari_halaman()
+        type(self.master).objects.filter(pk=self.master.pk).update(risiko='Risiko diubah sesudah dibuka')
+        self.assertEqual(self.kirim(layar=layar).status_code, 302)
+        rekam, = self.rekam()
+        self.assertEqual(rekam.isi['risiko'], 'Perdarahan <b>ringan</b>')
+
+    def test_nama_atau_pernyataan_tidak_cocok_minta_dibacakan_ulang(self):
+        layar = self.dari_halaman()
+        # Halaman persetujuan dikirim sebagai penolakan, dan halaman tanpa sidik.
+        for kirim in ({'layar': layar, 'jenis': 'penolakan'}, {'layar': {**layar, 'sidik': ''}}):
+            res = self.kirim(**kirim)
+            self.assertEqual(res.status_code, 409)
+            self.assertIn('Bacakan ulang', res.content.decode())
+        type(self.master).objects.filter(pk=self.master.pk).update(nama='Eksisi berganti nama')
+        res = self.kirim(layar=layar)
+        self.assertEqual(res.status_code, 409)
+        self.assertIn('Bacakan ulang', res.content.decode())
+        self.assertIn('Eksisi berganti nama', res.content.decode())
+        self.assertEqual(self.rekam().count(), 0)
+
+    def test_cetak_tersimpan_membekukan_identitas_dan_penjamin(self):
+        self.kirim()
+        rekam, = self.rekam()
+        nama = self.patient_b.nama_lengkap
+        type(self.patient_b).objects.filter(pk=self.patient_b.pk).update(
+            nama_lengkap='Nama Diubah Kemudian', alamat='Alamat diubah kemudian')
+        KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(penjamin='ASURANSI')
+        html = self.cetak(rekam=rekam.pk).content.decode()
+        self.assertIn(nama, html)
+        for baru in ('Nama Diubah Kemudian', 'Alamat diubah kemudian', 'Asuransi Swasta'):
+            self.assertNotIn(baru, html)
+
+    def test_saksi_tanpa_tanda_tangan_tetap_tercetak_namanya(self):
+        self.kirim(saksi='Saksi Bernama')
+        rekam, = self.rekam()
+        self.assertIn('Saksi: Saksi Bernama', self.cetak(rekam=rekam.pk).content.decode())
+
+    def test_hubungan_hanya_disimpan_untuk_wali(self):
+        self.kirim(hubungan='Anak')
+        rekam, = self.rekam()
+        self.assertEqual(rekam.hubungan, '')
+
+    def catat_dengan_consent(self):
+        self.isi_langkah_1_sampai_9()  # klasifikasi kasus harus sudah ditetapkan
+        self.client.force_login(self.dpjp_b)
+        res = self.client.post(reverse('pasien:tindakan_bedah_simpan', args=[self.visit_b.pk]), {
+            'permintaan_id': str(uuid.uuid4()), 'master_kode': 'uji-ttd', 'pelaksana': 'DPJP',
+            'sisi': 'KANAN', 'jumlah_lesi': '1', 'informed_consent': 'on'})
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self.visit_b.tindakan_bedah_poli.count(), 1, 'peringatan tidak memblokir')
+        return self.client.get(res['Location']).content.decode()
+
+    def test_penolakan_lalu_dicatat_dengan_consent_diperingatkan_tanpa_memblokir(self):
+        self.kirim(jenis='penolakan')
+        html = self.catat_dengan_consent()
+        self.assertIn('data-poli-tindakan-penolakan', html)
+        self.assertEqual(html.count('penolakan bertanda tangan'), 2, 'pesan sesudah simpan dan baris')
+
+    def test_persetujuan_sesudah_penolakan_tanpa_peringatan(self):
+        self.kirim(jenis='penolakan')
+        self.kirim()
+        self.assertNotIn('penolakan bertanda tangan', self.catat_dengan_consent())
 
     def test_catatan_kunjungan_lain_tidak_terbuka(self):
         self.kirim()
@@ -514,3 +665,64 @@ class TemuanKecilTest(G1Base):
             self.assertNotIn('lapis', item['url'])
             self.assertNotIn('Lapis', item['teks'])
             self.assertEqual(item['url'], f'?step={item["langkah"]}')
+
+
+# ── Tombol verifikasi: hanya perilaku Poli Bedah yang berubah ────────────────
+
+#: Menjalankan poli-cppt.js dengan layar tiruan, menekan "Verifikasi", lalu melaporkan hasilnya.
+LAYAR_TIRUAN = r"""
+const fs = require('fs'), vm = require('vm');
+const [berkas, poli, jaringan] = process.argv.slice(1);
+const bedah = poli === 'bedah';
+let klik, muatUlang = 0;
+const halaman = { textContent: '', style: {} }, catatan = { textContent: '', style: {} };
+const tombol = {
+  disabled: false, getAttribute: () => '1', addEventListener: (jenis, fn) => { klik = fn; },
+  parentNode: { querySelector: (s) => (bedah && s === '[data-cppt-verify-status]' ? catatan : null) },
+};
+const root = {
+  getAttribute: () => '0', setAttribute: () => {},
+  querySelector: (s) => (s === '[data-poli-status]' ? halaman : null),
+  querySelectorAll: (s) => (s === '[data-poli-verify]' ? [tombol] : []),
+};
+const document = {
+  querySelector: (s) => (s === '[data-poli-root]' ? root : null), querySelectorAll: () => [],
+  getElementById: () => null, addEventListener: () => {},
+};
+const window = { location: { reload: () => {} }, setTimeout: () => { muatUlang += 1; } };
+const fetch = () => (jaringan === 'putus' ? Promise.reject(new Error('putus'))
+  : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ version: 2 }) }));
+process.on('unhandledRejection', () => {});
+vm.runInNewContext(fs.readFileSync(berkas, 'utf8'), { window, document, fetch, setInterval: () => {} });
+klik();
+const selagi = tombol.disabled;
+setImmediate(() => setImmediate(() => console.log(JSON.stringify({
+  selagi, sesudah: tombol.disabled, halaman: halaman.textContent, catatan: catatan.textContent, muatUlang,
+}))));
+"""
+
+
+@skipUnless(shutil.which('node'), 'node tidak tersedia')
+class SkripVerifikasiTest(SimpleTestCase):
+    def tekan(self, poli, jaringan):
+        hasil = subprocess.run(
+            [shutil.which('node'), '-e', LAYAR_TIRUAN,
+             str(Path(settings.BASE_DIR) / 'static/js/poli-cppt.js'), poli, jaringan],
+            capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(hasil.returncode, 0, hasil.stderr)
+        return json.loads(hasil.stdout)
+
+    def test_jantung_tetap_seperti_semula(self):
+        self.assertEqual(self.tekan('jantung', 'lancar'), {
+            'selagi': False, 'sesudah': False, 'halaman': 'Catatan terverifikasi DPJP.',
+            'catatan': '', 'muatUlang': 0})
+        self.assertEqual(self.tekan('jantung', 'putus'), {
+            'selagi': False, 'sesudah': False, 'halaman': '', 'catatan': '', 'muatUlang': 0})
+
+    def test_bedah_mengunci_tombol_dan_melapor_di_catatannya(self):
+        self.assertEqual(self.tekan('bedah', 'lancar'), {
+            'selagi': True, 'sesudah': True, 'halaman': '',
+            'catatan': 'Catatan terverifikasi DPJP.', 'muatUlang': 1})
+        self.assertEqual(self.tekan('bedah', 'putus'), {
+            'selagi': True, 'sesudah': False, 'halaman': '',
+            'catatan': 'Verifikasi gagal: koneksi terputus.', 'muatUlang': 0})

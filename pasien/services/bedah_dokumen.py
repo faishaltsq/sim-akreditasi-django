@@ -586,11 +586,10 @@ def bangun_laporan_insiden(insiden, visit, rs):
 
 
 # ── RM lengkap (G8) ──────────────────────────────────────────────────────────
-def cppt_terverifikasi(visit):
-    """CPPT bertanda tangan yang diverifikasi DPJP, ditambah setiap catatan yang diberi addendum.
+def cppt_bertanda_tangan(visit):
+    """Setiap CPPT bertanda tangan; yang belum diverifikasi (atau diverifikasi ulang) ditandai.
 
-    Catatan beraddendum dicetak dengan isi asal, lalu tiap addendum beserta alasannya; yang belum
-    diverifikasi sesudah addendum terakhir ditandai.
+    Catatan beraddendum dicetak dengan isi asal, lalu tiap addendum beserta alasannya.
     """
     from pasien.models import VerifikasiCppt
     from pasien.services.professional_cppt import FIELDS
@@ -604,8 +603,6 @@ def cppt_terverifikasi(visit):
     hasil = []
     for note in notes:
         verifikasi = note.get('verification')
-        if not verifikasi and not note['addendum']:
-            continue
         isi = note.get('content') or {}
         if note['addendum']:
             baris = [(butir['label'], butir['value']) for butir in note['fields']]
@@ -697,7 +694,7 @@ def asuhan_terstruktur_baris(draf9):
 
 
 def bangun_rm_lengkap(visit, workflow, rs):
-    """Seluruh langkah terisi, CPPT terverifikasi atau beraddendum, dan persetujuan tindakan."""
+    """Seluruh langkah terisi, CPPT bertanda tangan, dan persetujuan tindakan."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
 
     bagian = [('IDENTITAS PASIEN', _identitas(visit) + [('DPJP', visit.dpjp or '-')])]
@@ -715,7 +712,7 @@ def bangun_rm_lengkap(visit, workflow, rs):
             bagian.append((escape(f'Langkah {nomor}: {spec.title}'), baris))
         if nomor == 9 and (asuhan := asuhan_terstruktur_baris(draf)):
             bagian.append(('Asuhan Terstruktur (Langkah 9)', asuhan))
-    for judul, baris in cppt_terverifikasi(visit):
+    for judul, baris in cppt_bertanda_tangan(visit):
         bagian.append((escape(f'CPPT {judul}'), baris))
     bagian += [(escape(judul), baris) for judul, baris in consent_tindakan_terekam(visit)]
     return _bangun('REKAM MEDIS RAWAT JALAN LENGKAP POLI BEDAH', visit, rs, bagian,

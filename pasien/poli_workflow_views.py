@@ -1961,7 +1961,8 @@ def _consent_bedah(request, visit, data=None, galat=(), status=200):
     from .tindakan_models import TindakanPoliMaster
 
     data = request.GET if data is None else data
-    konteks = {'kunjungan': visit, 'pasien': visit.pasien, 'galat': galat, 'isian': data,
+    konteks = {'kunjungan': visit, 'galat': galat, 'isian': request.POST,
+               'identitas': consent_tindakan.identitas(visit),
                'poli_label': poli_registry.by_service_line('RAJAL_BEDAH').label}
     if request.method == 'GET' and 'rekam' in request.GET:
         konteks.update(_consent_tersimpan(visit, request.GET['rekam']))
@@ -1976,15 +1977,23 @@ def _consent_bedah(request, visit, data=None, galat=(), status=200):
         penolakan = data.get('jenis') == 'penolakan'
         dpjp = dpjp_tunggal(visit)
         workflow = getattr(visit, 'igd_workflow', None)
+        # Satu tindakan per tanda tangan, supaya jelas apa yang disetujui.
+        form_ttd = (len(tindakan) == 1 and visit.status not in CLOSED_VISIT_STATUSES
+                    and not (workflow and workflow.status == 'FINAL')
+                    and consent_tindakan.boleh_mencatat(request.user, visit))
+        if form_ttd:
+            # Isian kiriman hanya dipakai saat formulir ditolak; tautan tidak dapat mengisinya.
+            kiriman = request.POST if request.method == 'POST' else {}
+            konteks.update({
+                'sidik': consent_tindakan.sidik(tindakan[0], penolakan),
+                'penjelasan': [(nama, label, wajib, kiriman.get(nama, getattr(tindakan[0], nama)))
+                               for nama, label, wajib in consent_tindakan.PENJELASAN],
+            })
         konteks.update({
             'penolakan': penolakan, 'tindakan': tindakan,
             'jenis': 'penolakan' if penolakan else 'persetujuan',
             'dokter': header_cppt(dpjp.doctor, visit)['nama'] if dpjp else '',
-            'pernyataan': consent_tindakan.PERNYATAAN[penolakan],
-            # Satu tindakan per tanda tangan, supaya jelas apa yang disetujui.
-            'form_ttd': (len(tindakan) == 1 and visit.status not in CLOSED_VISIT_STATUSES
-                         and not (workflow and workflow.status == 'FINAL')
-                         and consent_tindakan.boleh_mencatat(request.user, visit)),
+            'pernyataan': consent_tindakan.PERNYATAAN[penolakan], 'form_ttd': form_ttd,
         })
     konteks['judul'] = f'{"PENOLAKAN" if konteks["penolakan"] else "PERSETUJUAN"} TINDAKAN KEDOKTERAN'
     return render(request, 'pasien/poli_consent_bedah_cetak.html', konteks, status=status)
@@ -1992,7 +2001,7 @@ def _consent_bedah(request, visit, data=None, galat=(), status=200):
 
 def _consent_tersimpan(visit, rekam_id):
     """Konteks cetak satu keputusan bertanda tangan milik kunjungan ini; selain itu 404."""
-    from .services import ttd_consent
+    from .services import consent_tindakan, ttd_consent
     from .tindakan_models import ConsentTindakanPoli
 
     if not str(rekam_id).isdecimal():
@@ -2003,6 +2012,7 @@ def _consent_tersimpan(visit, rekam_id):
     tanda = [{**butir, 'nama': nama[butir['penanda']]} for butir in ttd_consent.ttd_cetak(rekam)]
     return {
         'rekam': rekam, 'penolakan': rekam.penolakan, 'dokter': rekam.pemberi_info,
+        'identitas': rekam.isi.get('identitas') or consent_tindakan.identitas(visit),
         'tindakan': [{**rekam.isi, 'nama': rekam.isi.get('tindakan')}],
         'pernyataan': rekam.isi.get('pernyataan'), 'tanda_tangan': tanda,
         'ada_saksi': any(butir['penanda'] == 'SAKSI' for butir in tanda),

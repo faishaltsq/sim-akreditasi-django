@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ judul }}: {{ pasien.nama_lengkap }}</title>
+  <title>{{ judul }}: {{ identitas.nama }}</title>
   <style>
     @page { size: A4; margin: 15mm 20mm; }
     body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 16px; background: #fff; }
@@ -28,7 +28,13 @@
     .ttd-layar canvas { display: block; width: 100%; height: auto; border: 1px solid #000; touch-action: none; }
     .ttd-layar button { min-height: 48px; min-width: 48px; margin-top: 8px; padding: 0 16px; font: inherit; }
     .galat { border: 2px solid #000; padding: 8px 8px 8px 28px; }
-    @media print { .alat, .galat, .ttd-layar { display: none; } }
+    .isian-sel { white-space: normal; }
+    .isian-sel textarea { box-sizing: border-box; width: 100%; min-height: 72px; font: inherit; font-size: 16px; }
+    .cetak-saja { display: none; white-space: pre-wrap; }
+    @media print {
+      .alat, .galat, .ttd-layar, .layar-saja, .isian-sel textarea { display: none; }
+      .cetak-saja { display: block; }
+    }
   </style>
 </head>
 <body>
@@ -36,25 +42,32 @@
   {% if galat %}<ul class="galat" role="alert">{% for pesan in galat %}<li>{{ pesan }}</li>{% endfor %}</ul>{% endif %}
   <header>
     <h1>{{ judul }}</h1>
-    <p>{{ poli_label }}, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+    <p>{{ poli_label }}, No. Kunjungan <strong>{{ identitas.no_kunjungan }}</strong></p>
   </header>
 
   <table>
-    <tr><th scope="row">Nama pasien</th><td>{{ pasien.nama_lengkap }}</td></tr>
-    <tr><th scope="row">No. Rekam Medis</th><td>{{ pasien.no_rm }}</td></tr>
-    <tr><th scope="row">Tanggal lahir</th><td>{{ pasien.tanggal_lahir|date:"d/m/Y"|default:"belum tercatat" }}</td></tr>
-    <tr><th scope="row">Alamat</th><td>{{ pasien.alamat|default:"belum tercatat" }}</td></tr>
-    <tr><th scope="row">Penjamin</th><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+    <tr><th scope="row">Nama pasien</th><td>{{ identitas.nama }}</td></tr>
+    <tr><th scope="row">No. Rekam Medis</th><td>{{ identitas.no_rm }}</td></tr>
+    <tr><th scope="row">Tanggal lahir</th><td>{{ identitas.tanggal_lahir|default:"belum tercatat" }}</td></tr>
+    <tr><th scope="row">Alamat</th><td>{{ identitas.alamat|default:"belum tercatat" }}</td></tr>
+    <tr><th scope="row">Penjamin</th><td>{{ identitas.penjamin }}</td></tr>
     <tr><th scope="row">Dokter pemberi informasi</th><td>{{ dokter|default:"belum ditetapkan" }}</td></tr>
   </table>
 
   {% for m in tindakan %}
   <table>
     <tr><th scope="row">Jenis tindakan</th><td>{{ m.nama }}</td></tr>
+    {% if form_ttd %}
+    {% for nama, label, wajib, nilai in penjelasan %}
+    <tr><th scope="row"><label for="ct-{{ nama }}">{{ label }}</label>{% if wajib %} <span class="layar-saja">(wajib)</span>{% endif %}</th>
+      <td class="isian-sel"><textarea id="ct-{{ nama }}" name="{{ nama }}" form="ct-ttd" rows="3" maxlength="5000" placeholder="belum ditetapkan" data-ttd-cermin="ct-cetak-{{ nama }}"{% if wajib %} required{% endif %}>{{ nilai }}</textarea><div class="cetak-saja" id="ct-cetak-{{ nama }}">{{ nilai|default:"belum ditetapkan" }}</div></td></tr>
+    {% endfor %}
+    {% else %}
     <tr><th scope="row">Tujuan</th><td>{{ m.tujuan|default:"belum ditetapkan" }}</td></tr>
     <tr><th scope="row">Risiko</th><td>{{ m.risiko|default:"belum ditetapkan" }}</td></tr>
     <tr><th scope="row">Komplikasi</th><td>{{ m.komplikasi|default:"belum ditetapkan" }}</td></tr>
     <tr><th scope="row">Alternatif tindakan</th><td>{{ m.alternatif|default:"belum ditetapkan" }}</td></tr>
+    {% endif %}
   </table>
   {% empty %}
   <p>Jenis tindakan belum dipilih. Pilih tindakan pada panel dokumen pendukung Langkah 9.</p>
@@ -68,7 +81,7 @@
     {% for t in tanda_tangan %}
     <div><img src="{{ t.src }}" alt="{{ t.label }}"><div class="garis">{{ t.label }}: {{ t.nama }}</div></div>
     {% endfor %}
-    {% if not ada_saksi %}<div class="kosong"><div class="garis">Saksi</div></div>{% endif %}
+    {% if not ada_saksi %}<div class="kosong"><div class="garis">Saksi{% if rekam.saksi %}: {{ rekam.saksi }}{% endif %}</div></div>{% endif %}
   </div>
   {% else %}
   {% if penolakan %}<p>Alasan penolakan: ...........................................................................................</p>{% endif %}
@@ -80,12 +93,13 @@
   {% endif %}
 
   {% if form_ttd %}
-  <form method="post" action="{% url 'pasien:poli_consent_tindakan_simpan' kunjungan.pk %}" class="ttd-layar">
+  <form method="post" action="{% url 'pasien:poli_consent_tindakan_simpan' kunjungan.pk %}" class="ttd-layar" id="ct-ttd">
     {% csrf_token %}
     <h2>Tanda tangan di layar</h2>
-    <p>Bacakan isi di atas lebih dulu. Untuk tanda tangan basah, cukup cetak halaman ini.</p>
+    <p>Lengkapi penjelasan pada tabel di atas bila perlu, lalu bacakan. Untuk tanda tangan basah, cukup cetak halaman ini.</p>
     <input type="hidden" name="master_kode" value="{{ tindakan.0.kode }}">
     <input type="hidden" name="jenis" value="{{ jenis }}">
+    <input type="hidden" name="sidik" value="{{ sidik }}">
     <label for="ct-pemberi">Nama pasien atau wali yang menandatangani</label>
     <input type="text" id="ct-pemberi" name="pemberi" maxlength="150" required value="{{ isian.pemberi }}">
     <label for="ct-penanda">Penanda tangan</label>

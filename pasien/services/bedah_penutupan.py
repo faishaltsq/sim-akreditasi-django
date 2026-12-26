@@ -1,4 +1,7 @@
 """Penutupan episode Poli Bedah (Langkah 10): yang masih kurang, di mana, dan data layarnya."""
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+
 from pasien import schemas_bedah as _sb
 from pasien.models import POLIKLINIK_CHOICES, Bed, IgdAssessmentWorkflow
 from pasien.services import asuhan_ppa, poli_bedah_alur
@@ -37,6 +40,40 @@ def cppt_menunggu_verifikasi(visit):
     return visit.cppt.filter(status='SIGNED', verifikasi_dpjp=False).order_by('tanggal', 'pk')
 
 
+def dpjp_dapat_verifikasi(visit):
+    """True bila DPJP aktif episode memegang mandat verifikasi CPPT yang berlaku.
+
+    ``verification_authority`` mengunci baris, sedangkan layar penutupan memanggil ini juga saat
+    hanya dibaca, jadi pemeriksaannya berjalan dalam transaksinya sendiri.
+    """
+    from .poli_rbac import active_dpjp_assignments
+    from .professional_cppt import verification_authority
+
+    penugasan = active_dpjp_assignments(visit).first()
+    if penugasan is None:
+        return False
+    try:
+        with transaction.atomic():
+            verification_authority(penugasan.doctor, visit, None)
+    except PermissionDenied:
+        return False
+    return True
+
+
+def peringatan_cppt(visit):
+    """Catatan belum diverifikasi yang tidak menahan penutupan karena DPJP tidak dapat memverifikasi."""
+    from .poli_rbac import active_dpjp_assignments
+
+    jumlah = cppt_menunggu_verifikasi(visit).count()
+    if not jumlah or dpjp_dapat_verifikasi(visit):
+        return []
+    if not active_dpjp_assignments(visit).exists():
+        return [f'{jumlah} catatan CPPT belum diverifikasi DPJP.']
+    return [f'{jumlah} catatan CPPT belum diverifikasi: akun DPJP episode ini belum memiliki mandat '
+            'verifikasi CPPT. Penutupan tidak ditahan, dan catatan itu tercetak dengan tanda belum '
+            'diverifikasi.']
+
+
 def _butir_cppt(note):
     """Verifikasi hanya bisa dilakukan sebelum FINAL, jadi catatan menunggu menahan penutupan."""
     return {'langkah': 9, 'lapis': 2, 'url': f'?step=9&lapis=12#cppt-note-{note.pk}',
@@ -61,7 +98,10 @@ def kurang_penutupan(visit, workflow):
             # Satu-satunya galat tanpa isian: booking operasi yang belum punya jadwal.
             hasil.append(butir(langkah, isian, pesan,
                                None if isian else '&kategori=operasi#poli-kategori-operasi'))
-    hasil += [_butir_cppt(note) for note in cppt_menunggu_verifikasi(visit)]
+    # Ditahan hanya bila verifikasinya memang bisa dilakukan; selain itu cukup diperingatkan.
+    menunggu = cppt_menunggu_verifikasi(visit)
+    if menunggu and dpjp_dapat_verifikasi(visit):
+        hasil += [_butir_cppt(note) for note in menunggu]
     return sorted(hasil, key=lambda item: item['langkah'])
 
 
@@ -162,7 +202,7 @@ def konteks_langkah10(visit, workflow):
     sebab = f"{aturan['sebab']} Yang sesuai: {sesuai}." if sesuai else aturan['sebab']
     return {
         'kurang': [] if final else kurang_penutupan(visit, workflow),
-        'peringatan': [] if final else peringatan_disposisi(workflow),
+        'peringatan': [] if final else peringatan_disposisi(workflow) + peringatan_cppt(visit),
         'ttv4': ttv_langkah4(workflow),
         'aturan': aturan,
         'sebab': sebab if disposisi and disposisi not in boleh else '',

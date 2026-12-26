@@ -20,7 +20,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       {% for baris in t.daftar %}
       {% with x=baris.tindakan %}
       <tr data-poli-tindakan-baris="{{ x.pk }}">
-        <td>{{ x.master.nama }}{% if x.icd9 %} ({{ x.icd9.kode }}){% endif %}{% if x.jumlah_lesi > 1 %}, {{ x.jumlah_lesi }} lesi{% endif %}{% if x.siki_kode %}<span class="d-block">SIKI {{ x.siki_kode }} {{ x.siki_nama }}</span>{% endif %}</td>
+        <td>{{ x.master.nama }}{% if x.icd9 %} ({{ x.icd9.kode }}){% endif %}{% if x.jumlah_lesi > 1 %}, {{ x.jumlah_lesi }} lesi{% endif %}{% if x.siki_kode %}<span class="d-block">SIKI {{ x.siki_kode }} {{ x.siki_nama }}</span>{% endif %}{% if baris.peringatan %}<span class="d-block poli-banner poli-banner--warning" role="status" data-poli-tindakan-penolakan>{{ baris.peringatan }}</span>{% endif %}</td>
         <td>{{ x.get_pelaksana_display }}{% if x.supervisor_nama %}, supervisor {{ x.supervisor_nama }}{% endif %}</td>
         <td>{% if x.sisi %}{{ x.get_sisi_display }}{% else %}Tidak berlaku{% endif %}{% if x.regio %}, {{ x.regio }}{% endif %}</td>
         <td>{% for p in baris.pemakaian %}{{ p.produk.nama }} x {{ p.jumlah|floatformat:"-2" }}{% if not p.stok_tercatat %} (stok belum diatur){% endif %}{% if not forloop.last %}; {% endif %}{% empty %}Tidak ada{% endfor %}</td>

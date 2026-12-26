@@ -1,11 +1,21 @@
 /*
  * Kanvas tanda tangan consent: operasi (pasien atau wali, saksi) dan pemeriksaan
  * penunjang (ditambah dokter). Tiap kanvas mengisi input "ttd_<nama kanvas>".
+ * Kotak teks ber-"data-ttd-cermin" juga disalin ke elemen cetaknya.
  * Pointer Events (sentuh, pena, tetikus). Saat formulir dikirim, kanvas yang digores diisi ke
  * input tersembunyi sebagai data URL PNG; kanvas kosong tidak mengirim apa pun.
  */
 (function () {
   'use strict';
+
+  // Teks yang disunting ikut ke salinan cetaknya (formulir untuk tanda tangan basah).
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ttd-cermin]'), function (kotak) {
+    var salinan = document.getElementById(kotak.getAttribute('data-ttd-cermin'));
+    if (!salinan) return;
+    function salin() { salinan.textContent = kotak.value || 'belum ditetapkan'; }
+    kotak.addEventListener('input', salin);
+    salin();
+  });
 
   var wadah = document.querySelectorAll('[data-ttd-consent]');
   if (!wadah.length) return;

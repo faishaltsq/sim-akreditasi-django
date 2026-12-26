@@ -515,10 +515,23 @@ def opsi_tindakan():
     return hasil
 
 
+PERINGATAN_PENOLAKAN = ('Ada penolakan bertanda tangan untuk tindakan ini, tetapi tindakan dicatat '
+                        'dengan informed consent. Periksa kembali persetujuannya.')
+
+
+def master_ditolak(visit):
+    """Id master yang keputusan bertanda tangan terakhirnya pada kunjungan ini adalah penolakan."""
+    terakhir = {c.master_id: c.penolakan for c in visit.consent_tindakan.all()}
+    return {master_id for master_id, penolakan in terakhir.items() if penolakan}
+
+
 def ringkasan_tindakan(visit):
     """Tindakan poli yang sudah dicatat pada kunjungan, urut waktu."""
+    ditolak = master_ditolak(visit)
     return [{
         'tindakan': t, 'tagihan': status_tagihan(t), 'batal_id': uuid4(),
+        'peringatan': (PERINGATAN_PENOLAKAN
+                       if t.informed_consent and t.master_id in ditolak else ''),
         'bisa_dibatalkan': bool(t.tindakan_asesmen_id and t.tindakan_asesmen.financial_status == 'POSTED'),
         'pemakaian': list(t.pemakaian.select_related('produk')),
     } for t in visit.tindakan_bedah_poli.select_related(

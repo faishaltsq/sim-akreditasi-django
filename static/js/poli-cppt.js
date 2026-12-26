@@ -593,8 +593,9 @@
       // Bedah menaruh status di catatannya sendiri; jalur lain di status pertama halaman.
       var diCatatan = button.parentNode.querySelector('[data-cppt-verify-status]');
       var statusNode = diCatatan || root.querySelector('[data-poli-status]');
-      button.disabled = true;
-      postJson(actionUrl, {
+      // Penguncian tombol dan pesan koneksi hanya untuk Bedah; poli lain tetap seperti semula.
+      if (diCatatan) button.disabled = true;
+      var kirim = postJson(actionUrl, {
         operation: 'cppt_verify',
         fields: { note_id: Number(noteId), note_version: Number(noteVersion) },
         version: currentVersion(),
@@ -602,7 +603,7 @@
       }).then(function (result) {
         if (!result.ok) {
           setStatus(statusNode, pesanGalat(result.data) || 'Verifikasi ditolak.', true);
-          button.disabled = false;
+          if (diCatatan) button.disabled = false;
           return;
         }
         applyVersion(result.data.version);
@@ -611,7 +612,9 @@
         if (diCatatan && !root.querySelector('[data-poli-unsaved]')) {
           window.setTimeout(function () { window.location.reload(); }, 800);
         }
-      }).catch(function () {
+      });
+      if (!diCatatan) return;
+      kirim.catch(function () {
         setStatus(statusNode, 'Verifikasi gagal: koneksi terputus.', true);
         button.disabled = false;
       });
