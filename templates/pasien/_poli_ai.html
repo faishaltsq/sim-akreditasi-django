@@ -1,11 +1,12 @@
 {% comment %}
 Bantuan AI opsional Poli Jantung (Task 25). Hasil hanya saran untuk ditinjau:
 tidak tersimpan sampai petugas menerimanya lewat jalur simpan biasa.
-Parameter: jenis = diagnosis | evaluasi | brosur.
+Parameter: jenis = diagnosis | keperawatan | evaluasi | brosur; nonaktif (Poli Bedah) mematikan
+tombol bila AI belum diaktifkan.
 {% endcomment %}
 <div class="pj-ai" data-poli-ai="{{ jenis }}" data-ai-url="{% url 'pasien:poli_ai_saran' kunjungan.pk jenis %}">
-  <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-ai-tombol>{{ label }}</button>
-  <p class="poli-hint" data-poli-ai-info>Opsional. Saran dari AI hanya untuk ditinjau petugas dan tidak tersimpan otomatis.</p>
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-poli-ai-tombol{% if nonaktif %} disabled{% endif %}>{{ label }}</button>
+  <p class="poli-hint" data-poli-ai-info>{% if nonaktif %}Bantuan AI belum diaktifkan administrator.{% else %}Opsional. Saran dari AI hanya untuk ditinjau petugas dan tidak tersimpan otomatis.{% endif %}</p>
   <ul class="pj-ai__hasil" data-poli-ai-hasil hidden></ul>
   <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
 </div>

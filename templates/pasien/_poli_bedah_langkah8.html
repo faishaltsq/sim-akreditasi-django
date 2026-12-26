@@ -51,7 +51,7 @@ Param: ``l8``, ``bedah``, ``kunjungan``.
         <button type="button" class="btn btn-sm btn-outline-primary" data-l8-dx-tombol>Tetapkan sebagai diagnosis utama</button>
         <span class="poli-status" data-l8-status role="status" aria-live="polite"></span>
       </div>
-      {% include "pasien/_poli_ai.html" with jenis="diagnosis" label="Saran diagnosis (AI)" %}
+      {% include "pasien/_poli_ai.html" with jenis="diagnosis" label="Saran diagnosis (AI)" nonaktif=l8.ai_mati %}
       {% endif %}
     </div>
     <div class="pj-grid">

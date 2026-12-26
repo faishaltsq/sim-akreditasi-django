@@ -392,12 +392,19 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     # berbohong, jadi ditolak dengan sebab yang eksplisit.
     from pasien.workflow_schemas import INPUT_MODE_UNAVAILABLE
     if cleaned.get('input_mode') in INPUT_MODE_UNAVAILABLE:
-        raise WorkflowValidation({
-            'input_mode': [
-                'Bantuan AI belum tersedia pada rilis ini (dijadwalkan F9); '
-                'pilih Manual atau Master.'
-            ],
-        })
+        if poli.service_line != 'RAJAL_BEDAH':
+            raise WorkflowValidation({
+                'input_mode': [
+                    'Bantuan AI belum tersedia pada rilis ini (dijadwalkan F9); '
+                    'pilih Manual atau Master.'
+                ],
+            })
+        from klinis.services.ai_poli import ai_poli_aktif
+        # Poli Bedah punya penyedia. Nilai yang sudah tersimpan tetap diterima saat AI dimatikan,
+        # supaya simpan ulang formulir tidak tertahan.
+        if not (ai_poli_aktif() or previous_step.get('input_mode') == cleaned['input_mode']):
+            raise WorkflowValidation({'input_mode': [
+                'Bantuan AI belum diaktifkan administrator; pilih Manual atau Master.']})
     if workflow is None:
         workflow = IgdAssessmentWorkflow.objects.create(
             kunjungan=visit, origin_unit=visit.unit_kerja,

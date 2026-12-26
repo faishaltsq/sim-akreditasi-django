@@ -891,6 +891,7 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
 .pj-ai__hasil { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .5rem; }
 .pj-ai__hasil li { border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .75rem; background: var(--surface); }
 .pj-ai__hasil li button { margin-top: .35rem; }
+.pj-ai__hasil li li { border: 0; padding: 0; background: none; }
 
 /* Formulir Bedah (IBS, consent, tindakan): label di atas isian, dua kolom di layar lebar.
    Elemen selain .pj-field (judul, petunjuk, kotak centang, tombol) memenuhi baris. */

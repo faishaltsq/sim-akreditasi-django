@@ -637,16 +637,28 @@ class DrpDiAntreanFarmasiTest(Layar):
                           {**data_farmasi(), 'status': 'TERATASI'}, pk=baris.pk)
         self.assertNotIn(self.JUDUL, self.antrean())
 
-    def test_hanya_kunjungan_tujuh_hari_terakhir(self):
-        self.catat()
+    def test_kunjungan_atau_catatan_tujuh_hari_terakhir(self):
+        baris = self.catat()
 
-        def masuk(hari):
+        def umur(kunjungan, catatan):
             KunjunganPasien.objects.filter(pk=self.visit_b.pk).update(
-                tanggal_masuk=timezone.now() - timedelta(days=hari))
+                tanggal_masuk=timezone.now() - timedelta(days=kunjungan))
+            AsuhanPpa.objects.filter(pk=baris.pk).update(
+                dicatat_at=timezone.now() - timedelta(days=catatan))
             return self.antrean()
 
-        self.assertNotIn(self.JUDUL, masuk(8))
-        self.assertIn(f'{self.JUDUL} (kunjungan 7 hari terakhir)', masuk(6))
+        self.assertNotIn(self.JUDUL, umur(8, 8))
+        self.assertIn(self.JUDUL, umur(30, 6))  # catatan baru pada kunjungan lama
+        self.assertIn(self.JUDUL, umur(6, 30))
+
+    def test_bagian_terlipat_dan_ringkasannya_menyebut_jumlah(self):
+        self.catat()
+        self.catat(masalah='Duplikasi terapi')
+        bagian = Pohon(self.antrean()).akar.satu('data-drp-bedah')
+        lipatan = bagian.satu(tag='details')
+        self.assertNotIn('open', lipatan.attrs)
+        self.assertIn(f'{self.JUDUL}: 2 catatan', lipatan.satu(tag='summary').teks())
+        self.assertIn('Duplikasi terapi', lipatan.teks())
 
     def test_kunjungan_batal_tidak_tampil(self):
         self.catat()

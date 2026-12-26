@@ -145,9 +145,10 @@
     tujuan.scrollIntoView({ block: 'start' });
   });
 
-  function modeMaster() { return layar.getAttribute('data-l8-mode') === 'MASTER'; }
+  // Bantuan AI tetap memakai pencarian master: draf usulan disunting dari sana.
+  function modeMaster() { return layar.getAttribute('data-l8-mode') !== 'MANUAL'; }
 
-  // Metode Manual melepas saran master; metode Master memasangnya kembali.
+  // Metode Manual melepas saran master; metode lain memasangnya kembali.
   function pasangSaran(induk) {
     semua(induk, '[data-l8-ref]').forEach(function (input) {
       var daftar = input.getAttribute('list') || input.getAttribute('data-l8-list');
@@ -269,6 +270,7 @@
     semua(form, 'input, textarea, select').forEach(function (node) {
       if (node.tagName === 'SELECT') node.selectedIndex = 0;
       else node.value = '';
+      if (node.tagName === 'TEXTAREA') node.style.height = '';
       ['data-l8-awal', 'data-l8-kode', 'data-l8-nama'].forEach(function (atribut) {
         node.removeAttribute(atribut);
       });
@@ -283,7 +285,8 @@
       barisSiki(form);
     }
     bersihkanGalat(form);
-    ['data-l8-pk', 'data-l8-versi', 'data-l8-sumber', 'data-poli-unsaved'].forEach(function (atribut) {
+    ['data-l8-pk', 'data-l8-versi', 'data-l8-sumber', 'data-l8-ai-tiket', 'data-l8-ai-kode',
+      'data-poli-unsaved'].forEach(function (atribut) {
       form.removeAttribute(atribut);
     });
     form.querySelector('[data-l8-form-judul]').textContent = 'Tambah catatan';
@@ -367,6 +370,12 @@
     var tetap = berMaster && utama.value.trim() === utama.getAttribute('data-l8-awal');
     data.sumber = !berMaster ? 'MANUAL'
       : tetap ? form.getAttribute('data-l8-sumber') : (modeMaster() ? 'MASTER' : 'MANUAL');
+    // Draf AI hanya berlaku bila diagnosisnya masih yang disarankan; server memeriksa tiketnya.
+    var tiket = form.getAttribute('data-l8-ai-tiket');
+    if (tiket && data.kode === form.getAttribute('data-l8-ai-kode')) {
+      data.sumber = 'AI';
+      data.ai_ticket = tiket;
+    }
     var kiriman = { profesi: form.getAttribute('data-l8-form'), data: data };
     if (form.getAttribute('data-l8-pk')) {
       kiriman.pk = Number(form.getAttribute('data-l8-pk'));
@@ -569,6 +578,66 @@
   });
 
   pasangSaran(layar);
+
+  /* ── Data pengkajian dan draf AI untuk asuhan keperawatan ────────────── */
+  var formPerawat = layar.querySelector('[data-l8-form="PERAWAT"]');
+
+  // Draf usulan hanya mengisi formulir; tersimpan setelah perawat menekan Simpan.
+  function pakaiSaran(saran, tiket) {
+    var sdki = formPerawat.querySelector('[data-l8-kunci="diagnosis"]');
+    var slki = formPerawat.querySelector('[data-l8-kunci="slki"]');
+    var terisi = [sdki, slki].concat(semua(formPerawat, '[data-l8-ref="siki"]'))
+      .some(function (input) { return input.value.trim(); });
+    if (terisi && !window.confirm(
+      'Diagnosis, luaran, dan intervensi yang sudah terisi akan diganti draf usulan. Lanjutkan?')) return;
+    function isi(input, butir) {
+      ingat(input.getAttribute('data-l8-ref'), [butir]);
+      input.value = butir.kode;
+      tulisTerpilih(input);
+    }
+    isi(sdki, saran.sdki);
+    isi(slki, saran.slki);
+    formPerawat.querySelector('[data-l8-siki]').textContent = '';
+    saran.siki.forEach(function (butir) { isi(barisSiki(formPerawat), butir); });
+    formPerawat.setAttribute('data-l8-ai-tiket', tiket);
+    formPerawat.setAttribute('data-l8-ai-kode', saran.sdki.kode);
+    sdki.dispatchEvent(new Event('change', { bubbles: true }));
+    status(formPerawat.querySelector('[data-l8-status]'),
+      'Draf usulan AI diisikan. Lengkapi ekspektasi, kriteria atau target waktu, dan jenis ' +
+      'intervensi, lalu tinjau sebelum menyimpan.', false);
+    formPerawat.scrollIntoView({ block: 'start' });
+  }
+
+  function ambilDataPengkajian() {
+    var pesan = layar.querySelector('[data-l8-data-status]');
+    var data = JSON.parse(document.getElementById('l8-data-pengkajian').textContent);
+    var ganti = ['data_mayor', 'data_minor'].map(function (kunci) {
+      return { input: formPerawat.querySelector('[data-l8-kunci="' + kunci + '"]'), teks: data[kunci] };
+    }).filter(function (satu) { return satu.teks && satu.input.value.trim() !== satu.teks; });
+    if (!data.data_mayor && !data.data_minor) {
+      status(pesan, 'Belum ada pilihan atau tanda vital pengkajian untuk diambil.', true);
+      return;
+    }
+    var tertimpa = ganti.some(function (satu) { return satu.input.value.trim(); });
+    if (tertimpa && !window.confirm(
+      'Data mayor atau minor yang sudah diisi akan diganti. Lanjutkan?')) return;
+    ganti.forEach(function (satu) {
+      satu.input.value = satu.teks;
+      // Seluruh isi terlihat supaya dapat diperiksa sebelum disimpan.
+      satu.input.style.height = 'auto';
+      satu.input.style.height = (satu.input.scrollHeight + 2) + 'px';
+      satu.input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    status(pesan, 'Data pengkajian diisikan. Periksa sebelum menyimpan.', false);
+  }
+
+  if (formPerawat) {
+    document.addEventListener('poli:saran-keperawatan', function (event) {
+      pakaiSaran(event.detail.saran, event.detail.ticket);
+    });
+    var tombolData = layar.querySelector('[data-l8-ambil-data]');
+    if (tombolData) tombolData.addEventListener('click', ambilDataPengkajian);
+  }
 
   /* ── Lapis 3: trigger alur lanjutan ─────────────────────────────────── */
   // Kalimat dokumen. Disimpan di sini, bukan di HTML, supaya penanda Cito tidak ikut

@@ -1,10 +1,11 @@
 {% comment %}
 Toolbar metode input Langkah 8 & 9 (F5.7, matriks S8-L1-01).
 
-Tiga mode matriks: Manual, Master (katalog), dan Bantuan AI. AI belum punya
-penyedia pada rilis ini (F9), jadi tombolnya **tidak dirender** sebagai tombol
-aktif: yang tampil adalah keterangan tertutup berlabel "belum tersedia".
-Menyembunyikan tombol lebih jujur daripada tombol yang tidak melakukan apa pun.
+Tiga mode matriks: Manual, Master (katalog), dan Bantuan AI. Mode yang tidak
+tersedia **tidak dirender** sebagai tombol aktif, hanya keterangan tertutup:
+"belum tersedia" (belum punya penyedia) atau, di Poli Bedah, "belum diaktifkan
+administrator". Menyembunyikan tombol lebih jujur daripada tombol yang tidak
+melakukan apa pun.
 
 Nilai mode disimpan pada field ``input_mode`` langkah yang sedang dibuka,
 sehingga provenance tiap langkah berbeda (Langkah 8 dan 9 punya nilai sendiri).
@@ -18,8 +19,8 @@ sehingga provenance tiap langkah berbeda (Langkah 8 dan 9 punya nilai sendiri).
       {{ mode.label }}
     </button>
     {% else %}
-    <span class="poli-toolbar__btn is-disabled" aria-disabled="true" title="Bantuan AI belum tersedia pada rilis ini (F9)">
-      {{ mode.label }} (belum tersedia)
+    <span class="poli-toolbar__btn is-disabled" aria-disabled="true" title="{{ mode.judul|default:'Bantuan AI belum tersedia pada rilis ini (F9)' }}">
+      {{ mode.label }} ({{ mode.keterangan|default:'belum tersedia' }})
     </span>
     {% endif %}
   {% endfor %}

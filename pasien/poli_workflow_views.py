@@ -220,6 +220,7 @@ def poli_workflow(request, pk):
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
         'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
         **konteks_step8,
+        **_mode_input_bedah(poli, step),
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, visit, step, values, can_fill, role),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
@@ -238,6 +239,25 @@ def poli_workflow(request, pk):
             request.user, poli, visit, workflow, step, values, role, fields_l1, fields_l3,
             bisa_simpan, konteks_step8),
     })
+
+
+def _mode_input_bedah(poli, step):
+    """Toolbar Poli Bedah: Bantuan AI dapat dipilih bila administrator menyalakannya."""
+    if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
+        return {}
+    from klinis.services.ai_poli import ai_poli_aktif
+    from pasien.workflow_schemas import INPUT_MODE_CHOICES, INPUT_MODE_LABELS
+
+    mode = [{'value': kode, 'label': INPUT_MODE_LABELS[kode], 'available': True}
+            for kode in INPUT_MODE_CHOICES]
+    if not ai_poli_aktif():
+        mode = [m if m['value'] != 'AI' else {
+            'value': 'AI', 'label': 'Bantuan AI', 'available': False,
+            'keterangan': 'belum diaktifkan administrator',
+            'judul': 'Bantuan AI belum diaktifkan administrator',
+        } for m in mode]
+    return {'input_modes': mode}
+
 
 def _igd_transfer_context(user, visit, role):
     """Keadaan tombol transfer cito di banner red flag."""
@@ -670,6 +690,8 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     """Layar Langkah 8 Poli Bedah: diagnosis medis, asuhan per profesi, dan klasifikasi."""
     if poli.service_line != 'RAJAL_BEDAH' or step != 8:
         return {'l8': None}
+    from klinis.services.ai_poli import ai_poli_aktif, data_pengkajian
+
     from .schemas_bedah import URGENSI_ALUR
     from .services import asuhan_bedah, asuhan_ppa
     from .workflow_schemas import STEP_LABELS
@@ -698,6 +720,7 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
             tautan += _TAUTAN_ALUR.get(penanda, ())
         tautan.append(('poli-cppt-heading', 'CPPT multiprofesi (SOAP)'))
     mode = values.get('input_mode')
+    ai_aktif = ai_poli_aktif()
     isian = {item['name']: item for item in fields_l1}
     isian['diagnosa_utama'] = {
         **isian['diagnosa_utama'],
@@ -716,7 +739,10 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
         'ada_asuhan': any(p['butir'] for p in daftar),
         'boleh_medis': boleh_medis,
         'toolbar_mati': not (bisa_simpan or boleh_medis or boleh),
-        'mode_awal': mode if mode in ('MANUAL', 'MASTER') else 'MASTER',
+        'mode_awal': mode if mode in ('MANUAL', 'MASTER') or (mode == 'AI' and ai_aktif)
+        else 'MASTER',
+        'ai_mati': not ai_aktif,
+        'data_pengkajian': data_pengkajian(workflow) if 'PERAWAT' in boleh else None,
         'utama': step8['primary_diagnosis'],
         'sekunder': [d for d in lama if d.ranah == 'MEDIS' and not d.is_primary],
         'klasifikasi': [
@@ -2227,6 +2253,7 @@ def poli_ai_saran(request, pk, jenis):
 
     fungsi = {
         'diagnosis': ai_poli.saran_diagnosis,
+        'keperawatan': ai_poli.saran_keperawatan,
         'evaluasi': ai_poli.saran_evaluasi,
         'brosur': ai_poli.brosur_ai,
     }.get(jenis)
