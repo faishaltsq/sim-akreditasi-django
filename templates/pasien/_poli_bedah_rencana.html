@@ -10,7 +10,7 @@ Param: ``bedah`` (konteks).
 </p>
 {% endif %}
 {% if bedah.dokumen_pemicu %}
-<section aria-labelledby="poli-pemicu-heading" data-poli-dokumen-pemicu>
+<section aria-labelledby="poli-pemicu-heading" data-poli-dokumen-pemicu data-poli-kategori="tindak-lanjut"{% if kategori.aktif != 'tindak-lanjut' %} hidden{% endif %}>
   <h3 id="poli-pemicu-heading">Dokumen yang dipicu rencana tindak lanjut</h3>
   <ul class="poli-doc-list">
     {% for item in bedah.dokumen_pemicu %}

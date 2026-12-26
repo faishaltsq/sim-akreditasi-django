@@ -1,0 +1,87 @@
+{% comment %}
+Isian formulir Langkah 9 Poli Bedah per kategori rencana. Semua isian tetap dirender di dalam
+formulir (ikut tersimpan); hanya bagian kategori terpilih yang tampil. Bagian di luar formulir
+(e-Resep, IBS, bukti edukasi, e-SKDP) ditandai ``data-poli-kategori`` di template induk.
+Param: ``kategori``, ``bedah``, ``asuhan`` (isian lama), ``readonly``.
+{% endcomment %}
+<div class="pj-grid">
+  {% for item in kategori.umum_awal %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+</div>
+
+<section class="poli-kategori__bagian" data-poli-kategori="tindak-lanjut"{% if kategori.aktif != 'tindak-lanjut' %} hidden{% endif %} aria-labelledby="poli-kategori-tindak-lanjut">
+  <h4 id="poli-kategori-tindak-lanjut">Rencana Tindak Lanjut Utama</h4>
+  <p class="poli-hint">Selaraskan dengan klasifikasi kasus dan urgensi bedah dari Langkah 8{% if kategori.klasifikasi %}: <strong>{{ kategori.klasifikasi }}</strong>{% else %} (belum ditetapkan){% endif %}.</p>
+  <div class="pj-grid">
+    {% for item in kategori.isian.tindak_lanjut %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+  </div>
+</section>
+
+<section class="poli-kategori__bagian" data-poli-kategori="asuhan"{% if kategori.aktif != 'asuhan' %} hidden{% endif %} aria-labelledby="poli-kategori-asuhan">
+  <h4 id="poli-kategori-asuhan">Rencana Asuhan Keperawatan &amp; PPA Pendamping (Integrasi Langkah 8)</h4>
+  <p class="poli-hint">Hanya baca di sini. Catatan diubah di Langkah 8.
+    <a class="btn btn-sm btn-outline-primary" href="?step=8&amp;lapis=123#l8-lapis2" data-poli-lapis-tetap>{{ kategori.ringkasan.tautan }}</a></p>
+  {% if kategori.ringkasan.teratasi %}
+  <p class="poli-hint">{{ kategori.ringkasan.teratasi }} catatan sudah teratasi dan tidak ditampilkan.</p>
+  {% endif %}
+  {% for kelompok in kategori.ringkasan.kelompok %}
+  <h5>{{ kelompok.judul }}</h5>
+  {% for k in kelompok.butir %}
+  <article class="poli-l8-kartu">
+    {% if k.anak_judul %}<p class="poli-hint">{{ k.anak_judul }}</p>{% endif %}
+    <p><strong>{{ k.judul|default:"(tanpa nama)" }}</strong>{% if k.status_label %} <span class="badge bg-secondary">{{ k.status_label }}</span>{% endif %}</p>
+    <dl>
+      {% for label, nilai in k.rincian %}
+      <dt>{{ label }}</dt>
+      <dd>{{ nilai }}</dd>
+      {% endfor %}
+    </dl>
+    <p class="poli-l8-stempel">Dicatat: {{ k.dicatat_oleh }}, {{ k.dicatat_at|date:"d/m/Y H:i" }}{% if k.diubah_at %} · Diubah: {{ k.diubah_oleh }}, {{ k.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p>
+  </article>
+  {% empty %}
+  <p class="poli-hint">Belum ada catatan di Langkah 8.</p>
+  {% endfor %}
+  {% endfor %}
+  {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
+</section>
+
+<section class="poli-kategori__bagian" data-poli-kategori="terapi"{% if kategori.aktif != 'terapi' %} hidden{% endif %} aria-labelledby="poli-kategori-terapi">
+  <h4 id="poli-kategori-terapi">Terapi Farmakologis / E-Resep (Integrasi Bab PKPO)</h4>
+  <p class="poli-hint">Status terapi disimpan bersama Langkah 9. Resep disusun dan dikirim di bagian e-Resep di bawah.</p>
+  <div class="pj-grid">
+    {% for item in kategori.isian.terapi %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+  </div>
+</section>
+
+<section class="poli-kategori__bagian" data-poli-kategori="operasi"{% if kategori.aktif != 'operasi' %} hidden{% endif %} aria-labelledby="poli-kategori-operasi">
+  <h4 id="poli-kategori-operasi">Modul Penjadwalan Operasi (Integrasi IBS: Bab PAB &amp; SKP 4)</h4>
+  {% if kategori.operasi_terbuka %}
+  <p class="poli-hint">Klasifikasi: <strong>{{ kategori.klasifikasi }}</strong>. Formulir penjadwalan ada di bawah dan disimpan dengan tombolnya sendiri.</p>
+  {% else %}
+  <p class="poli-banner pj-chip--warning" role="status">Penjadwalan operasi tertutup: {% if kategori.klasifikasi %}klasifikasi Langkah 8 adalah <strong>{{ kategori.klasifikasi }}</strong>{% else %}klasifikasi kasus dan urgensi bedah belum ditetapkan di Langkah 8{% endif %}. Formulir ini hanya untuk Rencana Operasi Elektif atau Operasi Cito.</p>
+  <p><a class="btn btn-sm btn-outline-primary" href="?step=8&amp;lapis=123#poli-field-klasifikasi_urgensi_bedah" data-poli-lapis-tetap>Buka klasifikasi di Langkah 8</a></p>
+  {% endif %}
+</section>
+
+<section class="poli-kategori__bagian" data-poli-kategori="edukasi"{% if kategori.aktif != 'edukasi' %} hidden{% endif %} aria-labelledby="poli-kategori-edukasi">
+  <h4 id="poli-kategori-edukasi">Edukasi Pasien &amp; Keluarga (Standar Bab KE &amp; PAB STARKES)</h4>
+  <p class="poli-hint">Hambatan edukasi dari pengkajian awal (KE 2):</p>
+  <dl class="poli-hambatan" data-hambatan-ke2 aria-label="Hambatan edukasi pasien">
+    {% for h in bedah.hambatan_ke2 %}<div><dt>{{ h.butir }}</dt><dd>{{ h.nilai }}</dd></div>{% endfor %}
+  </dl>
+  <div class="pj-grid">
+    {% for item in kategori.isian.edukasi %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+  </div>
+</section>
+
+<section class="poli-kategori__bagian" data-poli-kategori="kontrol"{% if kategori.aktif != 'kontrol' %} hidden{% endif %} aria-labelledby="poli-kategori-kontrol">
+  <h4 id="poli-kategori-kontrol">Jadwal Kontrol &amp; Penunjang Lanjutan (Integrasi Bab AKP)</h4>
+  <div class="pj-grid">
+    {% for item in kategori.isian.kontrol %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+  </div>
+  <p class="poli-hint">Order Laboratorium atau Radiologi sebelum kontrol (opsional) dibuat di Langkah 7: pilih pemeriksaan, lalu isi tanggal rencana H-1 atau hari kontrol.</p>
+  <p><a class="btn btn-sm btn-outline-primary" href="?step=7&amp;lapis=123" data-poli-lapis-tetap>Buka order penunjang di Langkah 7</a></p>
+</section>
+
+<div class="pj-grid">
+  {% for item in kategori.umum_akhir %}{% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}{% endfor %}
+</div>

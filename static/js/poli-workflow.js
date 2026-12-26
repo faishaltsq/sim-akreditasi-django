@@ -240,6 +240,8 @@
 
   // Buka lapis yang memuat ``node`` supaya galat tidak tersembunyi di lipatan.
   function revealLayer(node) {
+    // Layar berkategori (Langkah 9 Poli Bedah) membuka sendiri kategori yang memuat node.
+    if (node) node.dispatchEvent(new CustomEvent('poli:tampilkan', { bubbles: true }));
     var box = node && node.closest('[data-poli-layer]');
     if (!box || !box.hidden || !layerToggle) return;
     var nomor = Number(box.getAttribute('data-poli-layer'));
@@ -372,7 +374,7 @@
           return;
         }
         var fields = result.data.fields || {};
-        Object.keys(fields).forEach(function (name) {
+        Object.keys(fields).reverse().forEach(function (name) {
           revealLayer(stepForm.querySelector(
             '[name="' + name + '"], [name^="' + name + '."], #poli-field-' + name));
         });

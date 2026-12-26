@@ -158,3 +158,47 @@
   document.addEventListener('mouseover', sorot);
   document.addEventListener('focusin', sorot);
 }());
+
+/* Langkah 9 Lapis 1: satu kategori rencana asuhan tampil; isian lain tetap di formulir. */
+(function () {
+  'use strict';
+  var pilih = document.querySelector('[data-poli-kategori-pilih]');
+  if (!pilih) { return; }
+
+  function kotak(node) { return node && node.closest ? node.closest('[data-poli-kategori]') : null; }
+
+  function tampilkan(kode) {
+    pilih.value = kode;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-poli-kategori]'), function (node) {
+      node.hidden = node.getAttribute('data-poli-kategori') !== kode;
+    });
+    var url = new URL(window.location.href);
+    url.searchParams.set('kategori', kode);
+    window.history.replaceState(window.history.state, '', url);
+  }
+
+  // Tautan ke judul di bagian tersembunyi (mis. dari Langkah 8) membuka kategorinya.
+  function ikutiJangkar() {
+    var target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    var bagian = kotak(target);
+    if (!bagian) { return; }
+    tampilkan(bagian.getAttribute('data-poli-kategori'));
+    target.scrollIntoView();
+  }
+
+  pilih.addEventListener('change', function () { tampilkan(pilih.value); });
+  document.addEventListener('poli:tampilkan', function (event) {
+    var bagian = kotak(event.target);
+    if (bagian) { tampilkan(bagian.getAttribute('data-poli-kategori')); }
+  });
+  window.addEventListener('hashchange', ikutiJangkar);
+  ikutiJangkar();
+
+  var formulir = document.getElementById('poli-step-form');
+  if (formulir) {
+    formulir.addEventListener('poli:draf-tersimpan', function () {
+      var usulan = document.querySelector('[data-poli-usulan-rencana]');
+      if (usulan) { usulan.remove(); }
+    });
+  }
+}());

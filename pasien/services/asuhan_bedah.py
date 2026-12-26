@@ -278,16 +278,23 @@ def ringkasan(isi_langkah):
 TIDAK_DICATAT = 'Tidak dicatat'
 
 
-def hambatan_pasien(visit):
-    """Ringkasan baca-saja hambatan komunikasi dan edukasi (KE 2) dari data yang sudah ada.
+def hambatan_pasien(visit, workflow):
+    """Ringkasan baca-saja hambatan edukasi (KE 2) dari pengkajian awal.
 
-    Bahasa, pendengaran, dan penglihatan sengaja tidak ada: skema Langkah 5 Bedah tidak
-    memuatnya (S14) dan tidak ditambahkan diam-diam.
+    Bahasa, pendengaran, dan penglihatan dari draf Langkah 5; tingkat pendidikan dan
+    catatan hambatan dari data pasien dan kunjungan.
     """
+    from pasien.schemas_bedah import LABELS
+
     pasien = visit.pasien
+    awal = ((getattr(workflow, 'draft_payload', None) or {}).get('5')) or {}
+    catatan = [(teks or '').strip() for teks in (visit.hambatan_komunikasi, visit.hambatan_edukasi)]
     nilai = (
-        ('Pendidikan', pasien.get_pendidikan_terakhir_display() if pasien.pendidikan_terakhir else ''),
-        ('Hambatan komunikasi', visit.hambatan_komunikasi),
-        ('Hambatan edukasi', visit.hambatan_edukasi),
+        *((butir, LABELS[nama].get(awal.get(nama), '')) for butir, nama in (
+            ('Bahasa', 'bahasa_edukasi'), ('Pendengaran', 'pendengaran_edukasi'),
+            ('Penglihatan', 'penglihatan_edukasi'))),
+        ('Tingkat pendidikan',
+         pasien.get_pendidikan_terakhir_display() if pasien.pendidikan_terakhir else ''),
+        ('Hambatan komunikasi dan edukasi', '; '.join(dict.fromkeys(filter(None, catatan)))),
     )
     return [{'butir': butir, 'nilai': (isi or '').strip() or TIDAK_DICATAT} for butir, isi in nilai]

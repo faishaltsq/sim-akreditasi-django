@@ -1397,6 +1397,13 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['status_fungsional_bedah']),
         StepField('skrining_gizi_bedah', 'select', label='Skrining gizi awal (MST)',
                   choices=_sb.CHOICES['skrining_gizi_bedah']),
+        # Tidak wajib; diringkas di Langkah 9 sebagai hambatan edukasi (KE 2).
+        StepField('bahasa_edukasi', 'select', label='Bahasa sehari-hari pasien',
+                  choices=_sb.CHOICES['bahasa_edukasi']),
+        StepField('pendengaran_edukasi', 'select', label='Pendengaran',
+                  choices=_sb.CHOICES['pendengaran_edukasi']),
+        StepField('penglihatan_edukasi', 'select', label='Penglihatan',
+                  choices=_sb.CHOICES['penglihatan_edukasi']),
         StepField('kondisi_psikologis_bedah', 'select', label='Kondisi psikologis / kecemasan pra-tindakan',
                   choices=_sb.CHOICES['kondisi_psikologis_bedah'], layer=2),
         StepField('dukungan_sosial_bedah', 'select', label='Dukungan sosial & keluarga',
@@ -1464,7 +1471,7 @@ RAJAL_BEDAH_STEPS = {
         StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
                   max_length=2000, layer=3, roles=frozenset({'DPJP'})),
     )),
-    9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
+    9: StepSpec(9, 'Rencana dan Pelaksanaan Asuhan: CPPT Multiprofesi, Tindakan Poli & Billing', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
         StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',

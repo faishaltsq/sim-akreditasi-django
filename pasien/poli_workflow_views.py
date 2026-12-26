@@ -139,7 +139,7 @@ def poli_workflow(request, pk):
     layer_mode = _layer_mode(request, role, lapis_maks, step)
     dipilih = _lapis_diminta(request.GET.get('lapis')) is not None
     tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n, dipilih) for n in steps_schema}
-    # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
+    # Asuhan diisi di Langkah 8; formulir Langkah 9 tidak lagi memuat isiannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
     # Mode baca dijelaskan satu fungsi: banner, tombol simpan, finalisasi, dan
@@ -221,7 +221,8 @@ def poli_workflow(request, pk):
         'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
         **konteks_step8,
         **_bedah_context(poli, visit, workflow, step),
-        **_asuhan_context(poli, visit, step, values, can_fill, role),
+        **_asuhan_context(poli, step, values),
+        **_kategori_context(request, poli, visit, workflow, step, role, can_fill, fields_l1),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
         'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
@@ -321,10 +322,12 @@ def _lapis_diminta(raw):
 
 
 def lapis_dari_asal(request):
-    """``&lapis=..`` pilihan pada halaman pengirim formulir, untuk redirect setelah simpan."""
-    asal = urlsplit(request.META.get('HTTP_REFERER', '')).query
-    jumlah = _lapis_diminta(parse_qs(asal).get('lapis', [''])[0])
-    return f'&lapis={"123"[:jumlah]}' if jumlah else ''
+    """``&lapis=..&kategori=..`` pilihan pada halaman pengirim formulir, untuk redirect."""
+    asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    jumlah = _lapis_diminta(asal.get('lapis', [''])[0])
+    kategori = asal.get('kategori', [''])[0]
+    return ((f'&lapis={"123"[:jumlah]}' if jumlah else '')
+            + (f'&kategori={kategori}' if kategori in dict(KATEGORI_RENCANA) else ''))
 
 
 def _tautan_lapis(poli, mode, lapis_maks, tujuan, dipilih):
@@ -461,7 +464,7 @@ def _bedah_context(poli, visit, workflow, step):
             {'label': item['label'], 'url': reverse(item['route'], args=[visit.pk])}
             for item in dokumen_pemicu(visit, workflow)
         ] if step == 9 else [],
-        'hambatan_ke2': asuhan_bedah.hambatan_pasien(visit) if step == 9 else None,
+        'hambatan_ke2': asuhan_bedah.hambatan_pasien(visit, workflow) if step == 9 else None,
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
         'booking_kontrol': (
@@ -727,43 +730,105 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     }}
 
 
-def _asuhan_context(poli, visit, step, values, can_fill, role):
-    """Panel asuhan terstruktur Langkah 9 Poli Bedah; kelompok milik peran lain hanya baca."""
-    if poli.service_line != 'RAJAL_BEDAH' or step != 9:
+def _asuhan_context(poli, step, values):
+    """Isian asuhan lama pada draf Langkah 9 Poli Bedah, hanya baca; ``None`` bila tidak ada."""
+    if (poli.service_line != 'RAJAL_BEDAH' or step != 9
+            or not any(values.get(nama) for nama in _KELOMPOK_ASUHAN.values())):
         return {'asuhan': None}
-    from klinis.services.ai_poli import ai_poli_aktif
-    from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
-
     from .services import asuhan_bedah
 
-    skema = {item.name: item for item in RAJAL_BEDAH_STEPS[9].fields}
     ringkas = asuhan_bedah.ringkasan(values)
-    asuhan = {
-        'ai_aktif': ai_poli_aktif(),
-        'master_url': reverse('pasien:poli_asuhan_master', args=[visit.pk]),
-        'usulan_url': reverse('pasien:poli_asuhan_usulan', args=[visit.pk]),
-        'master_kosong': {j: asuhan_bedah.master_kosong(j) for j in asuhan_bedah.JENIS_MASTER},
+    return {'asuhan': {
         'sumber': ringkas['sumber'],
-    }
-    for kunci, nama in _KELOMPOK_ASUHAN.items():
-        asuhan[kunci] = {
-            **ringkas[kunci],
-            'label': skema[nama].label,
-            'bisa': bool(can_fill and role in skema[nama].roles),
-            'nilai': values.get(nama) if isinstance(values.get(nama), dict) else {},
-        }
-    sdki = asuhan['keperawatan']['nilai'].get('sdki_kode')
-    usulan = asuhan_bedah.usulan_3s(sdki) if sdki else {'sdki': None, 'slki': [], 'siki': []}
-    asuhan['keperawatan']['usulan'] = usulan
-    for jenis in ('slki', 'siki'):
-        # Nilai tersimpan di luar usulan (mis. SDKI diganti) tetap menjadi opsi terpilih.
-        terpilih = asuhan['keperawatan']['nilai'].get(f'{jenis}_kode')
-        opsi = [{**x, 'dipilih': x['kode'] == terpilih} for x in usulan[jenis]]
-        if terpilih and not any(x['dipilih'] for x in opsi):
-            nama = (asuhan['keperawatan'][jenis] or {}).get('nama', '')
-            opsi.append({'kode': terpilih, 'nama': nama, 'dipilih': True})
-        asuhan['keperawatan'][f'{jenis}_opsi'] = opsi
-    return {'asuhan': asuhan}
+        **{kunci: ringkas[kunci] if any(ringkas[kunci].values()) else None
+           for kunci in _KELOMPOK_ASUHAN},
+    }}
+
+
+#: Langkah 9 Poli Bedah Lapis 1: kategori rencana asuhan, urut dan teks dokumen.
+KATEGORI_RENCANA = (
+    ('tindak-lanjut', 'Rencana Tindak Lanjut Utama'),
+    ('asuhan', 'Rencana Asuhan Keperawatan & PPA Pendamping (SDKI-SLKI-SIKI / ADIME / DRP)'),
+    ('terapi', 'Terapi Farmakologis / E-Resep'),
+    ('operasi', 'Penjadwalan Operasi (IBS)'),
+    ('edukasi', 'Edukasi Pasien & Keluarga'),
+    ('kontrol', 'Jadwal Kontrol & Penunjang Lanjutan'),
+)
+#: Isian formulir milik tiap kategori; isian lain (metode input, ringkasan) selalu tampil.
+_ISIAN_KATEGORI = {
+    'tindak-lanjut': ('rencana_tindak_lanjut_bedah',),
+    'terapi': ('terapi_status_bedah', 'instruksi_penghentian_obat', 'rencana_terapi'),
+    'edukasi': ('edukasi_topik_bedah', 'edukasi_metode_bedah', 'edukasi_teachback_bedah',
+                'edukasi_penerima', 'edukasi_hubungan'),
+    'kontrol': ('jadwal_kontrol_bedah', 'tanggal_kontrol_manual'),
+}
+#: Ringkasan asuhan Langkah 8: (judul, (profesi, anak judul), tampil walau kosong).
+_RINGKASAN_LANGKAH9 = (
+    ('Rencana Asuhan Keperawatan (SDKI-SLKI-SIKI)', (('PERAWAT', ''),), True),
+    ('Sinkronisasi Gizi & Farmasi Klinis',
+     (('GIZI', 'Preskripsi diet (ADIME)'), ('FARMASI', 'Penyelesaian masalah obat (DRP)')), True),
+    ('PPA pendamping lain', (('FISIOTERAPI', 'Fisioterapi'), ('PSIKOLOGI', 'Psikologi'),
+                             ('ROHANI', 'Rohaniawan')), False),
+)
+
+
+def _ringkasan_ppa_langkah9(user, visit, workflow):
+    """Catatan asuhan Langkah 8 yang masih berjalan, untuk dibaca di Langkah 9."""
+    from .services import asuhan_ppa
+
+    aktif, teratasi = {}, 0
+    for profesi, catatan in asuhan_ppa.untuk_layar(visit, workflow).items():
+        # Asuhan lama draf Langkah 9 (``warisan``) punya bagian hanya bacanya sendiri.
+        catatan = [b for b in catatan if not b['warisan']]
+        teratasi += sum(b['status'] == 'TERATASI' for b in catatan)
+        aktif[profesi] = [_kartu_asuhan(b) for b in catatan if b['status'] != 'TERATASI']
+    kelompok = []
+    for judul, daftar, selalu in _RINGKASAN_LANGKAH9:
+        butir = [{**kartu, 'anak_judul': anak}
+                 for profesi, anak in daftar for kartu in aktif.get(profesi, [])]
+        if butir or selalu:
+            kelompok.append({'judul': judul, 'butir': butir})
+    bisa = asuhan_ppa.profesi_boleh(user, visit, workflow)
+    return {'kelompok': kelompok, 'teratasi': teratasi,
+            'tautan': 'Ubah di Langkah 8' if bisa else 'Buka Langkah 8'}
+
+
+def _kategori_context(request, poli, visit, workflow, step, role, can_fill, fields):
+    """Langkah 9 Poli Bedah Lapis 1: satu kategori tampil, semua isian tetap di formulir."""
+    if poli.service_line != 'RAJAL_BEDAH' or step != 9:
+        return {'kategori': None}
+    from .schemas_bedah import LABELS
+    from .services.poli_bedah_alur import pemicu_alur
+
+    alur = pemicu_alur(workflow)
+    aktif = request.GET.get('kategori')
+    if aktif not in dict(KATEGORI_RENCANA):
+        aktif = 'tindak-lanjut' if role == DPJP else 'asuhan'
+    operasi_terbuka = 'form_ibs' in alur['aktif']
+    isian = {item['name']: item for item in fields}
+    rencana = isian['rencana_tindak_lanjut_bedah']
+    usulan = ''
+    if can_fill and role == DPJP and not rencana['value'] and alur['rencana_default']:
+        # Usulan di layar saja: tersimpan hanya bila DPJP menyimpan Langkah 9.
+        rencana['value'] = alur['rencana_default']
+        usulan = LABELS['rencana_tindak_lanjut_bedah'][alur['rencana_default']]
+    terpetakan = {nama for milik in _ISIAN_KATEGORI.values() for nama in milik}
+    return {'kategori': {
+        'aktif': aktif,
+        'pilihan': [
+            {'kode': kode, 'label': label + (
+                ' (tertutup)' if kode == 'operasi' and not operasi_terbuka else '')}
+            for kode, label in KATEGORI_RENCANA],
+        'isian': {kode.replace('-', '_'): [isian[n] for n in milik if n in isian]
+                  for kode, milik in _ISIAN_KATEGORI.items()},
+        'umum_awal': [item for item in fields if item['name'] == 'input_mode'],
+        'umum_akhir': [item for item in fields
+                       if item['name'] != 'input_mode' and item['name'] not in terpetakan],
+        'usulan': usulan,
+        'operasi_terbuka': operasi_terbuka,
+        'klasifikasi': alur['label'],
+        'ringkasan': _ringkasan_ppa_langkah9(request.user, visit, workflow),
+    }}
 
 
 def _acuan_bedah(poli, step, user):

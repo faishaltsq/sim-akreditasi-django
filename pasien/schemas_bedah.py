@@ -166,6 +166,19 @@ _DAFTAR = {
     'kebutuhan_spiritual_bedah': [
         ('TIDAK_ADA', 'Tidak Ada Kebutuhan Khusus'), ('ADA', 'Ada Kebutuhan Khusus'),
     ],
+    # Hambatan edukasi dari pengkajian awal (Langkah 5), diringkas di Langkah 9.
+    'bahasa_edukasi': [
+        ('INDONESIA', 'Bahasa Indonesia'), ('DAERAH', 'Bahasa daerah'),
+        ('ISYARAT', 'Bahasa isyarat'), ('ASING', 'Bahasa asing'),
+    ],
+    'pendengaran_edukasi': [
+        ('BAIK', 'Baik'), ('TERGANGGU_ALAT_BANTU', 'Terganggu, memakai alat bantu'),
+        ('TERGANGGU', 'Terganggu'),
+    ],
+    'penglihatan_edukasi': [
+        ('BAIK', 'Baik'), ('TERGANGGU_ALAT_BANTU', 'Terganggu, memakai alat bantu'),
+        ('TERGANGGU', 'Terganggu'),
+    ],
     'keadaan_umum_bedah': [
         ('CM_BAIK', 'Compos Mentis: Tampak Baik'),
         ('CM_SAKIT_RINGAN', 'Compos Mentis: Tampak Sakit Ringan'),
