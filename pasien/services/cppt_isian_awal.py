@@ -365,7 +365,7 @@ def _isian_awal_bedah(visit, workflow):
         _baris_antropometri(draf4),
         f'Risiko jatuh: '
         f'{_sebut(_langkah(draf, "5").get("risiko_jatuh_bedah"), label["risiko_jatuh_bedah"])}',
-        f'Keadaan umum:{_sebut(draf6.get("keadaan_umum_bedah"), label["keadaan_umum_bedah"])}',
+        f'Keadaan umum: {_sebut(draf6.get("keadaan_umum_bedah"), label["keadaan_umum_bedah"])}',
         f'Status lokalis (inspeksi): {_sebut(draf6.get("lokalis_look"), label["lokalis_look"])}; '
         f'ukuran lesi {_ukuran_lesi(draf6)}',
         f'Palpasi dan gerak: {_sebut(draf6.get("lokalis_feel_move"), label["lokalis_feel_move"])}',
@@ -442,7 +442,9 @@ def _penunjang_bedah(visit):
     from .professional_presentation import recent_investigations
 
     potongan, penanda = [], []
-    for hasil in recent_investigations(visit):
+    semua = recent_investigations(visit, limit=None)
+    # Tiga hasil terbaru, ditambah hasil bernilai kritis yang lebih lama.
+    for hasil in semua[:3] + [h for h in semua[3:] if h.get('is_critical_value')]:
         teks = (hasil.get('interpretasi') or hasil.get('hasil_pemeriksaan') or '').strip()[:200]
         nama = (hasil.get('nama_pemeriksaan') or '').strip()
         baris = f'{nama}: {teks}' if teks else nama
@@ -620,9 +622,12 @@ def isian_awal(visit, workflow, profesi=None):
     """
     from pasien.models import OrderPenunjang
 
+    from .igd_assessment_workflow import resolve_service_line
     from .professional_presentation import active_drugs
 
-    if getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH':
+    # Sebelum ada pengkajian (tanpa workflow), jalur layanan dibaca dari unit kunjungan.
+    jalur = getattr(workflow, 'service_line', None) or resolve_service_line(visit, None)
+    if jalur == 'RAJAL_BEDAH':
         return _isian_bedah_profesi(visit, workflow, profesi)
     draf = getattr(workflow, 'draft_payload', None) or {}
 

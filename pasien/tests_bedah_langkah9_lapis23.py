@@ -21,10 +21,13 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from akreditasi.models import Category, EvidenceFile, EvidenceReq, Framework, StandardItem
 from klinis.models import LayananProfesional, PemetaanKewenanganLayanan
 from pasien.models import (
-    CPPT, CpptRevision, DiagnosisKunjungan, IgdAssessmentWorkflow, LampiranAsesmen, TindakanAsesmen,
+    CPPT, CpptRevision, DiagnosisKunjungan, IgdAssessmentWorkflow, LampiranAsesmen, OrderPenunjang,
+    TindakanAsesmen,
 )
 from pasien.services import asuhan_ppa, lampiran_gabungan, tindakan_poli
 from pasien.services.cppt_isian_awal import isian_awal
+from pasien.services.igd_assessment_workflow import WorkflowConflict
+from pasien.services.professional_cppt import _writable
 from pasien.tests_bedah_asuhan import Master3S
 from pasien.tests_bedah_asuhan_ppa import data_farmasi, data_gizi, data_perawat
 from pasien.tests_poli_langkah9_f6 import PNG_DATA_URL
@@ -316,6 +319,23 @@ class CpptTulisTest(CpptBase):
                 kotak = html[html.index(f'id="{isian}"'):]
                 self.assertIn(teks, kotak[:kotak.index('</textarea>')])
 
+    def test_kunjungan_tanpa_pengkajian_dapat_menyimpan_cppt(self):
+        visit = self.visit_bedah('QA-BDH-9')
+        self.client.force_login(self.nurse_b)
+        res = self.client.post(
+            reverse('pasien:poli_workflow_action', args=[visit.pk]),
+            json.dumps({'operation': 'cppt_create', 'request_id': str(uuid.uuid4()), 'version': 0,
+                        'fields': {'service_id': self.layanan['perawat'].pk, 'format_code': 'SOAP',
+                                   'payload': dict(SOAP)}}),
+            content_type='application/json')
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def test_penolakan_tanpa_pengkajian_menyebut_poli_bedah(self):
+        with self.assertRaises(WorkflowConflict) as ctx:
+            _writable(self.visit_bedah('QA-BDH-9'), None)
+        self.assertIn('Poli Bedah', str(ctx.exception))
+        self.assertNotIn('JANTUNG', str(ctx.exception))
+
     def test_perawat_menyimpan_dan_menandatangani_lalu_dpjp_memverifikasi(self):
         note = self.catatan_perawat()
         self.assertEqual(note.status, 'SIGNED')
@@ -418,6 +438,28 @@ class IsianPerProfesiTest(Lapis23Base):
         self.assertIn('Diagnosis sekunder: E11 Diabetes melitus tipe 2',
                       isian_awal(self.visit_b, wf, 'DOKTER')['asesmen'])
 
+    def test_baris_keadaan_umum_berspasi(self):
+        self.assertIn('Keadaan umum: belum tercatat',
+                      isian_awal(self.visit_b, self.wf(), 'DOKTER')['objektif'])
+
+    def test_hasil_kritis_lama_tetap_ikut_isian(self):
+        for nama, kritis in (('Kalium', True), ('Darah lengkap', False), ('Ureum', False),
+                             ('Kreatinin', False), ('Albumin', False)):
+            OrderPenunjang.objects.create(
+                kunjungan=self.visit_b, nama_pemeriksaan=nama, jenis='LAB', status='SELESAI',
+                hasil_pemeriksaan='6,8' if kritis else 'Normal', is_critical_value=kritis)
+        isi = isian_awal(self.visit_b, self.wf(), 'DOKTER')
+        self.assertIn('Kalium: 6,8 [KRITIS]', isi['objektif'])
+        self.assertEqual([p['parameter'] for p in isi['penanda']], ['Kalium'])
+        self.assertNotIn('Darah lengkap', isi['objektif'])
+
+    def test_kunjungan_tanpa_pengkajian_memakai_isian_bedah(self):
+        visit = self.visit_bedah('QA-BDH-9')
+        self.assertIn('Karakteristik benjolan / luka:', isian_awal(visit, None, 'DOKTER')['subjektif'])
+        html = self.halaman(self.nurse_b, visit=visit)
+        self.assertIn('Karakteristik benjolan / luka:', html)
+        self.assertNotIn('Diet dan efek samping obat', html)
+
     def test_tarik_data_terbaru(self):
         self.asuhan()
         url = reverse('pasien:poli_cppt_isian', args=[self.visit_b.pk])
@@ -514,6 +556,10 @@ class UnggahanBase(Lapis23Base):
 
 
 class UnggahanTest(UnggahanBase):
+    def test_jantung_jenis_kosong_tetap_ditolak(self):
+        res = self.unggah('a.png', buat_png(), user=self.dpjp_user, visit=self.visit, jenis='')
+        self.assertEqual(res.status_code, 400, res.content)
+
     def test_fase_dan_judul_tersimpan_judul_bawaan_nama_berkas(self):
         satu = self.lampiran('pra.png', buat_png(), fase='PRA_TINDAKAN', judul='Luka sebelum tindakan')
         dua = self.lampiran('usg.pdf', buat_pdf(), fase='PENUNJANG_LUAR')

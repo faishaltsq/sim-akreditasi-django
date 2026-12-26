@@ -9,7 +9,9 @@ from django.utils import timezone
 from klinis.models import LayananProfesional
 from pasien.models import CPPT, CpptRevision, PenugasanDpjpEpisode, VerifikasiCppt
 from .igd_actions import digest
-from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, get_visit, WorkflowConflict
+from .igd_assessment_workflow import (
+    RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, get_visit, resolve_service_line,
+)
 from sdm.services.professional_care import resolve_professional_context,require_scope,business_date
 
 FIELDS={'SOAP':('subjektif','objektif','asesmen','plan'),'ADIME':('asesmen_gizi','diagnosis_gizi','intervensi','monitoring','evaluasi'),'SPIRITUAL':('kondisi_psikospiritual','pendampingan','respon_pasien')}
@@ -178,6 +180,8 @@ def _writable(visit,workflow):
         return
     if visit.jenis_kunjungan=='RAJAL' and workflow is not None and workflow.service_line in (RAJAL_JANTUNG_SERVICE_LINE,'RAJAL_BEDAH'):
         return
+    if resolve_service_line(visit,workflow)=='RAJAL_BEDAH':
+        raise WorkflowConflict('CPPT Poli Bedah dapat disimpan setelah pengkajian kunjungan ini dimulai; simpan salah satu langkah lebih dulu.')
     raise WorkflowConflict('CPPT profesional rawat jalan memerlukan episode POLI-JANTUNG ber-workflow RAJAL_JANTUNG.')
 
 

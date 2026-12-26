@@ -18,6 +18,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -1681,6 +1682,7 @@ def poli_edukasi_cetak(request, pk):
 @login_required
 @require_POST
 @never_cache
+@transaction.atomic
 def poli_tindakan_tambah(request, pk):
     """Tambah tindakan poliklinik (ICD-9-CM) ber-tarif penjamin + EP otomatis."""
     require_poli_rollout(pk)
@@ -1722,6 +1724,7 @@ def poli_tindakan_tambah(request, pk):
 @login_required
 @require_POST
 @never_cache
+@transaction.atomic
 def poli_tindakan_void(request, pk):
     """Batalkan tagihan tindakan beralasan; baris tagihan tidak dihapus."""
     require_poli_rollout(pk)
@@ -1751,6 +1754,7 @@ def poli_tindakan_void(request, pk):
 @login_required
 @require_POST
 @never_cache
+@transaction.atomic
 def poli_lampiran_upload(request, pk):
     """Unggah dokumen pendukung panel kanan; batas/tipe sama dengan IGD."""
     require_poli_rollout(pk)
@@ -1766,8 +1770,12 @@ def poli_lampiran_upload(request, pk):
         _boleh_isi_langkah9(request.user, visit, workflow)
         if fase and fase not in dict(LampiranAsesmen.FASE):
             return JsonResponse({'success': False, 'error': 'Fase klinis tidak dikenal.'}, status=400)
+    jenis = request.POST.get('jenis', 'LAINNYA')
+    if bedah and not request.POST.get('jenis'):
+        # Formulir Bedah mengirim fase klinis, bukan jenis.
+        jenis = 'PENUNJANG' if fase == 'PENUNJANG_LUAR' else 'LAINNYA'
     data = {
-        'jenis': request.POST.get('jenis') or ('PENUNJANG' if fase == 'PENUNJANG_LUAR' else 'LAINNYA'),
+        'jenis': jenis,
         'filename': request.POST.get('filename', ''),
         'size': request.POST.get('size', ''),
         'sha256': request.POST.get('sha256', ''),
@@ -1789,6 +1797,7 @@ def poli_lampiran_upload(request, pk):
 @login_required
 @require_POST
 @never_cache
+@transaction.atomic
 def poli_lampiran_ubah(request, pk):
     """Sunting judul dan fase klinis satu lampiran kunjungan Bedah; berkasnya tidak berubah."""
     _khusus_bedah(pk)
@@ -2542,6 +2551,7 @@ def poli_cppt_pengesahan(request, token):
 @login_required
 @require_POST
 @never_cache
+@transaction.atomic
 def poli_edukasi_ekspor(request, pk):
     """Ekspor PDF bukti edukasi bertanda tangan dan simpan sebagai lampiran terbatas."""
     require_poli_rollout(pk)
