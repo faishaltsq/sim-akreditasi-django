@@ -215,7 +215,7 @@ fieldset.pj-layer3 > legend {
    Awalan .pj-main mengalahkan aturan 44px layar sempit di bawah. */
 [data-poli-kategori][hidden] { display: none !important; }
 .pj-main .poli-kategori select, .pj-main [data-poli-kategori] select, .pj-main [data-poli-kategori] .btn,
-.pj-main [data-poli-kategori] .pj-check,
+.pj-main [data-poli-kategori] .pj-check, .pj-main [data-poli-kategori] .poli-check,
 .pj-main [data-poli-kategori] input:not([type="hidden"]):not([type="checkbox"]) { min-height: 48px; }
 .poli-kategori select { width: 100%; max-width: 100%; margin-bottom: .5rem; }
 .poli-kategori__bagian > *, [data-poli-asuhan-lama] > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

@@ -12,7 +12,7 @@ from pasien.services.asuhan_bedah import hambatan_pasien
 from pasien.services.igd_assessment_workflow import save_step
 from pasien.services.igd_finalization import missing_sections
 from pasien.services.poli_completeness import data_wajib_kurang
-from pasien.tests_bedah_asuhan import Master3S
+from pasien.tests_bedah_asuhan import Master3S, tulis_asuhan_lama
 from pasien.tests_bedah_asuhan_ppa import data_farmasi, data_gizi, data_perawat
 from pasien.tests_bedah_step9 import INDIKASI, Langkah9Bedah
 from pasien.tests_poli_workflow import TEST_STORAGES
@@ -250,11 +250,23 @@ class KategoriTest(Lapis1Base):
         self.assertFalse(halaman.punya('data-poli-kategori-pilih'))
         tombol = [halaman.teks(e) for e in halaman.punya('data-ttd-ekspor')]
         self.assertNotIn('Simpan & Ekspor PDF Bukti Edukasi', tombol)
+        self.assertFalse(halaman.punya('data-simpan-dulu'))
 
     def test_tombol_bukti_edukasi_bedah_mengikuti_dokumen(self):
         halaman = self.buka(kategori='edukasi')
         [tombol] = halaman.punya('data-ttd-ekspor')
         self.assertEqual(halaman.teks(tombol), 'Simpan & Ekspor PDF Bukti Edukasi')
+        [wadah] = halaman.punya('data-edukasi-ttd')
+        self.assertIn('data-simpan-dulu', wadah['attrs'])
+        self.assertIn('menyimpan Langkah 9 lebih dulu', halaman.bagian('edukasi'))
+
+    def test_peringatan_antikoagulan_menyebut_kategori_isiannya(self):
+        save_step(self.visit_b.pk, self.dpjp_b, 3,
+                  {'antikoagulan_status': 'ADA_PATUH', 'obat_pengencer': ['WARFARIN'],
+                   'obat_pengencer_terakhir': 'Kemarin pagi'}, 0, service_line=BEDAH)
+        self.klasifikasi('OPERASI_ELEKTIF')
+        [peringatan] = self.buka(kategori='asuhan').punya('data-poli-antikoagulan')
+        self.assertIn('kategori "Terapi Farmakologis / E-Resep"', _Halaman.teks(peringatan))
 
 
 class UsulanRencanaTest(Lapis1Base):
@@ -350,6 +362,8 @@ class RingkasanAsuhanTest(Lapis1Base):
         teks = self.buka(self.nurse_b).bagian('asuhan')
         self.assertNotIn('Nyeri Akut', teks)
         self.assertIn('1 catatan sudah teratasi', teks)
+        self.assertIn('Belum ada catatan aktif di Langkah 8.', teks)
+        self.assertNotIn('Belum ada catatan di Langkah 8.', teks)
 
     def test_panel_lama_tidak_menerima_isian_baru(self):
         for user in (self.dpjp_b, self.nurse_b, self.gizi_b, self.farmasi_b):
@@ -360,8 +374,8 @@ class RingkasanAsuhanTest(Lapis1Base):
 
     def test_isian_lama_tetap_tampil_dan_tidak_hilang_saat_dpjp_menyimpan(self):
         lama = {'sdki_kode': 'D.0077', 'slki_kode': 'L.08066', 'siki_kode': 'I.08238'}
-        self.simpan9({'asuhan_keperawatan': lama, 'sumber_isian': {'sdki_kode': 'MASTER'}},
-                     user=self.nurse_b)
+        tulis_asuhan_lama(self.visit_b, {'asuhan_keperawatan': lama,
+                                         'sumber_isian': {'sdki_kode': 'MASTER'}})
         halaman = self.buka(kategori='asuhan')
         [panel] = halaman.punya('data-poli-asuhan-lama')
         self.assertEqual(halaman.kategori(panel), 'asuhan')
@@ -379,8 +393,9 @@ class RingkasanAsuhanTest(Lapis1Base):
         self.assertEqual(self.draf()['terapi_status_bedah'], 'RESEP_RAJAL')
 
     def test_isian_lama_tetap_tampil_setelah_ada_catatan_langkah_8(self):
-        self.simpan9({'asuhan_gizi': {'idnt_kode': 'Risiko malnutrisi', 'idnt_etiologi': 'mual',
-                                      'idnt_tanda_gejala': 'berat turun'}}, user=self.gizi_b)
+        tulis_asuhan_lama(self.visit_b, {'asuhan_gizi': {
+            'idnt_kode': 'Risiko malnutrisi', 'idnt_etiologi': 'mual',
+            'idnt_tanda_gejala': 'berat turun'}})
         asuhan_ppa.simpan(self.visit_b, self.gizi_b, 'GIZI', data_gizi())
         halaman = self.buka(kategori='asuhan')
         [panel] = halaman.punya('data-poli-asuhan-lama')

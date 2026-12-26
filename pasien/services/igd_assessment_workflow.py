@@ -367,6 +367,12 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowConflict('Nomor versi tidak valid.') from exc
     if expected != (workflow.version if workflow else 0):
         raise WorkflowConflict('Konflik versi: muat ulang draft terbaru sebelum menyimpan.')
+    if step == 9 and poli.service_line == 'RAJAL_BEDAH':
+        # Asuhan diisi di Langkah 8: isian asuhan lama Langkah 9 tidak menerima nilai baru,
+        # apa pun yang dikirim. Yang tersimpan dipertahankan oleh ``merge``.
+        from .asuhan_bedah import ISIAN_ASUHAN_LAMA
+        payload = {nama: nilai for nama, nilai in payload.items()
+                   if nama not in ISIAN_ASUHAN_LAMA}
     if not payload and spec.fields:
         raise WorkflowValidation({'__all__': ['Tidak ada perubahan untuk disimpan.']})
     cleaned, errors = spec.validate(payload)
@@ -374,11 +380,6 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowValidation(errors)
     previous_step = ((workflow.draft_payload if workflow else {}) or {}).get(str(step)) or {}
     new_step = spec.merge(previous_step, payload, cleaned)
-    if step == 9 and poli.service_line == 'RAJAL_BEDAH':
-        # Pernyataan PES gizi selalu dihitung server; kiriman klien tidak dipercaya.
-        from .asuhan_bedah import gabung_sumber, periksa_pemilik_sumber, terapkan_pes
-        periksa_pemilik_sumber(role, previous_step, payload)
-        new_step = terapkan_pes(gabung_sumber(previous_step, payload, new_step))
     # Aturan lintas-field milik poli (alergi, disposisi, antikoagulan, ...)
     # diperiksa terhadap draft gabungan: isian boleh dikirim bertahap.
     rule_errors = poli.validate_step(step, new_step, draft=(workflow.draft_payload if workflow else {}))

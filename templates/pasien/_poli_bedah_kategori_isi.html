@@ -38,7 +38,7 @@ Param: ``kategori``, ``bedah``, ``asuhan`` (isian lama), ``readonly``.
     <p class="poli-l8-stempel">Dicatat: {{ k.dicatat_oleh }}, {{ k.dicatat_at|date:"d/m/Y H:i" }}{% if k.diubah_at %} · Diubah: {{ k.diubah_oleh }}, {{ k.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p>
   </article>
   {% empty %}
-  <p class="poli-hint">Belum ada catatan di Langkah 8.</p>
+  <p class="poli-hint">Belum ada catatan aktif di Langkah 8.</p>
   {% endfor %}
   {% endfor %}
   {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}

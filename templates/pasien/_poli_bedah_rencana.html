@@ -5,8 +5,9 @@ Param: ``bedah`` (konteks).
 {% if bedah.antikoagulan.perlu %}
 <p class="poli-banner pj-chip--warning" role="alert" data-poli-antikoagulan>
   Pasien memakai <strong>{{ bedah.antikoagulan.obat|join:", " }}</strong> dan operasinya terencana.
-  Catat instruksi penghentian atau penyesuaian obat: pilih "Instruksi Penghentian / Penyesuaian Obat
-  Pra-Operasi" pada status terapi, lalu tulis obat dan waktunya.
+  Catat instruksi penghentian atau penyesuaian obat: buka kategori "Terapi Farmakologis / E-Resep",
+  pilih "Instruksi Penghentian / Penyesuaian Obat Pra-Operasi" pada status terapi, lalu tulis obat
+  dan waktunya.
 </p>
 {% endif %}
 {% if bedah.dokumen_pemicu %}

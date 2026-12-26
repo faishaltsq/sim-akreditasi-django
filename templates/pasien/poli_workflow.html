@@ -437,16 +437,17 @@
       {% else %}
       <p>Belum ada materi edukasi tercatat pada langkah ini.</p>
       {% endif %}
-      {% if kategori %}<p class="poli-hint">Isian edukasi ada di bagian kategori di atas. Simpan Langkah 9 lebih dulu agar isi PDF memuat isian terbaru.</p>{% endif %}
+      {% if kategori %}<p class="poli-hint">Isian edukasi ada di bagian kategori di atas. Unduh dan cetak memakai isian yang sudah disimpan.</p>{% endif %}
       <p>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}">Unduh PDF bukti edukasi</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak bukti edukasi</a>
       </p>
       {% if step9 and step9.can_fill_step9 %}
-      <div class="pj-ttd-edukasi" data-edukasi-ttd data-ekspor-url="{% url 'pasien:poli_edukasi_ekspor' kunjungan.pk %}">
+      <div class="pj-ttd-edukasi" data-edukasi-ttd{% if kategori %} data-simpan-dulu{% endif %} data-ekspor-url="{% url 'pasien:poli_edukasi_ekspor' kunjungan.pk %}">
         {% csrf_token %}
         <h4>Tanda tangan bukti edukasi</h4>
-        <p class="poli-hint">Dua tanda tangan kanvas. Gambar disimpan hanya di dalam PDF bukti yang aksesnya dibatasi pada episode ini.</p>
+        <p class="poli-hint">Dua tanda tangan kanvas. Gambar disimpan hanya di dalam PDF bukti yang aksesnya dibatasi pada episode ini.</p>{% if kategori %}
+        <p class="poli-hint">Tombol ekspor menyimpan Langkah 9 lebih dulu, lalu membuat PDF.</p>{% endif %}
         <div class="pj-ttd-edukasi__pad">
           <figure>
             <canvas width="420" height="140" data-ttd-kanvas="penerima" aria-label="Tanda tangan pasien atau keluarga"></canvas>

@@ -1306,10 +1306,6 @@ def validate_bedah_rules(step, values, draft=None):
                 errors['tanggal_kontrol_manual'] = [galat]
         elif not kosong('tanggal_kontrol_manual'):
             errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
-        from pasien.services import asuhan_bedah
-        for nama, pesan in asuhan_bedah.validasi(
-                values, (draft or {}).get('9')).items():
-            errors.setdefault(nama, []).extend(pesan)
     return errors
 
 
@@ -1496,6 +1492,9 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
         StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
                   roles=frozenset({'DPJP'})),
+        # Empat isian di bawah hanya data lama: jalur simpan tidak menerima nilai baru
+        # (``asuhan_bedah.ISIAN_ASUHAN_LAMA``). Tetap dideklarasikan supaya kiriman dari
+        # halaman yang belum dimuat ulang diabaikan, bukan ditolak.
         StepField('asuhan_keperawatan', 'group', label='Asuhan keperawatan (SDKI-SLKI-SIKI)',
                   roles=frozenset({'PERAWAT', 'DPJP'}), layer=2, children=(
                       StepField('sdki_kode', 'text', label='Diagnosis keperawatan (SDKI)',

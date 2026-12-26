@@ -19,7 +19,7 @@ from pasien.services.igd_assessment_workflow import (
 from pasien.services.igd_diagnoses import set_diagnoses
 from pasien.services.igd_finalization import clinical_snapshot
 from pasien.services.poli_rbac import ranah_diagnosis_boleh
-from pasien.tests_bedah_asuhan import Master3S
+from pasien.tests_bedah_asuhan import Master3S, tulis_asuhan_lama
 from pasien.tests_bedah_step10 import LANGKAH10, Langkah10Bedah
 
 BEDAH = 'RAJAL_BEDAH'
@@ -435,7 +435,7 @@ class AksesTest(AsuhanPpaFixture):
 
 class LayarTest(AsuhanPpaFixture):
     def isi_lama(self):
-        self.simpan(9, {
+        tulis_asuhan_lama(self.visit_b, {
             'asuhan_keperawatan': {'sdki_kode': 'D.0077', 'slki_kode': 'L.08066',
                                    'siki_kode': 'I.08238'},
             'asuhan_gizi': {'idnt_kode': 'Asupan kurang', 'idnt_etiologi': 'nyeri',
