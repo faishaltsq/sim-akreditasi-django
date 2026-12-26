@@ -139,7 +139,7 @@ def poli_workflow(request, pk):
     layer_mode = _layer_mode(request, role, lapis_maks, step)
     dipilih = _lapis_diminta(request.GET.get('lapis')) is not None
     tujuan = {n: _tautan_lapis(poli, layer_mode, lapis_maks, n, dipilih) for n in steps_schema}
-    # Isian asuhan Bedah dirender panel sendiri; formulir umum tidak boleh menggandakannya.
+    # Asuhan diisi di Langkah 8; formulir Langkah 9 tidak lagi memuat isiannya.
     dipanel = PANEL_ASUHAN if poli.service_line == 'RAJAL_BEDAH' and step == 9 else ()
     clinical = _clinical_context(visit, workflow, values)
     # Mode baca dijelaskan satu fungsi: banner, tombol simpan, finalisasi, dan
@@ -218,11 +218,12 @@ def poli_workflow(request, pk):
         'clinical': clinical,
         'step7': step == 7,
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
-        'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
+        'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
         **konteks_step8,
         **_mode_input_bedah(poli, step, values, bisa_simpan),
         **_bedah_context(poli, visit, workflow, step),
-        **_asuhan_context(poli, visit, step, values, can_fill, role),
+        **_asuhan_context(poli, step, values),
+        **_kategori_context(request, poli, visit, workflow, step, role, can_fill, fields_l1),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
         'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
@@ -345,10 +346,12 @@ def _lapis_diminta(raw):
 
 
 def lapis_dari_asal(request):
-    """``&lapis=..`` pilihan pada halaman pengirim formulir, untuk redirect setelah simpan."""
-    asal = urlsplit(request.META.get('HTTP_REFERER', '')).query
-    jumlah = _lapis_diminta(parse_qs(asal).get('lapis', [''])[0])
-    return f'&lapis={"123"[:jumlah]}' if jumlah else ''
+    """``&lapis=..&kategori=..`` pilihan pada halaman pengirim formulir, untuk redirect."""
+    asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    jumlah = _lapis_diminta(asal.get('lapis', [''])[0])
+    kategori = asal.get('kategori', [''])[0]
+    return ((f'&lapis={"123"[:jumlah]}' if jumlah else '')
+            + (f'&kategori={kategori}' if kategori in dict(KATEGORI_RENCANA) else ''))
 
 
 def _tautan_lapis(poli, mode, lapis_maks, tujuan, dipilih):
@@ -485,7 +488,7 @@ def _bedah_context(poli, visit, workflow, step):
             {'label': item['label'], 'url': reverse(item['route'], args=[visit.pk])}
             for item in dokumen_pemicu(visit, workflow)
         ] if step == 9 else [],
-        'hambatan_ke2': asuhan_bedah.hambatan_pasien(visit) if step == 9 else None,
+        'hambatan_ke2': asuhan_bedah.hambatan_pasien(visit, workflow) if step == 9 else None,
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         'tindakan': _tindakan_context(visit) if step == 9 and 'alur_tindakan_poli' in alur['aktif'] else None,
         'booking_kontrol': (
@@ -757,43 +760,105 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     }}
 
 
-def _asuhan_context(poli, visit, step, values, can_fill, role):
-    """Panel asuhan terstruktur Langkah 9 Poli Bedah; kelompok milik peran lain hanya baca."""
-    if poli.service_line != 'RAJAL_BEDAH' or step != 9:
+def _asuhan_context(poli, step, values):
+    """Isian asuhan lama pada draf Langkah 9 Poli Bedah, hanya baca; ``None`` bila tidak ada."""
+    if (poli.service_line != 'RAJAL_BEDAH' or step != 9
+            or not any(values.get(nama) for nama in _KELOMPOK_ASUHAN.values())):
         return {'asuhan': None}
-    from klinis.services.ai_poli import ai_poli_aktif
-    from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
-
     from .services import asuhan_bedah
 
-    skema = {item.name: item for item in RAJAL_BEDAH_STEPS[9].fields}
     ringkas = asuhan_bedah.ringkasan(values)
-    asuhan = {
-        'ai_aktif': ai_poli_aktif(),
-        'master_url': reverse('pasien:poli_asuhan_master', args=[visit.pk]),
-        'usulan_url': reverse('pasien:poli_asuhan_usulan', args=[visit.pk]),
-        'master_kosong': {j: asuhan_bedah.master_kosong(j) for j in asuhan_bedah.JENIS_MASTER},
+    return {'asuhan': {
         'sumber': ringkas['sumber'],
-    }
-    for kunci, nama in _KELOMPOK_ASUHAN.items():
-        asuhan[kunci] = {
-            **ringkas[kunci],
-            'label': skema[nama].label,
-            'bisa': bool(can_fill and role in skema[nama].roles),
-            'nilai': values.get(nama) if isinstance(values.get(nama), dict) else {},
-        }
-    sdki = asuhan['keperawatan']['nilai'].get('sdki_kode')
-    usulan = asuhan_bedah.usulan_3s(sdki) if sdki else {'sdki': None, 'slki': [], 'siki': []}
-    asuhan['keperawatan']['usulan'] = usulan
-    for jenis in ('slki', 'siki'):
-        # Nilai tersimpan di luar usulan (mis. SDKI diganti) tetap menjadi opsi terpilih.
-        terpilih = asuhan['keperawatan']['nilai'].get(f'{jenis}_kode')
-        opsi = [{**x, 'dipilih': x['kode'] == terpilih} for x in usulan[jenis]]
-        if terpilih and not any(x['dipilih'] for x in opsi):
-            nama = (asuhan['keperawatan'][jenis] or {}).get('nama', '')
-            opsi.append({'kode': terpilih, 'nama': nama, 'dipilih': True})
-        asuhan['keperawatan'][f'{jenis}_opsi'] = opsi
-    return {'asuhan': asuhan}
+        **{kunci: ringkas[kunci] if any(ringkas[kunci].values()) else None
+           for kunci in _KELOMPOK_ASUHAN},
+    }}
+
+
+#: Langkah 9 Poli Bedah Lapis 1: kategori rencana asuhan, urut dan teks dokumen.
+KATEGORI_RENCANA = (
+    ('tindak-lanjut', 'Rencana Tindak Lanjut Utama'),
+    ('asuhan', 'Rencana Asuhan Keperawatan & PPA Pendamping (SDKI-SLKI-SIKI / ADIME / DRP)'),
+    ('terapi', 'Terapi Farmakologis / E-Resep'),
+    ('operasi', 'Penjadwalan Operasi (IBS)'),
+    ('edukasi', 'Edukasi Pasien & Keluarga'),
+    ('kontrol', 'Jadwal Kontrol & Penunjang Lanjutan'),
+)
+#: Isian formulir milik tiap kategori; isian lain (metode input, ringkasan) selalu tampil.
+_ISIAN_KATEGORI = {
+    'tindak-lanjut': ('rencana_tindak_lanjut_bedah',),
+    'terapi': ('terapi_status_bedah', 'instruksi_penghentian_obat', 'rencana_terapi'),
+    'edukasi': ('edukasi_topik_bedah', 'edukasi_metode_bedah', 'edukasi_teachback_bedah',
+                'edukasi_penerima', 'edukasi_hubungan'),
+    'kontrol': ('jadwal_kontrol_bedah', 'tanggal_kontrol_manual'),
+}
+#: Ringkasan asuhan Langkah 8: (judul, (profesi, anak judul), tampil walau kosong).
+_RINGKASAN_LANGKAH9 = (
+    ('Rencana Asuhan Keperawatan (SDKI-SLKI-SIKI)', (('PERAWAT', ''),), True),
+    ('Sinkronisasi Gizi & Farmasi Klinis',
+     (('GIZI', 'Preskripsi diet (ADIME)'), ('FARMASI', 'Penyelesaian masalah obat (DRP)')), True),
+    ('PPA pendamping lain', (('FISIOTERAPI', 'Fisioterapi'), ('PSIKOLOGI', 'Psikologi'),
+                             ('ROHANI', 'Rohaniawan')), False),
+)
+
+
+def _ringkasan_ppa_langkah9(user, visit, workflow):
+    """Catatan asuhan Langkah 8 yang masih berjalan, untuk dibaca di Langkah 9."""
+    from .services import asuhan_ppa
+
+    aktif, teratasi = {}, 0
+    for profesi, catatan in asuhan_ppa.untuk_layar(visit, workflow).items():
+        # Asuhan lama draf Langkah 9 (``warisan``) punya bagian hanya bacanya sendiri.
+        catatan = [b for b in catatan if not b['warisan']]
+        teratasi += sum(b['status'] == 'TERATASI' for b in catatan)
+        aktif[profesi] = [_kartu_asuhan(b) for b in catatan if b['status'] != 'TERATASI']
+    kelompok = []
+    for judul, daftar, selalu in _RINGKASAN_LANGKAH9:
+        butir = [{**kartu, 'anak_judul': anak}
+                 for profesi, anak in daftar for kartu in aktif.get(profesi, [])]
+        if butir or selalu:
+            kelompok.append({'judul': judul, 'butir': butir})
+    bisa = asuhan_ppa.profesi_boleh(user, visit, workflow)
+    return {'kelompok': kelompok, 'teratasi': teratasi,
+            'tautan': 'Ubah di Langkah 8' if bisa else 'Buka Langkah 8'}
+
+
+def _kategori_context(request, poli, visit, workflow, step, role, can_fill, fields):
+    """Langkah 9 Poli Bedah Lapis 1: satu kategori tampil, semua isian tetap di formulir."""
+    if poli.service_line != 'RAJAL_BEDAH' or step != 9:
+        return {'kategori': None}
+    from .schemas_bedah import LABELS
+    from .services.poli_bedah_alur import pemicu_alur
+
+    alur = pemicu_alur(workflow)
+    aktif = request.GET.get('kategori')
+    if aktif not in dict(KATEGORI_RENCANA):
+        aktif = 'tindak-lanjut' if role == DPJP else 'asuhan'
+    operasi_terbuka = 'form_ibs' in alur['aktif']
+    isian = {item['name']: item for item in fields}
+    rencana = isian['rencana_tindak_lanjut_bedah']
+    usulan = ''
+    if can_fill and role == DPJP and not rencana['value'] and alur['rencana_default']:
+        # Usulan di layar saja: tersimpan hanya bila DPJP menyimpan Langkah 9.
+        rencana['value'] = alur['rencana_default']
+        usulan = LABELS['rencana_tindak_lanjut_bedah'][alur['rencana_default']]
+    terpetakan = {nama for milik in _ISIAN_KATEGORI.values() for nama in milik}
+    return {'kategori': {
+        'aktif': aktif,
+        'pilihan': [
+            {'kode': kode, 'label': label + (
+                ' (tertutup)' if kode == 'operasi' and not operasi_terbuka else '')}
+            for kode, label in KATEGORI_RENCANA],
+        'isian': {kode.replace('-', '_'): [isian[n] for n in milik if n in isian]
+                  for kode, milik in _ISIAN_KATEGORI.items()},
+        'umum_awal': [item for item in fields if item['name'] == 'input_mode'],
+        'umum_akhir': [item for item in fields
+                       if item['name'] != 'input_mode' and item['name'] not in terpetakan],
+        'usulan': usulan,
+        'operasi_terbuka': operasi_terbuka,
+        'klasifikasi': alur['label'],
+        'ringkasan': _ringkasan_ppa_langkah9(request.user, visit, workflow),
+    }}
 
 
 def _acuan_bedah(poli, step, user):
@@ -1911,7 +1976,7 @@ def _data_wajib_kurang_context(workflow, poli):
 
 
 
-def _konteks_penunjang(user, visit, can_fill):
+def _konteks_penunjang(user, visit, can_fill, request):
     """Konteks layar order penunjang Langkah 7, dihitung hanya saat step == 7."""
     from .services.poli_penunjang import daftar_order, kartu_penunjang, kategori_lapis1
 
@@ -1927,14 +1992,56 @@ def _konteks_penunjang(user, visit, can_fill):
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
     if poli.service_line == 'RAJAL_BEDAH':
-        konteks['can_non_katalog'] = resolve_role(user, visit) == DPJP
-        konteks['can_consent'] = konteks['can_non_katalog'] and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
-        konteks['can_hasil_eksternal'] = resolve_role(user, visit) in fill_roles(7, visit)
-        konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
-            non_katalog=True, status='DIPROSES', hasil_eksternal=False)
-        from klinis.services.poli_bedah_seed import bundel_bedah
-        konteks['bundel'] = bundel_bedah()
+        _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request)
     return konteks
+
+
+def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
+    """Konteks tambahan panel Langkah 7 Poli Bedah: usulan, nilai kritis, paket."""
+    from klinis.services.poli_bedah_seed import bundel_bedah
+    from .models import ConsentPenunjang
+    from .services import eskalasi_kritis
+    from .services.consent_penunjang import PERNYATAAN
+    from .services.cppt_isian_awal import header_cppt
+    from .services.poli_penunjang import bundel_berestimasi
+    from .services.usulan_penunjang import usulan_untuk_layar
+
+    role = resolve_role(user, visit)
+    konteks['can_non_katalog'] = role == DPJP
+    konteks['can_consent'] = role == DPJP and getattr(user.profile, 'profesi', None) in (
+        'DOKTER_UMUM', 'DOKTER_SPESIALIS')
+    konteks['can_hasil_eksternal'] = role in fill_roles(7, visit)
+    konteks['can_propose'] = bool(can_fill) and role == PERAWAT
+    konteks['can_putus'] = bool(can_fill) and konteks['can_consent']
+    konteks['kategori_lapis2'] = konteks['kategori'][1:]
+    konteks['usulan'] = usulan_untuk_layar(visit)
+    konteks['menunggu_consent'] = [o for o in konteks['orders'] if o['menunggu_consent']]
+    konteks['consent_tercatat'] = ConsentPenunjang.objects.filter(
+        order__kunjungan=visit).select_related('order').order_by('pk')
+    if konteks['can_consent'] and konteks['menunggu_consent']:
+        konteks['alasan_tanpa_consent'] = _alasan_tanpa_consent(request, visit)
+        konteks['dokter_pemberi'] = header_cppt(user, visit)['nama']
+        konteks['ttd_wajib'] = settings.POLI_CONSENT_TTD_WAJIB
+        konteks['pernyataan'] = PERNYATAAN
+    konteks['kritis'] = visit.order_penunjang.filter(is_critical_value=True).exclude(status='BATAL').order_by('pk')
+    konteks['bisa_buka_peringatan'] = eskalasi_kritis.mungkin_penerima(user, request)
+    konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
+        non_katalog=True, status='DIPROSES', hasil_eksternal=False)
+    konteks['bundel'] = bundel_berestimasi(bundel_bedah(), visit.penjamin)
+
+
+def _alasan_tanpa_consent(request, visit):
+    """Satu baris alasan bila kiriman formulir consent akan ditolak; '' bila diterima."""
+    from .ibs_views import _kunjungan_bedah
+    from .services.consent_penunjang import TUTUP
+
+    if visit.status in ('BATAL', 'MENINGGAL'):
+        return TUTUP
+    try:
+        _kunjungan_bedah(request, visit.pk, tulis=True)  # Pemeriksaan yang sama dengan POST.
+    except PermissionDenied as exc:
+        return TUTUP if visit.status in CLOSED_VISIT_STATUSES else f'Consent tidak dapat dicatat. {exc}'
+    return ''
 
 
 def _kembali_penunjang(request, pk):
@@ -1945,6 +2052,62 @@ def _pesan_validasi(request, exc):
     for pesan in exc.errors.values():
         for baris in pesan:
             messages.error(request, baris)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_usulan_buat(request, pk):
+    """Perawat mengusulkan order penunjang (JSON ``{"items": [...]}``)."""
+    from .ibs_views import _kunjungan_penunjang
+    from .services import usulan_penunjang
+
+    visit = _kunjungan_penunjang(request, pk)
+    try:
+        body = json.loads(request.body)
+        if not isinstance(body, dict) or set(body) != {'items'}:
+            raise ValueError('Gunakan daftar pemeriksaan.')
+        dibuat = usulan_penunjang.usulkan(visit, request.user, body['items'])
+    except WorkflowValidation as exc:
+        pesan = ' '.join(str(p) for daftar in exc.errors.values() for p in daftar)
+        return JsonResponse({'success': False, 'error': pesan}, status=400)
+    except WorkflowConflict as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=409)
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    messages.success(request, f'{len(dibuat)} usulan order dikirim ke DPJP.')
+    return JsonResponse({'success': True, 'jumlah': len(dibuat)})
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_usulan_putus(request, pk, usulan_pk):
+    """Setujui atau tolak (DPJP), atau batalkan (pengusul) satu usulan order."""
+    from .ibs_views import _kunjungan_penunjang
+    from .services import usulan_penunjang
+
+    visit = _kunjungan_penunjang(request, pk)
+    aksi = request.POST.get('aksi')
+    try:
+        if aksi == 'setujui':
+            usulan_penunjang.setujui(usulan_pk, visit, request.user)
+            pesan = 'Usulan disetujui; order dikirim atas nama DPJP.'
+        elif aksi == 'tolak':
+            usulan_penunjang.tolak(usulan_pk, visit, request.user, request.POST.get('alasan'))
+            pesan = 'Usulan ditolak.'
+        elif aksi == 'batal':
+            usulan_penunjang.batalkan(usulan_pk, visit, request.user)
+            pesan = 'Usulan dibatalkan.'
+        else:
+            return HttpResponseBadRequest('Aksi tidak dikenal.')
+    except WorkflowValidation as exc:
+        _pesan_validasi(request, exc)
+    except (WorkflowConflict, ValueError) as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, pesan)
+    return _kembali_penunjang(request, pk)
 
 
 @login_required
@@ -2009,7 +2172,7 @@ def poli_penunjang_eksternal(request, pk):
 @require_POST
 @never_cache
 def poli_penunjang_consent(request, pk, order_pk):
-    """Catat consent penunjang berisiko (Task 5.5); hanya DPJP episode."""
+    """Catat persetujuan atau penolakan penunjang berisiko beserta tanda tangannya; hanya DPJP episode."""
     from .ibs_views import _kunjungan_bedah
     from .models import OrderPenunjang
     from .services import consent_penunjang
@@ -2018,17 +2181,71 @@ def poli_penunjang_consent(request, pk, order_pk):
     if resolve_role(request.user, visit) != DPJP:
         raise PermissionDenied
     order = get_object_or_404(OrderPenunjang, pk=order_pk, kunjungan=visit)
+    keputusan = request.POST.get('keputusan')
+    penolakan = keputusan == 'menolak'
+    ttd = {k: request.POST.get(k, '') for k in ('ttd_pasien_wali', 'ttd_penanda', 'ttd_saksi', 'ttd_dokter')}
     try:
+        if keputusan not in ('setuju', 'menolak'):
+            raise WorkflowValidation(
+                {'keputusan': ['Pilih keputusan pasien: setuju dilakukan pemeriksaan atau menolak.']})
         consent_penunjang.catat_consent(
             order, request.user, request.POST.get('pemberi'),
-            request.POST.get('hubungan', ''), request.POST.get('saksi', ''))
+            request.POST.get('hubungan', ''), request.POST.get('saksi', ''), ttd=ttd, penolakan=penolakan)
     except WorkflowValidation as exc:
         _pesan_validasi(request, exc)
     except WorkflowConflict as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, 'Consent tercatat; order diproses dan ditagih.')
+        messages.success(request, 'Penolakan tercatat; order dibatalkan dan tidak ditagih.' if penolakan
+                         else 'Consent tercatat; order diproses dan ditagih.')
     return _kembali_penunjang(request, pk)
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_consent_penunjang_cetak(request, pk, order_pk):
+    """Formulir informed consent penunjang: kosong terisi identitas, atau versi bertanda tangan."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 7, 'read')
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    from .models import OrderPenunjang
+    from .services import bedah_dokumen, consent_penunjang
+
+    order = get_object_or_404(
+        OrderPenunjang.objects.select_related('catalogue_item', 'kunjungan'), pk=order_pk, kunjungan=visit)
+    isi = consent_penunjang.data_cetak(order, request.build_absolute_uri('/').rstrip('/'))
+    if isi is None:
+        raise Http404
+    return render(request, 'pasien/cetak_consent_penunjang.html', {
+        'kunjungan': visit, 'pasien': visit.pasien, 'order': order,
+        'rs': bedah_dokumen.profil_rs_bedah(visit), **isi,
+    })
+
+
+@login_required
+@require_GET
+@never_cache
+def poli_consent_penunjang_verifikasi(request, token):
+    """Halaman verifikasi QR consent penunjang; wajib login dan hak baca Langkah 7 episode."""
+    require_poli_rollout()
+    from django.core import signing
+    from .services.consent_penunjang import verifikasi_token
+
+    templat = 'pasien/poli_consent_penunjang_verifikasi.html'
+    try:
+        data = verifikasi_token(token)
+    except signing.BadSignature:
+        return render(request, templat, {'valid': False}, status=400)
+    if data is None:
+        return render(request, templat, {'valid': False}, status=404)
+    pk = data['kunjungan'].pk
+    visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
+    authorize_step(request.user, visit, 7, 'read')
+    return render(request, templat, {'valid': True, **data})
 
 
 @login_required

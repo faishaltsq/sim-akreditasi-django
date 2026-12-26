@@ -3,6 +3,9 @@
 Status kartu diturunkan dari OrderPenunjang terbaru, bukan disimpan ulang,
 supaya layar order dan riwayat pemeriksaan tidak saling basi.
 """
+import json
+
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Q
 from django.utils import timezone
 
@@ -139,6 +142,15 @@ def estimasi_item(item, penjamin, hari=None):
     return estimasi_massal([item.pk], penjamin, hari)[item.pk]
 
 
+def bundel_berestimasi(bundel, penjamin):
+    """Tambah estimasi tarif ke item paket supaya keranjang dapat merincinya."""
+    estimasi = estimasi_massal([i['id'] for b in bundel for i in b['item']], penjamin)
+    for paket in bundel:
+        paket['item_json'] = json.dumps(
+            [dict(i, estimasi=estimasi[i['id']]) for i in paket['item']], cls=DjangoJSONEncoder)
+    return bundel
+
+
 def daftar_order(visit, dengan_hasil=False):
     """Order kunjungan; ``dengan_hasil`` (Poli Bedah) menambah hasil terstruktur dan rujukannya."""
     hari = timezone.localdate()
@@ -166,6 +178,16 @@ def daftar_order(visit, dengan_hasil=False):
                 order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES')
             or order_terjadwal_terbuka(order),
         }
+        if dengan_hasil:
+            jasa, alat = komponen_tarif(tarif_kunjungan)
+            baris.update({
+                'item_id': order.catalogue_item_id,
+                'waktu_order': order.created_at,
+                'diterima_at': order.diterima_at,
+                'tervalidasi_at': order.result_recorded_at if order.status == 'SELESAI' else None,
+                'jasa': jasa, 'alat': alat,
+                'pembebanan': PEMBEBANAN_BPJS if order.kunjungan.penjamin == 'BPJS' else PEMBEBANAN_KASIR,
+            })
         if order.non_katalog or order.hasil_eksternal:
             baris.update({
                 'non_katalog': order.non_katalog,

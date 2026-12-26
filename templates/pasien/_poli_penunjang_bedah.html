@@ -1,0 +1,159 @@
+<section class="pj-penunjang pj-penunjang--bedah" data-poli-layer-penunjang
+         data-poli-can-order="{% if penunjang.can_order %}1{% else %}0{% endif %}"
+         data-poli-can-propose="{% if penunjang.can_propose %}1{% else %}0{% endif %}"
+         data-poli-prefix="{{ penunjang.poli.katalog_prefix }}"
+         data-poli-tanggal-rencana-aktif="1"
+         data-poli-katalog-url="{% url 'pasien:poli_penunjang_katalog' kunjungan.pk %}"
+         data-poli-usulan-url="{% url 'pasien:poli_usulan_buat' kunjungan.pk %}"
+         data-poli-brosur-url="{% url 'pasien:poli_brosur_penunjang' kunjungan.pk %}"
+         data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}">
+  <h3 class="pj-penunjang__title">Order penunjang {{ penunjang.poli.noun }}</h3>
+  <p class="pj-field__hint">Lapis 1 berisi order laboratorium. Tekan "Lapis 1 + 2" untuk order cepat (paket), radiologi, patologi anatomi, pra-anestesi, dan lainnya.</p>
+
+  {% include 'pasien/_poli_penunjang_usulan.html' %}
+
+  <h4 class="pj-penunjang__subtitle">Order laboratorium</h4>
+  {% if penunjang.can_order or penunjang.can_propose %}
+  <fieldset class="pj-penunjang__katalog" data-poli-katalog data-poli-katalog-kategori="LABORATORIUM">
+    <legend class="pj-penunjang__legend">Pilih pemeriksaan laboratorium</legend>
+    {% include 'pasien/_poli_penunjang_katalog.html' with awalan='poli-lab' %}
+  </fieldset>
+  {% else %}
+  <p class="pj-field__hint">Order penunjang dikirim oleh dokter.</p>
+  {% endif %}
+
+  <!--lapis2-->
+  <div class="pj-penunjang__lapis" data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}>
+  <div class="pj-penunjang__bundel" data-poli-bundel-box>
+    <h4 class="pj-penunjang__subtitle">Order cepat (paket)</h4>
+    {% for b in penunjang.bundel %}
+    {% if forloop.first and not b.item and b.tidak_tersedia %}
+    <p class="pj-field__hint">Katalog penunjang bedah belum dimuat.</p>
+    {% endif %}
+    {% endfor %}
+    <div class="pj-actions">
+      {% for b in penunjang.bundel %}
+      <button type="button" class="btn btn-outline-secondary" data-poli-bundle
+              data-bundle-items="{{ b.item_json }}"
+              {% if not b.item or not penunjang.can_order and not penunjang.can_propose %}disabled{% endif %}
+              {% if b.tidak_tersedia %}title="Ada {{ b.tidak_tersedia|length }} pemeriksaan paket yang belum tersedia di katalog."{% endif %}>
+        {{ b.nama }}
+      </button>
+      {% endfor %}
+    </div>
+    <p class="pj-field__hint">Paket mengisi keranjang. Indikasi klinis tetap wajib diisi per pemeriksaan, dan item yang tidak perlu dapat dihapus.</p>
+  </div>
+    {% if penunjang.can_order or penunjang.can_propose %}
+    <label class="pj-field__label" for="poli-penunjang-kategori">Kategori penunjang lain</label>
+    <select class="form-select" id="poli-penunjang-kategori" data-poli-kategori>
+      <option value="">Pilih kategori</option>
+      {% for kode, label in penunjang.kategori_lapis2 %}
+      <option value="{{ kode }}">{{ label }}</option>
+      {% endfor %}
+    </select>
+    <fieldset class="pj-penunjang__katalog" data-poli-katalog hidden>
+      <legend class="pj-penunjang__legend">Pilih pemeriksaan</legend>
+      {% include 'pasien/_poli_penunjang_katalog.html' with awalan='poli-lain' %}
+    </fieldset>
+    {% endif %}
+  </div>
+  <!--/lapis2-->
+
+  {% if penunjang.can_order or penunjang.can_propose %}
+  <p class="pj-status" data-poli-order-status role="status" aria-live="polite"></p>
+  <div class="pj-penunjang__keranjang" data-poli-cart hidden>
+    <h4 class="pj-penunjang__subtitle">Keranjang order</h4>
+    <ul class="pj-cart" data-poli-cart-list></ul>
+    <div class="pj-actions">
+      <button type="button" class="btn btn-primary" data-poli-order-submit>{% if penunjang.can_order %}Kirim order{% else %}Usulkan ke DPJP{% endif %}</button>
+      <button type="button" class="btn btn-outline-secondary" data-poli-brosur-keranjang>Buat &amp; Cetak Brosur Edukasi Penunjang</button>
+    </div>
+  </div>
+  {% endif %}
+
+  <h4 class="pj-penunjang__subtitle">Order penunjang kunjungan ini</h4>
+  <div class="pj-table-scroll">
+  <table class="pj-penunjang__table">
+    <thead>
+      <tr><th>Pemeriksaan</th><th>Prioritas</th><th>Status</th><th>Waktu</th><th>Tagihan</th><th>Tarif per penjamin</th><th>Komponen</th></tr>
+    </thead>
+    <tbody>
+      {% for order in penunjang.orders %}
+      <tr>
+        <td>{% if order.item_id %}<label class="pj-penunjang__pilih"><input type="checkbox" name="item" value="{{ order.item_id }}" form="poli-brosur-order"> <span>{{ order.nama }}</span></label>{% else %}{{ order.nama }}{% endif %}
+          {% if order.hasil_eksternal %}<strong class="pj-badge pj-badge--neutral">Hasil eksternal</strong>
+          <small>{{ order.asal_eksternal }}{% if order.tanggal_hasil_luar %}, {{ order.tanggal_hasil_luar|date:"d/m/Y" }}{% endif %}</small>
+          {% if order.ringkasan_hasil_luar %}<small>{{ order.ringkasan_hasil_luar }}</small>{% endif %}
+          {% elif order.non_katalog %}<strong class="pj-badge pj-badge--neutral">Non-katalog</strong>
+          {% if order.tujuan_eksternal %}<small>{{ order.tujuan_eksternal }}</small>{% endif %}{% endif %}
+        </td>
+        <td>{{ order.prioritas }}</td>
+        <td>{% if order.menunggu_consent %}<strong class="pj-badge pj-badge--neutral">Menunggu consent</strong>{% if penunjang.can_consent %}<small> Catat di Lapis 2.</small>{% endif %}
+          {% else %}{{ order.status }}{% endif %}
+          {% if order.bisa_batal and penunjang.can_consent %}
+          <form class="pj-penunjang__eksternal" method="post" data-poli-batal
+                action="{% url 'pasien:poli_penunjang_batal' kunjungan.pk order.id %}">
+            {% csrf_token %}
+            <label class="pj-field__label" for="bt-alasan-{{ order.id }}">Alasan pembatalan</label>
+            <input class="form-control" id="bt-alasan-{{ order.id }}" name="alasan" minlength="8" maxlength="500"
+                   placeholder="Alasan, mis. pasien menolak consent" required>
+            <div class="pj-actions"><button type="submit" class="btn btn-secondary">Batalkan order</button></div>
+          </form>
+          {% endif %}</td>
+        <td class="pj-penunjang__waktu">
+          <div>Order: {{ order.waktu_order|date:"d/m/Y H:i" }}</div>
+          <div>Diterima unit: {{ order.diterima_at|date:"d/m/Y H:i"|default:"-" }}</div>
+          <div>Hasil tervalidasi: {{ order.tervalidasi_at|date:"d/m/Y H:i"|default:"-" }}</div>
+        </td>
+        <td>{% if order.tagihan %}Rp {{ order.tagihan|floatformat:"0g" }}{% elif order.terjadwal %}<span data-poli-terjadwal="{{ order.terjadwal|date:'Y-m-d' }}">terjadwal {{ order.terjadwal|date:"d/m/Y" }}</span>{% elif order.non_katalog or order.hasil_eksternal %}tidak ditagih{% else %}belum ditagih{% endif %}</td>
+        <td>
+          {% for baris in order.tarif_per_penjamin %}
+          <div>{{ baris.penjamin }} Rp {{ baris.nominal|floatformat:"0g" }}</div>
+          {% empty %}
+          tarif belum ditetapkan
+          {% endfor %}
+        </td>
+        <td class="pj-penunjang__waktu">
+          {% if order.item_id %}
+          <div>Jasa pelaksana: {% if order.jasa is None %}belum ditetapkan{% else %}Rp {{ order.jasa|floatformat:"0g" }}{% endif %}</div>
+          <div>Sewa alat dan BHP: {% if order.alat is None %}belum ditetapkan{% else %}Rp {{ order.alat|floatformat:"0g" }}{% endif %}</div>
+          <div>Pembebanan: {{ order.pembebanan }}</div>
+          {% else %}-{% endif %}
+        </td>
+      </tr>
+      {% if order.hasil %}
+      <tr>
+        <td colspan="7">
+          <ul class="pj-hasil" aria-label="Hasil {{ order.nama }}">
+            {% for h in order.hasil %}
+            <li data-rujukan="{{ h.rujukan_teks }}" data-tren="{{ h.tren_teks }}" data-bendera="{{ h.bendera|default_if_none:'' }}">
+              {{ h.nama }}:
+              <span tabindex="0" title="{{ h.rujukan_teks }}">{{ h.nilai }} {{ h.satuan }}</span>
+              {% if h.bendera %}<strong class="pj-badge pj-badge--danger" aria-label="{% if h.bendera == 'H' %}Tinggi{% else %}Rendah{% endif %}">{{ h.bendera }}</strong>{% endif %}
+              {% if h.tren_teks %}<small>Tren: {{ h.tren_teks }}</small>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </td>
+      </tr>
+      {% endif %}
+      {% empty %}
+      <tr><td colspan="7">Belum ada order penunjang.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if penunjang.orders %}
+  <form id="poli-brosur-order" method="get" target="_blank" data-poli-brosur-order
+        action="{% url 'pasien:poli_brosur_penunjang' kunjungan.pk %}">
+    <p class="pj-field__hint">Centang pemeriksaan pada tabel untuk membuat brosurnya.</p>
+    <div class="pj-actions"><button type="submit" class="btn btn-outline-secondary">Buat &amp; Cetak Brosur Edukasi Penunjang untuk order terpilih</button></div>
+  </form>
+  {% endif %}
+
+  <!--lapis2-->
+  <div class="pj-penunjang__lapis" data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}>
+    {% include 'pasien/_poli_penunjang_bedah_lanjutan.html' %}
+  </div>
+  <!--/lapis2-->
+</section>

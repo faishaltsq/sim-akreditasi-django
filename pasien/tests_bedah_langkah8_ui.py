@@ -16,6 +16,7 @@ from klinis.models import MasterIcd10
 from pasien.models import AsuhanPpa, DiagnosisKunjungan, KunjunganPasien, PharmacyServiceGrant
 from pasien.schemas_bedah import CHOICES
 from pasien.services import asuhan_ppa
+from pasien.tests_bedah_asuhan import tulis_asuhan_lama
 from pasien.tests_bedah_asuhan_ppa import (
     AsuhanPpaFixture, data_farmasi, data_gizi, data_perawat, data_umum,
 )
@@ -240,7 +241,7 @@ class IsiLayarTest(Layar):
         self.assertIsNone(butir.satu('data-l8-tarik'))
 
     def test_data_lama_tampil_baca_saja(self):
-        self.simpan(9, {'asuhan_gizi': {
+        tulis_asuhan_lama(self.visit_b, {'asuhan_gizi': {
             'idnt_kode': 'NI-9.9', 'idnt_etiologi': 'sebab lama', 'idnt_tanda_gejala': 'tanda lama'}})
         DiagnosisKunjungan.objects.create(
             kunjungan=self.visit_b, nama='Diagnosis perawat lama', mode='MANUAL',

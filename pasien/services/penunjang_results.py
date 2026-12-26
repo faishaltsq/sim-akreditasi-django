@@ -69,6 +69,27 @@ def _orders_layanan(actor,*,read_only=False):
 
 
 @transaction.atomic
+def terima_order(order_id,actor):
+    """Unit tujuan mencatat sampel atau pasien diterima; sekali saja, status tidak berubah."""
+    reference=OrderPenunjang.objects.get(pk=order_id)
+    visit=KunjunganPasien.objects.select_for_update().get(pk=reference.kunjungan_id)
+    order=OrderPenunjang.objects.select_for_update().get(pk=order_id)
+    if not service_orders(actor).filter(pk=order.pk).exists():
+        raise PermissionDenied('Order bukan penugasan layanan Anda.')
+    if not is_bedah_episode(visit,IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()):
+        raise WorkflowConflict('Pencatatan terima hanya untuk order Poli Bedah.')
+    if order.status!='DIPROSES':
+        raise WorkflowConflict('Hanya order yang sedang diproses yang dapat diterima.')
+    if order.diterima_at:
+        raise WorkflowConflict('Order sudah diterima unit.')
+    order.diterima_at=timezone.now();order.diterima_oleh=actor
+    order.save(update_fields=['diterima_at','diterima_oleh'])
+    AuditLog.objects.create(user=actor,aksi='UPDATE',model_name='OrderPenunjang',object_repr=f'Order #{order.pk}',
+        detail=f'Diterima unit {order.diterima_at.isoformat()}')
+    return order
+
+
+@transaction.atomic
 def record_result(order_id,actor,data,*,requesting=False,manage_workflow=True,expected_state=None,correction_reason=''):
     reference=OrderPenunjang.objects.get(pk=order_id)
     visit=KunjunganPasien.objects.select_for_update().get(pk=reference.kunjungan_id)

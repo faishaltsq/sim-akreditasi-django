@@ -52,13 +52,12 @@ class PanelPenunjangBedahTest(PenunjangBedahFixture):
         self.assertNotContains(resp, 'data-poli-kartu="ekg"')
         self.assertNotContains(resp, 'Ekokardiografi TTE')
 
-    def test_perawat_melihat_paket_nonaktif(self):
-        resp = self.buka(self.nurse_b, self.visit_b)
-        self.assertContains(resp, 'data-poli-bundle', count=4)
+    def test_perawat_memakai_paket_untuk_usulan(self):
         import re
+        resp = self.buka(self.nurse_b, self.visit_b)
         tombol = re.findall(r'<button[^>]*data-poli-bundle[^>]*>', resp.content.decode())
         self.assertEqual(len(tombol), 4)
-        self.assertTrue(all('disabled' in t for t in tombol))
+        self.assertFalse(any('disabled' in t for t in tombol))
 
     def test_dokter_melihat_paket_aktif(self):
         import re

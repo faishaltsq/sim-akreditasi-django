@@ -240,6 +240,8 @@
 
   // Buka lapis yang memuat ``node`` supaya galat tidak tersembunyi di lipatan.
   function revealLayer(node) {
+    // Layar berkategori (Langkah 9 Poli Bedah) membuka sendiri kategori yang memuat node.
+    if (node) node.dispatchEvent(new CustomEvent('poli:tampilkan', { bubbles: true }));
     var box = node && node.closest('[data-poli-layer]');
     if (!box || !box.hidden || !layerToggle) return;
     var nomor = Number(box.getAttribute('data-poli-layer'));
@@ -347,12 +349,13 @@
     });
     // Galat bawaan peramban (mis. angka di luar batas) pada lapis terlipat.
     stepForm.addEventListener('invalid', function (event) { revealLayer(event.target); }, true);
-    stepForm.addEventListener('submit', function (event) {
-      event.preventDefault();
+    // Menyimpan draf langkah. Hasilnya '' bila isian yang tampil sudah tersimpan,
+    // selain itu kalimat sebabnya, supaya aksi lain dapat menunggu simpan ini.
+    function simpan() {
       var node = stepForm.querySelector('[data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
       var sending = changes;
-      post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
+      return post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
         if (result.ok) {
           savedChanges = sending;
           // kotor: ada ketikan setelah permintaan dikirim; draf lokal harus dipertahankan.
@@ -365,27 +368,40 @@
             warnings.length > 0);
           // Draf lokal terenkripsi (poli-draf-lokal.js) dihapus setelah simpan sukses.
           stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan', { detail: { kotor: kotor } }));
-          return;
+          return kotor ? 'Ada isian yang berubah saat menyimpan; tekan tombol sekali lagi.' : '';
         }
         if (result.status === 409) {
-          setStatus(node, 'Konflik versi: muat ulang halaman sebelum menyimpan lagi.', true);
-          return;
+          var konflik = 'Konflik versi: muat ulang halaman sebelum menyimpan lagi.';
+          setStatus(node, konflik, true);
+          return konflik;
         }
         var fields = result.data.fields || {};
-        Object.keys(fields).forEach(function (name) {
+        Object.keys(fields).reverse().forEach(function (name) {
           revealLayer(stepForm.querySelector(
             '[name="' + name + '"], [name^="' + name + '."], #poli-field-' + name));
         });
         var first = Object.keys(fields)[0];
         var label = first ? fieldLabel(first) : '';
         var reason = first && fields[first].join ? fields[first].join(' ') : '';
-        setStatus(node, (label ? label + ': ' : '') +
-          (reason || result.data.error || 'Gagal menyimpan.'), true);
+        var sebab = (label ? label + ': ' : '') + (reason || result.data.error || 'Gagal menyimpan.');
+        setStatus(node, sebab, true);
+        return sebab;
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
         // Draf lokal ditawarkan kembali saat peramban online lagi.
         stepForm.dispatchEvent(new CustomEvent('poli:draf-gagal-kirim'));
+        return 'Gagal menghubungi server.';
       });
+    }
+    stepForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      simpan();
+    });
+    // Aksi di luar formulir (ekspor bukti edukasi) menyimpan lewat jalur yang sama,
+    // dengan pemeriksaan isian bawaan peramban yang sama dengan tombol Simpan.
+    stepForm.addEventListener('poli:simpan', function (event) {
+      event.detail.hasil = stepForm.reportValidity()
+        ? simpan() : Promise.resolve('Periksa isian yang ditandai pada formulir.');
     });
   }
 

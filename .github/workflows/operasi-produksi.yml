@@ -114,15 +114,15 @@ jobs:
             echo "::error::Secret SUPABASE_URL/SUPABASE_KEY belum ada; draf regulasi butuh penyimpanan Supabase."
             exit 1
           fi
+          # Tiap seed berdiri sendiri: kegagalan satu seed tidak menghentikan yang lain.
+          gagal=0
           if [ -n "${REVIEWER}" ]; then
             # Kode unit produksi: radiologi RAD-IMAGING, konsul pra-anestesi ke KSM-ANESTESI,
             # konsul penyakit dalam ke KSM-PD, konsul jantung ke POLI-JANTUNG.
-            python manage.py seed_poli_bedah_penunjang --reviewer "${REVIEWER}" --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI --map KONSUL_PD=KSM-PD --map KONSUL_JANTUNG=POLI-JANTUNG
+            python manage.py seed_poli_bedah_penunjang --reviewer "${REVIEWER}" --map RAD=RAD-IMAGING --map PRAANESTESI=KSM-ANESTESI --map KONSUL_PD=KSM-PD --map KONSUL_JANTUNG=POLI-JANTUNG || { echo "::error::seed_poli_bedah_penunjang gagal"; gagal=1; }
           else
             echo "::warning::Katalog penunjang Bedah dilewati: belum ada peninjau klinis (input reviewer)."
           fi
-          # Tiap seed berdiri sendiri: kegagalan satu seed tidak menghentikan yang lain.
-          gagal=0
           for c in seed_tindakan_poli_bedah seed_draf_regulasi_bedah seed_poli_bedah_ep; do
             echo "== $c"
             python manage.py "$c" || { echo "::error::$c gagal"; gagal=1; }

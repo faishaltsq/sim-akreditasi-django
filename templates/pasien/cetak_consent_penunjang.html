@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Informed Consent Pemeriksaan Penunjang</title>
+    <style>
+        @page { size: A4; margin: 15mm 20mm; }
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 20px; background: #fff; overflow-wrap: anywhere; }
+        .header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #000; }
+        .header h1 { margin: 0; font-size: 14pt; }
+        .header p { margin: 4px 0 0; font-size: 9pt; color: #444; }
+        table.info { width: 100%; border-collapse: collapse; margin: 8px 0; }
+        table.info td { padding: 4px 8px; vertical-align: top; }
+        table.info .label { width: 35%; font-weight: bold; }
+        .pernyataan { margin: 12px 0; line-height: 1.5; }
+        .ttd-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; margin-top: 24px; break-inside: avoid; }
+        .ttd-row > div { flex: 1 1 140px; text-align: center; display: flex; flex-direction: column; justify-content: flex-end; }
+        .ttd-row img { display: block; margin: 0 auto; max-width: 100%; max-height: 90px; }
+        .ttd-row .ruang { min-height: 90px; }
+        .ttd-row .line { border-top: 1px solid #000; padding-top: 4px; }
+        .qr { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; font-size: 9pt; break-inside: avoid; }
+        .qr a { display: inline-flex; align-items: center; min-height: 48px; }
+        .no-print { background: #e0f2fe; padding: 8px; text-align: center; margin-bottom: 10px; }
+        .no-print button { min-width: 48px; min-height: 48px; margin: 4px; padding: 8px 16px; cursor: pointer; }
+        @media print { .no-print { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <button type="button" onclick="window.print()">Cetak</button>
+        <button type="button" onclick="window.close()">Tutup</button>
+    </div>
+
+    <div class="header">
+        <h1>{% if tercakup %}KETERANGAN PERSETUJUAN PEMERIKSAAN{% else %}FORMULIR PERSETUJUAN PEMERIKSAAN (INFORMED CONSENT){% endif %}</h1>
+        <p>{{ rs.name|default:'RS MonsisKami' }}{% if rs.alamat %}<br>{{ rs.alamat }}{% if rs.kota %}, {{ rs.kota }}{% endif %}{% endif %}<br>Poli Bedah, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+    </div>
+
+    <table class="info">
+        <tr><td class="label">Nama pasien</td><td><strong>{{ pasien.nama_lengkap }}</strong></td></tr>
+        <tr><td class="label">No. Rekam Medis</td><td>{{ pasien.no_rm }}</td></tr>
+        <tr><td class="label">Tanggal lahir</td><td>{{ pasien.tanggal_lahir|date:"d/m/Y"|default:"-" }}</td></tr>
+        <tr><td class="label">Alamat</td><td>{{ pasien.alamat|default:"-" }}</td></tr>
+        <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+        <tr><td class="label">Jenis pemeriksaan</td><td><strong>{{ order.nama_pemeriksaan }}</strong></td></tr>
+        {% if tercakup %}
+        <tr><td class="label">Waktu persetujuan tindakan</td><td>{{ consent.diberikan_at|date:"d/m/Y H:i" }}</td></tr>
+        {% else %}
+        <tr><td class="label">Dokter pemberi informasi</td><td>{{ dokter|default:"-" }}</td></tr>
+        {% if consent %}
+        <tr><td class="label">Pemberi persetujuan</td><td>{{ consent.pemberi }}{% if consent.hubungan %} ({{ consent.hubungan }}){% endif %}</td></tr>
+        <tr><td class="label">Saksi</td><td>{{ consent.saksi|default:"-" }}</td></tr>
+        <tr><td class="label">Keputusan</td><td><strong>{% if consent.penolakan %}MENOLAK pemeriksaan{% else %}MENYETUJUI pemeriksaan{% endif %}</strong></td></tr>
+        <tr><td class="label">Waktu</td><td>{{ consent.diberikan_at|date:"d/m/Y H:i" }}</td></tr>
+        {% else %}
+        <tr><td class="label">Pemberi persetujuan</td><td>Nama: ....................................<br><br>Hubungan dengan pasien: ....................</td></tr>
+        <tr><td class="label">Saksi</td><td>Nama: ....................................</td></tr>
+        <tr><td class="label">Keputusan</td><td>[&nbsp;&nbsp;] Setuju&nbsp;&nbsp;&nbsp;&nbsp;[&nbsp;&nbsp;] Menolak</td></tr>
+        {% endif %}
+        {% endif %}
+    </table>
+
+    {% if tercakup %}
+    <p class="pernyataan">Pemeriksaan ini tercakup dalam informed consent tindakan: {{ tindakan }}. Lembar ini hanya keterangan dan tidak ditandatangani.</p>
+    {% else %}
+    <p class="pernyataan">{{ pernyataan }}</p>
+
+    <div class="ttd-row">
+        <div>
+            {% if ttd.PASIEN %}<img src="{{ ttd.PASIEN.src }}" alt="{{ ttd.PASIEN.label }}">{% elif ttd.WALI %}<img src="{{ ttd.WALI.src }}" alt="{{ ttd.WALI.label }}">{% else %}<span class="ruang"></span>{% endif %}
+            <div class="line">Pasien / Wali</div>
+        </div>
+        <div>
+            {% if ttd.DOKTER %}<img src="{{ ttd.DOKTER.src }}" alt="{{ ttd.DOKTER.label }}">{% else %}<span class="ruang"></span>{% endif %}
+            <div class="line">Dokter pemberi informasi</div>
+        </div>
+        <div>
+            {% if ttd.SAKSI %}<img src="{{ ttd.SAKSI.src }}" alt="{{ ttd.SAKSI.label }}">{% else %}<span class="ruang"></span>{% endif %}
+            <div class="line">Saksi</div>
+        </div>
+    </div>
+
+    {% if pengesahan %}
+    <div class="qr">
+        {{ pengesahan.svg|safe }}
+        <div>Pindai untuk memeriksa keaslian persetujuan dan tanda tangan ini.<br>
+            <a href="{{ pengesahan.url }}">Buka halaman verifikasi</a></div>
+    </div>
+    {% endif %}
+    {% endif %}
+</body>
+</html>

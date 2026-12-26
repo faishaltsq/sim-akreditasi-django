@@ -267,6 +267,14 @@ class BrosurTest(_Dasar):
         self.assertIn('ginjal', semua('bedah-ivp'))
         self.assertIn('hangat', semua('bedah-ivp'))
 
+    def test_ivp_kontras_ke_pembuluh_darah_untuk_saluran_kemih(self):
+        teks = brosur_penunjang.isi(_item('bedah-ivp'), 'UMUM')
+        semua = ' '.join(teks[k] for k in BAGIAN).lower()
+        for wajib in ('pembuluh darah', 'saluran kemih'):
+            self.assertIn(wajib, semua)
+        for dilarang in ('mulut', 'dubur', 'saluran cerna', 'kembung'):
+            self.assertNotIn(dilarang, semua)
+
     def test_usg_ct_dan_jaringan(self):
         usg = brosur_penunjang.isi(_item('bedah-usg-abdomen'), 'UMUM')['persiapan'].lower()
         self.assertIn('air putih', usg)

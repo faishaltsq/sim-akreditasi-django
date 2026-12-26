@@ -29,6 +29,20 @@ def _tanggal_rencana(nilai):
     return tanggal
 
 
+PERSIAPAN = {'fasting','pregnancy','contrast_allergy','specimen','site','region','side','contrast','external_destination'}
+
+
+def periksa_persiapan(preparation):
+    """Bentuk dan nilai catatan persiapan; kelengkapan wajib diperiksa per item."""
+    if not isinstance(preparation,dict) or set(preparation)-PERSIAPAN:
+        raise ValueError('Persiapan pemeriksaan tidak valid.')
+    for field,value in preparation.items():
+        if not isinstance(value,str) or len(value)>500:
+            raise ValueError('Catatan persiapan maksimal 500 karakter.')
+        if field in ('fasting','pregnancy','contrast_allergy') and value not in ('YES','NO','UNKNOWN','NA'):
+            raise ValueError('Status persiapan tidak valid.')
+
+
 def order_batch(visit, workflow, user, data):
     if user.profile.profesi not in ('DOKTER_UMUM','DOKTER_SPESIALIS'):
         raise PermissionDenied('Pengiriman order memerlukan dokter.')
@@ -46,19 +60,12 @@ def order_batch(visit, workflow, user, data):
         if not isinstance(indication,str) or not 1<=len(indication.strip())<=4000 or priority not in ('CITO','RUTIN'):
             raise ValueError('Indikasi dan prioritas order wajib diisi.')
         preparation=entry.get('preparation',{})
-        allowed={'fasting','pregnancy','contrast_allergy','specimen','site','region','side','contrast','external_destination'}
-        if not isinstance(preparation,dict) or set(preparation)-allowed:
-            raise ValueError('Persiapan pemeriksaan tidak valid.')
-        for field,value in preparation.items():
-            if not isinstance(value,str) or len(value)>500:
-                raise ValueError('Catatan persiapan maksimal 500 karakter.')
-            if field in ('fasting','pregnancy','contrast_allergy') and value not in ('YES','NO','UNKNOWN','NA'):
-                raise ValueError('Status persiapan tidak valid.')
+        periksa_persiapan(preparation)
         for field in item.preparation_schema.get('required',[]):
-            if field not in allowed or not preparation.get(field):
+            if field not in PERSIAPAN or not preparation.get(field):
                 raise ValueError('Lengkapi persiapan wajib untuk pemeriksaan ini.')
         for field,choices in item.variants.items():
-            if field not in allowed or preparation.get(field) not in choices:
+            if field not in PERSIAPAN or preparation.get(field) not in choices:
                 raise ValueError('Pilih varian pemeriksaan yang sesuai katalog.')
         diagnosis=None
         if entry.get('diagnosis_id') is not None:

@@ -1,0 +1,19 @@
+{% comment %}
+Langkah 9 Poli Bedah Lapis 1: pemilih kategori rencana asuhan. Di luar formulir langkah dan tanpa
+``name``, jadi berpindah kategori tidak dianggap perubahan isian. Param: ``kategori``.
+{% endcomment %}
+<div class="poli-kategori">
+  <h3>Lapis 1: Rencana dan Tata Laksana Program Dokter dan Keperawatan</h3>
+  <label class="pj-field__label" for="poli-kategori-pilih">Kategori rencana asuhan</label>
+  <select id="poli-kategori-pilih" class="form-select" data-poli-kategori-pilih>
+    {% for k in kategori.pilihan %}<option value="{{ k.kode }}"{% if k.kode == kategori.aktif %} selected{% endif %}>{{ k.label }}</option>
+    {% endfor %}
+  </select>
+  {% if kategori.usulan %}
+  <p class="poli-banner pj-chip--warning" role="status" data-poli-usulan-rencana>
+    Rencana tindak lanjut <strong>{{ kategori.usulan }}</strong> diusulkan dari klasifikasi Langkah 8 dan
+    belum tersimpan. Periksa di kategori "Rencana Tindak Lanjut Utama"; usulan ini ikut tersimpan saat
+    Langkah 9 disimpan.
+  </p>
+  {% endif %}
+</div>

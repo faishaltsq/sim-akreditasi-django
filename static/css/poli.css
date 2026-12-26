@@ -211,6 +211,14 @@ fieldset.pj-layer3 > legend {
 .pj-layer3-read dd { margin: 0; overflow-wrap: anywhere; }
 /* Lipatan lapis menang atas aturan display panel. */
 [data-poli-layer][hidden] { display: none !important; }
+/* Poli Bedah Langkah 9 Lapis 1: satu kategori rencana tampil, target sentuh 48px.
+   Awalan .pj-main mengalahkan aturan 44px layar sempit di bawah. */
+[data-poli-kategori][hidden] { display: none !important; }
+.pj-main .poli-kategori select, .pj-main [data-poli-kategori] select, .pj-main [data-poli-kategori] .btn,
+.pj-main [data-poli-kategori] .pj-check, .pj-main [data-poli-kategori] .poli-check,
+.pj-main [data-poli-kategori] input:not([type="hidden"]):not([type="checkbox"]) { min-height: 48px; }
+.poli-kategori select { width: 100%; max-width: 100%; margin-bottom: .5rem; }
+.poli-kategori__bagian > *, [data-poli-asuhan-lama] > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pj-registrasi { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .35rem .75rem; margin: 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
 .pj-registrasi dt { font-weight: 600; color: var(--ink-700); }
 .pj-registrasi dd { margin: 0; overflow-wrap: anywhere; }
@@ -978,6 +986,24 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .poli-hambatan dt { font-weight: 600; color: var(--ink-700); min-width: 9rem; }
 .poli-hambatan dd { margin: 0; color: var(--ink-900); overflow-wrap: anywhere; white-space: pre-line; }
 
+/* Langkah 7 Poli Bedah: dua lapis, usulan, jejak waktu. */
+.pj-penunjang--bedah { grid-template-columns: minmax(0, 1fr); }
+.pj-penunjang__lapis:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pj-penunjang--bedah .pj-penunjang__katalog { min-width: 0; }
+.pj-penunjang--bedah .pj-penunjang__katalog[hidden], .pj-penunjang__tingkat[hidden] { display: none; }
+/* Dua kelas supaya menang atas aturan 44px umum di bawah 992px. */
+.pj-penunjang.pj-penunjang--bedah select,
+.pj-penunjang.pj-penunjang--bedah input:not([type="checkbox"]):not([type="radio"]),
+.pj-penunjang.pj-penunjang--bedah textarea,
+.pj-penunjang.pj-penunjang--bedah button,
+.pj-penunjang.pj-penunjang--bedah .pj-penunjang__tautan { min-height: 48px; min-width: 48px; max-width: 100%; }
+.pj-penunjang--bedah .pj-actions .btn { white-space: normal; }
+.pj-penunjang--bedah .pj-penunjang__tautan { justify-self: start; display: inline-flex; align-items: center; }
+.pj-penunjang__pilih { display: flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; }
+.pj-penunjang__pilih input { width: 20px; height: 20px; flex: none; }
+.pj-penunjang--bedah .pj-penunjang__table { min-width: 60rem; }
+.pj-penunjang__waktu { font-size: .8rem; }
+.pj-penunjang__usulan-baris { border: 1px solid var(--border); border-radius: 8px; padding: 8px; min-width: 0; overflow-wrap: anywhere; }
 /* Layar Langkah 8 Poli Bedah: tiga lapis, tab profesi, catatan asuhan. */
 .poli-l8 { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .poli-l8 > *, .poli-l8-lapis > *, .poli-l8-form > *, [data-l8-panel] > * { min-width: 0; max-width: 100%; }

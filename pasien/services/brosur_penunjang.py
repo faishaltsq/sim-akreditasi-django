@@ -46,12 +46,11 @@ RONTGEN = _blok(
     'Anda berdiri atau berbaring di depan alat. Petugas meminta Anda diam sebentar saat foto diambil.',
     _RADIASI)
 FOTO_KONTRAS = _blok(
-    'Foto sinar X dengan bantuan zat kontras agar saluran tubuh tampak jelas.',
-    'Melihat bentuk dan aliran pada saluran cerna atau saluran kemih.', _MANFAAT_GAMBAR,
+    'Foto sinar X dengan bantuan zat kontras agar saluran kemih tampak jelas.',
+    'Melihat bentuk ginjal, saluran kemih dan kandung kemih serta aliran urine.', _MANFAAT_GAMBAR,
     f'{_BERITAHU_HAMIL} {_KONTRAS_PERSIAPAN}',
-    'Zat kontras diberikan lewat mulut, dubur atau pembuluh darah sesuai jenis pemeriksaan, '
-    'lalu foto diambil beberapa kali.',
-    f'{_RADIASI} {_KONTRAS_RISIKO} Perut dapat terasa kembung atau tidak nyaman.')
+    'Zat kontras disuntikkan ke pembuluh darah, lalu foto saluran kemih diambil beberapa kali.',
+    f'{_RADIASI} {_KONTRAS_RISIKO}')
 BARIUM = _blok(
     'Foto sinar X dengan bantuan barium, cairan putih yang membuat usus tampak jelas.',
     'Melihat bentuk usus besar atau usus buntu.', _MANFAAT_GAMBAR,

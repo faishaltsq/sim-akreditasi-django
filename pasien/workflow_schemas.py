@@ -1306,10 +1306,6 @@ def validate_bedah_rules(step, values, draft=None):
                 errors['tanggal_kontrol_manual'] = [galat]
         elif not kosong('tanggal_kontrol_manual'):
             errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
-        from pasien.services import asuhan_bedah
-        for nama, pesan in asuhan_bedah.validasi(
-                values, (draft or {}).get('9')).items():
-            errors.setdefault(nama, []).extend(pesan)
     return errors
 
 
@@ -1397,6 +1393,13 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['status_fungsional_bedah']),
         StepField('skrining_gizi_bedah', 'select', label='Skrining gizi awal (MST)',
                   choices=_sb.CHOICES['skrining_gizi_bedah']),
+        # Tidak wajib; diringkas di Langkah 9 sebagai hambatan edukasi (KE 2).
+        StepField('bahasa_edukasi', 'select', label='Bahasa sehari-hari pasien',
+                  choices=_sb.CHOICES['bahasa_edukasi']),
+        StepField('pendengaran_edukasi', 'select', label='Pendengaran',
+                  choices=_sb.CHOICES['pendengaran_edukasi']),
+        StepField('penglihatan_edukasi', 'select', label='Penglihatan',
+                  choices=_sb.CHOICES['penglihatan_edukasi']),
         StepField('kondisi_psikologis_bedah', 'select', label='Kondisi psikologis / kecemasan pra-tindakan',
                   choices=_sb.CHOICES['kondisi_psikologis_bedah'], layer=2),
         StepField('dukungan_sosial_bedah', 'select', label='Dukungan sosial & keluarga',
@@ -1464,7 +1467,7 @@ RAJAL_BEDAH_STEPS = {
         StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
                   max_length=2000, layer=3, roles=frozenset({'DPJP'})),
     )),
-    9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
+    9: StepSpec(9, 'Rencana dan Pelaksanaan Asuhan: CPPT Multiprofesi, Tindakan Poli & Billing', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
         StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',
@@ -1489,6 +1492,9 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
         StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
                   roles=frozenset({'DPJP'})),
+        # Empat isian di bawah hanya data lama: jalur simpan tidak menerima nilai baru
+        # (``asuhan_bedah.ISIAN_ASUHAN_LAMA``). Tetap dideklarasikan supaya kiriman dari
+        # halaman yang belum dimuat ulang diabaikan, bukan ditolak.
         StepField('asuhan_keperawatan', 'group', label='Asuhan keperawatan (SDKI-SLKI-SIKI)',
                   roles=frozenset({'PERAWAT', 'DPJP'}), layer=2, children=(
                       StepField('sdki_kode', 'text', label='Diagnosis keperawatan (SDKI)',

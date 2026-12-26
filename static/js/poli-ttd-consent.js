@@ -1,5 +1,6 @@
 /*
- * Dua kanvas tanda tangan consent operasi (pasien atau wali, dan saksi), Task 6.4.
+ * Kanvas tanda tangan consent: operasi (pasien atau wali, saksi) dan pemeriksaan
+ * penunjang (ditambah dokter). Tiap kanvas mengisi input "ttd_<nama kanvas>".
  * Pointer Events (sentuh, pena, tetikus). Saat formulir dikirim, kanvas yang digores diisi ke
  * input tersembunyi sebagai data URL PNG; kanvas kosong tidak mengirim apa pun.
  */
