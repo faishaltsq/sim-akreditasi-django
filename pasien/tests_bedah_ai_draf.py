@@ -239,6 +239,15 @@ class PerawatanLukaTest(Draf):
         self.assertNotIn('tinggikan', ' '.join(buruk.values()).lower())
         self.assertIn('Luka di tungkai atau kaki', ' '.join(buruk.values()))
 
+    def test_lengan_tidak_disuruh_meninggikan_bila_perfusi_buruk(self):
+        self.pengkajian()
+        baik = self.kalimat(lokasi='LENGAN_TANGAN')['LENGAN_TANGAN']
+        self.assertIn('hanya bila dokter menganjurkannya', baik)
+        self.ubah(6, perfusi_bedah='BURUK')
+        buruk = ' '.join(self.kalimat(lokasi='LENGAN_TANGAN').values())
+        self.assertNotIn('tinggikan', buruk.lower())
+        self.assertIn('Luka di lengan atau tangan', buruk)
+
     def test_pengencer_darah_tidak_menyiratkan_obat_dihentikan(self):
         self.pengkajian()
         self.penyerta()

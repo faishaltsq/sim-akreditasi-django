@@ -124,14 +124,18 @@ LUKA = (
     Butir('PUNGGUNG_BOKONG', 'PUNGGUNG_BOKONG', True,
           'Luka di punggung atau bokong: jangan menekan luka terlalu lama, ubah posisi secara '
           'berkala, dan minta keluarga membantu memeriksa luka.'),
-    Butir('LENGAN_TANGAN', 'LENGAN_TANGAN', True,
-          'Luka di lengan atau tangan: tinggikan bila bengkak dan lepas cincin atau gelang. Segera '
-          'ke IGD bila jari pucat, kebiruan, atau mati rasa.'),
-    Butir('TUNGKAI_KAKI', 'TUNGKAI_TINGGI', True,
+    Butir('LENGAN_TANGAN', 'LENGAN_TANGAN_TINGGI', True,
+          'Luka di lengan atau tangan: lepas cincin atau gelang, tinggikan lengan yang bengkak '
+          'hanya bila dokter menganjurkannya, dan segera ke IGD bila jari pucat, kebiruan, atau '
+          'mati rasa.'),
+    Butir('LENGAN_TANGAN_PERFUSI', 'LENGAN_TANGAN_TANPA_TINGGI', True,
+          'Luka di lengan atau tangan: lepas cincin atau gelang, dan segera ke IGD bila jari '
+          'pucat, kebiruan, atau mati rasa.'),
+    Butir('TUNGKAI_KAKI', 'TUNGKAI_KAKI_TINGGI', True,
           'Luka di tungkai atau kaki: tinggikan kaki saat istirahat hanya bila dokter '
           'menganjurkannya, kurangi beban pada daerah luka, pakai alas kaki, dan segera ke IGD '
           'bila jari pucat, dingin, atau mati rasa.'),
-    Butir('TUNGKAI_KAKI_PERFUSI', 'TUNGKAI_TANPA_TINGGI', True,
+    Butir('TUNGKAI_KAKI_PERFUSI', 'TUNGKAI_KAKI_TANPA_TINGGI', True,
           'Luka di tungkai atau kaki: kurangi beban pada daerah luka, pakai alas kaki, dan segera '
           'ke IGD bila jari pucat, dingin, atau mati rasa.'),
     Butir('DIABETES', 'DM', True,

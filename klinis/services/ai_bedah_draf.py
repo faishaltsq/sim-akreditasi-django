@@ -162,9 +162,10 @@ def _calon(jenis, visit, workflow, lokasi):
     ada = tanda(visit, workflow)
     if lokasi:
         ada.add(lokasi)
-    if lokasi == 'TUNGKAI_KAKI':
+    if lokasi in ('LENGAN_TANGAN', 'TUNGKAI_KAKI'):
+        # Anjuran meninggikan anggota gerak tidak ikut bila perfusinya buruk.
         buruk = 'BURUK' in _kode(ai_poli._draf(workflow, 6), 'perfusi_bedah')
-        ada.add('TUNGKAI_TANPA_TINGGI' if buruk else 'TUNGKAI_TINGGI')
+        ada.add(lokasi + ('_TANPA_TINGGI' if buruk else '_TINGGI'))
     return [b for b in BROSUR[jenis][1] if not b.syarat or b.syarat in ada]
 
 
