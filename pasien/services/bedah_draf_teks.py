@@ -4,8 +4,9 @@ Ditulis tim pengembang, umum dan konservatif, tanpa angka klinis: dosis, lama pu
 jadwal mengikuti instruksi dokter. Penyedia AI hanya memilih kode; kalimatnya selalu dari sini.
 ``TERTINJAU`` diubah menjadi True setelah klinisi RS mengesahkan isinya.
 
-``syarat`` adalah penanda data pasien (lihat ``ai_bedah_draf.tanda``); kosong berarti butir
-berlaku umum. ``wajib`` masuk ke draf walau tidak dipilih AI.
+``syarat`` adalah penanda data pasien (lihat ``ai_bedah_draf.tanda`` dan ``_calon``); kosong
+berarti butir berlaku umum. ``wajib`` masuk ke draf walau tidak dipilih AI dan tidak dapat
+dibuang saat ditinjau.
 """
 from collections import namedtuple
 
@@ -31,9 +32,11 @@ PRAOP = (
     Butir('JADWAL_CITO', 'CITO', True,
           'Jadwal: operasi segera. Persiapan dimulai sekarang; waktunya ditentukan dokter bedah '
           'bersama kamar operasi dan dokter anestesi.'),
-    Butir('PUASA', '', True,
+    Butir('PUASA', 'ELEKTIF', True,
           'Puasa makan dan minum mengikuti instruksi dokter anestesi. Tanyakan jam mulai puasa '
           'kepada petugas.'),
+    Butir('PUASA_CITO', 'CITO', True,
+          'Jangan makan dan minum sampai dokter atau petugas mengizinkan.'),
     Butir('PERSETUJUAN', '', True,
           'Persetujuan tindakan ditandatangani sesudah penjelasan dokter dipahami.'),
     Butir('LAPOR_KELUHAN', '', True,
@@ -83,7 +86,8 @@ PRAOP = (
 
 LUKA = (
     Butir('BERSIH_KERING', '', True,
-          'Jaga luka dan balutan tetap bersih dan kering.'),
+          'Jaga luka dan balutan tetap bersih dan kering, kecuali saat dibersihkan atau '
+          'direndam sesuai anjuran dokter atau petugas.'),
     Butir('CUCI_TANGAN', '', True,
           'Cuci tangan dengan sabun sebelum dan sesudah menyentuh luka atau balutan.'),
     Butir('GANTI_BALUT', '', False,
@@ -106,8 +110,8 @@ LUKA = (
           'Luka di kepala atau leher: lindungi dari air saat mandi dan jangan digaruk. Segera ke '
           'IGD bila leher membengkak, sulit menelan, atau sulit bernapas.'),
     Butir('DADA_PAYUDARA', 'DADA_PAYUDARA', True,
-          'Luka di dada atau payudara: pakai pakaian longgar atau penyangga yang disarankan dan '
-          'batasi gerakan lengan sampai dokter mengizinkan.'),
+          'Luka di dada atau payudara: pakai pakaian longgar atau penyangga yang disarankan, dan '
+          'gerakkan lengan sesuai instruksi dokter.'),
     Butir('PERUT', 'PERUT', True,
           'Luka di perut: tahan luka dengan bantal saat batuk, jangan mengangkat beban berat atau '
           'mengejan sampai dokter mengizinkan.'),
@@ -123,9 +127,13 @@ LUKA = (
     Butir('LENGAN_TANGAN', 'LENGAN_TANGAN', True,
           'Luka di lengan atau tangan: tinggikan bila bengkak dan lepas cincin atau gelang. Segera '
           'ke IGD bila jari pucat, kebiruan, atau mati rasa.'),
-    Butir('TUNGKAI_KAKI', 'TUNGKAI_KAKI', True,
-          'Luka di tungkai atau kaki: tinggikan kaki saat istirahat, kurangi beban pada daerah '
-          'luka, pakai alas kaki, dan segera ke IGD bila jari pucat, dingin, atau mati rasa.'),
+    Butir('TUNGKAI_KAKI', 'TUNGKAI_TINGGI', True,
+          'Luka di tungkai atau kaki: tinggikan kaki saat istirahat hanya bila dokter '
+          'menganjurkannya, kurangi beban pada daerah luka, pakai alas kaki, dan segera ke IGD '
+          'bila jari pucat, dingin, atau mati rasa.'),
+    Butir('TUNGKAI_KAKI_PERFUSI', 'TUNGKAI_TANPA_TINGGI', True,
+          'Luka di tungkai atau kaki: kurangi beban pada daerah luka, pakai alas kaki, dan segera '
+          'ke IGD bila jari pucat, dingin, atau mati rasa.'),
     Butir('DIABETES', 'DM', True,
           'Diabetes: pantau gula darah sesuai anjuran, minum obat teratur, dan periksa luka serta '
           'kedua kaki setiap hari. Luka dapat memburuk tanpa terasa nyeri.'),
@@ -134,8 +142,9 @@ LUKA = (
     Butir('JANTUNG_PARU', 'JANTUNG_PARU', True,
           'Penyakit jantung atau paru: segera ke IGD bila sesak, nyeri dada, atau berdebar.'),
     Butir('PENGENCER', 'PENGENCER', True,
-          'Obat pengencer darah: tanyakan kepada dokter kapan obat dilanjutkan. Bila luka '
-          'berdarah, tekan dengan kain bersih dan segera ke IGD bila tidak berhenti.'),
+          'Obat pengencer darah: jangan menghentikan sendiri, dan ikuti instruksi dokter tentang '
+          'obat ini. Bila luka berdarah, tekan dengan kain bersih dan segera ke IGD bila tidak '
+          'berhenti.'),
     Butir('PEMBEKUAN', 'PEMBEKUAN', True,
           'Gangguan pembekuan darah: waspadai perdarahan dan lebam, dan segera ke IGD bila '
           'perdarahan tidak berhenti.'),

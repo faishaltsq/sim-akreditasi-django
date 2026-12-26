@@ -22,7 +22,7 @@ tersimpan setelah butirnya ditinjau lalu disetujui. Param: ``blok``, ``draf`` (k
   <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
   {% endif %}
   <div data-draf-tersimpan{% if not blok.tersimpan %} hidden{% endif %}>
-    <p class="poli-hint"><strong data-draf-status>{% if blok.tersimpan and not blok.tersimpan.tercetak %}Tidak ikut tercetak: klasifikasi operasi sudah berubah. Susun dan setujui ulang.{% else %}Masuk brosur:{% endif %}</strong></p>
+    <p class="poli-hint"><strong data-draf-status>{% if blok.tersimpan and not blok.tersimpan.tercetak %}Tidak ikut tercetak: data pasien sudah berubah sejak disetujui. Susun dan setujui ulang.{% else %}Masuk brosur:{% endif %}</strong></p>
     {% with isi=blok.tersimpan %}
     <p class="poli-hint" data-draf-lokasi-tersimpan{% if not isi.lokasi_label %} hidden{% endif %}>Lokasi luka: <span>{{ isi.lokasi_label }}</span></p>
     <ul class="poli-doc-list" data-draf-teks>{% for teks in isi.teks %}<li>{{ teks }}</li>{% endfor %}</ul>

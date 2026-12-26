@@ -63,6 +63,22 @@ class Draf(Dasar):
     def tersimpan(self):
         return self.workflow().draft_payload.get('draf_ai_bedah', {})
 
+    def pilihan(self, hasil, *tambahan):
+        """Butir wajib draf (menurut teks baku) ditambah ``tambahan``, urut seperti draf."""
+        wajib = {b.kode for b in teks.PRAOP + teks.LUKA if b.wajib}
+        return [b['kode'] for b in hasil['butir'] if b['kode'] in wajib or b['kode'] in tambahan]
+
+    def pesan(self, res):
+        return res.json()['fields']['__all__'][0]
+
+    def ubah(self, langkah, **isian):
+        """Catat data baru pada satu langkah tanpa membuang isian lamanya."""
+        self.simpan(langkah, {**self.workflow().draft_payload.get(str(langkah), {}), **isian},
+                    self.nurse_b)
+
+    def tercetak(self):
+        return [b['jenis'] for b in edukasi_proof(self.visit_b, self.workflow())['draf_ai']]
+
     def halaman(self, user, step=9, visit=None):
         self.client.force_login(user)
         res = self.client.get(reverse(
@@ -108,8 +124,11 @@ class PraOperasiTest(Draf):
             self.assertIn(wajib, kode)
         for tidak in ('JADWAL_CITO', 'PENDAMPING', 'HAMIL', 'ANAK'):
             self.assertNotIn(tidak, kode)
+        wajib = {b.kode for b in teks.PRAOP if b.wajib}
         for butir in res.json()['butir']:
             self.assertIsNone(re.search(r'[0-9]', butir['teks']), butir)
+            self.assertEqual(butir.get('wajib'), butir['kode'] in wajib, butir)
+        self.assertNotIn('PUASA_CITO', kode)
         self.assertTrue(res.json()['perlu_tinjau'])
         self.assertEqual(self.tersimpan(), {}, 'draf tidak boleh tersimpan sebelum disetujui')
         kirim = panggil.call_args.args[0]
@@ -124,6 +143,9 @@ class PraOperasiTest(Draf):
         self.assertIn('JADWAL_CITO', kode)
         self.assertNotIn('JADWAL_ELEKTIF', kode)
         self.assertNotIn('PENGENCER', kode)
+        self.assertNotIn('PUASA', kode, 'jam mulai puasa tidak ditanyakan pada operasi segera')
+        puasa = {b['kode']: b['teks'] for b in res.json()['butir']}.get('PUASA_CITO', '')
+        self.assertIn('Jangan makan dan minum sampai dokter atau petugas mengizinkan', puasa)
 
     def test_rujukan_data_dan_data_kurang_ditampilkan(self):
         self.pengkajian()
@@ -204,6 +226,37 @@ class PerawatanLukaTest(Draf):
         panggil.assert_not_called()
 
 
+    def kalimat(self, **data):
+        res = self.minta('luka', ['JAHITAN'], **data)[0]
+        return {b['kode']: b['teks'] for b in res.json()['butir']}
+
+    def test_tungkai_tidak_disuruh_meninggikan_bila_perfusi_buruk(self):
+        self.pengkajian()
+        baik = ' '.join(self.kalimat(lokasi='TUNGKAI_KAKI').values()).lower()
+        self.assertIn('tinggikan kaki saat istirahat hanya bila dokter menganjurkannya', baik)
+        self.ubah(6, perfusi_bedah='BURUK')
+        buruk = self.kalimat(lokasi='TUNGKAI_KAKI')
+        self.assertNotIn('tinggikan', ' '.join(buruk.values()).lower())
+        self.assertIn('Luka di tungkai atau kaki', ' '.join(buruk.values()))
+
+    def test_pengencer_darah_tidak_menyiratkan_obat_dihentikan(self):
+        self.pengkajian()
+        self.penyerta()
+        self.klasifikasi('KONSERVATIF')
+        kalimat = self.kalimat()['PENGENCER']
+        self.assertIn('jangan menghentikan sendiri', kalimat)
+        self.assertIn('instruksi dokter', kalimat)
+        self.assertNotIn('dilanjutkan', kalimat)
+
+    def test_anjuran_umum_tidak_bertentangan_dengan_anjuran_lokasi(self):
+        self.pengkajian()
+        self.assertIn('kecuali saat dibersihkan atau direndam',
+                      self.kalimat(lokasi='PERIANAL')['BERSIH_KERING'])
+        dada = self.kalimat(lokasi='DADA_PAYUDARA')['DADA_PAYUDARA']
+        self.assertIn('gerakkan lengan sesuai instruksi dokter', dada)
+        self.assertNotIn('batasi', dada)
+
+
 class RingkasanSoapTest(Draf):
     def minta_soap(self, pilih, **kw):
         return self.minta('soap', pilih, **kw)
@@ -242,6 +295,21 @@ class RingkasanSoapTest(Draf):
         self.assertIn({'langkah': 8, 'butir': 'Diagnosis medis'}, res.json()['sumber_data']['kurang'])
         self.assertEqual(res.json()['soap']['asesmen'], '')
         self.assertEqual(self.minta_soap(['Z9'])[0].status_code, 409)
+
+
+    def test_data_keselamatan_selalu_masuk_walau_tidak_dipilih_ai(self):
+        self.pengkajian()
+        self.ubah(2, red_flag_bedah='PERDARAHAN_AKTIF')
+        self.ubah(3, antikoagulan_status='ADA_PATUH', obat_pengencer=['ASPIRIN'],
+                  obat_pengencer_terakhir='kemarin')
+        self.ubah(6, klasifikasi_luka='KOTOR_INFEKSI', perfusi_bedah='BURUK')
+        _, panggil = self.minta_soap(['Z9'])
+        kandidat = json.loads(panggil.call_args.args[0].split('Konteks: ', 1)[1])['kandidat']
+        lain = next(k['id'] for k in kandidat if k['teks'].startswith('Gejala penyerta'))
+        soap = self.minta_soap([lain])[0].json()['soap']
+        semua = soap['subjektif'] + soap['objektif']
+        for bagian in ('Perdarahan Aktif', 'Ada & Patuh', 'Kotor (Infeksi)', 'Akral Dingin'):
+            self.assertIn(bagian, semua)
 
 
 class KewenanganTest(Draf):
@@ -290,12 +358,13 @@ class SetujuiTest(Draf):
         sebelum = self.workflow()
         sebelum.signatures = {'MEDIS': {'content_digest': 'x'}}
         sebelum.save(update_fields=['signatures'])
-        res = self.setujui('praop', self.tiket, ['PUASA', 'MANDI'], user=self.nurse_b)
+        dipilih = self.pilihan(self.hasil, 'MANDI')
+        res = self.setujui('praop', self.tiket, dipilih, user=self.nurse_b)
         self.assertEqual(res.status_code, 200, res.content)
         baris = self.tersimpan()['praop']
-        self.assertEqual(baris['butir'], ['PUASA', 'MANDI'])
+        self.assertEqual(baris['butir'], dipilih)
         self.assertEqual(baris['teks'], [b['teks'] for b in self.hasil['butir']
-                                         if b['kode'] in ('PUASA', 'MANDI')])
+                                         if b['kode'] in dipilih])
         self.assertEqual((baris['sumber'], baris['disetujui_oleh'], baris['disetujui_nama']),
                          ('AI', self.nurse_b.pk, 'Ners Peninjau'))
         self.assertTrue(baris['disetujui_pada'])
@@ -306,46 +375,57 @@ class SetujuiTest(Draf):
         self.assertTrue(AuditLog.objects.filter(
             model_name='POLI_AI', user=self.nurse_b, object_repr__contains='disetujui').exists())
 
+    def setujui_praop(self):
+        res = self.setujui('praop', self.tiket, self.pilihan(self.hasil), user=self.nurse_b)
+        self.assertEqual(res.status_code, 200, res.content)
+
     def test_simpan_langkah_9_mempertahankan_draf(self):
-        self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b)
+        self.setujui_praop()
         self.simpan(9, {'cppt_ringkas': 'Edukasi.'})
-        self.assertEqual(self.tersimpan()['praop']['butir'], ['PUASA'])
+        self.assertEqual(self.tersimpan()['praop']['butir'], self.pilihan(self.hasil))
 
     def test_tiket_harus_cocok_akun_kunjungan_jenis_dan_butir(self):
         lain = self.visit_bedah('QA-BDH-9')
         save_step(lain.pk, self.nurse_b, 2, {'alur_awal_bedah': 'LANJUT_POLI'}, 0,
                   service_line='RAJAL_BEDAH')
-        for nama, kwargs in (
-                ('akun lain', {'user': self.dpjp_b}),
-                ('kunjungan lain', {'user': self.nurse_b, 'visit': lain}),
-                ('jenis lain', {'user': self.nurse_b, 'jenis': 'luka'}),
-                ('tiket rusak', {'user': self.nurse_b, 'tiket': self.tiket + 'x'}),
-                ('butir di luar draf', {'user': self.nurse_b, 'butir': ['PUASA', 'PENGENCER']}),
-                ('butir kosong', {'user': self.nurse_b, 'butir': []}),
-                ('butir bukan kode', {'user': self.nurse_b, 'butir': [{'kode': 'PUASA'}]})):
+        sah = self.pilihan(self.hasil)
+        baru, pilih = 'Minta draf baru', 'Pilih minimal satu butir'
+        for nama, pesan, kwargs in (
+                ('akun lain', baru, {'user': self.dpjp_b}),
+                ('kunjungan lain', baru, {'user': self.nurse_b, 'visit': lain}),
+                ('jenis lain', baru, {'user': self.nurse_b, 'jenis': 'luka'}),
+                ('tiket rusak', baru, {'user': self.nurse_b, 'tiket': self.tiket + 'x'}),
+                ('butir di luar draf', pilih, {'user': self.nurse_b, 'butir': sah + ['PENGENCER']}),
+                ('butir kosong', pilih, {'user': self.nurse_b, 'butir': []}),
+                ('butir bukan kode', pilih, {'user': self.nurse_b, 'butir': [{'kode': 'PUASA'}]}),
+                ('butir wajib dibuang', 'Butir wajib tidak dapat dihapus',
+                 {'user': self.nurse_b, 'butir': [k for k in sah if k != 'PERSETUJUAN']})):
             with self.subTest(nama):
                 res = self.setujui(kwargs.get('jenis', 'praop'), kwargs.get('tiket', self.tiket),
-                                   kwargs.get('butir', ['PUASA']), user=kwargs['user'],
+                                   kwargs.get('butir', sah), user=kwargs['user'],
                                    visit=kwargs.get('visit'))
                 self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn(pesan, self.pesan(res))
         self.assertEqual(self.tersimpan(), {})
 
     def test_ai_mati_peran_lain_dan_final_ditolak(self):
-        self.assertEqual(self.setujui('praop', self.tiket, ['PUASA'], user=self.gizi_b).status_code,
-                         403)
+        sah = self.pilihan(self.hasil)
+        self.assertEqual(self.setujui('praop', self.tiket, sah, user=self.gizi_b).status_code, 403)
         self.ai(False)
-        self.assertEqual(self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b).status_code,
-                         400)
+        res = self.setujui('praop', self.tiket, sah, user=self.nurse_b)
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(self.pesan(res), ai_bedah_draf.PESAN_NONAKTIF)
         self.ai()
         wf = self.workflow()
         wf.status = 'FINAL'
         wf.save(update_fields=['status'])
-        self.assertEqual(self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b).status_code,
-                         409)
+        res = self.setujui('praop', self.tiket, sah, user=self.nurse_b)
+        self.assertEqual(res.status_code, 409)
+        self.assertIn('sudah final', res.json()['error'])
         self.assertEqual(self.tersimpan(), {})
 
     def test_hapus_dari_brosur(self):
-        self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b)
+        self.setujui_praop()
         isi = {'jenis': 'praop', 'hapus': True}
         self.assertEqual(self.kirim('poli_draf_bedah_simpan', self.gizi_b, isi).status_code, 403)
         self.ai(False)
@@ -357,9 +437,9 @@ class SetujuiTest(Draf):
         url = reverse('pasien:poli_edukasi_cetak', args=[self.visit_b.pk])
         self.client.force_login(self.nurse_b)
         self.assertNotContains(self.client.get(url), 'Bantuan AI')
-        self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b)
+        self.setujui_praop()
         luka = self.minta('luka', ['JAHITAN'], user=self.nurse_b, lokasi='PERUT')[0].json()
-        self.setujui('luka', luka['ticket'], ['PERUT'], user=self.nurse_b)
+        self.setujui('luka', luka['ticket'], self.pilihan(luka), user=self.nurse_b)
         isi = self.client.get(url).content.decode()
         puasa = next(b.teks for b in teks.PRAOP if b.kode == 'PUASA')
         perut = next(b.teks for b in teks.LUKA if b.kode == 'PERUT')
@@ -372,23 +452,43 @@ class SetujuiTest(Draf):
             self.assertIn(bagian, pdf)
 
     def test_persiapan_operasi_tidak_tercetak_bila_klasifikasi_tidak_lagi_operatif(self):
-        self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b)
+        self.setujui_praop()
         self.klasifikasi('KONSERVATIF')
-        proof = edukasi_proof(self.visit_b, self.workflow())
-        self.assertEqual(proof['draf_ai'], [])
+        self.assertEqual(self.tercetak(), [])
 
     def test_jadwal_elektif_tidak_tercetak_setelah_menjadi_cito(self):
-        self.setujui('praop', self.tiket, ['JADWAL_ELEKTIF', 'PUASA'], user=self.nurse_b)
+        self.setujui_praop()
         self.assertNotIn('Tidak ikut tercetak', self.halaman(self.nurse_b))
         self.klasifikasi('OPERASI_CITO')
-        self.assertEqual(edukasi_proof(self.visit_b, self.workflow())['draf_ai'], [])
+        self.assertEqual(self.tercetak(), [])
         self.assertIn('Tidak ikut tercetak', self.halaman(self.nurse_b))
 
     def test_tiket_lama_ditolak_bila_klasifikasi_berubah(self):
         self.klasifikasi('OPERASI_CITO')
-        res = self.setujui('praop', self.tiket, ['PUASA'], user=self.nurse_b)
+        res = self.setujui('praop', self.tiket, self.pilihan(self.hasil), user=self.nurse_b)
         self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn('Minta draf baru', self.pesan(res))
         self.assertEqual(self.tersimpan(), {})
+
+    def test_butir_wajib_baru_membuat_teks_lama_tidak_tercetak(self):
+        for nama, isian in (
+                ('diabetes', {'riwayat_operasi': ['DM']}),
+                ('pengencer darah', {'antikoagulan_status': 'ADA_PATUH',
+                                     'obat_pengencer': ['ASPIRIN'],
+                                     'obat_pengencer_terakhir': 'kemarin'})):
+            with self.subTest(nama):
+                luka = self.minta('luka', ['JAHITAN'], user=self.nurse_b, lokasi='PERUT')[0].json()
+                praop = self.minta('praop', ['MANDI'], user=self.nurse_b)[0].json()
+                for jenis, hasil in (('luka', luka), ('praop', praop)):
+                    self.setujui(jenis, hasil['ticket'], self.pilihan(hasil), user=self.nurse_b)
+                self.assertEqual(self.tercetak(), ['praop', 'luka'])
+                self.ubah(3, **isian)
+                self.assertEqual(self.tercetak(), [])
+                halaman = self.halaman(self.nurse_b)
+                self.assertEqual(halaman.count('Tidak ikut tercetak: data pasien'), 2)
+                res = self.setujui('luka', luka['ticket'], self.pilihan(luka), user=self.nurse_b)
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn('Minta draf baru', self.pesan(res))
 
 
 class PanelTest(Draf):
@@ -407,13 +507,20 @@ class PanelTest(Draf):
                 self.assertEqual(
                     [o.attrs['value'] for o in pilih.semua(tag='option')], ['', *teks.LOKASI_LUKA])
                 self.assertIsNotNone(panel.satu('for', pilih.attrs['id']))
-                self.assertIsNone(panel.satu('data-poli-ai', 'brosur'))
+                lama = panel.satu('data-poli-ai', 'brosur')
+                self.assertIsNotNone(lama, 'penjelasan topik edukasi tetap ada')
+                self.assertIn('topik edukasi', lama.satu('data-poli-ai-tombol').teks())
+                for jenis in ('praop', 'luka'):
+                    blok = panel.satu('data-poli-draf', jenis)
+                    self.assertIn('untuk brosur', blok.satu('data-draf-minta').teks())
 
     def test_peran_lain_tanpa_tombol_tetapi_membaca_draf_tersimpan(self):
         self.pengkajian()
         luka = self.minta('luka', ['JAHITAN'])[0].json()
-        self.setujui('luka', luka['ticket'], ['JAHITAN'])
+        res = self.setujui('luka', luka['ticket'], self.pilihan(luka, 'JAHITAN'))
+        self.assertEqual(res.status_code, 200, res.content)
         panel = self.panel(self.gizi_b)
+        self.assertIsNotNone(panel.satu('data-poli-ai', 'brosur'))
         self.assertIsNone(panel.satu('data-draf-minta'))
         self.assertIsNone(panel.satu('data-draf-hapus'))
         blok = panel.satu('data-poli-draf', 'luka')

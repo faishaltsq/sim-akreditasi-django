@@ -174,8 +174,9 @@
       centang.type = 'checkbox';
       centang.value = butir.kode;
       centang.checked = true;
+      centang.disabled = !!butir.wajib;
       label.appendChild(centang);
-      label.appendChild(buat('span', '', butir.teks));
+      label.appendChild(buat('span', '', butir.teks + (butir.wajib ? ' (wajib)' : '')));
       baris.appendChild(label);
       daftar.appendChild(baris);
     });
@@ -212,7 +213,10 @@
   function simpanDraf(kotak, token, isi) {
     return minta(kotak.getAttribute('data-simpan-url'), token, JSON.stringify(isi), 'application/json')
       .then(function (respons) {
-        if (!respons.ok) throw new Error(respons.data.error || 'Draf gagal disimpan.');
+        if (!respons.ok) {
+          var rinci = respons.data.fields && respons.data.fields.__all__;
+          throw new Error((rinci && rinci[0]) || respons.data.error || 'Draf gagal disimpan.');
+        }
         return respons.data;
       }, function () {
         throw new Error('Draf gagal disimpan: koneksi terputus.');
@@ -235,19 +239,17 @@
 
   var BAGIAN_SOAP = [['subjektif', 'S'], ['objektif', 'O'], ['asesmen', 'A'], ['plan', 'P']];
 
-  function salinKeCppt(soap) {
-    var wadah = document.querySelector('[data-cppt-format="SOAP"]');
-    if (!wadah || wadah.hidden) return null;
-    var pertama = null;
+  // Formulir CPPT sudah terisi awal dari data yang sama, jadi isinya diganti, bukan ditambah.
+  // Kolom tanpa ringkasan dibiarkan.
+  function salinKeCppt(soap, wadah) {
     BAGIAN_SOAP.forEach(function (bagian) {
       var kolom = wadah.querySelector('[data-cppt-field="' + bagian[0] + '"]');
       var teks = soap[bagian[0]];
+      if (!kolom) return;
+      if (teks) kolom.value = '';
       if (bagian[0] === 'asesmen') teks = (teks ? teks + '\n' : '') + '(Ringkasan dibantu AI, ditinjau pencatat)';
-      if (!kolom || !teks) return;
-      tambahKeKolom(kolom, teks);
-      pertama = pertama || kolom;
+      if (teks) tambahKeKolom(kolom, teks);
     });
-    return pertama;
   }
 
   function tampilSoap(hasil, data, info) {
@@ -259,14 +261,17 @@
     var tombol = buat('button', 'btn btn-sm btn-outline-primary', 'Salin ke formulir CPPT');
     tombol.type = 'button';
     tombol.addEventListener('click', function () {
-      var kolom = salinKeCppt(data.soap);
-      if (!kolom) {
+      var wadah = document.querySelector('[data-cppt-format="SOAP"]');
+      if (!wadah || wadah.hidden) {
         info.textContent = 'Formulir CPPT format SOAP tidak tersedia untuk akun atau profesi ini.';
         return;
       }
+      if (!window.confirm('Isi formulir CPPT yang sekarang akan ditimpa dengan ringkasan ini. '
+                          + 'Kolom tanpa ringkasan tidak diubah. Lanjutkan?')) return;
+      salinKeCppt(data.soap, wadah);
       tombol.disabled = true;
       info.textContent = 'Disalin ke formulir CPPT. Periksa lalu simpan di sana.';
-      kolom.scrollIntoView({ block: 'center' });
+      wadah.scrollIntoView({ block: 'center' });
     });
     li.appendChild(tombol);
     hasil.appendChild(li);

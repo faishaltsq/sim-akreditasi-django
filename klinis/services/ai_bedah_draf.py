@@ -57,10 +57,10 @@ _SUBJEKTIF = frozenset(
      'antikoagulan_status', 'obat_pengencer', 'alergi_status_bedah', 'ttv_skala_nyeri'))
 #: Butir yang selalu masuk ringkasan, apa pun pilihan AI.
 _SOAP_WAJIB = frozenset(
-    ('keluhan_utama_bedah', 'alergi_status_bedah', 'obat_pengencer', 'riwayat_operasi',
-     'kehamilan_bedah', 'keadaan_umum_bedah', 'lokalis_look', 'lokalis_feel_move',
-     'interpretasi_radiologi_bedah', 'interpretasi_pa_bedah', *ai_poli.VITAL_KUNCI,
-     'ttv_skala_nyeri'))
+    ('keluhan_utama_bedah', 'red_flag_bedah', 'alergi_status_bedah', 'antikoagulan_status',
+     'obat_pengencer', 'riwayat_operasi', 'kehamilan_bedah', 'keadaan_umum_bedah', 'lokalis_look',
+     'lokalis_feel_move', 'klasifikasi_luka', 'perfusi_bedah', 'interpretasi_radiologi_bedah',
+     'interpretasi_pa_bedah', *ai_poli.VITAL_KUNCI, 'ttv_skala_nyeri'))
 _BAGIAN_SOAP = ('subjektif', 'objektif', 'asesmen', 'plan')
 _ISIAN_PLAN = ('rencana_tindak_lanjut_bedah', 'terapi_status_bedah', 'jadwal_kontrol_bedah',
                'edukasi_topik_bedah')
@@ -157,14 +157,24 @@ def _pilihan(konteks, kandidat, kunci, tugas):
     return set(pilih)
 
 
-def _klasifikasi_jadwal(jenis, workflow):
-    """Klasifikasi yang mengikat draf persiapan operasi (jadwalnya berbeda); draf lain kosong."""
-    return klasifikasi_urgensi(workflow) if jenis == 'praop' else ''
+def _calon(jenis, visit, workflow, lokasi):
+    """Butir baku yang berlaku bagi data pasien saat ini."""
+    ada = tanda(visit, workflow)
+    if lokasi:
+        ada.add(lokasi)
+    if lokasi == 'TUNGKAI_KAKI':
+        buruk = 'BURUK' in _kode(ai_poli._draf(workflow, 6), 'perfusi_bedah')
+        ada.add('TUNGKAI_TANPA_TINGGI' if buruk else 'TUNGKAI_TINGGI')
+    return [b for b in BROSUR[jenis][1] if not b.syarat or b.syarat in ada]
+
+
+def _wajib(calon):
+    """Kode butir wajib; perubahannya membuat draf yang sudah disetujui tidak berlaku lagi."""
+    return [b.kode for b in calon if b.wajib]
 
 
 def _draf_brosur(jenis, visit, workflow, user, lokasi):
-    judul, daftar = BROSUR[jenis]
-    ada = tanda(visit, workflow)
+    judul = BROSUR[jenis][0]
     klasifikasi = klasifikasi_urgensi(workflow)
     if jenis == 'praop' and klasifikasi not in _OPERATIF:
         return ai_poli._gagal('Persiapan operasi hanya untuk klasifikasi Rencana Operasi Elektif '
@@ -173,9 +183,7 @@ def _draf_brosur(jenis, visit, workflow, user, lokasi):
         lokasi = ''
     elif lokasi and lokasi not in baku.LOKASI_LUKA:
         return ai_poli._gagal('Lokasi luka tidak dikenal.')
-    if lokasi:
-        ada.add(lokasi)
-    calon = [b for b in daftar if not b.syarat or b.syarat in ada]
+    calon = _calon(jenis, visit, workflow, lokasi)
     konteks = ai_poli.konteks_bedah(visit, workflow)
     if lokasi:
         konteks['lokasi_luka'] = baku.LOKASI_LUKA[lokasi]
@@ -183,7 +191,8 @@ def _draf_brosur(jenis, visit, workflow, user, lokasi):
                      f'Pilih butir {judul.lower()} yang relevan bagi pasien ini')
     if pilih is None:
         return ai_poli._gagal(ai_poli.PESAN_GAGAL)
-    butir = [{'kode': b.kode, 'teks': b.teks} for b in calon if b.wajib or b.kode in pilih]
+    butir = [{'kode': b.kode, 'teks': b.teks, 'wajib': b.wajib}
+             for b in calon if b.wajib or b.kode in pilih]
 
     sumber = _rujukan(visit, workflow)
     if jenis == 'praop':
@@ -199,7 +208,7 @@ def _draf_brosur(jenis, visit, workflow, user, lokasi):
     ai_poli._catat(user, f'Draf {judul.lower()} poli bedah')
     tiket = signing.dumps({
         'visit': visit.pk, 'user': user.pk, 'jenis': jenis, 'lokasi': lokasi,
-        'klasifikasi': _klasifikasi_jadwal(jenis, workflow), 'butir': [b['kode'] for b in butir],
+        'wajib': _wajib(calon), 'butir': [b['kode'] for b in butir],
     }, salt=SALT_TIKET, compress=True)
     return {'success': True, 'butir': butir, 'ticket': tiket, 'sumber_data': sumber,
             'perlu_tinjau': not baku.TERTINJAU}
@@ -326,17 +335,20 @@ def setujui(visit_pk, actor, jenis, tiket, butir):
         sah = False
     if not sah or workflow is None:
         raise _tolak('Draf sudah kedaluwarsa atau bukan milik Anda. Minta draf baru.')
+    wajib = _wajib(_calon(jenis, visit, workflow, klaim['lokasi']))
+    if klaim.get('wajib') != wajib:
+        raise _tolak('Data pasien atau klasifikasi operasi sudah berubah. Minta draf baru.')
     if (not isinstance(butir, list) or not butir
             or not all(isinstance(k, str) and k in klaim['butir'] for k in butir)):
         raise _tolak('Pilih minimal satu butir dari draf yang ditampilkan.')
-    if klaim.get('klasifikasi') != _klasifikasi_jadwal(jenis, workflow):
-        raise _tolak('Klasifikasi operasi sudah berubah. Minta draf baru.')
+    if not set(wajib) <= set(butir):
+        raise _tolak('Butir wajib tidak dapat dihapus.')
     judul, daftar = BROSUR[jenis]
     teks = {b.kode: b.teks for b in daftar}
     terpilih = [k for k in klaim['butir'] if k in butir]
     baris = {
         'butir': terpilih, 'teks': [teks[k] for k in terpilih], 'lokasi': klaim['lokasi'],
-        'klasifikasi': klaim['klasifikasi'],
+        'wajib': wajib,
         'sumber': 'AI', 'disetujui_oleh': actor.pk,
         'disetujui_nama': actor.get_full_name() or actor.username,
         'disetujui_pada': timezone.now().isoformat(),
@@ -346,7 +358,7 @@ def setujui(visit_pk, actor, jenis, tiket, butir):
         user=actor, aksi='UPDATE', model_name='POLI_AI',
         object_repr=f'Draf {judul.lower()} disetujui, kunjungan {visit.pk}',
         detail=f'butir={",".join(terpilih)}')
-    return tampil(jenis, baris, workflow)
+    return tampil(jenis, baris, visit, workflow)
 
 
 @transaction.atomic
@@ -366,10 +378,11 @@ def hapus(visit_pk, actor, jenis):
         detail=f'butir={",".join(lama["butir"])}')
 
 
-def tampil(jenis, baris, workflow):
+def tampil(jenis, baris, visit, workflow):
     """Satu draf tersimpan untuk layar dan cetak; ``None`` bila belum ada.
 
-    ``tercetak`` salah bila klasifikasi operasi sudah berbeda dari saat draf disetujui.
+    ``tercetak`` salah bila butir wajib bagi data pasien sekarang berbeda dari saat disetujui
+    (misalnya klasifikasi operasi berubah, atau diabetes atau obat pengencer baru dicatat).
     """
     if not baris:
         return None
@@ -380,31 +393,31 @@ def tampil(jenis, baris, workflow):
         'disetujui_pada': timezone.localtime(parse_datetime(baris['disetujui_pada'])).strftime(
             '%d/%m/%Y %H:%M'),
         'perlu_tinjau': not baku.TERTINJAU,
-        'tercetak': baris['klasifikasi'] == _klasifikasi_jadwal(jenis, workflow),
+        'tercetak': baris.get('wajib') == _wajib(_calon(jenis, visit, workflow, baris['lokasi'])),
     }
 
 
-def tersimpan(workflow):
+def tersimpan(visit, workflow):
     """``{jenis: draf tersimpan atau None}``."""
     draf = (getattr(workflow, 'draft_payload', None) or {}).get(KUNCI, {})
-    return {jenis: tampil(jenis, draf.get(jenis), workflow) for jenis in BROSUR}
+    return {jenis: tampil(jenis, draf.get(jenis), visit, workflow) for jenis in BROSUR}
 
 
-def untuk_cetak(workflow):
+def untuk_cetak(visit, workflow):
     """Draf yang dicetak pada brosur."""
-    return [isi for isi in tersimpan(workflow).values() if isi and isi['tercetak']]
+    return [isi for isi in tersimpan(visit, workflow).values() if isi and isi['tercetak']]
 
 
 def konteks_layar(user, visit, workflow):
     """Data panel draf Langkah 9."""
-    draf = tersimpan(workflow)
+    draf = tersimpan(visit, workflow)
     return {
         'bisa': pengisi(user, visit, workflow), 'aktif': ai_poli.ai_poli_aktif(),
         'lokasi': list(baku.LOKASI_LUKA.items()),
         'blok': [
-            {'jenis': 'praop', 'judul': BROSUR['praop'][0], 'tombol': 'Bantuan AI: persiapan operasi',
-             'tersimpan': draf['praop']},
-            {'jenis': 'luka', 'judul': BROSUR['luka'][0],
-             'tombol': 'Bantuan AI: instruksi personal', 'tersimpan': draf['luka']},
+            {'jenis': 'praop', 'judul': BROSUR['praop'][0], 'tersimpan': draf['praop'],
+             'tombol': 'Bantuan AI: draf persiapan operasi untuk brosur'},
+            {'jenis': 'luka', 'judul': BROSUR['luka'][0], 'tersimpan': draf['luka'],
+             'tombol': 'Bantuan AI: draf perawatan luka untuk brosur'},
         ],
     }

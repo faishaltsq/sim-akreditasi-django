@@ -38,7 +38,7 @@ def edukasi_proof(visit, workflow, *, timestamp=None, edukator=None):
     dpjp_text = visit.dpjp or ''
     return {
         # Poli Bedah: draf bantuan AI yang sudah ditinjau dan disetujui.
-        'draf_ai': untuk_cetak(workflow) if bedah else [],
+        'draf_ai': untuk_cetak(visit, workflow) if bedah else [],
         'pasien': visit.pasien,
         'kunjungan': visit,
         'edukasi': [{'code': code, 'label': label[code]} for code in selected],
