@@ -2,12 +2,14 @@
 Bagian Poli Bedah pada panel "Penutupan episode" milik DPJP: usulan yang menunggu, catatan asuhan
 yang ikut ditandatangani, dan bed tujuan cabang Rawat Inap. Param: ``penutupan``.
 {% endcomment %}
-{% if penutupan.usulan_menunggu %}
-<p class="poli-banner poli-banner--warning" data-l10-usulan="{{ penutupan.usulan_menunggu }}" role="status">
-  {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP.
-  <a href="?step=7&amp;lapis=1" data-poli-lapis-tetap>Buka Langkah 7</a>
-</p>
-{% endif %}
+<div data-l10-kotak-usulan>
+  {% if penutupan.usulan_menunggu %}
+  <p class="poli-banner poli-banner--warning" data-l10-usulan="{{ penutupan.usulan_menunggu }}" role="status">
+    {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP.
+    <a href="?step=7&amp;lapis=1" data-poli-lapis-tetap>Buka Langkah 7</a>
+  </p>
+  {% endif %}
+</div>
 {% if penutupan.asuhan %}
 <details class="l10-asuhan">
   <summary>Catatan asuhan keperawatan aktif yang ikut ditandatangani</summary>

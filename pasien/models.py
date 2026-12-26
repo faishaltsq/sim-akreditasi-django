@@ -2632,8 +2632,8 @@ class TandaTanganConsentPenunjang(models.Model):
 
 from .ibs_models import AsesmenPraBedah, ConsentOperasi, JadwalOperasi, KonsulPraAnestesi, PermintaanDarah, TandaTanganConsent  # noqa: E402,F401
 from .tindakan_models import (  # noqa: E402,F401
-    MutasiStok, PemakaianBmhp, StokDepo, TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9,
-    TindakanPoliMaster,
+    ConsentTindakanPoli, MutasiStok, PemakaianBmhp, StokDepo, TandaTanganConsentTindakan,
+    TindakanBedahPoli, TindakanPoliBmhp, TindakanPoliIcd9, TindakanPoliMaster,
 )
 from .casemix_models import AturanPemetaanCbg, PaketInaCbg  # noqa: E402,F401
 from .asuhan_models import AsuhanPpa  # noqa: E402,F401

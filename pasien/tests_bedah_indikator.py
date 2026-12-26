@@ -170,6 +170,14 @@ class PengumpanIndikatorBedahTest(TindakanBase):
         rec = self.rec('IMU-POLBED-05')
         self.assertEqual((rec.nilai_numerator, rec.nilai_denominator), (1, 3))
 
+    def test_catatan_sesudah_alur_poli_final_tidak_ikut(self):
+        visit = self.selesaikan(10)
+        IgdAssessmentWorkflow.objects.filter(kunjungan=visit).update(
+            finalized_at=self.now + timedelta(hours=1))
+        self.cppt(visit, 180)  # catatan bangsal sesudah pasien dipindahkan ke rawat inap
+        self.hitung(visit)
+        self.assertEqual(self.rec('IMU-POLBED-05').nilai_denominator, Decimal('1'))
+
     def test_dihitung_ulang_bukan_ditambah(self):
         visit = self.selesaikan(30)
         self.tindakan(visit, True, True)

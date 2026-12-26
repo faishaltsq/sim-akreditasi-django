@@ -92,10 +92,14 @@ def sign(visit, workflow, user, data):
         require_dpjp(user, visit)
         if section != 'MEDIS':
             raise PermissionDenied(f'Tanda tangan asesmen {_unit_poli(workflow)} hanya oleh DPJP (bagian medis).')
-        if penanda is not None:
+        if _is_bedah(workflow):
             from .bedah_penutupan import penanda_asuhan
 
-            # Catatan asuhan tidak menaikkan versi draf, jadi diperiksa sendiri.
+            # Catatan asuhan tidak menaikkan versi draf, jadi diperiksa sendiri. Layar selalu
+            # mengirim penandanya; permintaan tanpa penanda berasal dari halaman lama.
+            if penanda is None:
+                raise WorkflowConflict('Halaman ini sudah lama. Muat ulang, tinjau, lalu '
+                                       'tandatangani kembali.')
             if penanda != penanda_asuhan(visit):
                 raise WorkflowConflict('Catatan asuhan berubah sesudah halaman dimuat. Muat ulang, '
                                        'tinjau, lalu tandatangani kembali.')

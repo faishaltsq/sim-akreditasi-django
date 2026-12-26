@@ -142,7 +142,8 @@ def verification_state(note,verification=None):
 
 def validate_note(format_code,payload):
     fields=FIELDS.get(format_code)
-    allowed=set(fields or ())|{'unavailable_reasons'}|(set(SOAP_EXTRA) if format_code=='SOAP' else set())
+    # ``instruksi`` hanya disusun server (``_peran_pencatat``); kiriman klien ditolak di sana.
+    allowed=set(fields or ())|{'unavailable_reasons','instruksi'}|(set(SOAP_EXTRA) if format_code=='SOAP' else set())
     if not fields or not isinstance(payload,dict) or set(payload)-allowed:
         raise ValidationError('Format/field CPPT tidak valid.')
     result={}
@@ -155,7 +156,54 @@ def validate_note(format_code,payload):
         raise ValidationError('Alasan tidak tercatat tidak valid.')
     result['unavailable_reasons']=reasons
     result.update(_extras(format_code,payload))
+    if 'instruksi' in payload:
+        instruksi=payload['instruksi']
+        if not isinstance(instruksi,dict) or set(instruksi)!={'pemberi_id','pemberi_nama'} or not isinstance(instruksi['pemberi_id'],int) or not isinstance(instruksi['pemberi_nama'],str):
+            raise ValidationError('Format/field CPPT tidak valid.')
+        result['instruksi']=instruksi
     return result
+
+
+def tim_asuhan(visit,actor):
+    """``[(id akun, nama)]`` tim asuhan episode selain ``actor``: DPJP aktif, penulis CPPT, dan
+    pencatat asuhan PPA. Dipakai pilihan pemberi instruksi; tidak memberi kewenangan apa pun."""
+    from django.contrib.auth.models import User
+    from .cppt_isian_awal import header_cppt
+    from .poli_rbac import active_dpjp_assignments
+    ids=set(active_dpjp_assignments(visit).values_list('doctor_id',flat=True))
+    ids|=set(visit.cppt.values_list('created_by_id',flat=True))
+    ids|=set(visit.asuhan_ppa.filter(active=True).values_list('dicatat_oleh_id',flat=True))
+    ids-={actor.pk,None}
+    return sorted(((user.pk,header_cppt(user,visit)['nama']) for user in User.objects.filter(pk__in=ids).select_related('profile')),key=lambda item:(item[1],item[0]))
+
+
+def _peran_pencatat(visit,workflow,actor,payload,sebelum=None,koreksi=False):
+    """Poli Bedah: ``instruksi_dari`` dari layar menjadi ``instruksi`` bernama pada catatan.
+
+    Tanpa kunci itu pilihan lama dipertahankan; kosong berarti pencatat langsung. Addendum
+    mengoreksi isi, bukan siapa yang mencatatnya. ``instruksi`` kiriman klien ditolak supaya
+    nama selalu berasal dari tim asuhan episode.
+    """
+    if not isinstance(payload,dict):
+        return payload
+    bedah=resolve_service_line(visit,workflow)=='RAJAL_BEDAH'
+    data=dict(payload)
+    if bedah and koreksi:
+        data.pop('instruksi',None);data.pop('instruksi_dari',None)
+    elif 'instruksi' in data:
+        raise ValidationError('Pemberi instruksi hanya dapat dipilih dari daftar tim asuhan.')
+    if not bedah:
+        return data  # ``instruksi_dari`` tetap dianggap kunci tak dikenal.
+    if 'instruksi_dari' not in data:
+        if sebelum:data['instruksi']=sebelum
+        return data
+    pilihan=str(data.pop('instruksi_dari') or '')
+    if pilihan:
+        anggota={str(pk):nama for pk,nama in tim_asuhan(visit,actor)}
+        if pilihan not in anggota:
+            raise ValidationError('Pemberi instruksi harus anggota tim asuhan episode ini.')
+        data['instruksi']={'pemberi_id':int(pilihan),'pemberi_nama':anggota[pilihan]}
+    return data
 
 
 def _complete(note,payload):
@@ -191,6 +239,7 @@ def _content(note):
         for key in SOAP_EXTRA:
             if key in note.structured_content:source[key]=note.structured_content[key]
     source['unavailable_reasons']=note.structured_content.get('unavailable_reasons',{})
+    if 'instruksi' in note.structured_content:source['instruksi']=note.structured_content['instruksi']
     return validate_note(note.format_code,source)
 
 
@@ -200,6 +249,7 @@ def _store(note,payload):
     if note.format_code=='SOAP':
         for field in FIELDS['SOAP']:setattr(note,field,payload[field])
         note.structured_content={'unavailable_reasons':payload['unavailable_reasons'],**extras}
+        if 'instruksi' in payload:note.structured_content['instruksi']=payload['instruksi']
     else:note.structured_content=payload
     if event:note.structured_content['event_log']=event
 
@@ -240,7 +290,7 @@ def create_care_note(visit,workflow,actor,*,format_code,payload,context,source_a
     current=resolve_professional_context(actor,visit,service,at=source_action.performed_at if source_action else timezone.now(),performer=context['performer_id'],supervisor=(context.get('supervisor') or {}).get('performer_id'),for_update=True)
     required='ADIME' if current['profession_code'] in {'DIET','NUTR'} else 'SPIRITUAL' if service.authority_kind=='SUPPORT' else service.note_format
     if format_code!=required:raise ValidationError('Format tidak sesuai layanan/profesi yang ditinjau.')
-    values=validate_note(format_code,payload)
+    values=validate_note(format_code,_peran_pencatat(visit,workflow,actor,payload))
     if not source_action and not any(values.get(field,'').strip() for field in FIELDS[format_code]):
         raise ValidationError('Draft mandiri harus memiliki isi.')
     if source_action:
@@ -260,7 +310,7 @@ def create_care_note(visit,workflow,actor,*,format_code,payload,context,source_a
 def save_care_note(actor,note_id,expected_version,payload):
     note=_lock_note(actor,note_id,expected_version)
     if note.status!='DRAFT':raise WorkflowConflict('Catatan bertanda tangan memerlukan koreksi beralasan.')
-    values=validate_note(note.format_code,payload)
+    values=validate_note(note.format_code,_peran_pencatat(note.kunjungan,getattr(note.kunjungan,'igd_workflow',None),actor,payload,sebelum=note.structured_content.get('instruksi')))
     if not any(values.get(field,'').strip() for field in FIELDS[note.format_code]):raise ValidationError('Isi draft tidak boleh kosong.')
     _store(note,values);note.version+=1;note.save(professional_update=True)
     return {'cppt_id':note.pk,'note_version':note.version}
@@ -301,7 +351,7 @@ def sign_care_note(actor,note_id,expected_version,*,ttd_image='',credential_conf
 def correct_care_note(actor,note_id,expected_version,payload,reason):
     note=_lock_note(actor,note_id,expected_version)
     if note.status!='SIGNED' or not isinstance(reason,str) or len(reason.strip())<5 or len(reason)>2000:raise ValidationError('Koreksi memerlukan catatan bertanda tangan dan alasan.')
-    values=validate_note(note.format_code,payload);_complete(note,values)
+    values=validate_note(note.format_code,_peran_pencatat(note.kunjungan,getattr(note.kunjungan,'igd_workflow',None),actor,payload,sebelum=note.structured_content.get('instruksi'),koreksi=True));_complete(note,values)
     _store(note,values);note.version+=1;note.verifikasi_dpjp=False;note.save(professional_update=True)
     revision=_revision(note,actor,reason)
     return {'cppt_id':note.pk,'note_version':note.version,'revision_id':revision.pk}

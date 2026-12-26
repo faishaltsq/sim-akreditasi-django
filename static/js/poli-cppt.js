@@ -25,6 +25,25 @@
     return [data.error || ''].concat(rinci).filter(Boolean).join(' ');
   }
 
+  // Hitung mundur batas verifikasi DPJP 24 jam pada catatan yang sudah ditandatangani;
+  // juga dipakai antrean verifikasi CPPT yang tidak punya akar layar poli.
+  function perbaruiHitungMundur() {
+    document.querySelectorAll('[data-cppt-countdown]').forEach(function (node) {
+      var batas = Date.parse(node.getAttribute('data-cppt-countdown'));
+      if (isNaN(batas)) return;
+      var sisa = batas - Date.now();
+      if (sisa <= 0) {
+        node.textContent = 'melewati batas 24 jam';
+        node.classList.add('pj-cppt-lewat');
+        return;
+      }
+      var menit = Math.floor(sisa / 60000);
+      node.textContent = 'sisa ' + Math.floor(menit / 60) + ' jam ' + (menit % 60) + ' menit';
+    });
+  }
+  perbaruiHitungMundur();
+  setInterval(perbaruiHitungMundur, 60000);
+
   var root = document.querySelector('[data-poli-root]');
   if (!root) return;
 
@@ -51,6 +70,12 @@
 
   function cpptSaved(sent) {
     if (sent === cpptEdits) cpptForm.removeAttribute('data-poli-unsaved');
+    // Draf lokal (poli-draf-lokal.js) dihapus, atau dipertahankan bila ada ketikan baru.
+    beriTahuDraf('poli:draf-tersimpan', { kotor: sent !== cpptEdits });
+  }
+
+  function beriTahuDraf(nama, detail) {
+    cpptForm.dispatchEvent(new CustomEvent(nama, { detail: detail }));
   }
 
   function csrfToken() {
@@ -119,6 +144,14 @@
   }
 
   function payloadFromForm() {
+    var payload = isiCatatan();
+    // Hanya formulir Bedah yang punya pilihan peran pencatat.
+    var pencatat = root.querySelector('[data-cppt-pencatat]');
+    if (pencatat) payload.instruksi_dari = pencatat.value;
+    return payload;
+  }
+
+  function isiCatatan() {
     var format = activeFormat();
     // Format selain SOAP (ADIME) hanya membawa kolomnya sendiri: server menolak
     // kunci SOAP, chip, dan kepatuhan pada catatan non-SOAP.
@@ -198,6 +231,7 @@
       cpptDraft = { id: result.data.cppt_id, version: result.data.note_version };
       ready(cpptDraft);
     }).catch(function () {
+      beriTahuDraf('poli:draf-gagal-kirim');
       setStatus(statusNode, 'CPPT gagal dibuat: koneksi terputus.', true);
       ready(null);
     });
@@ -221,6 +255,7 @@
       cpptDraft = { id: result.data.cppt_id, version: result.data.note_version };
       ready(cpptDraft);
     }).catch(function () {
+      beriTahuDraf('poli:draf-gagal-kirim');
       setStatus(statusNode, 'Draft CPPT gagal disimpan: koneksi terputus.', true);
       ready(null);
     });
@@ -298,6 +333,7 @@
           // Muat ulang agar QR pengesahan catatan baru tampil di daftar CPPT.
           window.setTimeout(function () { window.location.reload(); }, 900);
         }).catch(function () {
+          beriTahuDraf('poli:draf-gagal-kirim');
           setStatus(statusNode, 'Tanda tangan gagal: koneksi terputus.', true);
         }).then(function () {
           lockCppt(false);
@@ -495,7 +531,8 @@
               penanda.appendChild(butir);
             });
           }
-          touchCppt();
+          // Sama seperti diketik: ditandai belum tersimpan dan masuk draf lokal.
+          cpptForm.dispatchEvent(new Event('input', { bubbles: true }));
           setStatus(tarikStatus, 'Data terbaru diisikan. Periksa sebelum menyimpan.', false);
         })
         .catch(function () { setStatus(tarikStatus, 'Data gagal ditarik: koneksi terputus.', true); });
@@ -553,7 +590,10 @@
     button.addEventListener('click', function () {
       var noteId = button.getAttribute('data-poli-verify');
       var noteVersion = button.getAttribute('data-note-version');
-      var statusNode = root.querySelector('[data-poli-status]');
+      // Bedah menaruh status di catatannya sendiri; jalur lain di status pertama halaman.
+      var diCatatan = button.parentNode.querySelector('[data-cppt-verify-status]');
+      var statusNode = diCatatan || root.querySelector('[data-poli-status]');
+      button.disabled = true;
       postJson(actionUrl, {
         operation: 'cppt_verify',
         fields: { note_id: Number(noteId), note_version: Number(noteVersion) },
@@ -562,10 +602,18 @@
       }).then(function (result) {
         if (!result.ok) {
           setStatus(statusNode, pesanGalat(result.data) || 'Verifikasi ditolak.', true);
+          button.disabled = false;
           return;
         }
         applyVersion(result.data.version);
         setStatus(statusNode, 'Catatan terverifikasi DPJP.', false);
+        // Muat ulang agar status dan QR catatan diperbarui; isian yang belum tersimpan tidak dibuang.
+        if (diCatatan && !root.querySelector('[data-poli-unsaved]')) {
+          window.setTimeout(function () { window.location.reload(); }, 800);
+        }
+      }).catch(function () {
+        setStatus(statusNode, 'Verifikasi gagal: koneksi terputus.', true);
+        button.disabled = false;
       });
     });
   });
@@ -735,23 +783,6 @@
 
   }
 
-  // Hitung mundur batas verifikasi DPJP 24 jam pada catatan yang sudah ditandatangani.
-  function perbaruiHitungMundur() {
-    root.querySelectorAll('[data-cppt-countdown]').forEach(function (node) {
-      var batas = Date.parse(node.getAttribute('data-cppt-countdown'));
-      if (isNaN(batas)) return;
-      var sisa = batas - Date.now();
-      if (sisa <= 0) {
-        node.textContent = 'melewati batas 24 jam';
-        node.classList.add('pj-cppt-lewat');
-        return;
-      }
-      var menit = Math.floor(sisa / 60000);
-      node.textContent = 'sisa ' + Math.floor(menit / 60) + ' jam ' + (menit % 60) + ' menit';
-    });
-  }
-  perbaruiHitungMundur();
-  setInterval(perbaruiHitungMundur, 60000);
 
   // Panel "Fokus catatan per profesi": tombol membuka dan menutup tabel.
   var fokusToggle = root.querySelector('[data-cppt-fokus-toggle]');

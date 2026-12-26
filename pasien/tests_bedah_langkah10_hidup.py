@@ -62,9 +62,12 @@ class Langkah10Hidup(AsuhanPpaFixture):
 
     def aksi_web(self, operasi, fields=None, user=None):
         self.client.force_login(user or self.dpjp_b)
+        fields = dict(fields or {})
+        if operasi == 'sign':
+            fields.setdefault('asuhan', bedah_penutupan.penanda_asuhan(self.visit_b))
         return self.client.post(
             reverse('pasien:poli_workflow_action', args=[self.visit_b.pk]),
-            json.dumps({'operation': operasi, 'fields': fields or {}, 'version': self.versi(),
+            json.dumps({'operation': operasi, 'fields': fields, 'version': self.versi(),
                         'request_id': str(uuid.uuid4())}),
             content_type='application/json')
 

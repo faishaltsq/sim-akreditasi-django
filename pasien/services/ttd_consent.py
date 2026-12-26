@@ -1,7 +1,7 @@
 """Tanda tangan kanvas consent: validasi PNG, penulisan baris, dan pembacaan untuk cetak.
 
-Dipakai consent operasi (``TandaTanganConsent``) dan consent penunjang
-(``TandaTanganConsentPenunjang``); byte PNG disimpan di baris tabel ber-RLS, bukan di
+Dipakai consent operasi (``TandaTanganConsent``), consent penunjang
+(``TandaTanganConsentPenunjang``), dan consent tindakan poli (``TandaTanganConsentTindakan``); byte PNG disimpan di baris tabel ber-RLS, bukan di
 penyimpanan berkas. Dekode data URL memakai ``professional_cppt.ttd_decode``; di sini
 hanya ditambah syarat PNG saja dan batas 200 KB.
 """
@@ -87,6 +87,18 @@ def siapkan(data):
             galat['ttd_pasien_wali'] = ['Tanda tangan pasien atau wali wajib diisi.']
         if not saksi:
             galat['ttd_saksi'] = ['Tanda tangan saksi wajib diisi.']
+    return hasil, galat
+
+
+def siapkan_dengan_dokter(data):
+    """``siapkan`` ditambah kanvas dokter (``ttd_dokter``), untuk consent yang ditandatangani dokter."""
+    hasil, galat = siapkan(data)
+    dokter = (data.get('ttd_dokter') or '').strip()
+    if dokter:
+        try:
+            hasil['DOKTER'] = dekode_png(dokter)
+        except ValidationError as exc:
+            galat['ttd_dokter'] = list(exc.messages)
     return hasil, galat
 
 

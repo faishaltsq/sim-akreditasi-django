@@ -17,6 +17,10 @@ _EKSPEKTASI = {'MENINGKAT': 'Meningkat', 'MENURUN': 'Menurun', 'MEMBAIK': 'Memba
 
 def butir(langkah, isian, pesan, ekor=None):
     """Satu hal yang menahan penutupan: kalimat dan tautan yang membuka langkah dan lapisnya."""
+    if isian is None and ekor is None:
+        # Langkah yang masih kosong seluruhnya tidak menunjuk satu lapis.
+        return {'langkah': langkah, 'lapis': None, 'url': f'?step={langkah}',
+                'teks': f'Langkah {langkah}: {pesan}'}
     lapis = next((f.layer for f in RAJAL_BEDAH_STEPS[langkah].fields if f.name == isian), 1)
     if ekor is None:
         ekor = f'#poli-field-{isian}' if isian else ''
@@ -26,6 +30,18 @@ def butir(langkah, isian, pesan, ekor=None):
 
 def _draf(workflow, nomor):
     return ((workflow.draft_payload if workflow else None) or {}).get(str(nomor)) or {}
+
+
+def cppt_menunggu_verifikasi(visit):
+    """Catatan CPPT bertanda tangan yang belum diverifikasi DPJP (termasuk yang baru dikoreksi)."""
+    return visit.cppt.filter(status='SIGNED', verifikasi_dpjp=False).order_by('tanggal', 'pk')
+
+
+def _butir_cppt(note):
+    """Verifikasi hanya bisa dilakukan sebelum FINAL, jadi catatan menunggu menahan penutupan."""
+    return {'langkah': 9, 'lapis': 2, 'url': f'?step=9&lapis=12#cppt-note-{note.pk}',
+            'teks': f'Langkah 9, Lapis 2: CPPT {note.get_profesi_display()} oleh {note.nama_ppa} '
+                    'menunggu verifikasi DPJP'}
 
 
 def kurang_penutupan(visit, workflow):
@@ -45,6 +61,7 @@ def kurang_penutupan(visit, workflow):
             # Satu-satunya galat tanpa isian: booking operasi yang belum punya jadwal.
             hasil.append(butir(langkah, isian, pesan,
                                None if isian else '&kategori=operasi#poli-kategori-operasi'))
+    hasil += [_butir_cppt(note) for note in cppt_menunggu_verifikasi(visit)]
     return sorted(hasil, key=lambda item: item['langkah'])
 
 
@@ -142,7 +159,7 @@ def konteks_langkah10(visit, workflow):
     boleh = aturan['boleh_memburuk' if memburuk else 'boleh']
     sesuai = '; '.join(_sb.LABELS['disposisi_bedah'][k]
                        for k in _sb.CHOICES['disposisi_bedah'] if k in boleh)
-    sebab = f"{aturan['sebab']} Yang sesuai: {sesuai}."
+    sebab = f"{aturan['sebab']} Yang sesuai: {sesuai}." if sesuai else aturan['sebab']
     return {
         'kurang': [] if final else kurang_penutupan(visit, workflow),
         'peringatan': [] if final else peringatan_disposisi(workflow),

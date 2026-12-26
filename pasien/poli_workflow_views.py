@@ -1953,26 +1953,65 @@ def poli_cppt_isian(request, pk):
     return JsonResponse({'success': True, 'isian': isian_formulir(visit, workflow, profesi)})
 
 
-def _consent_bedah(request, visit):
-    """Formulir persetujuan atau penolakan tindakan; isi penjelasan dari master tindakan."""
+def _consent_bedah(request, visit, data=None, galat=(), status=200):
+    """Formulir persetujuan atau penolakan tindakan; isi penjelasan dari master tindakan.
+
+    ``?rekam=`` mencetak keputusan yang sudah ditandatangani di layar dari salinan bekunya.
+    Tanpa itu formulir kosong untuk tanda tangan basah, ditambah formulir tanda tangan layar
+    bagi DPJP selama kunjungan masih terbuka.
+    """
+    from .services import consent_tindakan
     from .services.cppt_isian_awal import header_cppt
     from .services.poli_rbac import dpjp_tunggal
     from .tindakan_models import TindakanPoliMaster
 
-    kode = request.GET.get('tindakan', '')
-    tindakan = list(TindakanPoliMaster.objects.filter(kode=kode, aktif=True, tanpa_tindakan=False))
-    if not tindakan:
-        tindakan = list({t.master_id: t.master for t in
-                         visit.tindakan_bedah_poli.select_related('master')
-                         if not t.master.tanpa_tindakan}.values())
-    penolakan = request.GET.get('jenis') == 'penolakan'
-    dpjp = dpjp_tunggal(visit)
-    return render(request, 'pasien/poli_consent_bedah_cetak.html', {
-        'judul': f'{"PENOLAKAN" if penolakan else "PERSETUJUAN"} TINDAKAN KEDOKTERAN',
-        'penolakan': penolakan, 'tindakan': tindakan, 'kunjungan': visit, 'pasien': visit.pasien,
-        'dokter': header_cppt(dpjp.doctor, visit)['nama'] if dpjp else '',
-        'poli_label': poli_registry.by_service_line('RAJAL_BEDAH').label,
-    })
+    data = request.GET if data is None else data
+    konteks = {'kunjungan': visit, 'pasien': visit.pasien, 'galat': galat, 'isian': data,
+               'poli_label': poli_registry.by_service_line('RAJAL_BEDAH').label}
+    if request.method == 'GET' and 'rekam' in request.GET:
+        konteks.update(_consent_tersimpan(visit, request.GET['rekam']))
+    else:
+        kode = data.get('tindakan') or data.get('master_kode', '')
+        tindakan = list(TindakanPoliMaster.objects.filter(
+            kode=kode, aktif=True, tanpa_tindakan=False))
+        if not tindakan:
+            tindakan = list({t.master_id: t.master for t in
+                             visit.tindakan_bedah_poli.select_related('master')
+                             if not t.master.tanpa_tindakan}.values())
+        penolakan = data.get('jenis') == 'penolakan'
+        dpjp = dpjp_tunggal(visit)
+        workflow = getattr(visit, 'igd_workflow', None)
+        konteks.update({
+            'penolakan': penolakan, 'tindakan': tindakan,
+            'jenis': 'penolakan' if penolakan else 'persetujuan',
+            'dokter': header_cppt(dpjp.doctor, visit)['nama'] if dpjp else '',
+            'pernyataan': consent_tindakan.PERNYATAAN[penolakan],
+            # Satu tindakan per tanda tangan, supaya jelas apa yang disetujui.
+            'form_ttd': (len(tindakan) == 1 and visit.status not in CLOSED_VISIT_STATUSES
+                         and not (workflow and workflow.status == 'FINAL')
+                         and consent_tindakan.boleh_mencatat(request.user, visit)),
+        })
+    konteks['judul'] = f'{"PENOLAKAN" if konteks["penolakan"] else "PERSETUJUAN"} TINDAKAN KEDOKTERAN'
+    return render(request, 'pasien/poli_consent_bedah_cetak.html', konteks, status=status)
+
+
+def _consent_tersimpan(visit, rekam_id):
+    """Konteks cetak satu keputusan bertanda tangan milik kunjungan ini; selain itu 404."""
+    from .services import ttd_consent
+    from .tindakan_models import ConsentTindakanPoli
+
+    if not str(rekam_id).isdecimal():
+        raise Http404
+    rekam = get_object_or_404(ConsentTindakanPoli, pk=rekam_id, kunjungan=visit)
+    nama = {'PASIEN': rekam.pemberi, 'WALI': f'{rekam.pemberi} ({rekam.hubungan})',
+            'SAKSI': rekam.saksi, 'DOKTER': rekam.pemberi_info}
+    tanda = [{**butir, 'nama': nama[butir['penanda']]} for butir in ttd_consent.ttd_cetak(rekam)]
+    return {
+        'rekam': rekam, 'penolakan': rekam.penolakan, 'dokter': rekam.pemberi_info,
+        'tindakan': [{**rekam.isi, 'nama': rekam.isi.get('tindakan')}],
+        'pernyataan': rekam.isi.get('pernyataan'), 'tanda_tangan': tanda,
+        'ada_saksi': any(butir['penanda'] == 'SAKSI' for butir in tanda),
+    }
 
 
 @login_required
@@ -2002,6 +2041,28 @@ def poli_consent_cetak(request, pk):
         'selected_action': actions[0] if actions else None,
         'rencana': rencana,
     })
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_consent_tindakan_simpan(request, pk):
+    """Simpan persetujuan atau penolakan tindakan poli bedah yang ditandatangani di layar."""
+    from .services import consent_tindakan
+
+    require_poli_rollout(pk)
+    if poli_for_pk(pk).service_line != 'RAJAL_BEDAH':
+        raise Http404
+    visit, _workflow = get_visit(pk, request.user, service_line='RAJAL_BEDAH')
+    authorize_step(request.user, visit, 9, 'read')
+    try:
+        rekam = consent_tindakan.catat(visit, request.user, request.POST)
+    except WorkflowValidation as exc:
+        pesan = [baris for daftar in exc.errors.values() for baris in daftar]
+        return _consent_bedah(request, visit, data=request.POST, galat=pesan, status=400)
+    except WorkflowConflict as exc:
+        return _consent_bedah(request, visit, data=request.POST, galat=[str(exc)], status=409)
+    return redirect(f'{reverse("pasien:poli_consent_cetak", args=[pk])}?rekam={rekam.pk}')
 
 
 def _antrean_rawat_jalan_url():

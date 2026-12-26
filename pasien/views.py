@@ -1444,6 +1444,19 @@ def _queue_unit_label(visit, index=None):
     return _POLIKLINIK_LABEL.get(raw, raw) or 'Poli Umum'
 
 
+def _antrean_cppt(user, poli_aktif):
+    """Tautan antrean verifikasi CPPT bagi dokter: tampil bila ada yang menunggu atau di Poli Bedah."""
+    from . import poli_registry
+    from .services import antrean_verifikasi_cppt as antrean
+
+    if not antrean.berlaku_untuk(user):
+        return None
+    jumlah = antrean.catatan_menunggu(user).count()
+    if not jumlah and poli_aktif != poli_registry.by_service_line(antrean.SERVICE_LINE).poli_code:
+        return None
+    return {'jumlah': jumlah}
+
+
 @login_required
 @require_patient_module('rajal')
 def rajal_dashboard(request):
@@ -1662,6 +1675,7 @@ def rajal_dashboard(request):
         'poli_active_code':    poli_active_code,
         'penunjang_items':     _penunjang_order_choices(),
         'available_beds':      available_beds,
+        'antrean_cppt':        _antrean_cppt(request.user, poli_active_code),
         'poli_filter_label':   poli_filter_label,
         'active_bookings':     active_bookings,
         'critical_orders':     critical_orders,

@@ -48,18 +48,6 @@ def _wajib_dpjp(actor, visit, pesan):
         raise PermissionDenied(pesan)
 
 
-def _siapkan_ttd(data):
-    """``({penanda: (byte, sha)}, galat)``: pasien atau wali dan saksi, ditambah dokter."""
-    hasil, galat = ttd_consent.siapkan(data)
-    dokter = (data.get('ttd_dokter') or '').strip()
-    if dokter:
-        try:
-            hasil['DOKTER'] = ttd_consent.dekode_png(dokter)
-        except ValidationError as exc:
-            galat['ttd_dokter'] = list(exc.messages)
-    return hasil, galat
-
-
 @transaction.atomic
 def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penolakan=False):
     """Catat persetujuan (order DIPROSES, ditagih sekali) atau penolakan (order BATAL).
@@ -71,7 +59,7 @@ def catat_consent(order, actor, pemberi, hubungan='', saksi='', ttd=None, penola
     pemberi, saksi = _teks(pemberi, 150), _teks(saksi, 150)
     if not pemberi:
         raise WorkflowValidation({'pemberi': ['Nama pemberi persetujuan wajib diisi.']})
-    tanda, galat = _siapkan_ttd(ttd or {})
+    tanda, galat = ttd_consent.siapkan_dengan_dokter(ttd or {})
     if 'SAKSI' in tanda and not saksi:
         galat['saksi'] = ['Nama saksi wajib diisi bila saksi menandatangani.']
     if galat:

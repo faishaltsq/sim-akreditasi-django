@@ -4,6 +4,7 @@ from . import apm_views
 from . import mobile_views
 from . import igd_workflow_views
 from . import poli_workflow_views
+from . import poli_verifikasi_views
 from . import ibs_views
 from . import bedah_dokumen_views
 from . import tindakan_bedah_views
@@ -66,6 +67,8 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/gabungan/', poli_workflow_views.poli_lampiran_gabungan, name='poli_lampiran_gabungan'),
     path('kunjungan/<int:pk>/asesmen-poli/cppt/isian/', poli_workflow_views.poli_cppt_isian, name='poli_cppt_isian'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),
+    path('kunjungan/<int:pk>/asesmen-poli/consent/simpan/', poli_workflow_views.poli_consent_tindakan_simpan,
+         name='poli_consent_tindakan_simpan'),
     path('kunjungan/<int:pk>/ibs/', ibs_views.ibs_simpan, name='ibs_simpan'),
     path('kunjungan/<int:pk>/ibs/batal/', ibs_views.ibs_batal, name='ibs_batal'),
     path('kunjungan/<int:pk>/ibs/site-marking/', ibs_views.ibs_site_marking, name='ibs_site_marking'),
@@ -139,6 +142,8 @@ urlpatterns = [
     path('igd/kunjungan/<int:pk>/batal/', views.igd_kunjungan_batal, name='igd_kunjungan_batal'),
     path('igd/kunjungan/<int:pk>/status/', views.igd_status_update, name='igd_status_update'),
     path('rajal/', views.rajal_dashboard, name='rajal_dashboard'),
+    path('rajal/verifikasi-cppt/', poli_verifikasi_views.poli_verifikasi_cppt,
+         name='poli_verifikasi_cppt'),
     path('rajal/notifikasi-kritis/', notifikasi_kritis_views.notifikasi_kritis,
          name='notifikasi_kritis'),
     path('rajal/notifikasi-kritis/<int:pk>/akui/', notifikasi_kritis_views.akui,

@@ -328,6 +328,19 @@ def alasan_hanya_baca(user, visit, step, workflow):
     return ''
 
 
+def alasan_cppt_hanya_baca(user, visit, workflow):
+    """Sebab akun ini tidak dapat menulis CPPT Langkah 9; kosong berarti boleh.
+
+    Di Poli Bedah dokter bukan DPJP (pendamping atau ruangan) boleh menulis CPPT, hanya CPPT;
+    isian dan tindakan lain tetap mengikuti ``alasan_hanya_baca``. Kewenangan klinis dan
+    pemetaan layanan diperiksa terpisah, dan catatannya tetap diverifikasi DPJP.
+    """
+    alasan = alasan_hanya_baca(user, visit, 9, workflow)
+    if alasan == READONLY_BUKAN_DPJP and _poli_bedah(visit):
+        return ''
+    return alasan
+
+
 def bisa_finalisasi(user, visit, workflow):
     """Penutupan dan tanda tangan medis hanya DPJP, walau perawat boleh mengisi Langkah 10."""
     return (resolve_role(user, visit) == DPJP

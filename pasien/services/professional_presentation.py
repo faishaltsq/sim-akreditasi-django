@@ -53,8 +53,8 @@ def professional_panel_context(visit,workflow,actor,revision=None):
     writable_visit=visit.jenis_kunjungan=='IGD' or rajal_line
     editable=enabled and writable_visit and visit.status not in {'PULANG','RUJUK','MENINGGAL','BATAL'} and not historical and actor.profile.role!='ASESOR'
     if line=='RAJAL_BEDAH':
-        from .poli_rbac import alasan_hanya_baca
-        editable=editable and not alasan_hanya_baca(actor,visit,9,workflow)
+        from .poli_rbac import alasan_cppt_hanya_baca
+        editable=editable and not alasan_cppt_hanya_baca(actor,visit,workflow)
     today=timezone.localdate()
     dpjp=editable and PenugasanDpjpEpisode.objects.filter(visit=visit,doctor=actor,unit_id=visit.unit_kerja_id,is_active=True,valid_from__lte=today,valid_until__gte=today).exists()
     for note in data.get('notes',[]):
@@ -312,6 +312,7 @@ def _cppt_bedah(visit, workflow, actor, services, notes):
     from pasien.poli_frasa import FRASA_BEDAH
     from .cppt_isian_awal import isian_formulir
     from .cppt_panduan import FOKUS_BEDAH
+    from .professional_cppt import tim_asuhan
 
     dari_layanan = {row['profesi'] for row in services}
     akun = getattr(getattr(actor, 'profile', None), 'profesi', '')
@@ -331,6 +332,7 @@ def _cppt_bedah(visit, workflow, actor, services, notes):
         'cppt_isian': isian_formulir(visit, workflow, profesi),
         'bedah_cppt': {
             'profesi': profesi, 'fokus': FOKUS_BEDAH, 'ringkas': ', '.join(ringkas),
+            'tim_asuhan': tim_asuhan(visit, actor),
             'profesi_options': [{'code': kode, 'label': label} for kode, label in PROFESI_CPPT
                                 if any(row['profesi'] == kode for row in services)],
         },
@@ -496,6 +498,12 @@ def _panel_bedah(visit, workflow, regulations):
         'klasifikasi_label': LABEL_BEDAH['klasifikasi_urgensi_bedah'].get(klasifikasi, ''),
         'tindakan_tercatat': list(tercatat.values()),
         'masters': masters,
+        'consent_tersimpan': [{
+            'label': (f'{"Penolakan" if rekam.penolakan else "Persetujuan"} '
+                      f'{rekam.isi.get("tindakan", "")}, '
+                      f'{timezone.localtime(rekam.diberikan_at):%d/%m/%Y %H:%M}'),
+            'url': f'{reverse("pasien:poli_consent_cetak", args=[visit.pk])}?rekam={rekam.pk}',
+        } for rekam in visit.consent_tindakan.order_by('-pk')],
         'edukasi_topik': [topik.get(k, k) for k in isi9.get('edukasi_topik_bedah') or []],
         'dokumen': [{'label': d['label'], 'url': reverse(d['route'], args=[visit.pk])}
                     for d in dokumen_pemicu(visit, workflow)],
