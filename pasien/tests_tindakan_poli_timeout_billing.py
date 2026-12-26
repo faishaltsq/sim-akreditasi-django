@@ -376,12 +376,16 @@ class PanelDanHttpTest(TagihanBase):
         self.client.force_login(user or self.dpjp_b)
         return self.client.post(reverse('pasien:tindakan_bedah_simpan', args=[self.visit_b.pk]), data)
 
-    def test_panel_muncul_hanya_untuk_bedah_minor(self):
+    def test_panel_selalu_tampil_dan_formulir_mengikuti_klasifikasi(self):
         self.assertIn('data-poli-tindakan-bedah', self.langkah9())
-        for kode in ('KONSERVATIF', 'OPERASI_ELEKTIF', 'OPERASI_CITO'):
+        for kode, ada_formulir in (('KONSERVATIF', True), ('OPERASI_ELEKTIF', True),
+                                   ('OPERASI_CITO', False)):
             with self.subTest(kode):
                 self.atur_langkah8(kode)
-                self.assertNotIn('data-poli-tindakan-bedah', self.langkah9())
+                html = self.langkah9()
+                self.assertIn('data-poli-tindakan-bedah', html)
+                self.assertEqual('data-poli-tindakan-master=' in html, ada_formulir)
+                self.assertNotIn('data-poli-timeout', html)
 
     def test_panel_memuat_sembilan_master_dan_time_out_untuk_invasif(self):
         html = self.langkah9()

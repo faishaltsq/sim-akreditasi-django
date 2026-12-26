@@ -166,17 +166,17 @@ def _complete(note,payload):
 
 
 def _writable(visit,workflow):
-    """F6.1/ADR-3: IGD seperti sebelumnya; RAJAL hanya pada episode POLI-JANTUNG.
+    """F6.1/ADR-3: IGD seperti sebelumnya; RAJAL hanya pada episode Poli Jantung atau Bedah.
 
     Pelonggaran ini **tidak** membuka rawat jalan biasa: episode RAJAL wajib
-    membawa workflow ``service_line='RAJAL_JANTUNG'``. Episode yang sudah
+    membawa workflow ``RAJAL_JANTUNG`` atau ``RAJAL_BEDAH``. Episode yang sudah
     ditutup atau final tetap ditolak untuk semua jalur.
     """
     if visit.status in {'PULANG','RUJUK','MENINGGAL','BATAL'} or workflow and workflow.status=='FINAL':
         raise WorkflowConflict('Episode tertutup/final hanya dapat dibaca; gunakan jalur addendum.')
     if visit.jenis_kunjungan=='IGD':
         return
-    if visit.jenis_kunjungan=='RAJAL' and workflow is not None and workflow.service_line==RAJAL_JANTUNG_SERVICE_LINE:
+    if visit.jenis_kunjungan=='RAJAL' and workflow is not None and workflow.service_line in (RAJAL_JANTUNG_SERVICE_LINE,'RAJAL_BEDAH'):
         return
     raise WorkflowConflict('CPPT profesional rawat jalan memerlukan episode POLI-JANTUNG ber-workflow RAJAL_JANTUNG.')
 

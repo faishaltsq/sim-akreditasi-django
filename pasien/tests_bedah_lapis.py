@@ -203,5 +203,5 @@ class LapisBedahTest(Langkah8Bedah):
             letak = self.peta(self.buka(self.dpjp_b, 9, lapis))
             with self.subTest(lapis):
                 self.assertEqual(letak['data-poli-cppt'], (2, cppt))
-                self.assertEqual(letak['data-poli-tindakan'], (3, lain))
+                self.assertEqual(letak['data-poli-tindakan-bedah'], (3, lain))
                 self.assertEqual(letak['data-poli-support'], (3, lain))

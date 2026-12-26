@@ -1,0 +1,163 @@
+{% comment %}
+Panel pendukung sisi kanan Langkah 9 Poli Bedah. Isinya mengikuti klasifikasi kasus, tindakan yang
+tercatat atau sedang dibuka, dan topik edukasi. Param: ``step9.right_panel``, ``bedah``, ``kunjungan``.
+{% endcomment %}
+{% with p=step9.right_panel %}
+<section class="poli-panel poli-panel--support poli-sentuh48" aria-labelledby="poli-support-heading"
+         data-poli-support data-upload-url="{% url 'pasien:poli_lampiran_upload' kunjungan.pk %}">
+  <h2 id="poli-support-heading">Dokumen pendukung</h2>
+  <p class="poli-hint" data-poli-support-konteks>
+    Klasifikasi: <strong>{{ p.klasifikasi_label|default:"belum ditetapkan di Langkah 8" }}</strong>.
+    Tindakan tercatat: {% if p.tindakan_tercatat %}<strong>{{ p.tindakan_tercatat|join:", " }}</strong>{% else %}belum ada{% endif %}.
+  </p>
+
+  <section aria-labelledby="poli-reg-heading">
+    <h3 id="poli-reg-heading">Regulasi &amp; Panduan Klinis (PPK &amp; SOP)</h3>
+    <div class="poli-pratinjau" data-poli-pratinjau data-url="{% url 'pasien:poli_pratinjau_berkas' kunjungan.pk %}">
+      <label class="poli-hint" for="poli-pratinjau-q">Cari regulasi atau SOP (judul, nama berkas, atau nomor)</label>
+      <input type="search" id="poli-pratinjau-q" class="form-control form-control-sm" maxlength="100"
+             autocomplete="off" data-poli-pratinjau-q>
+      <ul class="poli-doc-list" data-poli-pratinjau-hasil aria-live="polite"></ul>
+    </div>
+    {% if p.regulations %}
+    <ul class="poli-doc-list" data-poli-regulasi-daftar>
+      {% for doc in p.regulations %}
+      <li class="poli-doc" data-poli-regulasi data-doc-id="{{ doc.id }}" data-kata-judul="{{ doc.kata_judul }}">
+        {% if doc.url %}
+        <a href="{{ doc.url }}" target="_blank" rel="noopener" aria-describedby="poli-reg-ringkas-{{ doc.id }}">{{ doc.requirement__title }}</a>
+        {% else %}
+        <span tabindex="0" aria-describedby="poli-reg-ringkas-{{ doc.id }}">{{ doc.requirement__title }}</span>
+        <small class="text-muted d-block">Berkas belum diunggah</small>
+        {% endif %}
+        <small class="text-muted d-block">{{ doc.requirement__standard_item__code|default:"·" }} · {{ doc.file_name }} · v{{ doc.version }}</small>
+        <span class="poli-doc__ringkas" id="poli-reg-ringkas-{{ doc.id }}" role="tooltip">
+          <strong>{{ doc.requirement__title }}</strong><br>
+          Standar {{ doc.requirement__standard_item__code|default:"tidak tercatat" }}<br>
+          Versi {{ doc.version }} · {{ doc.file_name }}
+          <span class="d-block" data-poli-ringkas-isi></span>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="poli-hint">Belum ada dokumen regulasi berstatus VALID pada perpustakaan bukti akreditasi.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="poli-consent-heading">
+    <h3 id="poli-consent-heading">Informed consent</h3>
+    <p class="poli-hint">Persetujuan maupun penolakan tindakan. Identitas pasien terisi otomatis; isi penjelasan diambil dari Master Tindakan Poli.</p>
+    {% for m in p.masters %}
+    <div class="poli-consent" data-poli-consent-master="{{ m.kode }}" data-kata="{{ m.kata }}"{% if m.tercatat %} data-poli-tercatat{% else %} hidden{% endif %}>
+      <h4>{{ m.nama }}</h4>
+      {% if m.invasif %}<p class="poli-hint" data-poli-consent-wajib><strong>Tindakan invasif: informed consent wajib.</strong></p>{% endif %}
+      <dl>
+        <dt>Tujuan</dt><dd>{{ m.tujuan|default:"belum ditetapkan" }}</dd>
+        <dt>Risiko</dt><dd>{{ m.risiko|default:"belum ditetapkan" }}</dd>
+        <dt>Komplikasi</dt><dd>{{ m.komplikasi|default:"belum ditetapkan" }}</dd>
+        <dt>Alternatif</dt><dd>{{ m.alternatif|default:"belum ditetapkan" }}</dd>
+      </dl>
+      <div class="poli-actions">
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_consent_cetak' kunjungan.pk %}?tindakan={{ m.kode }}&amp;jenis=persetujuan" target="_blank" rel="noopener">Cetak persetujuan</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_consent_cetak' kunjungan.pk %}?tindakan={{ m.kode }}&amp;jenis=penolakan" target="_blank" rel="noopener">Cetak penolakan</a>
+      </div>
+    </div>
+    {% endfor %}
+    <p class="poli-hint" data-poli-consent-kosong{% if p.tindakan_tercatat %} hidden{% endif %}>Belum ada tindakan tercatat. Buka satu tindakan pada Tindakan poliklinik bedah untuk melihat isi consent.</p>
+  </section>
+
+  <section aria-labelledby="poli-brosur-heading">
+    <h3 id="poli-brosur-heading">Brosur edukasi perawatan luka dan persiapan operasi</h3>
+    {% if p.edukasi_topik %}
+    <p class="poli-hint">Topik edukasi terpilih pada Langkah 9:</p>
+    <ul class="poli-doc-list">{% for topik in p.edukasi_topik %}<li>{{ topik }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="poli-hint">Belum ada topik edukasi dipilih pada Langkah 9.</p>
+    {% endif %}
+    {% if p.tindakan_tercatat %}<p class="poli-hint">Tindakan hari ini: {{ p.tindakan_tercatat|join:", " }}.</p>{% endif %}
+    {% include "pasien/_poli_ai.html" with jenis="brosur" label="Bantuan AI (butir instruksi)" %}
+    <div class="poli-actions">
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak brosur edukasi</a>
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}" target="_blank" rel="noopener">Unduh PDF</a>
+    </div>
+  </section>
+
+  {% if p.dokumen %}
+  <section aria-labelledby="poli-dokumen-kasus-heading">
+    <h3 id="poli-dokumen-kasus-heading">Dokumen sesuai klasifikasi</h3>
+    <ul class="poli-doc-list">
+      {% for d in p.dokumen %}<li><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.label }}</a></li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="poli-upload-heading">
+    <h3 id="poli-upload-heading">Unggah dokumen pendukung</h3>
+    <p class="poli-hint">Foto luka sebelum dan sesudah tindakan, atau hasil USG, CT-Scan, Rontgen, dan PA dari luar. PDF, PNG, atau JPEG, maksimal {{ p.upload_limits.max_bytes|filesizeformat }} per berkas.</p>
+    <form id="poli-gabungan" method="get" action="{% url 'pasien:poli_lampiran_gabungan' kunjungan.pk %}" target="_blank"></form>
+    <ul class="poli-doc-list" data-poli-attachments>
+      {% for file in p.attachments %}
+      <li class="poli-doc" data-attachment-id="{{ file.id }}">
+        <label class="poli-check">
+          <input type="checkbox" name="id" value="{{ file.id }}" form="poli-gabungan">
+          <strong>{{ file.judul }}</strong>
+        </label>
+        <small class="text-muted d-block">{{ file.fase_label }} · {{ file.ukuran|filesizeformat }} · {{ file.diunggah_pada|date:"d/m/Y H:i" }}</small>
+        <span class="poli-doc__aksi">
+          <a href="{% url 'pasien:poli_lampiran_unduh' kunjungan.pk file.id %}" target="_blank" rel="noopener">Lihat</a>
+          <a href="{% url 'pasien:poli_lampiran_unduh' kunjungan.pk file.id %}" target="_blank" rel="noopener" data-poli-cetak>Cetak</a>
+          <a href="{% url 'pasien:poli_lampiran_unduh' kunjungan.pk file.id %}?mode=unduh">Unduh PDF</a>
+        </span>
+        {% if step9.can_fill_step9 %}
+        <details>
+          <summary>Ubah judul atau fase</summary>
+          <form method="post" action="{% url 'pasien:poli_lampiran_ubah' kunjungan.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="lampiran_id" value="{{ file.id }}">
+            <div class="pj-field">
+              <label class="pj-field__label" for="lampiran-judul-{{ file.id }}">Judul dokumen</label>
+              <input id="lampiran-judul-{{ file.id }}" name="judul" type="text" maxlength="255" required value="{{ file.judul }}">
+            </div>
+            <div class="pj-field">
+              <label class="pj-field__label" for="lampiran-fase-{{ file.id }}">Fase klinis</label>
+              <select id="lampiran-fase-{{ file.id }}" name="fase">
+                {% for kode, label in p.fase_choices %}<option value="{{ kode }}"{% if kode == file.fase %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Simpan judul dan fase</button>
+          </form>
+        </details>
+        {% endif %}
+      </li>
+      {% empty %}
+      <li data-attachment-empty>Belum ada dokumen pendukung.</li>
+      {% endfor %}
+    </ul>
+    {% if p.attachments %}
+    <button type="submit" class="btn btn-sm btn-outline-secondary" form="poli-gabungan">Ekspor gabungan ke PDF</button>
+    <p class="poli-hint">Centang berkas yang digabung. Hasil gabungan paling besar 4 MB.</p>
+    {% endif %}
+    {% if step9.can_fill_step9 %}
+    <form data-poli-upload-form enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="pj-field">
+        <label class="pj-field__label" for="poli-upload-fase">Fase klinis</label>
+        <select id="poli-upload-fase" name="fase">
+          {% for kode, label in p.fase_choices %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="poli-dropzone" data-poli-dropzone>
+        <p class="poli-hint">Seret berkas ke kotak ini, pilih berkas, atau ambil foto.</p>
+        <label for="poli-upload-file">Berkas (boleh lebih dari satu)</label>
+        <input type="file" id="poli-upload-file" name="file" accept=".pdf,.png,.jpg,.jpeg" multiple>
+        <label for="poli-upload-kamera">Ambil foto (kamera tablet)</label>
+        <input type="file" id="poli-upload-kamera" accept="image/png,image/jpeg" capture="environment" data-poli-kamera>
+      </div>
+      <ul class="poli-doc-list" data-poli-upload-daftar aria-live="polite"></ul>
+      <button type="submit" class="btn btn-sm btn-outline-primary">Unggah</button>
+      <span class="poli-status" data-poli-upload-status role="status" aria-live="polite"></span>
+    </form>
+    {% endif %}
+  </section>
+</section>
+{% endwith %}

@@ -29,15 +29,32 @@ def _occurred(data):
 def _professional_rollout(visit,workflow):
     """ADR-8: flag rilis mengikuti jalur layanan episode, bukan satu flag global."""
     from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, resolve_service_line
-    if resolve_service_line(visit,workflow)==RAJAL_JANTUNG_SERVICE_LINE:
+    line=resolve_service_line(visit,workflow)
+    if line==RAJAL_JANTUNG_SERVICE_LINE:
         return getattr(settings,'POLI_JANTUNG_WORKFLOW_ENABLED',False)
+    if line=='RAJAL_BEDAH':
+        return getattr(settings,'POLI_BEDAH_WORKFLOW_ENABLED',False)
     return getattr(settings,'IGD_PROFESSIONAL_CARE_ENABLED',False)
+
+
+def _otorisasi_bedah(operation,visit,workflow,actor):
+    """Poli Bedah: CPPT mengikuti matriks Langkah 9; tindakan dan BMHP lewat panel tindakan."""
+    from .igd_assessment_workflow import resolve_service_line
+    from .poli_rbac import alasan_hanya_baca, authorize_step
+    if resolve_service_line(visit,workflow)!='RAJAL_BEDAH':return
+    if operation in {'professional_execute','professional_void'}:
+        raise PermissionDenied('Tindakan Poli Bedah dicatat dan ditagih lewat panel tindakan poliklinik bedah.')
+    if operation!='cppt_verify':
+        authorize_step(actor,visit,9,'fill')
+        sebab=alasan_hanya_baca(actor,visit,9,workflow)
+        if sebab:raise PermissionDenied(sebab)
 
 def authorize_professional_operation(operation,visit,workflow,actor,data):
     from .professional_billing import void_authorized
     from .professional_cppt import _writable
     if not _professional_rollout(visit,workflow):raise PermissionDenied('Layanan profesional belum diaktifkan.')
     require_scope(actor,visit);_writable(visit,workflow)
+    _otorisasi_bedah(operation,visit,workflow,actor)
     if operation=='professional_void':
         line=TindakanAsesmen.objects.filter(kunjungan=visit,billing_item_id=data.get('billing_id'),professional_service__isnull=False).first()
         if not line:raise PermissionDenied('Tagihan di luar kepemilikan layanan ini.')

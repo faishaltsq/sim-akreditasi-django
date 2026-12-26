@@ -1,0 +1,36 @@
+{% comment %}
+Tagihan berjalan kunjungan Poli Bedah (Langkah 9 Lapis 3). Param: ``bedah.tagihan``.
+Hanya baca; baris tagihan ditulis layanan tindakan, penunjang, dan e-Resep.
+{% endcomment %}
+{% with g=bedah.tagihan %}
+<section aria-labelledby="poli-tagihan-heading" data-poli-tagihan>
+  <h3 id="poli-tagihan-heading">Tagihan berjalan</h3>
+  <p>Status: <strong data-poli-tagihan-status>{{ g.status }}</strong></p>
+  <p class="poli-hint">Tindakan, BMHP, pemeriksaan penunjang, dan e-Resep terkumpul di sini. e-Resep masuk setelah selesai disiapkan farmasi.</p>
+  {% if g.baris %}
+  <div class="pj-table-scroll">
+    <table class="pj-penunjang__table">
+      <caption>Rincian tagihan kunjungan</caption>
+      <thead><tr><th scope="col">Item</th><th scope="col">Kategori</th><th scope="col">Jumlah</th><th scope="col">Harga satuan (Rp)</th><th scope="col">Subtotal (Rp)</th></tr></thead>
+      <tbody>
+        {% for b in g.baris %}
+        <tr>
+          <td>{{ b.nama }}{% if b.batal %} (dibatalkan){% endif %}</td>
+          <td>{{ b.kategori }}</td>
+          <td>{{ b.kuantitas|floatformat:"-2" }}</td>
+          <td>{{ b.harga|floatformat:"0g" }}</td>
+          <td>{{ b.subtotal|floatformat:"0g" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="4">Total</th><td data-poli-tagihan-total>{{ g.total|floatformat:"0g" }}</td></tr></tfoot>
+    </table>
+  </div>
+  {% else %}
+  <p class="poli-hint">Belum ada item tagihan pada kunjungan ini.</p>
+  {% endif %}
+  {% if g.tanpa_tarif %}
+  <p class="poli-hint">Tarif belum ditetapkan: {{ g.tanpa_tarif|join:", " }}.</p>
+  {% endif %}
+</section>
+{% endwith %}

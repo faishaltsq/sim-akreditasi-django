@@ -1,0 +1,253 @@
+{% comment %}
+CPPT multiprofesi Langkah 9 Poli Bedah (Lapis 2). Param: ``step9``, ``kunjungan``, ``lapis_aktif``.
+Memakai operasi CPPT profesional yang sama dengan jalur lain (poli-cppt.js); koreksi catatan
+bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
+{% endcomment %}
+{% with c=step9.bedah_cppt %}
+{% if c.ringkas %}
+<section class="pj-layer2-read" data-poli-ringkas-lipat="2"{% if lapis_aktif >= 2 %} hidden{% endif %} aria-labelledby="poli-ringkas-cppt-heading">
+  <h3 id="poli-ringkas-cppt-heading" class="pj-legend">Lapis 2 sudah terisi</h3>
+  <p>CPPT: {{ c.ringkas }}</p>
+  <p class="pj-field__hint">Pilih "Lapis 1 + 2" untuk membuka CPPT.</p>
+</section>
+{% endif %}
+<section class="poli-sentuh48" aria-labelledby="poli-cppt-heading" data-poli-cppt data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}
+         data-isian-url="{% url 'pasien:poli_cppt_isian' kunjungan.pk %}">
+  <div class="pj-cppt-judul">
+    <h3 id="poli-cppt-heading">CPPT multiprofesi (SOAP / ADIME)</h3>
+    <div class="pj-cppt-judul__alat">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-cppt-fokus-toggle aria-expanded="false" aria-controls="poli-cppt-fokus">Fokus catatan per profesi</button>
+    </div>
+  </div>
+  <div id="poli-cppt-fokus" class="pj-cppt-fokus pj-table-scroll" data-cppt-fokus hidden>
+    <table class="pj-penunjang__table">
+      <caption>Fokus pencatatan CPPT per profesi (PPA)</caption>
+      <thead><tr><th scope="col">Profesi PPA</th><th scope="col">Fokus pencatatan dalam CPPT</th><th scope="col">Ketentuan kewenangan dan akreditasi (KPS / PP / PAB)</th></tr></thead>
+      <tbody>
+        {% for profesi, fokus, ketentuan in c.fokus %}
+        <tr><th scope="row">{{ profesi }}</th><td>{{ fokus }}</td><td>{{ ketentuan }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="poli-cppt-list" aria-label="Riwayat CPPT semua profesi, urut waktu">
+    {% for note in step9.professional_notes %}
+    <article class="poli-cppt-note" data-poli-note="{{ note.id }}">
+      <header>
+        <strong>{{ note.author_name }}</strong>
+        <span class="badge bg-light text-dark">{{ note.profesi_label }}</span>
+        <span class="badge bg-secondary">{{ note.format_code }}</span>
+        {% if note.status == 'LEGACY' %}
+        <span class="badge bg-secondary">Catatan lama</span>
+        {% elif note.status != 'SIGNED' %}
+        <span class="badge bg-info text-dark" data-cppt-status="DRAFT">Draft</span>
+        {% elif note.verification %}
+        <span class="badge bg-success" data-cppt-status="FINAL">Terverifikasi / Final</span>
+        {% else %}
+        <span class="badge bg-warning text-dark" data-cppt-status="MENUNGGU">Menunggu Verifikasi DPJP</span>
+        {% if note.verifikasi_due_at %}<span class="badge bg-light text-dark" data-cppt-countdown="{{ note.verifikasi_due_at }}" aria-live="off">batas 24 jam</span>{% endif %}
+        {% endif %}
+        {% if note.has_tte %}<span class="badge bg-dark">TTE</span>{% endif %}
+        {% if note.pengesahan %}
+        <div class="pj-qr-grup" data-cppt-qr>
+          <figure class="pj-qr"><a href="{{ note.pengesahan.tte.url }}" target="_blank" rel="noopener">{{ note.pengesahan.tte.svg|safe }}</a><figcaption>QR penulis</figcaption></figure>
+          {% if note.pengesahan.dpjp %}
+          <figure class="pj-qr"><a href="{{ note.pengesahan.dpjp.url }}" target="_blank" rel="noopener">{{ note.pengesahan.dpjp.svg|safe }}</a><figcaption>QR verifikasi DPJP</figcaption></figure>
+          {% endif %}
+        </div>
+        {% endif %}
+        <small class="text-muted d-block">Dibuat {{ note.waktu_dibuat }}{% if note.waktu_ttd %} · diajukan {{ note.waktu_ttd }}{% endif %}{% if note.waktu_verifikasi %} · diverifikasi {{ note.waktu_verifikasi }} oleh {{ note.verification.verifier_name }}{% endif %}</small>
+      </header>
+      {% if note.event_log %}<p class="poli-hint">Log kejadian (bukan asesmen klinis): {{ note.event_log }}</p>{% endif %}
+      {% if note.addendum %}<p class="pj-legend">Catatan asal</p>{% endif %}
+      <dl>
+        {% for field in note.fields %}
+        <dt>{{ field.label }}</dt>
+        <dd style="white-space:pre-wrap;overflow-wrap:anywhere">{{ field.value }}</dd>
+        {% endfor %}
+        {% if note.kepatuhan_label %}
+        <dt>Kepatuhan terapi</dt>
+        <dd>{{ note.kepatuhan_label }}</dd>
+        {% endif %}
+        {% if note.verification_state_label %}
+        <dt>Verifikasi DPJP ≤ 24 jam</dt>
+        <dd>{{ note.verification_state_label }}</dd>
+        {% endif %}
+      </dl>
+      {% for blok in note.addendum %}
+      <section class="pj-cppt-addendum" data-cppt-addendum-blok>
+        <h4>Addendum {{ blok.nomor }}</h4>
+        <p class="poli-hint">Oleh {{ blok.oleh }}, {{ blok.waktu }}. Alasan koreksi: {{ blok.alasan }}</p>
+        <dl>
+          {% for field in blok.isian %}
+          <dt>{{ field.label }}</dt>
+          <dd style="white-space:pre-wrap;overflow-wrap:anywhere">{{ field.value }}</dd>
+          {% endfor %}
+        </dl>
+      </section>
+      {% endfor %}
+      {% if note.can_verify %}
+      <button type="button" class="btn btn-outline-primary" data-poli-verify="{{ note.id }}" data-note-version="{{ note.version }}">Verifikasi &amp; tanda tangan DPJP</button>
+      {% endif %}
+      {% if note.bisa_addendum %}
+      <details data-cppt-addendum="{{ note.id }}" data-note-version="{{ note.version }}" data-isi-id="{{ note.dom_id }}">
+        <summary>Tambah addendum</summary>
+        {{ note.content|json_script:note.dom_id }}
+        <p class="poli-hint">Catatan asal tidak diubah. Perbaiki bagian yang perlu; perubahan tampil sebagai blok addendum dan menunggu verifikasi DPJP lagi.</p>
+        {% for field in note.isian_addendum %}
+        <div class="poli-field">
+          <label for="{{ note.dom_id }}-{{ field.key }}">{{ field.label }}</label>
+          <textarea id="{{ note.dom_id }}-{{ field.key }}" data-addendum-field="{{ field.key }}" maxlength="10000">{{ field.value }}</textarea>
+        </div>
+        {% endfor %}
+        <div class="poli-field">
+          <label for="{{ note.dom_id }}-alasan">Alasan koreksi (wajib)</label>
+          <textarea id="{{ note.dom_id }}-alasan" data-addendum-alasan minlength="5" maxlength="2000" required></textarea>
+        </div>
+        <div class="poli-actions">
+          <button type="button" class="btn btn-primary" data-addendum-simpan>Simpan addendum</button>
+          <span class="poli-status" data-addendum-status role="status" aria-live="polite"></span>
+        </div>
+      </details>
+      {% endif %}
+    </article>
+    {% empty %}
+    <p>Belum ada catatan CPPT profesional.</p>
+    {% endfor %}
+  </div>
+
+  {% if step9.professional_can_edit and step9.can_fill_step9 %}
+  <form data-poli-cppt-form method="post" data-dikte="{{ step9.dikte_aktif|yesno:"1,0" }}">
+    {{ step9.frasa_cepat|json_script:"poli-frasa-cepat" }}
+    {% csrf_token %}
+    <dl class="pj-cppt-header" data-cppt-header>
+      <div><dt>Hari dan tanggal</dt><dd>{{ step9.cppt_header.hari_tanggal }}</dd></div>
+      <div><dt>Jam</dt><dd>{{ step9.cppt_header.jam }} <small class="text-muted">(dikunci saat disimpan)</small></dd></div>
+      <div><dt>Nama dan gelar</dt><dd>{{ step9.cppt_header.nama }}</dd></div>
+      <div><dt>Profesi</dt><dd>{{ step9.cppt_header.profesi|default:"Belum tercatat" }}</dd></div>
+      <div><dt>ID pegawai</dt><dd>{{ step9.cppt_header.id_pegawai|default:"Belum tercatat" }}</dd></div>
+      <div><dt>Unit</dt><dd>{{ kunjungan.unit_kerja.name }}</dd></div>
+      <div><dt>Peran pencatat</dt><dd>Pencatat langsung</dd></div>
+      <div><dt>SIP</dt><dd>{{ step9.cppt_header.sip }}</dd></div>
+      <div><dt>STR</dt><dd>{{ step9.cppt_header.str }}</dd></div>
+    </dl>
+
+    <div class="poli-field">
+      <label for="poli-cppt-profesi">Profesi PPA</label>
+      <select id="poli-cppt-profesi" data-cppt-profesi>
+        <option value="">Pilih profesi</option>
+        {% for profesi in c.profesi_options %}
+        <option value="{{ profesi.code }}"{% if profesi.code == c.profesi %} selected{% endif %}>{{ profesi.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="poli-field">
+      <label for="poli-cppt-service">Layanan</label>
+      <select id="poli-cppt-service" data-cppt-service>
+        <option value="">Pilih layanan</option>
+        {% for service in step9.cppt_services %}
+        <option value="{{ service.id }}" data-format="{{ service.note_format }}" data-profesi="{{ service.profesi }}"{% if step9.cppt_services|length == 1 %} selected{% endif %}>{{ service.name }}</option>
+        {% endfor %}
+      </select>
+      {% if not step9.cppt_services %}
+      <p class="poli-hint">Akun ini belum punya SPK atau pemetaan layanan pada unit ini, jadi catatan belum dapat dibuat. Minta admin menautkan akun ke data pegawai dan pemetaan kewenangan layanan.</p>
+      {% endif %}
+    </div>
+
+    <div class="poli-actions">
+      <button type="button" class="btn btn-outline-secondary" data-cppt-tarik data-profesi-aktor="{{ c.profesi }}">Tarik data terbaru</button>
+      <span class="poli-status" data-cppt-tarik-status role="status" aria-live="polite"></span>
+    </div>
+
+    <div data-cppt-format="SOAP">
+      <div class="poli-field">
+        <label for="poli-cppt-subjektif">S · Subjektif: keluhan utama, riwayat gejala terbaru, respons nyeri</label>
+        <textarea id="poli-cppt-subjektif" data-cppt-field="subjektif" maxlength="10000" rows="6">{{ step9.cppt_isian.subjektif }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-kepatuhan">Kepatuhan minum obat</label>
+        <select id="poli-cppt-kepatuhan" data-cppt-compliance>
+          <option value="">Pilih</option>
+          {% for item in step9.kepatuhan_choices %}<option value="{{ item.code }}">{{ item.label }}</option>{% endfor %}
+        </select>
+      </div>
+      {% if step9.active_drugs %}
+      <ul class="poli-doc-list" data-cppt-drugs aria-label="Obat aktif pasien">
+        {% for drug in step9.active_drugs %}
+        <li data-drug-id="{{ drug.id }}">
+          <strong>{{ drug.nama }}</strong> <small class="text-muted">{{ drug.dosis }} · {{ drug.aturan_pakai }}</small>
+          <select data-drug-status aria-label="Kepatuhan {{ drug.nama }}">
+            <option value="">Sesuai resep</option>
+            {% for item in step9.kepatuhan_choices %}<option value="{{ item.code }}">{{ item.label }}</option>{% endfor %}
+          </select>
+          <input type="text" data-drug-note maxlength="300" aria-label="Catatan {{ drug.nama }}" placeholder="Catatan ketidaksesuaian">
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <div class="poli-field">
+        <label for="poli-cppt-objektif">O · Objektif: tanda vital, pemeriksaan, skor, luka, penunjang terbaru</label>
+        <textarea id="poli-cppt-objektif" data-cppt-field="objektif" maxlength="10000" rows="7">{{ step9.cppt_isian.objektif }}</textarea>
+        <ul class="pj-cppt-penanda" data-cppt-penanda>
+          {% for p in step9.cppt_isian.penanda %}
+          <li{% if p.kritis %} class="pj-cppt-kritis"{% endif %}>{{ p.parameter }}{% if p.kritis %} <strong>(nilai kritis)</strong>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-asesmen">A · Asesmen: analisis, perkembangan masalah, respons terapi; perawat: Diagnosa Keperawatan (SDKI) dan Luaran (SLKI)</label>
+        <textarea id="poli-cppt-asesmen" data-cppt-field="asesmen" maxlength="10000" rows="6">{{ step9.cppt_isian.asesmen }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-plan">P · Plan dan instruksi PPA; perawat: Intervensi Keperawatan (SIKI) Observasi, Terapeutik, Edukasi, Kolaborasi</label>
+        <textarea id="poli-cppt-plan" data-cppt-field="plan" maxlength="10000" rows="7">{{ step9.cppt_isian.plan }}</textarea>
+      </div>
+    </div>
+
+    <div data-cppt-format="ADIME" hidden>
+      <div class="poli-field">
+        <label for="poli-cppt-asesmen-gizi">A · Assessment: antropometri, biokimia, klinis, riwayat asupan, skrining gizi</label>
+        <textarea id="poli-cppt-asesmen-gizi" data-cppt-field="asesmen_gizi" maxlength="10000" rows="5">{{ step9.cppt_isian.asesmen_gizi }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-diagnosis-gizi">D · Diagnosis gizi (PES)</label>
+        <textarea id="poli-cppt-diagnosis-gizi" data-cppt-field="diagnosis_gizi" maxlength="10000" rows="4">{{ step9.cppt_isian.diagnosis_gizi }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-intervensi">I · Intervention: preskripsi diet, bentuk makanan, energi, protein, cairan, rute, edukasi</label>
+        <textarea id="poli-cppt-intervensi" data-cppt-field="intervensi" maxlength="10000" rows="4">{{ step9.cppt_isian.intervensi }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-monitoring">M · Monitoring: asupan, toleransi saluran cerna, berat badan, lab</label>
+        <textarea id="poli-cppt-monitoring" data-cppt-field="monitoring" maxlength="10000" rows="3">{{ step9.cppt_isian.monitoring }}</textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-evaluasi">E · Evaluasi: target evaluasi</label>
+        <textarea id="poli-cppt-evaluasi" data-cppt-field="evaluasi" maxlength="10000" rows="3">{{ step9.cppt_isian.evaluasi }}</textarea>
+      </div>
+    </div>
+
+    <fieldset class="poli-multi" data-cppt-tte>
+      <legend>Tanda tangan elektronik</legend>
+      <p class="poli-hint">Goresan pada kanvas (atau nama akun lewat tombol) ditambah konfirmasi kredensial akun.</p>
+      <canvas width="420" height="140" data-cppt-canvas data-cppt-signer="{{ step9.cppt_header.nama }}" aria-label="Kanvas tanda tangan"></canvas>
+      <div class="poli-actions">
+        <button type="button" class="btn btn-outline-primary" data-cppt-type-signature>Tulis nama saya</button>
+        <button type="button" class="btn btn-outline-secondary" data-cppt-clear>Bersihkan</button>
+      </div>
+      <label class="poli-check">
+        <input type="checkbox" data-cppt-credential>
+        Saya mengonfirmasi kredensial akun ini sebagai penanda tangan catatan.
+      </label>
+    </fieldset>
+
+    <div class="poli-actions">
+      <button type="button" class="btn btn-primary" data-cppt-save>Simpan draft CPPT</button>
+      <button type="button" class="btn btn-success" data-cppt-sign>Simpan &amp; tanda tangani</button>
+      <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endwith %}

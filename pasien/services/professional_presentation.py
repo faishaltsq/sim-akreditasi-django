@@ -1,4 +1,6 @@
 """Snapshot-only readers and bounded presentation data for step 9."""
+import re
+
 from django.conf import settings
 from copy import deepcopy
 from django.core.exceptions import PermissionDenied
@@ -46,10 +48,13 @@ def professional_panel_context(visit,workflow,actor,revision=None):
     # rawat jalan lain tetap tertutup karena ``_writable`` menolaknya.
     # F6.1: ``resolve_service_line`` sudah mengenali unit POLI-JANTUNG tanpa
     # workflow, sehingga episode baru tetap dihitung jalur jantung di sini.
-    rajal_line=(visit.jenis_kunjungan=='RAJAL'
-                and resolve_service_line(visit,workflow)==RAJAL_JANTUNG_SERVICE_LINE)
+    line=resolve_service_line(visit,workflow)
+    rajal_line=visit.jenis_kunjungan=='RAJAL' and line in (RAJAL_JANTUNG_SERVICE_LINE,'RAJAL_BEDAH')
     writable_visit=visit.jenis_kunjungan=='IGD' or rajal_line
     editable=enabled and writable_visit and visit.status not in {'PULANG','RUJUK','MENINGGAL','BATAL'} and not historical and actor.profile.role!='ASESOR'
+    if line=='RAJAL_BEDAH':
+        from .poli_rbac import alasan_hanya_baca
+        editable=editable and not alasan_hanya_baca(actor,visit,9,workflow)
     today=timezone.localdate()
     dpjp=editable and PenugasanDpjpEpisode.objects.filter(visit=visit,doctor=actor,unit_id=visit.unit_kerja_id,is_active=True,valid_from__lte=today,valid_until__gte=today).exists()
     for note in data.get('notes',[]):
@@ -66,7 +71,8 @@ def professional_panel_context(visit,workflow,actor,revision=None):
         note['kepatuhan_label']=KEPATUHAN_TERAPI_LABELS.get(note.get('content',{}).get('kepatuhan_terapi',''),'')
         note['kepatuhan_obat']=note.get('content',{}).get('kepatuhan_obat',{})
         note['has_tte']=bool(note.get('ttd_hash'))
-    can_void=bool(editable and has_grant(actor,visit,'VOID_UNPAID_CHARGE',at=timezone.now()))
+    # Poli Bedah membatalkan tagihan lewat panel tindakannya sendiri.
+    can_void=bool(editable and line!='RAJAL_BEDAH' and has_grant(actor,visit,'VOID_UNPAID_CHARGE',at=timezone.now()))
     return {'professional_show':show,'professional_enabled':enabled,'professional_can_edit':editable,
             'professional_data':data,'professional_notes':data.get('notes',[]),'professional_totals':data.get('billing'),
             'professional_can_void':can_void,'professional_note_formats':[{'code':code,'fields':[{'key':key,'label':LABELS[key]} for key in fields]} for code,fields in FIELDS.items()]}
@@ -228,6 +234,7 @@ def step9_context(visit, workflow, actor, revision=None):
     )
     from .cppt_isian_awal import header_cppt, isian_awal
     from .cppt_panduan import fokus_per_profesi
+    from .igd_assessment_workflow import resolve_service_line
     from pasien.poli_frasa import FRASA_CEPAT
     from .poli_rbac import DPJP, alasan_hanya_baca, resolve_role
 
@@ -240,7 +247,7 @@ def step9_context(visit, workflow, actor, revision=None):
     services = [
         {**row, 'profesi': profesi_cppt(row, actor)} for row in actor_services(actor, visit)
     ]
-    return {
+    konteks = {
         **panel,
         'cppt_vitals': latest_vitals(visit, workflow),
         'cppt_objective_default': cppt_objective_default(visit, workflow),
@@ -285,6 +292,92 @@ def step9_context(visit, workflow, actor, revision=None):
         ],
         'right_panel': right_panel_context(visit, workflow),
     }
+    if resolve_service_line(visit, workflow) == 'RAJAL_BEDAH':
+        konteks.update(_cppt_bedah(visit, workflow, actor, services, panel['professional_notes']))
+    return konteks
+
+
+# ── CPPT Poli Bedah ──────────────────────────────────────────────────────────
+
+_PROFESI_AKUN = {'DOKTER_UMUM': 'DOKTER', 'DOKTER_SPESIALIS': 'DOKTER', 'DOKTER_GIGI': 'DOKTER',
+                 'PERAWAT': 'PERAWAT', 'BIDAN': 'PERAWAT', 'APOTEKER': 'APOTEKER',
+                 'NUTRISIONIS': 'NUTRISIONIS', 'FISIOTERAPIS': 'FISIOTERAPIS'}
+
+
+def _cppt_bedah(visit, workflow, actor, services, notes):
+    """Konteks tambahan CPPT Bedah: frasa, isian menurut profesi, addendum, dan ringkasan."""
+    from pasien.poli_frasa import FRASA_BEDAH
+    from .cppt_isian_awal import isian_formulir
+    from .cppt_panduan import FOKUS_BEDAH
+
+    dari_layanan = {row['profesi'] for row in services}
+    akun = getattr(getattr(actor, 'profile', None), 'profesi', '')
+    profesi = dari_layanan.pop() if len(dari_layanan) == 1 else _PROFESI_AKUN.get(akun, 'NAKES_LAIN')
+    lengkapi_catatan_bedah(notes)
+    menunggu = sum(1 for n in notes if n.get('status') == 'SIGNED' and not n.get('verification'))
+    draf = sum(1 for n in notes if n.get('status') == 'DRAFT')
+    ringkas = [f'{len(notes)} catatan'] if notes else []
+    if menunggu:
+        ringkas.append(f'{menunggu} menunggu verifikasi DPJP')
+    if draf:
+        ringkas.append(f'{draf} draft')
+    if notes:
+        ringkas.append(f'terakhir oleh {notes[-1].get("author_name") or "tidak tercatat"}')
+    return {
+        'frasa_cepat': FRASA_BEDAH,
+        'cppt_isian': isian_formulir(visit, workflow, profesi),
+        'bedah_cppt': {
+            'profesi': profesi, 'fokus': FOKUS_BEDAH, 'ringkas': ', '.join(ringkas),
+            'profesi_options': [{'code': kode, 'label': label} for kode, label in PROFESI_CPPT
+                                if any(row['profesi'] == kode for row in services)],
+        },
+    }
+
+
+def _waktu(nilai):
+    """Stempel waktu server dalam format setempat; kosong bila belum ada."""
+    from django.utils.dateparse import parse_datetime
+
+    nilai = parse_datetime(nilai) if isinstance(nilai, str) else nilai
+    return f'{timezone.localtime(nilai):%d/%m/%Y %H:%M} WIB' if nilai else ''
+
+
+def lengkapi_catatan_bedah(notes):
+    """Waktu server, blok addendum, dan isian koreksi tiap catatan CPPT (mengubah di tempat).
+
+    Catatan asal (revisi pertama) tetap tampil utuh; tiap revisi sesudahnya menjadi satu blok
+    addendum berisi bagian yang berubah, alasan, pengoreksi, dan waktunya.
+    """
+    from pasien.models import CPPT, CpptRevision
+
+    riwayat = {}
+    for revisi in (CpptRevision.objects.filter(note_id__in=[n['id'] for n in notes if n.get('id')])
+                   .select_related('author').order_by('note_id', 'version')):
+        riwayat.setdefault(revisi.note_id, []).append(revisi)
+    for note in notes:
+        sampai = [r for r in riwayat.get(note.get('id'), []) if r.version <= (note.get('version') or 0)]
+        kunci = FIELDS.get(note.get('format_code'), FIELDS['SOAP'])
+        isi = note.get('content') or {}
+        note['profesi_label'] = dict(CPPT.PROFESI).get(note.get('profession'), note.get('profession') or '')
+        note['waktu_dibuat'] = _waktu(note.get('recorded_at') or note.get('actual_at'))
+        note['waktu_ttd'] = _waktu(sampai[0].signed_at) if sampai else ''
+        note['waktu_verifikasi'] = _waktu((note.get('verification') or {}).get('at'))
+        note['addendum'] = []
+        for nomor, (lama, baru) in enumerate(zip(sampai, sampai[1:]), 1):
+            sebelum, sesudah = lama.snapshot.get('content') or {}, baru.snapshot.get('content') or {}
+            note['addendum'].append({
+                'nomor': nomor, 'alasan': baru.reason, 'waktu': _waktu(baru.signed_at),
+                'oleh': baru.author.get_full_name() or baru.author.get_username(),
+                'isian': [{'label': LABELS[k], 'value': sesudah.get(k) or 'Dikosongkan'}
+                          for k in kunci if sebelum.get(k) != sesudah.get(k)],
+            })
+        if note['addendum']:
+            asal = sampai[0].snapshot.get('content') or {}
+            note['fields'] = [{'key': k, 'label': LABELS[k], 'value': asal.get(k) or 'Belum tercatat'}
+                              for k in kunci]
+        note['bisa_addendum'] = bool(note.get('can_edit') and note.get('status') == 'SIGNED')
+        note['dom_id'] = f'cppt-isi-{note.get("id")}'
+        note['isian_addendum'] = [{'key': k, 'label': LABELS[k], 'value': isi.get(k) or ''} for k in kunci]
 
 
 def regulasi_tertaut():
@@ -324,7 +417,7 @@ def right_panel_context(visit, workflow):
 
     values = nilai_rencana(workflow.draft_payload) if workflow else {}
     rencana = ringkas_rencana(values.get('rencana_tindakan') or [])
-    return {
+    hasil = {
         'rencana_tindakan': rencana,
         'perlu_consent': any(
             row.get('kategori') == 'INVASIF' for row in (values.get('rencana_tindakan') or [])
@@ -348,6 +441,67 @@ def right_panel_context(visit, workflow):
         ),
         'upload_limits': {'max_bytes': 10 * 1024 * 1024,
                           'extensions': ['.pdf', '.png', '.jpg', '.jpeg']},
+    }
+    from .igd_assessment_workflow import resolve_service_line
+
+    if resolve_service_line(visit, workflow) == 'RAJAL_BEDAH':
+        hasil.update(_panel_bedah(visit, workflow, regulations))
+    return hasil
+
+
+# ── Panel kanan Poli Bedah ───────────────────────────────────────────────────
+
+#: Kata nama tindakan yang terlalu umum untuk mencocokkan judul regulasi.
+_KATA_UMUM = {'tindakan', 'bedah', 'sederhana', 'sedang', 'kompleks', 'tidak', 'tambahan', 'ganti',
+              'partial', 'total', 'perawatan'}
+
+
+def _kata(teks):
+    return set(re.findall(r'[a-z0-9]+', (teks or '').lower()))
+
+
+def _kata_tindakan(nama):
+    return {k for k in _kata(nama) if len(k) >= 4 and k not in _KATA_UMUM}
+
+
+def _panel_bedah(visit, workflow, regulations):
+    """Panel kanan mengikuti tindakan tercatat, klasifikasi, dan topik edukasi; hanya membaca."""
+    from django.urls import reverse
+    from pasien.models import LampiranAsesmen
+    from pasien.schemas_bedah import LABELS as LABEL_BEDAH
+    from pasien.tindakan_models import TindakanPoliMaster
+    from .poli_bedah_alur import dokumen_pemicu, klasifikasi_urgensi
+
+    tercatat = {t.master_id: t.master.nama
+                for t in visit.tindakan_bedah_poli.select_related('master')
+                if not t.master.tanpa_tindakan}
+    dicari = set().union(*(_kata_tindakan(nama) for nama in tercatat.values()))
+    for doc in regulations:
+        doc['kata_judul'] = ' '.join(sorted(_kata(f"{doc['requirement__title']} {doc['file_name']}")))
+    # Urutan asal dipertahankan untuk skor yang sama.
+    regulations.sort(key=lambda doc: -len(dicari & set(doc['kata_judul'].split())))
+    masters = [{
+        'kode': m.kode, 'nama': m.nama, 'tujuan': m.tujuan, 'risiko': m.risiko,
+        'komplikasi': m.komplikasi, 'alternatif': m.alternatif, 'invasif': m.invasif,
+        'tercatat': m.pk in tercatat, 'kata': ' '.join(sorted(_kata_tindakan(m.nama))),
+    } for m in TindakanPoliMaster.objects.filter(aktif=True, tanpa_tindakan=False)]
+    klasifikasi = klasifikasi_urgensi(workflow)
+    isi9 = ((getattr(workflow, 'draft_payload', None) or {}).get('9')) or {}
+    topik = LABEL_BEDAH['edukasi_topik_bedah']
+    fase = dict(LampiranAsesmen.FASE)
+    return {
+        'klasifikasi_label': LABEL_BEDAH['klasifikasi_urgensi_bedah'].get(klasifikasi, ''),
+        'tindakan_tercatat': list(tercatat.values()),
+        'masters': masters,
+        'edukasi_topik': [topik.get(k, k) for k in isi9.get('edukasi_topik_bedah') or []],
+        'dokumen': [{'label': d['label'], 'url': reverse(d['route'], args=[visit.pk])}
+                    for d in dokumen_pemicu(visit, workflow)],
+        'attachments': [{
+            'id': f.pk, 'judul': f.judul or f.nama_asli, 'fase': f.fase,
+            'fase_label': fase.get(f.fase, 'Tanpa fase'), 'ukuran': f.ukuran,
+            'diunggah_pada': f.diunggah_pada,
+        } for f in visit.lampiran_asesmen.order_by('-diunggah_pada', '-pk')],
+        'fase_choices': LampiranAsesmen.FASE,
     }
 
 

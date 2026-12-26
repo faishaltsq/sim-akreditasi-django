@@ -1,11 +1,13 @@
 {% comment %}
-Tindakan poliklinik bedah (Langkah 9, Poli Bedah, klasifikasi Bedah Minor). Param: ``bedah.tindakan``, ``kunjungan``.
+Tindakan poliklinik bedah (Langkah 9 Lapis 3, Poli Bedah). Param: ``bedah.tindakan``, ``kunjungan``.
+Panel selalu tampil; klasifikasi kasus menentukan formulir yang tersedia beserta sebabnya.
 Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
 {% endcomment %}
 {% with t=bedah.tindakan %}
-<section aria-labelledby="poli-tindakan-bedah-heading" data-poli-tindakan-bedah>
+<section class="poli-sentuh48" aria-labelledby="poli-tindakan-bedah-heading" data-poli-tindakan-bedah>
   <h3 id="poli-tindakan-bedah-heading">Tindakan poliklinik bedah</h3>
   <p class="poli-hint">Pelaksana divalidasi terhadap kewenangan (RKK). Tindakan invasif wajib mini time-out lengkap. Tarif mengikuti master tarif sesuai penjamin; tanpa tarif master tagihan ditandai belum ditetapkan.</p>
+  {% if t.catatan %}<p class="poli-banner" data-poli-tindakan-catatan>{{ t.catatan }}</p>{% endif %}
 
   {% if t.daftar %}
   <div class="pj-table-scroll">
@@ -18,7 +20,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       {% for baris in t.daftar %}
       {% with x=baris.tindakan %}
       <tr data-poli-tindakan-baris="{{ x.pk }}">
-        <td>{{ x.master.nama }}{% if x.icd9 %} ({{ x.icd9.kode }}){% endif %}{% if x.jumlah_lesi > 1 %}, {{ x.jumlah_lesi }} lesi{% endif %}</td>
+        <td>{{ x.master.nama }}{% if x.icd9 %} ({{ x.icd9.kode }}){% endif %}{% if x.jumlah_lesi > 1 %}, {{ x.jumlah_lesi }} lesi{% endif %}{% if x.siki_kode %}<span class="d-block">SIKI {{ x.siki_kode }} {{ x.siki_nama }}</span>{% endif %}</td>
         <td>{{ x.get_pelaksana_display }}{% if x.supervisor_nama %}, supervisor {{ x.supervisor_nama }}{% endif %}</td>
         <td>{% if x.sisi %}{{ x.get_sisi_display }}{% else %}Tidak berlaku{% endif %}{% if x.regio %}, {{ x.regio }}{% endif %}</td>
         <td>{% for p in baris.pemakaian %}{{ p.produk.nama }} x {{ p.jumlah|floatformat:"-2" }}{% if not p.stok_tercatat %} (stok belum diatur){% endif %}{% if not forloop.last %}; {% endif %}{% empty %}Tidak ada{% endfor %}</td>
@@ -58,8 +60,11 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
   </div>
   {% endif %}
 
+  {% if t.tersedia %}
   <h4>Catat tindakan</h4>
+  {% if t.ditutup %}<p class="poli-hint">Tidak tersedia pada kasus ini: {{ t.ditutup|join:", " }}.</p>{% endif %}
   {% for o in t.opsi %}
+  {% if o.boleh %}
   <details data-poli-tindakan-master="{{ o.master.kode }}">
     <summary>{{ o.master.nama }}{% if o.master.invasif %} (invasif, wajib mini time-out){% endif %}</summary>
     <form method="post" action="{% url 'pasien:tindakan_bedah_simpan' kunjungan.pk %}" class="poli-tindakan-form pj-grid poli-form-grid">
@@ -74,6 +79,15 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       </div>
       {% if not o.master.tanpa_tindakan %}
       {% if o.master.perawat_peran == 'ASISTENSI' %}<p class="poli-hint">Perawat berperan sebagai asistensi tindakan dan mini time-out; pelaksana utama adalah dokter.</p>{% endif %}
+      {% if o.master.perawat_peran == 'MANDIRI' and t.siki %}
+      <div class="pj-field pj-field--wide">
+        <label class="pj-field__label" for="tnd-{{ o.master.kode }}-siki">Intervensi keperawatan (SIKI) yang dikerjakan (pelaksana perawat)</label>
+        <select id="tnd-{{ o.master.kode }}-siki" name="siki">
+          <option value="">Tidak ditautkan</option>
+          {% for nilai, label in t.siki %}<option value="{{ nilai }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
       <div class="pj-field">
         <label class="pj-field__label" for="tnd-{{ o.master.kode }}-supervisor">Dokter supervisor (wajib untuk Dokter Umum / Residen)</label>
         <input id="tnd-{{ o.master.kode }}-supervisor" name="supervisor_nama" type="text" maxlength="150">
@@ -146,6 +160,8 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
       <button type="submit" class="btn btn-primary">Simpan tindakan</button>
     </form>
   </details>
+  {% endif %}
   {% endfor %}
+  {% endif %}
 </section>
 {% endwith %}

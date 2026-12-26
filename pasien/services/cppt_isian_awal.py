@@ -162,6 +162,7 @@ def header_cppt(actor, visit, sekarang=None):
     izin = list(pegawai.izin_profesi.all()) if pegawai is not None else []
     hari = saat.date()
     return {
+        'id_pegawai': (getattr(pegawai, 'nomor_pegawai', '') or '').strip(),
         'hari_tanggal': _tanggal_indonesia(saat),
         'jam': f'{saat:%H:%M} WIB',
         'nama': nama,
@@ -357,10 +358,14 @@ def _isian_awal_bedah(visit, workflow):
     bb = draf4.get('berat_badan')
     draf6 = _langkah(draf, '6')
     draf7 = _langkah(draf, '7')
+    baris_penunjang, penanda = _penunjang_bedah(visit)
     objektif = '\n'.join((
         _baris_ttv(draf4),
         _baris_berat(visit, bb),
-        f'Keadaan umum: {_sebut(draf6.get("keadaan_umum_bedah"), label["keadaan_umum_bedah"])}',
+        _baris_antropometri(draf4),
+        f'Risiko jatuh: '
+        f'{_sebut(_langkah(draf, "5").get("risiko_jatuh_bedah"), label["risiko_jatuh_bedah"])}',
+        f'Keadaan umum:{_sebut(draf6.get("keadaan_umum_bedah"), label["keadaan_umum_bedah"])}',
         f'Status lokalis (inspeksi): {_sebut(draf6.get("lokalis_look"), label["lokalis_look"])}; '
         f'ukuran lesi {_ukuran_lesi(draf6)}',
         f'Palpasi dan gerak: {_sebut(draf6.get("lokalis_feel_move"), label["lokalis_feel_move"])}',
@@ -369,6 +374,8 @@ def _isian_awal_bedah(visit, workflow):
         f'interpretasi {_sebut(draf7.get("interpretasi_radiologi_bedah"), label["interpretasi_radiologi_bedah"])}',
         f'Patologi anatomi: {_sebut(draf7.get("status_pa_bedah"), label["status_pa_bedah"])}; '
         f'interpretasi {_sebut(draf7.get("interpretasi_pa_bedah"), label["interpretasi_pa_bedah"])}',
+        f'Klasifikasi luka: {_sebut(draf6.get("klasifikasi_luka"), label["klasifikasi_luka"])}',
+        baris_penunjang,
     ))
 
     draf8 = _langkah(draf, '8')
@@ -378,6 +385,9 @@ def _isian_awal_bedah(visit, workflow):
     else:
         nama_diagnosis = (draf8.get('diagnosa_utama') or '').strip()
     asesmen = [f'Diagnosis utama: {nama_diagnosis or "belum ditetapkan"}']
+    asesmen.extend(
+        f'Diagnosis sekunder: {" ".join(b for b in ((d.kode or "").strip(), d.nama.strip()) if b)}'
+        for d in visit.diagnoses.filter(active=True, is_primary=False, ranah='MEDIS'))
     if draf8.get('lateralitas_diagnosis'):
         asesmen.append(f'Sisi anatomi: {_sebut(draf8["lateralitas_diagnosis"], label["lateralitas_diagnosis"])}')
     if draf8.get('status_kepastian_diagnosis'):
@@ -403,20 +413,217 @@ def _isian_awal_bedah(visit, workflow):
                 f'{_sebut(rencana.get("rencana_tindak_lanjut_bedah"), label["rencana_tindak_lanjut_bedah"])}')
     plan.append(f'Edukasi: {_label_daftar(rencana.get("edukasi_topik_bedah"), label["edukasi_topik_bedah"])}')
     plan.append(f'Jadwal kontrol: {_sebut(rencana.get("jadwal_kontrol_bedah"), label["jadwal_kontrol_bedah"])}')
+    plan.extend(_baris_tindakan(visit))
     return {
         'subjektif': subjektif, 'objektif': objektif,
-        'asesmen': '\n'.join(asesmen), 'plan': '\n'.join(plan), 'penanda': [],
+        'asesmen': '\n'.join(asesmen), 'plan': '\n'.join(plan), 'penanda': penanda,
     }
 
 
-def isian_awal(visit, workflow, hari=None):
-    """Isian S/O/A/P awal CPPT yang dapat disunting dokter; hanya membaca."""
+# ── Poli Bedah: isian menurut profesi penulis ────────────────────────────────
+
+_JENIS_SIKI = (('OBSERVASI', 'Observasi'), ('TERAPEUTIK', 'Terapeutik'), ('EDUKASI', 'Edukasi'),
+               ('KOLABORASI', 'Kolaborasi'), ('', 'Intervensi'))
+#: Profesi CPPT di luar perawat, gizi, dan apoteker yang membaca asuhan Langkah 8.
+_ASUHAN_LAIN = {'FISIOTERAPIS': ('FISIOTERAPI',), 'NAKES_LAIN': ('PSIKOLOGI', 'ROHANI')}
+
+
+def _baris_antropometri(draf4):
+    from pasien.models import hitung_imt
+
+    imt = hitung_imt(draf4.get('berat_badan'), draf4.get('tinggi_badan'))
+    nyeri = draf4.get('ttv_skala_nyeri')
+    return (f'Tinggi badan {_teks(draf4.get("tinggi_badan"))} cm, IMT {_teks(imt)}, '
+            f'skala nyeri (NRS 0-10) {_teks(nyeri)}')
+
+
+def _penunjang_bedah(visit):
+    """Hasil penunjang selesai terbaru; yang ditandai kritis diberi penanda."""
+    from .professional_presentation import recent_investigations
+
+    potongan, penanda = [], []
+    for hasil in recent_investigations(visit):
+        teks = (hasil.get('interpretasi') or hasil.get('hasil_pemeriksaan') or '').strip()[:200]
+        nama = (hasil.get('nama_pemeriksaan') or '').strip()
+        baris = f'{nama}: {teks}' if teks else nama
+        if hasil.get('is_critical_value'):
+            baris += ' [KRITIS]'
+            penanda.append({'parameter': nama, 'nilai': teks, 'satuan': '', 'kritis': True})
+        potongan.append(baris)
+    return 'Penunjang terbaru: ' + ('; '.join(potongan) or 'belum ada hasil'), penanda
+
+
+def _baris_tindakan(visit):
+    """Tindakan poli yang tercatat pada kunjungan, satu baris per tindakan."""
+    baris = []
+    for t in visit.tindakan_bedah_poli.select_related('master', 'icd9'):
+        rinci = [t.get_pelaksana_display()]
+        if t.sisi:
+            rinci.append(t.get_sisi_display())
+        if t.regio:
+            rinci.append(f'regio {t.regio}')
+        if t.jumlah_lesi > 1:
+            rinci.append(f'{t.jumlah_lesi} lesi')
+        kode = f' ({t.icd9.kode})' if t.icd9 else ''
+        teks = f'Tindakan poli: {t.master.nama}{kode}; {", ".join(rinci)}'
+        if t.siki_kode:
+            teks += f'; SIKI {t.siki_kode} {t.siki_nama}'
+        baris.append(teks)
+    return baris
+
+
+def _asuhan(visit, workflow, *profesi):
+    """Asuhan Langkah 8 (sumber tunggal) untuk profesi yang diminta."""
+    from .asuhan_ppa import untuk_layar
+
+    semua = untuk_layar(visit, workflow)
+    return [butir for kode in profesi for butir in semua.get(kode, [])]
+
+
+def _judul_asuhan(butir):
+    from pasien.asuhan_models import STATUS_ASUHAN
+
+    teks = ' '.join(b for b in (butir['kode'], butir['nama']) if b)
+    status = dict(STATUS_ASUHAN).get(butir['status'])
+    return f'{teks} [{status}]' if status else teks
+
+
+def _sambung(baris, kosong):
+    return '\n'.join(baris) or f'{kosong}: belum dicatat di Langkah 8'
+
+
+def _isian_perawat(visit, workflow, dasar):
+    asesmen, plan = [], []
+    for butir in _asuhan(visit, workflow, 'PERAWAT'):
+        isi = butir['isi'] or {}
+        asesmen.append(f'Diagnosa keperawatan (SDKI): {_judul_asuhan(butir)}')
+        luaran = ' '.join(b for b in (isi.get('slki_kode'), isi.get('slki_nama')) if b)
+        if luaran:
+            rinci = [f'Luaran (SLKI): {luaran}']
+            if isi.get('ekspektasi'):
+                rinci.append(f'ekspektasi {isi["ekspektasi"].capitalize()}')
+            if isi.get('kriteria'):
+                rinci.append(f'kriteria {isi["kriteria"]}')
+            if isi.get('target_waktu'):
+                rinci.append(f'target {isi["target_waktu"]}')
+            asesmen.append('; '.join(rinci))
+        for kode_jenis, label in _JENIS_SIKI:
+            plan.extend(f'{label}: {s.get("kode", "")} {s.get("nama", "")}'.strip()
+                        for s in isi.get('siki') or [] if (s.get('jenis') or '') == kode_jenis)
+    plan = ['Intervensi keperawatan (SIKI):', *plan] if plan else [
+        'Intervensi keperawatan (SIKI): belum dicatat di Langkah 8']
+    return {**dasar, 'asesmen': _sambung(asesmen, 'Diagnosa keperawatan'),
+            'plan': '\n'.join(plan + _baris_tindakan(visit))}
+
+
+def _isian_gizi(visit, workflow):
+    """ADIME dari asuhan gizi Langkah 8 serta antropometri dan skrining yang sudah tercatat."""
+    label = _labels_bedah()
+    draf = getattr(workflow, 'draft_payload', None) or {}
+    draf4 = _langkah(draf, '4')
+    catatan = _asuhan(visit, workflow, 'GIZI')
+    penunjang, penanda = _penunjang_bedah(visit)
+    asesmen = [
+        f'Antropometri: berat badan {_teks(draf4.get("berat_badan"))} kg; {_baris_antropometri(draf4)}',
+        f'Skrining gizi (MST): '
+        f'{_sebut(_langkah(draf, "5").get("skrining_gizi_bedah"), label["skrining_gizi_bedah"])}',
+        penunjang,
+    ]
+    diagnosis, intervensi, monitoring, evaluasi = [], [], [], []
+    for butir in catatan:
+        isi = butir['isi'] or {}
+        if isi.get('tanda_gejala'):
+            asesmen.append(f'Riwayat asupan dan tanda: {isi["tanda_gejala"]}')
+        pes = isi.get('pes') or '; '.join(
+            f'{nama} {isi[kunci]}' for kunci, nama in (('etiologi', 'berkaitan dengan'),
+                                                       ('tanda_gejala', 'ditandai dengan'))
+            if isi.get(kunci))
+        diagnosis.append(' · '.join(b for b in (_judul_asuhan(butir), pes) if b))
+        if isi.get('preskripsi'):
+            intervensi.append(f'Preskripsi diet: {isi["preskripsi"]}')
+        if isi.get('monitoring'):
+            monitoring.append(isi['monitoring'])
+        evaluasi.append(f'Target evaluasi masalah: {_judul_asuhan(butir)}')
+    return {
+        'asesmen_gizi': '\n'.join(asesmen),
+        'diagnosis_gizi': _sambung(diagnosis, 'Diagnosis gizi (PES)'),
+        'intervensi': _sambung(intervensi, 'Preskripsi diet'),
+        'monitoring': _sambung(monitoring, 'Monitoring'),
+        'evaluasi': _sambung(evaluasi, 'Evaluasi'),
+        'penanda': penanda,
+    }
+
+
+def _isian_apoteker(visit, workflow, dasar):
+    from .professional_presentation import active_drugs
+
+    asesmen, plan = [], []
+    for butir in _asuhan(visit, workflow, 'FARMASI'):
+        isi = butir['isi'] or {}
+        status = _judul_asuhan({**butir, 'kode': '', 'nama': isi.get('masalah') or butir['nama']})
+        asesmen.append(f'Masalah terkait obat (DRP): {status}')
+        penyebab = isi.get('penyebab_nama') or isi.get('penyebab')
+        if penyebab:
+            asesmen.append(f'Penyebab: {penyebab}')
+        plan.extend(f'{nama}: {isi[kunci]}' for kunci, nama in (('rencana', 'Rencana'),
+                                                              ('catatan', 'Catatan'))
+                    if isi.get(kunci))
+    for item in active_drugs(visit).get('items') or ():
+        obat = ' '.join(str(item.get(k)).strip() for k in ('nama', 'dosis', 'aturan_pakai') if item.get(k))
+        plan.append(f'Obat aktif: {obat or BELUM_KECIL}')
+    return {**dasar, 'asesmen': _sambung(asesmen, 'Masalah terkait obat'),
+            'plan': _sambung(plan, 'Rencana farmasi')}
+
+
+def _isian_lain(visit, workflow, dasar, profesi):
+    asesmen, plan = [], []
+    for butir in _asuhan(visit, workflow, *_ASUHAN_LAIN[profesi]):
+        isi = butir['isi'] or {}
+        asesmen.append(_judul_asuhan(butir))
+        asesmen.extend(f'{nama}: {isi[kunci]}' for kunci, nama in (('temuan', 'Temuan'),
+                                                                 ('tujuan', 'Tujuan'))
+                       if isi.get(kunci))
+        plan.extend(f'{nama}: {isi[kunci]}' for kunci, nama in (('intervensi', 'Intervensi'),
+                                                              ('evaluasi', 'Evaluasi'))
+                    if isi.get(kunci))
+    return {**dasar, 'asesmen': _sambung(asesmen, 'Asesmen'), 'plan': _sambung(plan, 'Intervensi')}
+
+
+def _isian_bedah_profesi(visit, workflow, profesi):
+    if profesi == 'NUTRISIONIS':
+        return _isian_gizi(visit, workflow)
+    dasar = _isian_awal_bedah(visit, workflow)
+    if profesi == 'PERAWAT':
+        return _isian_perawat(visit, workflow, dasar)
+    if profesi == 'APOTEKER':
+        return _isian_apoteker(visit, workflow, dasar)
+    if profesi in _ASUHAN_LAIN:
+        return _isian_lain(visit, workflow, dasar, profesi)
+    return dasar
+
+
+def isian_formulir(visit, workflow, profesi=None):
+    """Isian untuk formulir CPPT: gizi juga mendapat bagian SOAP bila layanannya berformat SOAP."""
+    isian = isian_awal(visit, workflow, profesi)
+    if 'asesmen_gizi' in isian:
+        isian = {**isian, 'subjektif': '', 'objektif': isian['asesmen_gizi'],
+                 'asesmen': isian['diagnosis_gizi'],
+                 'plan': f"{isian['intervensi']}\n{isian['monitoring']}"}
+    return isian
+
+
+def isian_awal(visit, workflow, profesi=None):
+    """Isian CPPT awal yang dapat disunting; hanya membaca.
+
+    Poli Bedah mengisi menurut profesi penulis (kode ``PROFESI_CPPT``); tanpa profesi memberi
+    isian dokter. Jalur lain selalu isian dokter.
+    """
     from pasien.models import OrderPenunjang
 
     from .professional_presentation import active_drugs
 
     if getattr(workflow, 'service_line', None) == 'RAJAL_BEDAH':
-        return _isian_awal_bedah(visit, workflow)
+        return _isian_bedah_profesi(visit, workflow, profesi)
     draf = getattr(workflow, 'draft_payload', None) or {}
 
     draf3 = _langkah(draf, '3')

@@ -202,3 +202,38 @@
     });
   }
 }());
+
+/* Langkah 9: panel kanan mengikuti tindakan yang sedang dibuka (isi consent dan urutan regulasi). */
+(function () {
+  'use strict';
+  var rincian = document.querySelectorAll('[data-poli-tindakan-master]');
+  if (!rincian.length) { return; }
+  var daftar = document.querySelector('[data-poli-regulasi-daftar]');
+  var urutanAsal = daftar ? Array.prototype.slice.call(daftar.children) : [];
+  var kosong = document.querySelector('[data-poli-consent-kosong]');
+
+  function ikuti() {
+    var terbuka = [];
+    Array.prototype.forEach.call(rincian, function (r) {
+      if (r.open) { terbuka.push(r.getAttribute('data-poli-tindakan-master')); }
+    });
+    var kata = [];
+    var tampil = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-poli-consent-master]'), function (blok) {
+      var dibuka = terbuka.indexOf(blok.getAttribute('data-poli-consent-master')) !== -1;
+      blok.hidden = !(dibuka || blok.hasAttribute('data-poli-tercatat'));
+      if (!blok.hidden) { tampil += 1; }
+      if (dibuka) { kata = kata.concat(blok.getAttribute('data-kata').split(' ')); }
+    });
+    if (kosong) { kosong.hidden = tampil > 0; }
+    function skor(li) {
+      var judul = (li.getAttribute('data-kata-judul') || '').split(' ');
+      return judul.filter(function (k) { return k && kata.indexOf(k) !== -1; }).length;
+    }
+    // Urutan dari server dipertahankan untuk skor yang sama.
+    urutanAsal.slice().sort(function (a, b) { return skor(b) - skor(a); })
+      .forEach(function (li) { daftar.appendChild(li); });
+  }
+
+  Array.prototype.forEach.call(rincian, function (r) { r.addEventListener('toggle', ikuti); });
+}());

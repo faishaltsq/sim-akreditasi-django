@@ -89,3 +89,29 @@ def fokus_per_profesi():
 def contoh_cppt():
     """Baris tabel contoh: komponen dan isian terstandar."""
     return [{'komponen': komponen, 'isian': isian} for komponen, isian in CONTOH_CPPT]
+
+#: Poli Bedah: matriks peran PPA dalam CPPT (dokumen pembenaran Bedah, Langkah 9 Lapis 2).
+FOKUS_BEDAH = [
+    ('Dokter (DPJP / Umum)',
+     'Asesmen bedah, status lokalis, indikasi operasi/tindakan, laporan tindakan bedah minor poli, '
+     'serta rencana terapi.',
+     'Menulis pada format SOAP; melakukan verifikasi instruksi/asuhan PPA lain maksimal 24 jam sesuai '
+     'kebijakan DPJP.'),
+    ('Perawat dan Ners',
+     'Asesmen/evaluasi keperawatan, observasi TTV & nyeri, pelaksanaan perawatan luka (wound care), '
+     'asistensi tindakan minor, dan edukasi.',
+     'Mencatat sesuai kewenangan klinis keperawatan (SPK/RKK) secara tepat waktu dan objektif.'),
+    ('Apoteker',
+     'Telaah/rekonsiliasi obat, pemantauan terapi obat (PTO) khususnya antibiotik '
+     'profilaksis/terapeutik, analgetik, dan antikoagulan.',
+     'Memastikan keamanan pengobatan pra- dan pasca-tindakan bedah.'),
+    ('Nutrisionis / Dietisien',
+     'Asesmen status gizi pra-bedah, diagnosis gizi, preskripsi diet tinggi kalori tinggi protein '
+     '(TKTP) untuk penyembuhan luka.',
+     'Menggunakan format ADIME atau SOAP sesuai regulasi internal rumah sakit.'),
+    ('Fisioterapis / Nakes Lain',
+     'Asesmen mobilisasi dini pasca-operasi, latihan pernapasan pra-bedah, atau rehabilitasi fungsi '
+     'gerak.',
+     'Hak akses CPPT diberikan sesuai Surat Penugasan Klinis (SPK) dan Rincian Kewenangan Klinis '
+     '(RKK).'),
+]

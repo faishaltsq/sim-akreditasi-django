@@ -283,7 +283,7 @@
     {% endif %}
 
     {% if step9 %}
-    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}<div data-poli-kategori="operasi"{% if kategori.aktif != 'operasi' %} hidden{% endif %}>{% include 'pasien/_poli_ibs.html' %}</div>{% endif %}{% if bedah.tindakan %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% include 'pasien/_poli_tindakan_bedah.html' %}</div>{% endif %}{% endif %}
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}<div data-poli-kategori="operasi"{% if kategori.aktif != 'operasi' %} hidden{% endif %}>{% include 'pasien/_poli_ibs.html' %}</div>{% endif %}{% endif %}
     <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if kategori %} data-poli-kategori="terapi"{% if kategori.aktif != 'terapi' %} hidden{% endif %}{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
@@ -485,7 +485,8 @@
     {% endif %}
 
     {% if step9 %}
-    <section aria-labelledby="poli-cppt-heading" data-poli-cppt{% if bedah %} data-poli-layer="2"{% if lapis_aktif < 2 %} hidden{% endif %}{% endif %}>
+    {% if bedah %}{% include 'pasien/_poli_cppt_bedah.html' %}{% else %}
+    <section aria-labelledby="poli-cppt-heading" data-poli-cppt>
       <div class="pj-cppt-judul">
         <h3 id="poli-cppt-heading">CPPT multiprofesi</h3>
         <div class="pj-cppt-judul__alat">
@@ -748,11 +749,28 @@
       </form>
       {% endif %}
     </section>
+    {% endif %}
 
+    {% if bedah %}
+    {% if bedah.tindakan.daftar or bedah.tagihan.baris or step9.right_panel.attachments %}
+    <section class="pj-layer3-read" data-poli-ringkas-lipat="3"{% if lapis_aktif >= 3 %} hidden{% endif %} aria-labelledby="poli-ringkas-tindakan-heading">
+      <h3 id="poli-ringkas-tindakan-heading" class="pj-legend">Lapis 3 sudah terisi</h3>
+      <dl>
+        <dt>Tindakan</dt><dd>{% for b in bedah.tindakan.daftar %}{{ b.tindakan.master.nama }}{% if not forloop.last %}, {% endif %}{% empty %}Belum ada{% endfor %}</dd>
+        <dt>Tagihan</dt><dd>{{ bedah.tagihan.status }}, total Rp {{ bedah.tagihan.total|floatformat:"0g" }}</dd>
+        <dt>Dokumen pendukung</dt><dd>{{ step9.right_panel.attachments|length }} berkas</dd>
+      </dl>
+      <p class="pj-field__hint">Pilih "Lapis 1 + 2 + 3" untuk membuka tindakan dan dokumen pendukung.</p>
+    </section>
+    {% endif %}
+    <div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>
+      {% include 'pasien/_poli_tindakan_bedah.html' %}
+      {% include 'pasien/_poli_tagihan_bedah.html' %}
+    </div>
+    {% else %}
     <section aria-labelledby="poli-tindakan-heading" data-poli-tindakan
              data-add-url="{% url 'pasien:poli_tindakan_tambah' kunjungan.pk %}"
-             data-void-url="{% url 'pasien:poli_tindakan_void' kunjungan.pk %}"{% if bedah %}
-             data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}{% endif %}>
+             data-void-url="{% url 'pasien:poli_tindakan_void' kunjungan.pk %}">
       <h3 id="poli-tindakan-heading">Tindakan poliklinik (matriks S9-L2-01/S9-L2-02)</h3>
       {% if step9.tindakan_options %}
       <p class="poli-hint">
@@ -817,6 +835,7 @@
       {% endfor %}
       {% endif %}
     </section>
+    {% endif %}
     {% endif %}
 
     {% if step10 %}
@@ -1086,9 +1105,8 @@
       {% endif %}
     </dl>
     {% if step9 %}
-    {% if bedah %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% endif %}
-    {% include "pasien/_poli_right_panel.html" %}
-    {% if bedah %}</div>{% endif %}
+    {% if bedah %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% include "pasien/_poli_right_panel_bedah.html" %}</div>
+    {% else %}{% include "pasien/_poli_right_panel.html" %}{% endif %}
     {% endif %}
   </aside>
 </div>

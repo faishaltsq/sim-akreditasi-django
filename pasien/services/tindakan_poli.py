@@ -2,7 +2,8 @@
 
 Aturan utama:
 
-* hanya untuk klasifikasi Bedah Minor di Langkah 8 dan hanya untuk kunjungan Poli Spesialis Bedah;
+* hanya untuk kunjungan Poli Spesialis Bedah; klasifikasi Langkah 8 menentukan tindakannya
+  (``boleh_tindakan``);
 * pelaksana divalidasi terhadap tabel kewenangan master (perawat tidak boleh eksisi atau insisi);
 * tindakan invasif tidak tersimpan tanpa mini time-out lengkap (juga dijaga kendala basis data);
 * sisi tindakan harus konsisten dengan sisi diagnosis (``lateralitas_diagnosis``, Langkah 8);
@@ -21,8 +22,8 @@ from django.utils import timezone
 from akreditasi.models import AuditLog
 from pasien import poli_registry
 from pasien.models import (
-    BillingItem, IgdAssessmentWorkflow, KunjunganPasien, OrderPenunjang, PembatalanTagihan,
-    TindakanAsesmen,
+    AsuhanPpa, BillingItem, IgdAssessmentWorkflow, KunjunganPasien, OrderPenunjang,
+    PembatalanTagihan, TindakanAsesmen,
 )
 from pasien.tindakan_models import (
     MutasiStok, PELAKSANA_CHOICES, PELAKSANA_DPJP, PELAKSANA_PERAWAT, PELAKSANA_RESIDEN,
@@ -30,6 +31,9 @@ from pasien.tindakan_models import (
 )
 
 KLASIFIKASI_MINOR = 'BEDAH_MINOR'
+#: Klasifikasi yang hanya membolehkan tindakan tidak invasif (mis. perawatan luka).
+KLASIFIKASI_TIDAK_INVASIF = {'KONSERVATIF': 'Konservatif / Non-Operatif',
+                             'OPERASI_ELEKTIF': 'Rencana Operasi Elektif (IBS)'}
 #: Sisi tindakan yang konsisten dengan nilai ``lateralitas_diagnosis`` Langkah 8.
 SISI_DARI_DIAGNOSIS = {
     'KANAN': {'KANAN'},
@@ -61,6 +65,54 @@ def _periksa_bedah(visit):
     poli = poli_registry.by_unit_code(visit.unit_kerja.code if visit.unit_kerja_id else None)
     if poli is None or poli.service_line != 'RAJAL_BEDAH':
         raise _galat('Tindakan poli hanya untuk kunjungan Poli Spesialis Bedah.')
+
+
+def boleh_tindakan(klasifikasi, master):
+    """``(boleh, alasan)``: tindakan ``master`` pada klasifikasi kasus Langkah 8."""
+    if klasifikasi == KLASIFIKASI_MINOR:
+        return True, ''
+    if klasifikasi in KLASIFIKASI_TIDAK_INVASIF:
+        if not master.invasif:
+            return True, ''
+        return False, 'Tindakan invasif hanya untuk klasifikasi "Tindakan Bedah Minor di Poliklinik".'
+    if klasifikasi == 'OPERASI_CITO':
+        return False, 'Kasus operasi urgensi / cito: tindakan poliklinik tidak dicatat.'
+    return False, 'Klasifikasi kasus dan urgensi belum ditetapkan di Langkah 8.'
+
+
+def catatan_klasifikasi(klasifikasi):
+    """Penjelasan di kepala panel tindakan; kosong untuk Bedah Minor."""
+    if klasifikasi == KLASIFIKASI_MINOR:
+        return ''
+    if klasifikasi in KLASIFIKASI_TIDAK_INVASIF:
+        return (f'Kasus {KLASIFIKASI_TIDAK_INVASIF[klasifikasi]}: hanya tindakan yang tidak invasif '
+                'yang dapat dicatat. Tindakan invasif memakai klasifikasi "Tindakan Bedah Minor di '
+                'Poliklinik".')
+    return boleh_tindakan(klasifikasi, None)[1]
+
+
+def _tautan_siki(visit, pelaksana, data):
+    """``(asuhan, kode, nama)`` butir SIKI yang ditautkan; kosong berarti tanpa tautan."""
+    nilai = str(data.get('siki') or '').strip()
+    if not nilai:
+        return None, '', ''
+    if pelaksana != PELAKSANA_PERAWAT:
+        raise _galat('Tautan intervensi keperawatan hanya untuk tindakan yang dilaksanakan perawat.',
+                     'siki')
+    pk, _, kode = nilai.partition(':')
+    asuhan = (AsuhanPpa.objects.filter(kunjungan=visit, profesi='PERAWAT', active=True,
+                                       pk=int(pk)).first() if pk.isdecimal() else None)
+    for butir in (asuhan.isi.get('siki') if asuhan else None) or []:
+        if butir.get('kode') == kode:
+            return asuhan, kode, butir.get('nama') or ''
+    raise _galat('Butir SIKI tidak ada pada asuhan keperawatan kunjungan ini.', 'siki')
+
+
+def pilihan_siki(visit):
+    """``[(nilai, label)]`` intervensi SIKI dari asuhan keperawatan aktif kunjungan."""
+    return [(f"{baris.pk}:{butir['kode']}", f"{butir['kode']} {butir.get('nama') or ''} ({baris.nama})")
+            for baris in AsuhanPpa.objects.filter(kunjungan=visit, profesi='PERAWAT', active=True)
+            for butir in baris.isi.get('siki') or [] if butir.get('kode')]
 
 
 def _izin_menulis(actor, visit, workflow):
@@ -313,14 +365,15 @@ def catat_tindakan(visit, actor, data):
     workflow = _workflow(visit)
     _izin_menulis(actor, visit, workflow)
     from pasien.services.poli_bedah_alur import klasifikasi_urgensi
-    if klasifikasi_urgensi(workflow) != KLASIFIKASI_MINOR:
-        raise _galat('Tindakan poli hanya untuk klasifikasi "Tindakan Bedah Minor di Poliklinik" '
-                     'di Langkah 8.')
     master = TindakanPoliMaster.objects.filter(kode=data.get('master_kode'), aktif=True).first()
     if master is None:
         raise _galat('Pilih tindakan dari master tindakan poli bedah.', 'master_kode')
+    boleh, alasan = boleh_tindakan(klasifikasi_urgensi(workflow), master)
+    if not boleh:
+        raise _galat(alasan, 'master_kode')
     pelaksana = data.get('pelaksana')
     _pelaksana(master, pelaksana, data.get('supervisor_nama'))
+    asuhan, siki_kode, siki_nama = _tautan_siki(visit, pelaksana, data)
     icd9 = _icd9(master, (data.get('kode_icd9') or '').strip())
     sisi = _sisi(master, data, workflow)
     timeout = _time_out(master, data)
@@ -348,6 +401,7 @@ def catat_tindakan(visit, actor, data):
         supervisor_nama=(data.get('supervisor_nama') or '').strip()[:150], sisi=sisi,
         regio=(data.get('regio') or '').strip()[:200], jumlah_lesi=lesi,
         catatan=(data.get('catatan') or '').strip()[:2000], invasif=master.invasif,
+        asuhan=asuhan, siki_kode=siki_kode, siki_nama=siki_nama,
         timeout_pasien=timeout['pasien'], timeout_tindakan=timeout['tindakan'],
         timeout_sisi=timeout['sisi'], timeout_alat=timeout['alat'],
         timeout_at=sekarang if master.invasif else None,
@@ -471,8 +525,35 @@ def ringkasan_tindakan(visit):
         'master', 'icd9', 'tindakan_asesmen', 'pesanan_pa')]
 
 
-def konteks_panel(visit):
+def konteks_panel(visit, workflow):
     """Konteks panel tindakan Langkah 9: daftar tindakan, form per master, dan pilihan."""
-    return {'daftar': ringkasan_tindakan(visit), 'opsi': opsi_tindakan(),
+    from pasien.services.poli_bedah_alur import klasifikasi_urgensi
+    klasifikasi = klasifikasi_urgensi(workflow)
+    opsi = opsi_tindakan()
+    for butir in opsi:
+        butir['boleh'], butir['alasan'] = boleh_tindakan(klasifikasi, butir['master'])
+    return {'daftar': ringkasan_tindakan(visit), 'opsi': opsi,
+            'catatan': catatan_klasifikasi(klasifikasi),
+            'tersedia': any(butir['boleh'] for butir in opsi),
+            'ditutup': [butir['master'].nama for butir in opsi if not butir['boleh']],
+            'siki': pilihan_siki(visit),
             'pelaksana': PELAKSANA_CHOICES, 'sisi': SISI_TINDAKAN_CHOICES,
             'pa_item': [(k, k.replace('-', ' ').capitalize()) for k in sorted(PA_ITEM)]}
+
+
+def tagihan_berjalan(visit, workflow):
+    """Tagihan kunjungan untuk panel: baris ``BillingItem`` dan yang tarifnya belum ditetapkan."""
+    final = getattr(workflow, 'status', None) == 'FINAL'
+    baris = [{'nama': b.nama_item, 'kategori': b.get_kategori_display(), 'kuantitas': b.kuantitas,
+              'harga': b.harga_satuan, 'subtotal': b.subtotal, 'batal': b.is_void}
+             for b in visit.billing.order_by('pk')]
+    tanpa_tarif = []
+    for t in (visit.tindakan_bedah_poli.select_related('master', 'tindakan_asesmen')
+              .prefetch_related('pemakaian__produk')):
+        if not t.master.tanpa_tindakan and status_tagihan(t) in ('Tidak ditagihkan',
+                                                                 'Tarif belum ditetapkan'):
+            tanpa_tarif.append(t.master.nama)
+        tanpa_tarif += [f'BMHP {p.produk.nama}' for p in t.pemakaian.all() if p.billing_item_id is None]
+    return {'status': 'Siap Bayar / Final' if final else 'Draft / Berjalan', 'final': final,
+            'baris': baris, 'total': sum((b['subtotal'] for b in baris), Decimal('0')),
+            'tanpa_tarif': tanpa_tarif}

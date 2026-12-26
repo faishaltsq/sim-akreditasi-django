@@ -61,6 +61,9 @@ urlpatterns = [
     # F6.8: unggahan dokumen pendukung panel kanan (batas sama dengan IGD).
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/', poli_workflow_views.poli_lampiran_upload, name='poli_lampiran_upload'),
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/<int:lampiran_id>/pdf/', poli_workflow_views.poli_lampiran_unduh, name='poli_lampiran_unduh'),
+    path('kunjungan/<int:pk>/asesmen-poli/lampiran/ubah/', poli_workflow_views.poli_lampiran_ubah, name='poli_lampiran_ubah'),
+    path('kunjungan/<int:pk>/asesmen-poli/lampiran/gabungan/', poli_workflow_views.poli_lampiran_gabungan, name='poli_lampiran_gabungan'),
+    path('kunjungan/<int:pk>/asesmen-poli/cppt/isian/', poli_workflow_views.poli_cppt_isian, name='poli_cppt_isian'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),
     path('kunjungan/<int:pk>/ibs/', ibs_views.ibs_simpan, name='ibs_simpan'),
     path('kunjungan/<int:pk>/ibs/batal/', ibs_views.ibs_batal, name='ibs_batal'),

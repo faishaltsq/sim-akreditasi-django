@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ judul }}: {{ pasien.nama_lengkap }}</title>
+  <style>
+    @page { size: A4; margin: 15mm 20mm; }
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 16px; background: #fff; }
+    header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #000; }
+    header h1 { margin: 0; font-size: 14pt; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; table-layout: fixed; }
+    td, th { padding: 4px 6px; vertical-align: top; text-align: left; border-bottom: 1px solid #ccc; overflow-wrap: anywhere; }
+    th { width: 34%; }
+    td { white-space: pre-wrap; }
+    .ttd { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 32px; }
+    .ttd div { flex: 1 1 140px; text-align: center; }
+    .ttd .garis { margin-top: 64px; border-top: 1px solid #000; padding-top: 4px; }
+    .alat { text-align: center; margin-bottom: 12px; }
+    .alat button { min-height: 48px; min-width: 48px; padding: 0 16px; }
+    @media print { .alat { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="alat"><button type="button" onclick="window.print()">Cetak</button></div>
+  <header>
+    <h1>{{ judul }}</h1>
+    <p>{{ poli_label }}, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
+  </header>
+
+  <table>
+    <tr><th scope="row">Nama pasien</th><td>{{ pasien.nama_lengkap }}</td></tr>
+    <tr><th scope="row">No. Rekam Medis</th><td>{{ pasien.no_rm }}</td></tr>
+    <tr><th scope="row">Tanggal lahir</th><td>{{ pasien.tanggal_lahir|date:"d/m/Y"|default:"belum tercatat" }}</td></tr>
+    <tr><th scope="row">Alamat</th><td>{{ pasien.alamat|default:"belum tercatat" }}</td></tr>
+    <tr><th scope="row">Penjamin</th><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+    <tr><th scope="row">Dokter pemberi informasi</th><td>{{ dokter|default:"belum ditetapkan" }}</td></tr>
+  </table>
+
+  {% for m in tindakan %}
+  <table>
+    <tr><th scope="row">Jenis tindakan</th><td>{{ m.nama }}</td></tr>
+    <tr><th scope="row">Tujuan</th><td>{{ m.tujuan|default:"belum ditetapkan" }}</td></tr>
+    <tr><th scope="row">Risiko</th><td>{{ m.risiko|default:"belum ditetapkan" }}</td></tr>
+    <tr><th scope="row">Komplikasi</th><td>{{ m.komplikasi|default:"belum ditetapkan" }}</td></tr>
+    <tr><th scope="row">Alternatif tindakan</th><td>{{ m.alternatif|default:"belum ditetapkan" }}</td></tr>
+  </table>
+  {% empty %}
+  <p>Jenis tindakan belum dipilih. Pilih tindakan pada panel dokumen pendukung Langkah 9.</p>
+  {% endfor %}
+
+  {% if penolakan %}
+  <p>Saya yang bertanda tangan di bawah ini, setelah mendapat penjelasan mengenai tindakan di atas beserta akibat bila tindakan tidak dilakukan, menyatakan <strong>MENOLAK</strong> tindakan tersebut.</p>
+  <p>Alasan penolakan: ...........................................................................................</p>
+  {% else %}
+  <p>Saya yang bertanda tangan di bawah ini, setelah mendapat penjelasan mengenai tujuan, risiko, komplikasi, dan alternatif tindakan di atas serta diberi kesempatan bertanya, menyatakan <strong>SETUJU</strong> dilakukan tindakan tersebut. Persetujuan dapat ditarik sebelum tindakan dimulai.</p>
+  {% endif %}
+
+  <div class="ttd">
+    <div><div class="garis">Pasien / Wali</div></div>
+    <div><div class="garis">Dokter pemberi informasi</div></div>
+    <div><div class="garis">Saksi</div></div>
+  </div>
+</body>
+</html>

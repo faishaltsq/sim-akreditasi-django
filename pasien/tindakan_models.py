@@ -40,6 +40,11 @@ class TindakanPoliMaster(models.Model):
     tanpa_tindakan = models.BooleanField('Tidak ada tindakan tambahan', default=False)
     aktif = models.BooleanField(default=True)
     sumber = models.CharField(max_length=120, blank=True)
+    # Isi penjelasan informed consent; kosong tampil sebagai "belum ditetapkan".
+    tujuan = models.TextField('Tujuan tindakan', blank=True, default='')
+    risiko = models.TextField(blank=True, default='')
+    komplikasi = models.TextField(blank=True, default='')
+    alternatif = models.TextField('Alternatif tindakan', blank=True, default='')
 
     class Meta:
         ordering = ['urutan', 'pk']
@@ -106,6 +111,11 @@ class TindakanBedahPoli(models.Model):
     regio = models.CharField('Regio tubuh', max_length=200, blank=True)
     jumlah_lesi = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
     catatan = models.TextField(blank=True)
+    # Butir intervensi keperawatan (SIKI) dari asuhan perawat Langkah 8 yang dikerjakan lewat tindakan ini.
+    asuhan = models.ForeignKey('pasien.AsuhanPpa', null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='+')
+    siki_kode = models.CharField(max_length=20, blank=True, default='')
+    siki_nama = models.CharField(max_length=255, blank=True, default='')
     invasif = models.BooleanField(default=False)
     timeout_pasien = models.BooleanField(default=False)
     timeout_tindakan = models.BooleanField(default=False)

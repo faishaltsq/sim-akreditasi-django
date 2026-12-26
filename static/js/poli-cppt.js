@@ -453,6 +453,102 @@
     }
   }
 
+  /* ── CPPT Bedah: tarik data terbaru menurut profesi ──────────────────── */
+  var bedahCppt = root.querySelector('[data-poli-cppt][data-isian-url]');
+  var tarik = cpptForm && cpptForm.querySelector('[data-cppt-tarik]');
+  if (bedahCppt && tarik) {
+    var tarikStatus = cpptForm.querySelector('[data-cppt-tarik-status]');
+    var profesiPilih = cpptForm.querySelector('[data-cppt-profesi]');
+    var isianNodes = Array.prototype.slice.call(cpptForm.querySelectorAll('[data-cppt-field]'));
+    // Isian terakhir dari sistem; bila berbeda, penulis sudah menyunting.
+    var dasar = isianNodes.map(function (node) { return node.value; });
+
+    var tarikData = function () {
+      var profesi = (profesiPilih && profesiPilih.value) || tarik.getAttribute('data-profesi-aktor');
+      var disunting = isianNodes.some(function (node, i) { return node.value !== dasar[i]; });
+      if (disunting && !window.confirm('Isian CPPT sudah diubah. Ganti dengan data terbaru?')) return;
+      setStatus(tarikStatus, 'Menarik data...', false);
+      fetch(bedahCppt.getAttribute('data-isian-url') + '?profesi=' + encodeURIComponent(profesi),
+        { credentials: 'same-origin' })
+        .then(function (response) {
+          return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            setStatus(tarikStatus, pesanGalat(result.data) || 'Data gagal ditarik.', true);
+            return;
+          }
+          var isian = result.data.isian;
+          isianNodes.forEach(function (node, i) {
+            var nilai = isian[node.getAttribute('data-cppt-field')];
+            if (typeof nilai !== 'string') return;
+            node.value = nilai;
+            dasar[i] = node.value;
+          });
+          var penanda = cpptForm.querySelector('[data-cppt-penanda]');
+          if (penanda) {
+            penanda.textContent = '';
+            (isian.penanda || []).forEach(function (p) {
+              var butir = document.createElement('li');
+              butir.textContent = p.parameter + (p.kritis ? ' (nilai kritis)' : '');
+              if (p.kritis) butir.className = 'pj-cppt-kritis';
+              penanda.appendChild(butir);
+            });
+          }
+          touchCppt();
+          setStatus(tarikStatus, 'Data terbaru diisikan. Periksa sebelum menyimpan.', false);
+        })
+        .catch(function () { setStatus(tarikStatus, 'Data gagal ditarik: koneksi terputus.', true); });
+    };
+
+    tarik.addEventListener('click', tarikData);
+    if (profesiPilih) {
+      profesiPilih.addEventListener('change', function () { if (profesiPilih.value) tarikData(); });
+    }
+  }
+
+  /* ── CPPT Bedah: addendum atas catatan bertanda tangan ───────────────── */
+  root.querySelectorAll('[data-cppt-addendum]').forEach(function (box) {
+    var button = box.querySelector('[data-addendum-simpan]');
+    var status = box.querySelector('[data-addendum-status]');
+    button.addEventListener('click', function () {
+      var alasan = box.querySelector('[data-addendum-alasan]').value.trim();
+      if (alasan.length < 5) {
+        setStatus(status, 'Alasan koreksi wajib diisi, minimal 5 karakter.', true);
+        return;
+      }
+      // Isi catatan sekarang menjadi dasar; hanya bagian di formulir yang diganti.
+      var payload = JSON.parse(document.getElementById(box.getAttribute('data-isi-id')).textContent);
+      box.querySelectorAll('[data-addendum-field]').forEach(function (node) {
+        payload[node.getAttribute('data-addendum-field')] = node.value;
+      });
+      button.disabled = true;
+      postJson(actionUrl, {
+        operation: 'cppt_correct',
+        fields: {
+          note_id: Number(box.getAttribute('data-cppt-addendum')),
+          note_version: Number(box.getAttribute('data-note-version')),
+          payload: payload,
+          reason: alasan
+        },
+        version: currentVersion(),
+        request_id: newRequestId()
+      }).then(function (result) {
+        if (!result.ok) {
+          setStatus(status, pesanGalat(result.data) || 'Addendum ditolak.', true);
+          button.disabled = false;
+          return;
+        }
+        applyVersion(result.data.version);
+        setStatus(status, 'Addendum tersimpan.', false);
+        window.setTimeout(function () { window.location.reload(); }, 800);
+      }).catch(function () {
+        setStatus(status, 'Addendum gagal disimpan: koneksi terputus.', true);
+        button.disabled = false;
+      });
+    });
+  });
+
   root.querySelectorAll('[data-poli-verify]').forEach(function (button) {
     button.addEventListener('click', function () {
       var noteId = button.getAttribute('data-poli-verify');
@@ -538,16 +634,68 @@
       });
     }
 
+    // Poli Bedah: berkas dipilih, difoto, atau diseret ke kotak; judul tiap berkas dapat disunting.
+    var dropzone = uploadForm && uploadForm.querySelector('[data-poli-dropzone]');
+    var antrean = [];
+    if (dropzone) {
+      var daftar = uploadForm.querySelector('[data-poli-upload-daftar]');
+      var tambah = function (berkas) {
+        Array.prototype.forEach.call(berkas, function (file) {
+          var baris = document.createElement('li');
+          var label = document.createElement('label');
+          var judul = document.createElement('input');
+          var keluarkan = document.createElement('button');
+          label.textContent = 'Judul untuk ' + file.name;
+          judul.type = 'text';
+          judul.maxLength = 255;
+          judul.value = file.name;
+          label.appendChild(judul);
+          keluarkan.type = 'button';
+          keluarkan.className = 'btn btn-sm btn-outline-secondary';
+          keluarkan.textContent = 'Keluarkan';
+          var item = { file: file, judul: judul };
+          keluarkan.addEventListener('click', function () {
+            antrean.splice(antrean.indexOf(item), 1);
+            daftar.removeChild(baris);
+          });
+          antrean.push(item);
+          baris.appendChild(label);
+          baris.appendChild(keluarkan);
+          daftar.appendChild(baris);
+        });
+      };
+      dropzone.querySelectorAll('input[type="file"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+          tambah(input.files);
+          input.value = '';
+        });
+      });
+      ['dragenter', 'dragover'].forEach(function (nama) {
+        dropzone.addEventListener(nama, function (event) {
+          event.preventDefault();
+          dropzone.classList.add('is-over');
+        });
+      });
+      dropzone.addEventListener('dragleave', function () { dropzone.classList.remove('is-over'); });
+      dropzone.addEventListener('drop', function (event) {
+        event.preventDefault();
+        dropzone.classList.remove('is-over');
+        tambah(event.dataTransfer.files);
+      });
+    }
+
     if (uploadForm) {
       uploadForm.addEventListener('submit', function (event) {
         event.preventDefault();
         var input = uploadForm.querySelector('input[type="file"]');
-        if (!input || !input.files.length) {
+        var files = dropzone ? antrean.slice() : Array.prototype.map.call(input ? input.files : [],
+          function (file) { return { file: file }; });
+        if (!files.length) {
           setStatus(uploadStatus, 'Pilih berkas lebih dulu.', true);
           return;
         }
-        var files = Array.prototype.slice.call(input.files);
-        var jenis = uploadForm.querySelector('select[name="jenis"]').value;
+        var jenis = uploadForm.querySelector('select[name="jenis"]');
+        var fase = uploadForm.querySelector('select[name="fase"]');
         var berhasil = 0;
         // Berkas diunggah satu per satu: nama asli menjadi judul dokumen dan
         // satu berkas yang ditolak tidak menggagalkan berkas lainnya.
@@ -557,7 +705,8 @@
             if (berhasil) window.setTimeout(function () { window.location.reload(); }, 800);
             return Promise.resolve();
           }
-          var file = files[indeks];
+          var file = files[indeks].file;
+          var judul = files[indeks].judul;
           setStatus(uploadStatus, 'Mengunggah ' + file.name + ' (' + (indeks + 1) + '/' + files.length + ')...', false);
           return file.arrayBuffer().then(function (buffer) {
             return sha256Hex(buffer).then(function (hash) {
@@ -566,7 +715,9 @@
                 return null;
               }
               var formData = new FormData();
-              formData.append('jenis', jenis);
+              if (jenis) formData.append('jenis', jenis.value);
+              if (fase) formData.append('fase', fase.value);
+              if (judul) formData.append('judul', judul.value);
               formData.append('filename', file.name);
               formData.append('size', String(file.size));
               formData.append('sha256', hash);

@@ -213,6 +213,10 @@
       var read = root.querySelector('[data-poli-layer' + nomor + '-read]');
       if (read) read.hidden = !(nomor > shown && renderLayerRead(read, nomor));
     });
+    // Ringkasan panel yang dilipat (CPPT, tindakan) dirender server; tampil selagi lapisnya tertutup.
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-ringkas-lipat]'), function (node) {
+      node.hidden = Number(node.getAttribute('data-poli-ringkas-lipat')) <= shown;
+    });
     Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
     });

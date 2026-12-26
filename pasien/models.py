@@ -1690,6 +1690,12 @@ class LampiranAsesmen(models.Model):
         ('RUJUKAN',   'Surat Rujukan'),
         ('LAINNYA',   'Lainnya'),
     ]
+    FASE = [
+        ('PRA_TINDAKAN',   'Foto Pra-Tindakan'),
+        ('PASCA_TINDAKAN', 'Foto Pasca-Tindakan'),
+        ('PENUNJANG_LUAR', 'Hasil Penunjang Luar'),
+        ('LAINNYA',        'Lainnya'),
+    ]
     kunjungan     = models.ForeignKey(KunjunganPasien, on_delete=models.CASCADE, related_name='lampiran_asesmen')
     order         = models.ForeignKey('OrderPenunjang', null=True, blank=True, on_delete=models.SET_NULL,
                                       related_name='lampiran', verbose_name='Order Penunjang')
@@ -1699,6 +1705,8 @@ class LampiranAsesmen(models.Model):
     ukuran        = models.PositiveIntegerField('Ukuran File (bytes)', default=0)
     diunggah_oleh = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='unggah_lampiran_asesmen')
     diunggah_pada = models.DateTimeField('Waktu Unggah', auto_now_add=True)
+    fase          = models.CharField('Fase klinis', max_length=16, choices=FASE, blank=True, default='')
+    judul         = models.CharField('Judul dokumen', max_length=255, blank=True, default='')
 
     class Meta:
         verbose_name = 'Lampiran Asesmen'

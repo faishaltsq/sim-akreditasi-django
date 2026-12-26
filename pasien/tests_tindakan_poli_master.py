@@ -203,12 +203,16 @@ class PelaksanaRkkTest(TindakanBase):
 
 
 class SyaratKlasifikasiDanPeranTest(TindakanBase):
-    def test_hanya_klasifikasi_bedah_minor(self):
-        for klasifikasi in ('KONSERVATIF', 'OPERASI_ELEKTIF', 'OPERASI_CITO'):
+    def test_klasifikasi_menentukan_tindakan(self):
+        # Konservatif dan elektif hanya tindakan tidak invasif; cito tanpa tindakan poli.
+        for klasifikasi in ('KONSERVATIF', 'OPERASI_ELEKTIF'):
             with self.subTest(klasifikasi):
                 self.atur_langkah8(klasifikasi)
                 with self.assertRaises(ValidationError):
-                    self.catat()
+                    self.catat(master_kode='insisi-drainase-abses', kode_icd9='86.04')
+        self.atur_langkah8('OPERASI_CITO')
+        with self.assertRaises(ValidationError):
+            self.catat()
         self.assertEqual(TindakanBedahPoli.objects.count(), 0)
 
     def test_tanpa_klasifikasi_ditolak(self):

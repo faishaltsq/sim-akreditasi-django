@@ -30,3 +30,21 @@ FRASA_CEPAT = {
         'Aktivitas fisik ringan terukur', 'Kontrol ulang ke Poli Jantung',
     ),
 }
+
+#: Poli Bedah: istilah dari dokumen pembenaran Bedah Langkah 9 (S, O, A, P); tidak ada tambahan.
+FRASA_BEDAH = {
+    'subjektif': (
+        'Benjolan / massa', 'Nyeri perut / luka', 'Mual / muntah', 'Gangguan BAB / BAK', 'Demam',
+        'Evaluasi pasca-operasi', 'Patuh minum antibiotik / analgetik',
+        'Pengencer darah sudah dihentikan', 'Puasa pra-operasi', 'Balutan luka di rumah terjaga',
+    ),
+    'objektif': ('Luka bersih', 'Luka terkontaminasi', 'Tanda infeksi'),
+    'asesmen': (
+        'Penyembuhan luka membaik', 'Penyembuhan luka menetap', 'Penyembuhan luka infeksi',
+        'Konservatif', 'Bedah minor', 'Operasi elektif', 'Cito',
+    ),
+    'plan': (
+        'Perawatan luka', 'Aff hecting', 'Insisi abses', 'Eksisi tumor jinak', 'Diet TKTP',
+        'Perawatan luka di rumah', 'Edukasi red flags ke IGD', 'Kontrol ulang ke Poli Bedah',
+    ),
+}

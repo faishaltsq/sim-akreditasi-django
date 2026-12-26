@@ -1035,3 +1035,20 @@ fieldset[data-poli-timeout] > label { grid-column: auto; display: flex; gap: .45
 .poli-l8 [data-poli-pintasan] button { min-height: 48px; }
 .poli-l8-pemicu { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
 .poli-l8-pemicu a.btn { display: inline-flex; align-items: center; }
+
+/* ── Poli Bedah Langkah 9 Lapis 2 dan 3: CPPT, tindakan, tagihan, panel pendukung ─ */
+.poli-sentuh48.poli-sentuh48 :where(.btn, select, summary, .poli-check, label:has(> input[type="checkbox"])),
+.poli-sentuh48.poli-sentuh48 input:not([type="checkbox"], [type="radio"], [type="hidden"]) { min-height: 48px; }
+.poli-sentuh48.poli-sentuh48 :where(.btn, summary) { min-width: 48px; }
+.poli-sentuh48.poli-sentuh48 :where(label:has(> input[type="checkbox"])) { display: flex; align-items: center; gap: .45rem; }
+.poli-sentuh48.poli-sentuh48 summary { padding-block: .8rem; }
+.poli-sentuh48.poli-sentuh48 :where(.poli-doc-list a, td a) { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
+.pj-cppt-addendum { margin-top: .5rem; padding: .5rem .6rem; background: var(--subtle); border-left: 3px solid var(--accent); }
+.pj-cppt-addendum h4 { font-size: .85rem; }
+.poli-consent { margin-bottom: .5rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; }
+.poli-consent[hidden] { display: none !important; }
+.poli-consent dt { font-weight: 600; font-size: .8rem; }
+.poli-consent dd { margin: 0 0 .25rem; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .82rem; }
+.poli-dropzone { display: grid; gap: .3rem; width: 100%; box-sizing: border-box; padding: .6rem; border: 2px dashed var(--line-strong); border-radius: 8px; }
+.poli-dropzone.is-over { border-color: var(--accent); background: var(--accent-tint); }
+[data-poli-ringkas-lipat][hidden] { display: none !important; }
