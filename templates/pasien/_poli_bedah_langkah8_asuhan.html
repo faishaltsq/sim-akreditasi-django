@@ -15,7 +15,7 @@
         <dd>{{ nilai }}</dd>
         {% endfor %}
       </dl>
-      <p class="poli-l8-stempel">Sumber: {{ b.sumber_label }}{% if b.dicatat_at %} · Dicatat: {{ b.dicatat_oleh }}, {{ b.dicatat_at|date:"d/m/Y H:i" }}{% endif %}{% if b.diubah_at %} · Diubah: {{ b.diubah_oleh }}, {{ b.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p>
+      <p class="poli-l8-stempel">Sumber: {{ b.sumber_label }}{% if b.disetujui_oleh %} · Disetujui: {{ b.disetujui_oleh }}{% endif %}{% if b.dicatat_at %} · Dicatat: {{ b.dicatat_oleh }}, {{ b.dicatat_at|date:"d/m/Y H:i" }}{% endif %}{% if b.diubah_at %} · Diubah: {{ b.diubah_oleh }}, {{ b.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p>
       {% if p.bisa and not b.warisan %}
       {{ b.data|json_script:b.data_id }}
       <div class="poli-l8-aksi">
@@ -45,6 +45,16 @@
     </ul>
     {% endif %}
   </div>
+
+  {% if p.bisa and p.kode == 'PERAWAT' %}
+  <div class="poli-l8-bantu">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-ambil-data>Ambil data mayor dan minor dari pengkajian</button>
+    <p class="pj-field__hint">Dari pilihan dan tanda vital Langkah 2 sampai 7. Pembagian mayor dan minor bukan kriteria SDKI; periksa sebelum menyimpan.</p>
+    <p class="poli-status" data-l8-data-status role="status" aria-live="polite"></p>
+    {{ l8.data_pengkajian|json_script:"l8-data-pengkajian" }}
+    {% include "pasien/_poli_ai.html" with jenis="keperawatan" label="Saran asuhan keperawatan (AI)" nonaktif=l8.ai_mati %}
+  </div>
+  {% endif %}
 
   {% if p.bisa %}
   <div class="poli-l8-form" data-l8-form="{{ p.kode }}" data-l8-label="Isian asuhan {{ p.pilihan }}">
@@ -95,6 +105,7 @@
     <div class="poli-l8-aksi">
       <button type="button" class="btn btn-sm btn-primary" data-l8-simpan>Simpan catatan {{ p.tab }}</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-batal hidden>Batal ubah</button>
+      {% if p.kode == 'PERAWAT' %}<button type="button" class="btn btn-sm btn-outline-secondary" data-l8-buang-draf hidden>Buang draf usulan</button>{% endif %}
     </div>
     <p class="poli-status" data-l8-status role="status" aria-live="polite"></p>
   </div>

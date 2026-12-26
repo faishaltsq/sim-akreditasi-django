@@ -189,7 +189,9 @@ def ibs_surat_pengantar(request, pk):
     if jadwal is None:
         raise Http404
     langkah8 = ((workflow.draft_payload or {}).get('8') or {}) if workflow else {}
+    from .services.bedah_penutupan import baris_asuhan
     return render(request, 'pasien/cetak_surat_pengantar_operasi.html', {
+        'asuhan': baris_asuhan(visit, workflow),
         'kunjungan': visit, 'pasien': visit.pasien, 'jadwal': jadwal,
         'rs': RumahSakitProfile.objects.first(),
         'diagnosis': langkah8.get('diagnosa_utama') or visit.diagnosa_masuk,

@@ -36,8 +36,10 @@ class WorkflowConflict(ValueError):
 
 
 class WorkflowValidation(ValueError):
-    def __init__(self, errors):
+    def __init__(self, errors, rincian=None):
         self.errors = errors
+        #: ``[{'teks', 'url'?}]`` bila layar perlu menautkan tiap galat ke tempat memperbaikinya.
+        self.rincian = rincian
         super().__init__('Data langkah belum valid.')
 
 
@@ -299,11 +301,19 @@ def _expand_group_keys(payload):
             expanded[name] = value
     return expanded
 
+def _isi_saja(nilai):
+    """Kelompok isian tanpa anak yang kosong; ``None`` bila tidak ada isinya."""
+    if isinstance(nilai, dict):
+        return {k: v for k, v in nilai.items() if v not in (None, '', [], {})}
+    return nilai or None
+
+
 def _pisah_galat_peran_lain(spec, role, payload, galat):
     """Pisahkan galat lintas-field menjadi ``(penahan, peringatan)``.
 
-    Isian milik peran lain yang tidak dikirim tidak boleh menahan simpan peran ini;
-    pesannya diteruskan sebagai peringatan. Tanda tangan dan finalisasi tetap menolaknya.
+    Berlaku pada setiap langkah Bedah: isian milik peran lain yang tidak dikirim tidak boleh
+    menahan simpan peran ini, pesannya diteruskan sebagai peringatan. Tanda tangan dan
+    finalisasi hanya memeriksa ulang aturan Langkah 10.
     """
     from .poli_rbac import peran_pesan
 
@@ -367,10 +377,15 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         raise WorkflowConflict('Nomor versi tidak valid.') from exc
     if expected != (workflow.version if workflow else 0):
         raise WorkflowConflict('Konflik versi: muat ulang draft terbaru sebelum menyimpan.')
+    asuhan_terbuang = False
     if step == 9 and poli.service_line == 'RAJAL_BEDAH':
         # Asuhan diisi di Langkah 8: isian asuhan lama Langkah 9 tidak menerima nilai baru,
         # apa pun yang dikirim. Yang tersimpan dipertahankan oleh ``merge``.
         from .asuhan_bedah import ISIAN_ASUHAN_LAMA
+        lama = ((workflow.draft_payload or {}).get('9') or {}) if workflow else {}
+        asuhan_terbuang = any(
+            _isi_saja(payload.get(nama)) not in (None, {}, _isi_saja(lama.get(nama)))
+            for nama in ISIAN_ASUHAN_LAMA if nama != 'sumber_isian')
         payload = {nama: nilai for nama, nilai in payload.items()
                    if nama not in ISIAN_ASUHAN_LAMA}
     if not payload and spec.fields:
@@ -393,12 +408,19 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
     # berbohong, jadi ditolak dengan sebab yang eksplisit.
     from pasien.workflow_schemas import INPUT_MODE_UNAVAILABLE
     if cleaned.get('input_mode') in INPUT_MODE_UNAVAILABLE:
-        raise WorkflowValidation({
-            'input_mode': [
-                'Bantuan AI belum tersedia pada rilis ini (dijadwalkan F9); '
-                'pilih Manual atau Master.'
-            ],
-        })
+        if poli.service_line != 'RAJAL_BEDAH':
+            raise WorkflowValidation({
+                'input_mode': [
+                    'Bantuan AI belum tersedia pada rilis ini (dijadwalkan F9); '
+                    'pilih Manual atau Master.'
+                ],
+            })
+        from klinis.services.ai_poli import ai_poli_aktif
+        # Poli Bedah punya penyedia. Nilai yang sudah tersimpan tetap diterima saat AI dimatikan,
+        # supaya simpan ulang formulir tidak tertahan.
+        if not (ai_poli_aktif() or previous_step.get('input_mode') == cleaned['input_mode']):
+            raise WorkflowValidation({'input_mode': [
+                'Bantuan AI belum diaktifkan administrator; pilih Manual atau Master.']})
     if workflow is None:
         workflow = IgdAssessmentWorkflow.objects.create(
             kunjungan=visit, origin_unit=visit.unit_kerja,
@@ -418,7 +440,11 @@ def _save_rajal_step(visit, workflow, user, step, payload, version):
         workflow.signatures = {}
         workflow.save(update_fields=['draft_payload', 'version', 'last_step', 'updated_by',
                                      'updated_at', 'signatures'])
+    if asuhan_terbuang:
+        peringatan.append(
+            'Asuhan diisi di Langkah 8; isian asuhan di halaman ini tidak disimpan')
     workflow.peringatan = peringatan
+    workflow.berubah = berubah
     if step == 2 and poli.red_flag_field in payload:
         # Kunci dikirim walau nilainya dikosongkan: ``StepField.clean`` membuang
         # nilai kosong dari ``cleaned``, sehingga memakai ``cleaned`` saja membuat

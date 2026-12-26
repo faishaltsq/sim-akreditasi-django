@@ -362,7 +362,9 @@ def _disposisi_ranap(visit, workflow, rs):
     draf3, draf8, draf9, draf10 = (_draf(workflow, n) for n in (3, 8, 9, 10))
     diagnosis, kode = _diagnosis(visit, workflow)
     urgensi = _label('klasifikasi_urgensi_bedah', draf8.get('klasifikasi_urgensi_bedah'))
+    from pasien.services.bedah_penutupan import baris_asuhan
     from pasien.services.poli_bedah_alur import instruksi_pra_operasi
+    asuhan = baris_asuhan(visit, workflow)
     return _bangun('FORMULIR DISPOSISI RAWAT INAP', visit, rs, [
         ('1. IDENTITAS PASIEN', _identitas(visit) + [
             ('Unit Asal', _unit_asal(visit)),
@@ -380,6 +382,7 @@ def _disposisi_ranap(visit, workflow, rs):
             ('Hak kelas dan ruang tujuan', 'Ditetapkan oleh admisi saat penempatan tempat tidur.'),
             ('DPJP', visit.dpjp or '-')]),
         ('5. INSTRUKSI AWAL', _kosong(instruksi_pra_operasi(workflow), 'Sesuai instruksi DPJP pada rencana Langkah 9.')),
+        *([('6. ASUHAN KEPERAWATAN (SDKI, SLKI, SIKI)', asuhan)] if asuhan else []),
     ], ('Petugas / Perawat Pemberi Disposisi', 'DPJP'))
 
 

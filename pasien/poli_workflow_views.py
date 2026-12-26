@@ -159,6 +159,12 @@ def poli_workflow(request, pk):
     fields_l3 = _with_derived(
         [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
          if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical)
+    fields_l2 = _with_derived(
+        [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
+         if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical)
+    # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka: perawat yang boleh
+    # mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
+    can_finalize = bisa_finalisasi(request.user, visit, workflow)
     konteks_step8 = _step8_context(request, visit, workflow, step, values)
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
@@ -179,9 +185,7 @@ def poli_workflow(request, pk):
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields if not item.tersembunyi],
         'fields_l1': fields_l1,
-        'fields_l2': _with_derived(
-            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
-             if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical),
+        'fields_l2': fields_l2,
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer_filled(spec, values, 2, dipanel),
@@ -191,9 +195,7 @@ def poli_workflow(request, pk):
         'sebut_tanpa_lapis2': not (poli.service_line == 'RAJAL_BEDAH' and step >= 7),
         'can_fill': can_fill,
         'bisa_simpan': bisa_simpan,
-        # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
-        # perawat yang boleh mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
-        'can_finalize': bisa_finalisasi(request.user, visit, workflow),
+        'can_finalize': can_finalize,
         'readonly': not can_fill,
         'readonly_reason': alasan_baca,
         'readonly_antrean_url': (
@@ -221,6 +223,7 @@ def poli_workflow(request, pk):
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
         'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
         **konteks_step8,
+        **_mode_input_bedah(poli, step, values, bisa_simpan),
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, step, values),
         **_kategori_context(request, poli, visit, workflow, step, role, can_fill, fields_l1),
@@ -228,6 +231,8 @@ def poli_workflow(request, pk):
         'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step, poli, role=role),
+        **_penutupan_bedah_context(
+            poli, visit, workflow, step, values, can_finalize, fields_l1 + fields_l2),
         'registrasi': (
             _registrasi_context(visit, _dpjp_display(visit, workflow)) if spec.hidden_only else []
         ),
@@ -240,6 +245,72 @@ def poli_workflow(request, pk):
             request.user, poli, visit, workflow, step, values, role, fields_l1, fields_l3,
             bisa_simpan, konteks_step8),
     })
+
+
+#: Isian Langkah 10 Bedah yang hanya tampil untuk cabang disposisinya.
+_CABANG_DISPOSISI = {
+    'disposisi_poli': ('RUJUK_ANTAR_POLI',),
+    'disposisi_alasan': ('RUJUK_ANTAR_POLI', 'RUJUK_KELUAR'),
+    'disposisi_rs_tujuan': ('RUJUK_KELUAR',),
+    'disposisi_stabilisasi': ('RUJUK_KELUAR',),
+}
+_ISIAN_RINCIAN_INSIDEN = ('insiden_kronologi_bedah', 'insiden_tindak_lanjut_bedah')
+
+
+def _penutupan_bedah_context(poli, visit, workflow, step, values, can_finalize, fields):
+    """Data penutupan Poli Bedah; di Langkah 10 juga menandai isian cabang pada ``fields``."""
+    final = bool(workflow and workflow.status == 'FINAL')
+    if poli.service_line != 'RAJAL_BEDAH' or not (step == 10 or (can_finalize and not final)):
+        return {}
+    from .services import bedah_penutupan
+
+    data = {} if final else bedah_penutupan.konteks_panel(visit, workflow)
+    if step != 10:
+        return {'penutupan': data}
+    data.update(bedah_penutupan.konteks_langkah10(visit, workflow))
+    insiden = values.get('insiden_mutu_bedah') not in (None, '', 'TIDAK_ADA')
+    disposisi = values.get('disposisi_bedah')
+    for view in fields:
+        nama = view['name']
+        if nama == 'disposisi_bedah':
+            for pilihan in view['choices']:
+                if pilihan['value'] not in data['boleh']:
+                    pilihan['label'] = f"{pilihan['label']} (tidak sesuai)"
+            continue
+        if nama in _CABANG_DISPOSISI:
+            view['bila'] = ' '.join(_CABANG_DISPOSISI[nama])
+            aktif = disposisi in _CABANG_DISPOSISI[nama]
+        elif nama in _ISIAN_RINCIAN_INSIDEN:
+            view['bila'] = 'INSIDEN'
+            aktif = insiden
+        else:
+            continue
+        # Teks yang sudah tersimpan tetap terlihat, supaya tidak ditandatangani tanpa dibaca.
+        view['tersembunyi'] = not aktif and not view['value']
+    return {'penutupan': data}
+
+
+def _mode_input_bedah(poli, step, values, bisa_simpan):
+    """Toolbar Poli Bedah: Bantuan AI dapat dipilih bila administrator menyalakannya."""
+    if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
+        return {}
+    from klinis.services.ai_poli import ai_poli_aktif
+    from pasien.workflow_schemas import INPUT_MODE_CHOICES, INPUT_MODE_LABELS
+
+    mode = [{'value': kode, 'label': INPUT_MODE_LABELS[kode], 'available': True}
+            for kode in INPUT_MODE_CHOICES]
+    if ai_poli_aktif():
+        return {'input_modes': mode}
+    hasil = {'input_modes': [m if m['value'] != 'AI' else {
+        'value': 'AI', 'label': 'Bantuan AI', 'available': False,
+        'keterangan': 'belum diaktifkan administrator',
+        'judul': 'Bantuan AI belum diaktifkan administrator',
+    } for m in mode]}
+    # Formulir yang masih dapat disimpan mengirim Master, sama dengan yang ditampilkan.
+    if bisa_simpan and values.get('input_mode') == 'AI':
+        hasil['input_mode_value'] = 'MASTER'
+    return hasil
+
 
 def _igd_transfer_context(user, visit, role):
     """Keadaan tombol transfer cito di banner red flag."""
@@ -324,7 +395,10 @@ def _lapis_diminta(raw):
 
 def lapis_dari_asal(request):
     """``&lapis=..&kategori=..`` pilihan pada halaman pengirim formulir, untuk redirect."""
-    asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    try:
+        asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    except ValueError:  # Referer rusak (mis. kurung siku tanpa pasangan) tidak membawa pilihan.
+        return ''
     jumlah = _lapis_diminta(asal.get('lapis', [''])[0])
     kategori = asal.get('kategori', [''])[0]
     return ((f'&lapis={"123"[:jumlah]}' if jumlah else '')
@@ -676,6 +750,8 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     """Layar Langkah 8 Poli Bedah: diagnosis medis, asuhan per profesi, dan klasifikasi."""
     if poli.service_line != 'RAJAL_BEDAH' or step != 8:
         return {'l8': None}
+    from klinis.services.ai_poli import ai_poli_aktif, data_pengkajian
+
     from .schemas_bedah import URGENSI_ALUR
     from .services import asuhan_bedah, asuhan_ppa
     from .workflow_schemas import STEP_LABELS
@@ -704,6 +780,7 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
             tautan += _TAUTAN_ALUR.get(penanda, ())
         tautan.append(('poli-cppt-heading', 'CPPT multiprofesi (SOAP)'))
     mode = values.get('input_mode')
+    ai_aktif = ai_poli_aktif()
     isian = {item['name']: item for item in fields_l1}
     isian['diagnosa_utama'] = {
         **isian['diagnosa_utama'],
@@ -722,7 +799,10 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
         'ada_asuhan': any(p['butir'] for p in daftar),
         'boleh_medis': boleh_medis,
         'toolbar_mati': not (bisa_simpan or boleh_medis or boleh),
-        'mode_awal': mode if mode in ('MANUAL', 'MASTER') else 'MASTER',
+        'mode_awal': mode if mode in ('MANUAL', 'MASTER') or (mode == 'AI' and ai_aktif)
+        else 'MASTER',
+        'ai_mati': not ai_aktif,
+        'data_pengkajian': data_pengkajian(workflow) if 'PERAWAT' in boleh else None,
         'utama': step8['primary_diagnosis'],
         'sekunder': [d for d in lama if d.ranah == 'MEDIS' and not d.is_primary],
         'klasifikasi': [
@@ -1592,7 +1672,8 @@ def poli_workflow_draft(request, pk, step):
         'values': saved,
         'warnings': getattr(workflow, 'peringatan', []),
         'derived': _clinical_context(workflow.kunjungan, workflow, saved)['derived'],
-        'saved_at': workflow.updated_at.isoformat(),
+        # Kosong bila tidak ada yang berubah, supaya layar tidak mengaku baru menyimpan.
+        'saved_at': workflow.updated_at.isoformat() if getattr(workflow, 'berubah', True) else None,
         'step': workflow.last_step,
     })
 
@@ -1616,7 +1697,9 @@ def poli_workflow_action(request, pk):
     except WorkflowConflict as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=409)
     except WorkflowValidation as exc:
-        return JsonResponse({'success': False, 'error': str(exc), 'fields': exc.errors}, status=400)
+        rincian = {'rincian': exc.rincian} if exc.rincian else {}
+        return JsonResponse(
+            {'success': False, 'error': str(exc), 'fields': exc.errors, **rincian}, status=400)
     except PermissionDenied as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=403)
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
@@ -2586,6 +2669,7 @@ def poli_ai_saran(request, pk, jenis):
 
     fungsi = {
         'diagnosis': ai_poli.saran_diagnosis,
+        'keperawatan': ai_poli.saran_keperawatan,
         'evaluasi': ai_poli.saran_evaluasi,
         'brosur': ai_poli.brosur_ai,
     }.get(jenis)

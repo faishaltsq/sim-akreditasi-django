@@ -110,8 +110,11 @@ def set_diagnoses(visit, workflow, user, data):
                     claims['medical'] = claims['codes'] if claims.get('target')=='medical' else []
                 except signing.BadSignature:
                     claims = signing.loads(change.get('ai_ticket', ''), salt='igd-ai-suggestion', max_age=900)
+                # Poli Bedah: Langkah 8 disimpan berkali-kali selagi saran ditinjau, jadi tiketnya
+                # terikat kunjungan, akun, kode, dan umur, bukan versi asesmen.
                 if (claims['visit'] != visit.pk or claims['user'] != user.pk or
-                        claims['version'] != workflow.version or code not in claims['medical'] or
+                        (not _poli_bedah(visit) and claims['version'] != workflow.version)
+                        or code not in claims['medical'] or
                         claims.get('target', 'medical') != 'medical'):
                     raise ValueError('binding')
             except (signing.BadSignature, ValueError, TypeError, KeyError) as exc:

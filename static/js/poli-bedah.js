@@ -65,6 +65,35 @@
   });
 }());
 
+/* Poli Spesialis Bedah: "Alur lanjutan kasus" mengikuti klasifikasi tersimpan tanpa muat ulang.
+ * Hanya bagian itu yang diganti, jadi isian yang belum disimpan tidak tersentuh. */
+(function () {
+  'use strict';
+  var formulir = document.getElementById('poli-step-form');
+  if (!formulir || !document.querySelector('[data-poli-urgensi]')) { return; }
+  var permintaan = 0;
+  formulir.addEventListener('poli:draf-tersimpan', function () {
+    var urutan = ++permintaan;
+    fetch(window.location.href, { credentials: 'same-origin' }).then(function (response) {
+      return response.ok ? response.text() : '';
+    }).then(function (html) {
+      if (!html || urutan !== permintaan) { return; }
+      var baru = new DOMParser().parseFromString(html, 'text/html')
+        .querySelector('[data-poli-urgensi]');
+      var lama = document.querySelector('[data-poli-urgensi]');
+      if (!baru || !lama || baru.textContent === lama.textContent) { return; }
+      baru = document.importNode(baru, true);
+      // Konfirmasi transfer dipasang saat muat halaman; formulir yang baru memerlukannya lagi.
+      Array.prototype.forEach.call(baru.querySelectorAll('form[data-poli-confirm]'), function (form) {
+        form.addEventListener('submit', function (event) {
+          if (!window.confirm(form.getAttribute('data-poli-confirm'))) { event.preventDefault(); }
+        });
+      });
+      lama.replaceWith(baru);
+    }).catch(function () { /* Panel lama tetap tampil; muat ulang halaman memperbaruinya. */ });
+  });
+}());
+
 /* Poli Spesialis Bedah: pintasan kode diagnosis mengisi kolom kode di panel diagnosis. */
 (function () {
   'use strict';

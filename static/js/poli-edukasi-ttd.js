@@ -85,7 +85,14 @@
       tombolEkspor.disabled = true;
       simpanDulu().then(function (sebab) {
         if (sebab) {
-          pesan('PDF belum dibuat karena isian Langkah 9 belum tersimpan. ' + sebab, true);
+          var teks = 'PDF belum dibuat karena isian Langkah 9 belum tersimpan. ' + sebab;
+          pesan(teks, true);
+          // Simpan yang ditolak dapat memindahkan kategori; status formulir selalu terlihat.
+          var bawah = document.querySelector('#poli-step-form [data-poli-status]');
+          if (bawah) {
+            bawah.textContent = teks;
+            bawah.style.color = 'var(--danger)';
+          }
           return;
         }
         pesan('Membuat PDF bukti edukasi...', false);

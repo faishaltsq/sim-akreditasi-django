@@ -1,0 +1,26 @@
+{% comment %}
+Bagian Poli Bedah pada panel "Penutupan episode" milik DPJP: usulan yang menunggu, catatan asuhan
+yang ikut ditandatangani, dan bed tujuan cabang Rawat Inap. Param: ``penutupan``.
+{% endcomment %}
+{% if penutupan.usulan_menunggu %}
+<p class="poli-banner poli-banner--warning" data-l10-usulan="{{ penutupan.usulan_menunggu }}" role="status">
+  {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP.
+  <a href="?step=7&amp;lapis=1" data-poli-lapis-tetap>Buka Langkah 7</a>
+</p>
+{% endif %}
+{% if penutupan.asuhan %}
+<details class="l10-asuhan">
+  <summary>Catatan asuhan keperawatan aktif yang ikut ditandatangani</summary>
+  <dl>
+    {% for label, teks in penutupan.asuhan %}<dt>{{ label }}</dt><dd>{{ teks }}</dd>{% endfor %}
+  </dl>
+</details>
+{% endif %}
+<div class="poli-field" data-l10-bed{% if penutupan.disposisi != 'RAWAT_INAP' %} hidden{% endif %}>
+  <label for="poli-bed">Bed tujuan (rawat inap)</label>
+  <select id="poli-bed" name="bed_id" form="poli-final-form" class="form-select">
+    <option value="">Pilih bed</option>
+    {% for pk, label in penutupan.beds %}<option value="{{ pk }}">{{ label }}</option>{% endfor %}
+  </select>
+  <small class="text-muted d-block">{% if penutupan.beds %}Hanya bed yang tersedia. Ketersediaan diperiksa ulang saat finalisasi.{% else %}Tidak ada bed rawat inap yang tersedia.{% endif %}</small>
+</div>

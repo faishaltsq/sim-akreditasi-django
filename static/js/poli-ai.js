@@ -1,5 +1,5 @@
 /*
- * Bantuan AI opsional Poli Jantung (Task 25).
+ * Bantuan AI opsional Poli Jantung (Task 25) dan Langkah 8 Poli Bedah.
  *
  * Meminta saran ke server lalu menampilkannya sebagai daftar untuk ditinjau.
  * Tidak ada yang tersimpan dari berkas ini: penerimaan memakai jalur simpan
@@ -58,6 +58,47 @@
     });
   }
 
+  // Poli Bedah: data Langkah 1 sampai 7 yang dipakai, dan data pendukung yang belum ada.
+  function tampilSumber(hasil, sumber) {
+    if (!sumber) return;
+    function sebut(baris) { return 'Langkah ' + baris.langkah + ': ' + baris.butir; }
+    var li = buat('li');
+    var lipatan = buat('details');
+    lipatan.appendChild(buat('summary', '', 'Lihat data yang digunakan (' + sumber.dipakai.length + ')'));
+    var daftar = buat('ul');
+    sumber.dipakai.forEach(function (baris) { daftar.appendChild(buat('li', '', sebut(baris))); });
+    lipatan.appendChild(daftar);
+    li.appendChild(lipatan);
+    if (sumber.kurang.length) {
+      li.appendChild(buat('strong', '', 'Data pendukung belum lengkap:'));
+      var belum = buat('ul');
+      sumber.kurang.forEach(function (baris) { belum.appendChild(buat('li', '', sebut(baris))); });
+      li.appendChild(belum);
+    }
+    hasil.appendChild(li);
+  }
+
+  function sebutKode(butir) { return butir.kode + ' ' + butir.nama; }
+
+  // Draf hanya mengisi formulir asuhan (poli-bedah-langkah8.js); perawat yang menyimpannya.
+  function tampilKeperawatan(hasil, data) {
+    (data.saran || []).forEach(function (baris) {
+      var li = buat('li');
+      li.appendChild(buat('strong', '', 'SDKI ' + sebutKode(baris.sdki)));
+      li.appendChild(buat('p', '', 'SLKI ' + sebutKode(baris.slki)));
+      li.appendChild(buat('p', '', 'SIKI ' + baris.siki.map(sebutKode).join('; ')));
+      var tombol = buat('button', 'btn btn-sm btn-outline-primary', 'Isi formulir dengan draf ini');
+      tombol.type = 'button';
+      tombol.addEventListener('click', function () {
+        document.dispatchEvent(new CustomEvent('poli:saran-keperawatan', {
+          detail: { saran: baris, ticket: data.ticket }
+        }));
+      });
+      li.appendChild(tombol);
+      hasil.appendChild(li);
+    });
+  }
+
   function tampilEvaluasi(hasil, data) {
     var saran = data.saran || {};
     var li = buat('li');
@@ -100,7 +141,9 @@
           return;
         }
         info.textContent = 'Saran untuk ditinjau petugas. Tidak tersimpan sebelum Anda menerimanya.';
+        tampilSumber(hasil, respons.data.sumber_data);
         if (jenis === 'diagnosis') tampilDiagnosis(hasil, respons.data);
+        else if (jenis === 'keperawatan') tampilKeperawatan(hasil, respons.data);
         else if (jenis === 'evaluasi') tampilEvaluasi(hasil, respons.data);
         else tampilBrosur(hasil, respons.data);
         hasil.hidden = false;

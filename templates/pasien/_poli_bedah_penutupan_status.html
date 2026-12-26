@@ -1,0 +1,20 @@
+{% comment %}Yang menahan penutupan, di layar Langkah 10 Poli Bedah untuk perawat dan DPJP.{% endcomment %}
+<div data-l10-status>
+  {% for pesan in penutupan.peringatan %}
+  <p class="poli-banner poli-banner--warning" role="status">{{ pesan }}</p>
+  {% endfor %}
+  {% if not is_final %}
+  <section aria-labelledby="l10-kurang-heading">
+    <h4 id="l10-kurang-heading">Yang masih kurang untuk menutup kunjungan</h4>
+    {% if penutupan.kurang %}
+    <ul class="l10-daftar">
+      {% for k in penutupan.kurang %}
+      <li><a href="{{ k.url }}" data-poli-lapis-tetap>{{ k.teks }}</a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>Isian sudah lengkap. DPJP tinggal menandatangani dan memfinalisasi.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>

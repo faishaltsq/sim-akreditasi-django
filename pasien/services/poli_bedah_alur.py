@@ -175,18 +175,24 @@ def payload_kanonik(payload):
 
 def galat_final(visit, workflow, payload):
     """Galat penutupan episode Bedah yang butuh basis data atau seluruh langkah, list teks."""
+    return [pesan for _langkah, _isian, pesan in galat_final_rinci(visit, workflow, payload)]
+
+
+def galat_final_rinci(visit, workflow, payload):
+    """``galat_final`` beserta tempat memperbaikinya: ``[(langkah, isian atau None, pesan)]``."""
     galat = []
     langkah = payload or {}
     if langkah.get('kondisi_akhir_bedah') not in _sb.CHOICES['kondisi_akhir_bedah']:
-        galat.append('Kondisi akhir kunjungan wajib dipilih pada Langkah 10.')
+        galat.append((10, 'kondisi_akhir_bedah',
+                      'Kondisi akhir kunjungan wajib dipilih pada Langkah 10.'))
     if langkah.get('disposisi_bedah') not in _sb.CHOICES['disposisi_bedah']:
-        galat.append('Disposisi pasien wajib dipilih pada Langkah 10.')
+        galat.append((10, 'disposisi_bedah', 'Disposisi pasien wajib dipilih pada Langkah 10.'))
         return galat
-    for pesan in galat_langkah10(langkah, workflow.draft_payload).values():
-        galat.extend(pesan)
+    for isian, pesan in galat_langkah10(langkah, workflow.draft_payload).items():
+        galat.extend((10, isian, teks) for teks in pesan)
     if langkah.get('disposisi_bedah') == 'BOOKING_OPERASI' and jadwal_aktif(visit) is None:
-        galat.append('Booking operasi elektif menuntut jadwal operasi aktif dari form IBS '
-                     '(Langkah 9).')
+        galat.append((9, None, 'Booking operasi elektif menuntut jadwal operasi aktif dari form '
+                               'IBS (Langkah 9).'))
     return galat
 
 

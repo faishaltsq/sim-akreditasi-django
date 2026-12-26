@@ -2138,9 +2138,11 @@ def cetak_spri(request, pk):
     today_str = timezone.localdate().strftime('%Y%m%d')
     no_spri = f"SPRI-{today_str}-{k.pk:04d}"
     from .services.poli_bedah_alur import instruksi_pra_operasi
+    from .services.bedah_penutupan import baris_asuhan
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k, service_line='RAJAL_BEDAH').first()
     return render(request, 'pasien/cetak_spri.html', {
         'k': k, 'p': k.pasien, 'no_spri': no_spri,
+        'asuhan': baris_asuhan(k, workflow) if workflow else [],
         'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
         'rs': bedah_dokumen.profil_rs_bedah(k)})
 

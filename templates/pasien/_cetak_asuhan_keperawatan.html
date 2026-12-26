@@ -1,0 +1,9 @@
+{% comment %}Diagnosis keperawatan aktif pada lembar serah terima (K-121). Param: ``asuhan``.{% endcomment %}
+{% if asuhan %}
+<h4 style="margin:12px 0 6px;">Asuhan Keperawatan (SDKI, SLKI, SIKI)</h4>
+<table style="width:100%; border-collapse:collapse; margin-bottom:12px;">
+    {% for label, teks in asuhan %}
+    <tr><td style="width:60px; vertical-align:top; font-weight:bold;">{{ label }}</td><td style="vertical-align:top; overflow-wrap:anywhere;">{{ teks }}</td></tr>
+    {% endfor %}
+</table>
+{% endif %}

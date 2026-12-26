@@ -10,6 +10,7 @@ from datetime import timedelta
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from akreditasi.models import AuditLog
@@ -42,6 +43,8 @@ MAKS_ALASAN = 500
 WAJIB = 'Wajib diisi.'
 DARI_MASTER = 'Pilih dari daftar master.'
 BASI = 'Catatan ini sudah diubah orang lain. Muat ulang lalu periksa.'
+TIKET_AI = ('Saran AI tidak dapat dipakai (nonaktif, kedaluwarsa, atau bukan untuk diagnosis ini). '
+            'Tekan Buang draf usulan, lalu minta saran lagi atau isi sendiri.')
 #: Isi salinan yang ditandatangani. Daftar tetap: digest tanda tangan bergantung padanya, jadi
 #: kunci tampilan baru ditambahkan di ``_butir``, bukan di sini.
 KOLOM_SALINAN = ('pk', 'profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'disetujui_oleh',
@@ -163,8 +166,17 @@ def _rujuk(jenis, kode, nama, lama):
     return kode, nama, DARI_MASTER
 
 
-def _bersihkan(profesi, data, lama):
-    """Data kiriman menjadi nilai kolom ``AsuhanPpa``; galat per isian dikumpulkan."""
+def _ai_tersimpan(lama, kode, nama):
+    """Catatan ini sudah bersumber AI dan diagnosis utamanya tidak berganti."""
+    return (lama is not None and lama.sumber == 'AI'
+            and _kunci(kode, nama) == _kunci(lama.kode, lama.nama))
+
+
+def _bersihkan(profesi, data, lama, tiket_sah):
+    """Data kiriman menjadi nilai kolom ``AsuhanPpa``; galat per isian dikumpulkan.
+
+    ``tiket_sah(kode)`` menjawab apakah saran AI untuk diagnosis itu boleh dipakai.
+    """
     if not isinstance(data, dict):
         raise _galat('__all__', 'Data asuhan tidak sah.')
     errors = {}
@@ -264,7 +276,11 @@ def _bersihkan(profesi, data, lama):
     elif status == 'BERISIKO' and not nama.lower().startswith(('risiko', 'resiko')):
         galat('status', 'Status Berisiko hanya untuk diagnosis risiko.')
     if sumber == 'AI':
-        galat('sumber', 'Sumber Bantuan AI belum dapat dipakai; pilih Manual atau Master.')
+        # Tiket yang disertakan harus sah: pengecualian catatan AI tersimpan hanya tanpa tiket,
+        # supaya isi dari saran tidak tercatat disetujui orang yang tidak pernah melihatnya.
+        sah = tiket_sah(kode) if 'ai_ticket' in data else _ai_tersimpan(lama, kode, nama)
+        if not sah:
+            galat('sumber', TIKET_AI)
     elif sumber == 'MASTER':
         jenis = MASTER_UTAMA.get(profesi)
         if jenis is None or asuhan_bedah.master_kosong(jenis):
@@ -306,7 +322,8 @@ def _periksa_versi(baris, dibuka):
 
 def _nilai(baris):
     return {kolom: getattr(baris, kolom)
-            for kolom in ('profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'active')}
+            for kolom in ('profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'active',
+                          'disetujui_oleh_id')}
 
 
 def _audit(actor, aksi, baris, detail):
@@ -324,21 +341,35 @@ def simpan(visit, actor, profesi, data, pk=None, versi=None):
         raise _galat('profesi', 'Profesi asuhan tidak dikenal.')
     if profesi not in _profesi_peran(peran):
         raise PermissionDenied('Asuhan profesi ini bukan kewenangan akun Anda.')
+
+    def tiket_sah(kode):
+        # Saran AI hanya dibuat untuk asuhan keperawatan.
+        from klinis.services.ai_poli import tiket_asuhan_sah
+
+        return profesi == 'PERAWAT' and tiket_asuhan_sah(
+            data.get('ai_ticket'), visit, actor, kode)
+
     if pk is None:
         aktif = AsuhanPpa.objects.filter(kunjungan=visit, profesi=profesi, active=True)
         if aktif.count() >= MAKS_AKTIF:
             raise _galat('__all__', f'Maksimal {MAKS_AKTIF} asuhan aktif per profesi.')
+        nilai = _bersihkan(profesi, data, None, tiket_sah)
         baris = AsuhanPpa.objects.create(
             kunjungan=visit, profesi=profesi, dicatat_oleh=actor,
-            **_bersihkan(profesi, data, None))
+            disetujui_oleh=actor if nilai['sumber'] == 'AI' else None, **nilai)
         _audit(actor, 'CREATE', baris, {'sesudah': _nilai(baris)})
         return baris
     baris = _ambil(visit, pk, peran, profesi)
     _periksa_versi(baris, versi)
     sebelum = _nilai(baris)
-    baru = _bersihkan(profesi, data, baris)
+    baru = _bersihkan(profesi, data, baris, tiket_sah)
     if all(sebelum[kolom] == nilai for kolom, nilai in baru.items()):
         return baris
+    # Penyimpan saran AI adalah penyetujunya; simpan ulang tanpa saran baru mempertahankannya.
+    if baru['sumber'] != 'AI':
+        baris.disetujui_oleh = None
+    elif not _ai_tersimpan(baris, baru['kode'], baru['nama']) or tiket_sah(baru['kode']):
+        baris.disetujui_oleh = actor
     for kolom, nilai in baru.items():
         setattr(baris, kolom, nilai)
     baris.diubah_oleh, baris.diubah_at = actor, timezone.now()
@@ -375,12 +406,14 @@ def daftar(visit):
 def drp_belum_teratasi(batas):
     """Masalah terkait obat yang masih terbuka lintas kunjungan, terbaru dulu, satu query.
 
-    Hanya kunjungan tujuh hari terakhir: catatan kunjungan yang sudah final tidak dapat ditutup
-    lagi. Paling banyak ``batas + 1`` baris supaya pemanggil tahu bila daftarnya terpotong.
+    Hanya kunjungan atau catatan tujuh hari terakhir: catatan kunjungan yang sudah final tidak
+    dapat ditutup lagi. Paling banyak ``batas + 1`` baris supaya pemanggil tahu bila daftarnya
+    terpotong.
     """
     sejak = timezone.now() - timedelta(days=7)
-    return list(AsuhanPpa.objects.filter(profesi='FARMASI', active=True,
-                                         kunjungan__tanggal_masuk__gte=sejak)
+    return list(AsuhanPpa.objects.filter(Q(kunjungan__tanggal_masuk__gte=sejak)
+                                         | Q(dicatat_at__gte=sejak),
+                                         profesi='FARMASI', active=True)
                 .exclude(status='TERATASI').exclude(kunjungan__status='BATAL')
                 .select_related('kunjungan__pasien', 'dicatat_oleh', 'diubah_oleh')
                 .order_by('-dicatat_at', '-pk')[:batas + 1])
