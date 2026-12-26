@@ -69,7 +69,7 @@
 
     {% if readonly_reason and not is_final %}
     <div class="pj-banner pj-banner--draft" role="status" data-poli-readonly>
-      <span>{{ readonly_reason }}</span>
+      <span>{{ readonly_reason }}{% if bedah and step9.professional_can_edit and not step9.can_fill_step9 %} CPPT tetap dapat ditulis di Lapis 2 dan diverifikasi DPJP.{% endif %}</span>
       {% if readonly_antrean_url %}
       <a class="btn btn-sm btn-outline-secondary" href="{{ readonly_antrean_url }}">Buka antrean rawat jalan</a>
       {% endif %}

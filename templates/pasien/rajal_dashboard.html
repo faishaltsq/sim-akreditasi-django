@@ -15,6 +15,11 @@
     <!-- Bilah alat: aksi utama di atas antrean (judul halaman ada di header). -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h2 class="h5 mb-0 fw-semibold">Antrean Poliklinik Spesialis</h2>
+        {% if antrean_cppt %}
+        <a href="{% url 'pasien:poli_verifikasi_cppt' %}" class="btn btn-outline-primary" style="min-height:48px">
+            <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>CPPT menunggu verifikasi ({{ antrean_cppt.jumlah }})
+        </a>
+        {% endif %}
         {% if boleh_pendaftaran %}
         <div class="d-flex gap-2">
             <a href="{% url 'pasien:pendaftaran_dashboard' %}" class="btn btn-primary btn-sm">

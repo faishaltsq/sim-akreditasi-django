@@ -134,7 +134,8 @@
     });
     if (sebab) {
       sebab.hidden = !disposisi.value || boleh.indexOf(disposisi.value) !== -1;
-      sebab.textContent = sebab.hidden ? '' : aturan.sebab + ' Yang sesuai: ' + sesuai.join('; ') + '.';
+      sebab.textContent = sebab.hidden ? ''
+        : aturan.sebab + (sesuai.length ? ' Yang sesuai: ' + sesuai.join('; ') + '.' : '');
     }
     if (tinjau) { tinjau.hidden = !(memburuk && disposisi.value === 'PULANG'); }
   }
@@ -144,6 +145,17 @@
     if (nama === 'disposisi_bedah' || nama === 'insiden_mutu_bedah') { sesuaikanCabang(); }
     if (nama === 'disposisi_bedah' || nama === 'kondisi_akhir_bedah') { tandaiDisposisi(); }
   });
+
+  // Tombol Finalisasi tidak diganti (pendengarnya tetap), hanya kalimat konfirmasinya.
+  function segarkanKonfirmasi(dokumen) {
+    var pemilih = '[data-poli-action="finalize"]';
+    var baru = dokumen.querySelector(pemilih);
+    var lama = document.querySelector(pemilih);
+    if (!baru || !lama) { return; }
+    var teks = baru.getAttribute('data-poli-konfirmasi');
+    if (teks) { lama.setAttribute('data-poli-konfirmasi', teks); }
+    else { lama.removeAttribute('data-poli-konfirmasi'); }
+  }
 
   // Sesudah simpan, daftar yang kurang, peringatan, dan panel Langkah 10 diambil ulang.
   var permintaan = 0;
@@ -157,10 +169,13 @@
       return response.ok ? response.text() : '';
     }).then(function (html) {
       if (!html || urutan !== permintaan) { return; }
-      var baru = new DOMParser().parseFromString(html, 'text/html')
-        .querySelector('[data-poli-step10]');
-      var lama = document.querySelector('[data-poli-step10]');
-      if (baru && lama) { lama.replaceWith(document.importNode(baru, true)); }
+      var dokumen = new DOMParser().parseFromString(html, 'text/html');
+      ['[data-poli-step10]', '[data-l10-kotak-usulan]'].forEach(function (pemilih) {
+        var baru = dokumen.querySelector(pemilih);
+        var lama = document.querySelector(pemilih);
+        if (baru && lama) { lama.replaceWith(document.importNode(baru, true)); }
+      });
+      segarkanKonfirmasi(dokumen);
     }).catch(function () { /* Daftar lama tetap terbaca; muat ulang halaman memperbaruinya. */ });
   });
 }());

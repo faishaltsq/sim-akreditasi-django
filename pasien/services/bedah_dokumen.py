@@ -55,6 +55,7 @@ DOKUMEN_TAMBAHAN = (
     {'kode': 'LAPORAN_INSIDEN', 'judul': 'Laporan Insiden Unit', 'bab': ('PMKP', 'SKP')},
     {'kode': 'E_CONSENT_OPERASI', 'judul': 'e-Consent Operasi', 'bab': ('PAB', 'HPK')},
     {'kode': 'BUKTI_EDUKASI', 'judul': 'Bukti Edukasi Pasien', 'bab': ('KE',)},
+    {'kode': 'E_CONSENT_TINDAKAN', 'judul': 'e-Consent Tindakan Poli', 'bab': ('PAB', 'HPK')},
 )
 JUDUL = {d['kode']: d['judul'] for d in DOKUMEN_BEDAH}
 DOKUMEN_BARU = tuple(d['kode'] for d in DOKUMEN_BEDAH if d.get('baru'))
@@ -193,15 +194,15 @@ def sumber_ada(bab, visit, workflow):
     """True bila kunjungan punya sumber data untuk aturan EP kondisional bab ``bab``.
 
     Hanya PAB yang bergantung pada ``dokumen_bukti_bab`` (ada dokumen operasi atau laporan tindakan).
-    HPK, KE, dan SKP dihitung langsung dari datanya: HPK ada consent IBS; KE ada topik edukasi di
-    Langkah 9; SKP ada jadwal operasi (penandaan lokasi dan daftar periksa). PMKP tidak punya sumber
+    HPK, KE, dan SKP dihitung langsung dari datanya: HPK ada consent IBS atau consent tindakan
+    poli; KE ada topik edukasi di Langkah 9; SKP ada jadwal operasi (penandaan lokasi dan daftar periksa). PMKP tidak punya sumber
     kondisional (selalu False).
     """
     if bab == 'PAB':
         return bool(dokumen_bukti_bab(visit, workflow).get('PAB'))
     jadwal = _jadwal(visit)
     if bab == 'HPK':
-        return jadwal is not None and jadwal.consent.exists()
+        return (jadwal is not None and jadwal.consent.exists()) or visit.consent_tindakan.exists()
     if bab == 'KE':
         return bool(_draf(workflow, 9).get('edukasi_topik_bedah'))
     if bab == 'SKP':
@@ -220,6 +221,8 @@ def _tersedia_tambahan(kode, visit, workflow):
         return jadwal is not None and jadwal.consent.exists()
     if kode == 'BUKTI_EDUKASI':
         return bool(_draf(workflow, 9).get('edukasi_topik_bedah'))
+    if kode == 'E_CONSENT_TINDAKAN':
+        return visit.consent_tindakan.exists()
     return False
 
 
@@ -242,6 +245,12 @@ def tautan_tambahan(visit, workflow):
                               'url': reverse('pasien:ibs_consent_cetak', args=[visit.pk, c.jenis])})
         elif kode == 'BUKTI_EDUKASI':
             hasil.append({'judul': judul, 'url': reverse('pasien:poli_edukasi_pdf', args=[visit.pk])})
+        elif kode == 'E_CONSENT_TINDAKAN':
+            cetak = reverse('pasien:poli_consent_cetak', args=[visit.pk])
+            for c in visit.consent_tindakan.order_by('pk'):
+                keputusan = 'Penolakan' if c.penolakan else 'Persetujuan'
+                hasil.append({'judul': f'{judul}: {keputusan} {c.isi.get("tindakan") or ""}'.strip(),
+                              'url': f'{cetak}?rekam={c.pk}'})
     return hasil
 
 
@@ -578,20 +587,62 @@ def bangun_laporan_insiden(insiden, visit, rs):
 
 # ── RM lengkap (G8) ──────────────────────────────────────────────────────────
 def cppt_terverifikasi(visit):
-    """CPPT (SOAP/ADIME) bertanda tangan dan sudah diverifikasi DPJP."""
-    from pasien.services.professional_presentation import LABELS
+    """CPPT bertanda tangan yang diverifikasi DPJP, ditambah setiap catatan yang diberi addendum.
 
+    Catatan beraddendum dicetak dengan isi asal, lalu tiap addendum beserta alasannya; yang belum
+    diverifikasi sesudah addendum terakhir ditandai.
+    """
+    from pasien.models import VerifikasiCppt
+    from pasien.services.professional_cppt import FIELDS
+    from pasien.services.professional_presentation import LABELS, lengkapi_catatan_bedah
+
+    notes = [n for n in snapshot_professional_care(visit).get('notes', [])
+             if n.get('status') == 'SIGNED' and n.get('format_code') in FIELDS]
+    lengkapi_catatan_bedah(notes)
+    pernah_diverifikasi = set(VerifikasiCppt.objects.filter(revision__note__kunjungan=visit)
+                              .values_list('revision__note_id', flat=True))
     hasil = []
-    for note in snapshot_professional_care(visit).get('notes', []):
-        if note.get('status') != 'SIGNED' or not note.get('verification'):
-            continue
-        if note.get('format_code') not in ('SOAP', 'ADIME'):
+    for note in notes:
+        verifikasi = note.get('verification')
+        if not verifikasi and not note['addendum']:
             continue
         isi = note.get('content') or {}
-        from pasien.services.professional_cppt import FIELDS
-        baris = [(LABELS[k], isi.get(k) or '-') for k in FIELDS[note['format_code']]]
-        baris.append(('Diverifikasi DPJP', note['verification'].get('verifier_name') or '-'))
+        if note['addendum']:
+            baris = [(butir['label'], butir['value']) for butir in note['fields']]
+            for blok in note['addendum']:
+                nama = f'Addendum {blok["nomor"]}'
+                baris.append((nama, f'{blok["oleh"]}, {blok["waktu"]}. Alasan koreksi: {blok["alasan"]}'))
+                baris += [(f'{nama}: {butir["label"]}', butir['value']) for butir in blok['isian']]
+        else:
+            baris = [(LABELS[k], isi.get(k) or '-') for k in FIELDS[note['format_code']]]
+        if isi.get('instruksi'):
+            baris.append(('Peran pencatat',
+                          f'Entri atas instruksi/delegasi: {isi["instruksi"]["pemberi_nama"]}'))
+        if verifikasi:
+            status = verifikasi.get('verifier_name') or '-'
+        elif note.get('id') in pernah_diverifikasi:
+            status = 'Belum diverifikasi ulang DPJP'
+        else:
+            status = 'Belum diverifikasi DPJP'
+        baris.append(('Diverifikasi DPJP', status))
         hasil.append((f'{note["format_code"]} oleh {note.get("author_name") or "-"}', baris))
+    return hasil
+
+
+def consent_tindakan_terekam(visit):
+    """``[(judul, baris)]`` persetujuan dan penolakan tindakan poli yang ditandatangani di layar."""
+    hasil = []
+    for rekam in visit.consent_tindakan.prefetch_related('ttd'):
+        keputusan = 'Penolakan' if rekam.penolakan else 'Persetujuan'
+        pemberi = f'{rekam.pemberi} ({rekam.hubungan})' if rekam.hubungan else rekam.pemberi
+        baris = [('Pemberi keputusan', pemberi), ('Dokter pemberi informasi', rekam.pemberi_info),
+                 ('Saksi', rekam.saksi or '-')]
+        if rekam.penolakan:
+            baris.append(('Alasan penolakan', rekam.alasan_penolakan or 'tidak disebutkan'))
+        baris.append(('Waktu', f'{timezone.localtime(rekam.diberikan_at):%d/%m/%Y %H:%M} WIB'))
+        baris.append(('Tanda tangan di layar',
+                      ', '.join(sorted(t.get_penanda_display() for t in rekam.ttd.all()))))
+        hasil.append((f'{keputusan} tindakan: {rekam.isi.get("tindakan") or "-"}', baris))
     return hasil
 
 
@@ -646,7 +697,7 @@ def asuhan_terstruktur_baris(draf9):
 
 
 def bangun_rm_lengkap(visit, workflow, rs):
-    """Seluruh langkah terisi ditambah CPPT SOAP/ADIME yang sudah terverifikasi."""
+    """Seluruh langkah terisi, CPPT terverifikasi atau beraddendum, dan persetujuan tindakan."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
 
     bagian = [('IDENTITAS PASIEN', _identitas(visit) + [('DPJP', visit.dpjp or '-')])]
@@ -666,5 +717,6 @@ def bangun_rm_lengkap(visit, workflow, rs):
             bagian.append(('Asuhan Terstruktur (Langkah 9)', asuhan))
     for judul, baris in cppt_terverifikasi(visit):
         bagian.append((escape(f'CPPT {judul}'), baris))
+    bagian += [(escape(judul), baris) for judul, baris in consent_tindakan_terekam(visit)]
     return _bangun('REKAM MEDIS RAWAT JALAN LENGKAP POLI BEDAH', visit, rs, bagian,
                    ('Petugas Rekam Medis', 'DPJP'))

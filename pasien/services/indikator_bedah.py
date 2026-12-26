@@ -45,8 +45,10 @@ def _consent(selesai, now):
 def _cppt(selesai, now):
     penyebut = pembilang = 0
     for visit in selesai:
+        # Catatan sesudah asesmen poli final (mis. catatan bangsal setelah admisi) bukan milik poli.
+        batas = visit.igd_workflow.finalized_at
         for note in visit.cppt.all():
-            if note.status != 'SIGNED':
+            if note.status != 'SIGNED' or (batas and note.tanggal > batas):
                 continue
             penyebut += 1
             revisi = (CpptRevision.objects.filter(note=note).order_by('-version')

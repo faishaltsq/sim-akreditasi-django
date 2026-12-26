@@ -31,9 +31,12 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
     </table>
   </div>
 
+  {% if step9.can_verify_step9 %}
+  <p><a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_verifikasi_cppt' %}">Antrean CPPT menunggu verifikasi</a></p>
+  {% endif %}
   <div class="poli-cppt-list" aria-label="Riwayat CPPT semua profesi, urut waktu">
     {% for note in step9.professional_notes %}
-    <article class="poli-cppt-note" data-poli-note="{{ note.id }}">
+    <article class="poli-cppt-note" id="cppt-note-{{ note.id }}" data-poli-note="{{ note.id }}">
       <header>
         <strong>{{ note.author_name }}</strong>
         <span class="badge bg-light text-dark">{{ note.profesi_label }}</span>
@@ -58,6 +61,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
         </div>
         {% endif %}
         <small class="text-muted d-block">Dibuat {{ note.waktu_dibuat }}{% if note.waktu_ttd %} · diajukan {{ note.waktu_ttd }}{% endif %}{% if note.waktu_verifikasi %} · diverifikasi {{ note.waktu_verifikasi }} oleh {{ note.verification.verifier_name }}{% endif %}</small>
+        {% if note.status != 'LEGACY' %}<small class="d-block">{% if note.content.instruksi %}Entri atas instruksi/delegasi: {{ note.content.instruksi.pemberi_nama }}{% else %}Pencatat langsung{% endif %}</small>{% endif %}
       </header>
       {% if note.event_log %}<p class="poli-hint">Log kejadian (bukan asesmen klinis): {{ note.event_log }}</p>{% endif %}
       {% if note.addendum %}<p class="pj-legend">Catatan asal</p>{% endif %}
@@ -88,7 +92,10 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
       </section>
       {% endfor %}
       {% if note.can_verify %}
-      <button type="button" class="btn btn-outline-primary" data-poli-verify="{{ note.id }}" data-note-version="{{ note.version }}">Verifikasi &amp; tanda tangan DPJP</button>
+      <div class="poli-actions">
+        <button type="button" class="btn btn-outline-primary" data-poli-verify="{{ note.id }}" data-note-version="{{ note.version }}">Verifikasi &amp; tanda tangan DPJP</button>
+        <span class="poli-status" data-cppt-verify-status role="status" aria-live="polite"></span>
+      </div>
       {% endif %}
       {% if note.bisa_addendum %}
       <details data-cppt-addendum="{{ note.id }}" data-note-version="{{ note.version }}" data-isi-id="{{ note.dom_id }}">
@@ -117,7 +124,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
     {% endfor %}
   </div>
 
-  {% if step9.professional_can_edit and step9.can_fill_step9 %}
+  {% if step9.professional_can_edit %}
   <form data-poli-cppt-form method="post" data-dikte="{{ step9.dikte_aktif|yesno:"1,0" }}">
     {{ step9.frasa_cepat|json_script:"poli-frasa-cepat" }}
     {% csrf_token %}
@@ -128,11 +135,21 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
       <div><dt>Profesi</dt><dd>{{ step9.cppt_header.profesi|default:"Belum tercatat" }}</dd></div>
       <div><dt>ID pegawai</dt><dd>{{ step9.cppt_header.id_pegawai|default:"Belum tercatat" }}</dd></div>
       <div><dt>Unit</dt><dd>{{ kunjungan.unit_kerja.name }}</dd></div>
-      <div><dt>Peran pencatat</dt><dd>Pencatat langsung</dd></div>
       <div><dt>SIP</dt><dd>{{ step9.cppt_header.sip }}</dd></div>
       <div><dt>STR</dt><dd>{{ step9.cppt_header.str }}</dd></div>
     </dl>
 
+    <div class="poli-field">
+      <label for="poli-cppt-pencatat">Peran pencatat</label>
+      <select id="poli-cppt-pencatat" data-cppt-pencatat>
+        <option value="">Pencatat langsung</option>
+        {% if c.tim_asuhan %}
+        <optgroup label="Entri atas instruksi/delegasi dari">
+          {% for pk, nama in c.tim_asuhan %}<option value="{{ pk }}">{{ nama }}</option>{% endfor %}
+        </optgroup>
+        {% endif %}
+      </select>
+    </div>
     <div class="poli-field">
       <label for="poli-cppt-profesi">Profesi PPA</label>
       <select id="poli-cppt-profesi" data-cppt-profesi>
@@ -247,6 +264,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
       <button type="button" class="btn btn-success" data-cppt-sign>Simpan &amp; tanda tangani</button>
       <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
     </div>
+    <p class="poli-hint" data-cppt-draf-status role="status" aria-live="polite"></p>
   </form>
   {% endif %}
 </section>

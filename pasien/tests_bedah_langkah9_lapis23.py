@@ -344,14 +344,14 @@ class CpptTulisTest(CpptBase):
         note.refresh_from_db()
         self.assertTrue(note.verifikasi_dpjp)
 
-    def test_dokter_bukan_dpjp_dan_episode_final_ditolak(self):
-        res = self.aksi_cppt(self.dokter_lain_b, 'cppt_create', {
-            'service_id': self.layanan['lain'].pk, 'format_code': 'SOAP', 'payload': dict(SOAP)})
-        self.assertEqual(res.status_code, 403, res.content)
+    def test_episode_final_ditolak(self):
+        # Dokter bukan DPJP yang berwenang kini boleh menulis CPPT (diuji di tests_bedah_g1);
+        # sesudah final tidak ada yang boleh.
         IgdAssessmentWorkflow.objects.filter(kunjungan=self.visit_b).update(status='FINAL')
-        res = self.aksi_cppt(self.nurse_b, 'cppt_create', {
-            'service_id': self.layanan['perawat'].pk, 'format_code': 'SOAP', 'payload': dict(SOAP)})
-        self.assertNotEqual(res.status_code, 200)
+        for user, layanan in ((self.nurse_b, 'perawat'), (self.dokter_lain_b, 'lain')):
+            res = self.aksi_cppt(user, 'cppt_create', {
+                'service_id': self.layanan[layanan].pk, 'format_code': 'SOAP', 'payload': dict(SOAP)})
+            self.assertNotEqual(res.status_code, 200)
         self.assertEqual(CPPT.objects.count(), 0)
 
     def test_pelaksanaan_bertarif_profesional_ditolak_di_bedah(self):

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
@@ -13,16 +13,27 @@
     td, th { padding: 4px 6px; vertical-align: top; text-align: left; border-bottom: 1px solid #ccc; overflow-wrap: anywhere; }
     th { width: 34%; }
     td { white-space: pre-wrap; }
+    p { overflow-wrap: anywhere; }
     .ttd { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 32px; }
-    .ttd div { flex: 1 1 140px; text-align: center; }
-    .ttd .garis { margin-top: 64px; border-top: 1px solid #000; padding-top: 4px; }
+    .ttd > div { flex: 1 1 140px; text-align: center; }
+    .ttd img { display: block; margin: 0 auto; max-width: 100%; height: 64px; object-fit: contain; }
+    .ttd .garis { border-top: 1px solid #000; padding-top: 4px; }
+    .ttd .kosong { padding-top: 64px; }
     .alat { text-align: center; margin-bottom: 12px; }
     .alat button { min-height: 48px; min-width: 48px; padding: 0 16px; }
-    @media print { .alat { display: none; } }
+    .ttd-layar { max-width: 480px; margin: 32px auto 0; border-top: 2px solid #000; font-size: 16px; }
+    .ttd-layar label, .ttd-layar figcaption { display: block; margin-top: 12px; }
+    .ttd-layar input[type="text"], .ttd-layar select, .ttd-layar textarea { box-sizing: border-box; width: 100%; min-height: 48px; font: inherit; }
+    .ttd-layar figure { margin: 12px 0 0; }
+    .ttd-layar canvas { display: block; width: 100%; height: auto; border: 1px solid #000; touch-action: none; }
+    .ttd-layar button { min-height: 48px; min-width: 48px; margin-top: 8px; padding: 0 16px; font: inherit; }
+    .galat { border: 2px solid #000; padding: 8px 8px 8px 28px; }
+    @media print { .alat, .galat, .ttd-layar { display: none; } }
   </style>
 </head>
 <body>
   <div class="alat"><button type="button" onclick="window.print()">Cetak</button></div>
+  {% if galat %}<ul class="galat" role="alert">{% for pesan in galat %}<li>{{ pesan }}</li>{% endfor %}</ul>{% endif %}
   <header>
     <h1>{{ judul }}</h1>
     <p>{{ poli_label }}, No. Kunjungan <strong>{{ kunjungan.no_kunjungan }}</strong></p>
@@ -49,17 +60,70 @@
   <p>Jenis tindakan belum dipilih. Pilih tindakan pada panel dokumen pendukung Langkah 9.</p>
   {% endfor %}
 
-  {% if penolakan %}
-  <p>Saya yang bertanda tangan di bawah ini, setelah mendapat penjelasan mengenai tindakan di atas beserta akibat bila tindakan tidak dilakukan, menyatakan <strong>MENOLAK</strong> tindakan tersebut.</p>
-  <p>Alasan penolakan: ...........................................................................................</p>
+  <p>{{ pernyataan }}</p>
+  {% if rekam %}
+  {% if penolakan %}<p>Alasan penolakan: {{ rekam.alasan_penolakan|default:"tidak disebutkan" }}</p>{% endif %}
+  <p>Ditandatangani di layar pada {{ rekam.diberikan_at|date:"d/m/Y H:i" }} WIB.</p>
+  <div class="ttd">
+    {% for t in tanda_tangan %}
+    <div><img src="{{ t.src }}" alt="{{ t.label }}"><div class="garis">{{ t.label }}: {{ t.nama }}</div></div>
+    {% endfor %}
+    {% if not ada_saksi %}<div class="kosong"><div class="garis">Saksi</div></div>{% endif %}
+  </div>
   {% else %}
-  <p>Saya yang bertanda tangan di bawah ini, setelah mendapat penjelasan mengenai tujuan, risiko, komplikasi, dan alternatif tindakan di atas serta diberi kesempatan bertanya, menyatakan <strong>SETUJU</strong> dilakukan tindakan tersebut. Persetujuan dapat ditarik sebelum tindakan dimulai.</p>
+  {% if penolakan %}<p>Alasan penolakan: ...........................................................................................</p>{% endif %}
+  <div class="ttd">
+    <div class="kosong"><div class="garis">Pasien / Wali</div></div>
+    <div class="kosong"><div class="garis">Dokter pemberi informasi</div></div>
+    <div class="kosong"><div class="garis">Saksi</div></div>
+  </div>
   {% endif %}
 
-  <div class="ttd">
-    <div><div class="garis">Pasien / Wali</div></div>
-    <div><div class="garis">Dokter pemberi informasi</div></div>
-    <div><div class="garis">Saksi</div></div>
-  </div>
+  {% if form_ttd %}
+  <form method="post" action="{% url 'pasien:poli_consent_tindakan_simpan' kunjungan.pk %}" class="ttd-layar">
+    {% csrf_token %}
+    <h2>Tanda tangan di layar</h2>
+    <p>Bacakan isi di atas lebih dulu. Untuk tanda tangan basah, cukup cetak halaman ini.</p>
+    <input type="hidden" name="master_kode" value="{{ tindakan.0.kode }}">
+    <input type="hidden" name="jenis" value="{{ jenis }}">
+    <label for="ct-pemberi">Nama pasien atau wali yang menandatangani</label>
+    <input type="text" id="ct-pemberi" name="pemberi" maxlength="150" required value="{{ isian.pemberi }}">
+    <label for="ct-penanda">Penanda tangan</label>
+    <select id="ct-penanda" name="ttd_penanda">
+      <option value="PASIEN">Pasien</option>
+      <option value="WALI"{% if isian.ttd_penanda == 'WALI' %} selected{% endif %}>Wali</option>
+    </select>
+    <label for="ct-hubungan">Hubungan wali dengan pasien (diisi bila wali)</label>
+    <input type="text" id="ct-hubungan" name="hubungan" maxlength="50" value="{{ isian.hubungan }}">
+    {% if penolakan %}
+    <label for="ct-alasan">Alasan penolakan</label>
+    <textarea id="ct-alasan" name="alasan_penolakan" maxlength="500">{{ isian.alasan_penolakan }}</textarea>
+    {% endif %}
+    <label for="ct-saksi">Nama saksi</label>
+    <input type="text" id="ct-saksi" name="saksi" maxlength="150" value="{{ isian.saksi }}">
+    <div data-ttd-consent>
+      <figure>
+        <figcaption>Tanda tangan pasien atau wali</figcaption>
+        <canvas width="480" height="160" data-ttd-consent-kanvas="pasien_wali" role="img" aria-label="Kanvas tanda tangan pasien atau wali"></canvas>
+        <input type="hidden" name="ttd_pasien_wali" value="">
+        <button type="button" data-ttd-consent-hapus="pasien_wali" aria-label="Hapus tanda tangan pasien atau wali">Hapus tanda tangan</button>
+      </figure>
+      <figure>
+        <figcaption>Tanda tangan saksi</figcaption>
+        <canvas width="480" height="160" data-ttd-consent-kanvas="saksi" role="img" aria-label="Kanvas tanda tangan saksi"></canvas>
+        <input type="hidden" name="ttd_saksi" value="">
+        <button type="button" data-ttd-consent-hapus="saksi" aria-label="Hapus tanda tangan saksi">Hapus tanda tangan</button>
+      </figure>
+      <figure>
+        <figcaption>Tanda tangan dokter</figcaption>
+        <canvas width="480" height="160" data-ttd-consent-kanvas="dokter" role="img" aria-label="Kanvas tanda tangan dokter"></canvas>
+        <input type="hidden" name="ttd_dokter" value="">
+        <button type="button" data-ttd-consent-hapus="dokter" aria-label="Hapus tanda tangan dokter">Hapus tanda tangan</button>
+      </figure>
+    </div>
+    <button type="submit">Simpan {{ jenis }} bertanda tangan</button>
+  </form>
+  <script src="{% static 'js/poli-ttd-consent.js' %}"></script>
+  {% endif %}
 </body>
 </html>

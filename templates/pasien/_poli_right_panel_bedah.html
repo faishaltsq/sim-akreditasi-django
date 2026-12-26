@@ -46,7 +46,13 @@ tercatat atau sedang dibuka, dan topik edukasi. Param: ``step9.right_panel``, ``
 
   <section aria-labelledby="poli-consent-heading">
     <h3 id="poli-consent-heading">Informed consent</h3>
-    <p class="poli-hint">Persetujuan maupun penolakan tindakan. Identitas pasien terisi otomatis; isi penjelasan diambil dari Master Tindakan Poli.</p>
+    <p class="poli-hint">Persetujuan maupun penolakan tindakan. Identitas pasien terisi otomatis; isi penjelasan diambil dari Master Tindakan Poli. Dokter DPJP dapat menandatanganinya di layar pada halaman persetujuan atau penolakan.</p>
+    {% if p.consent_tersimpan %}
+    <h4>Sudah ditandatangani di layar</h4>
+    <ul class="poli-doc-list" data-poli-consent-tersimpan>
+      {% for c in p.consent_tersimpan %}<li><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.label }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
     {% for m in p.masters %}
     <div class="poli-consent" data-poli-consent-master="{{ m.kode }}" data-kata="{{ m.kata }}"{% if m.tercatat %} data-poli-tercatat{% else %} hidden{% endif %}>
       <h4>{{ m.nama }}</h4>

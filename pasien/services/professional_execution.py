@@ -40,13 +40,12 @@ def _professional_rollout(visit,workflow):
 def _otorisasi_bedah(operation,visit,workflow,actor):
     """Poli Bedah: CPPT mengikuti matriks Langkah 9; tindakan dan BMHP lewat panel tindakan."""
     from .igd_assessment_workflow import resolve_service_line
-    from .poli_rbac import alasan_hanya_baca, authorize_step
+    from .poli_rbac import alasan_cppt_hanya_baca
     if resolve_service_line(visit,workflow)!='RAJAL_BEDAH':return
     if operation in {'professional_execute','professional_void'}:
         raise PermissionDenied('Tindakan Poli Bedah dicatat dan ditagih lewat panel tindakan poliklinik bedah.')
     if operation!='cppt_verify':
-        authorize_step(actor,visit,9,'fill')
-        sebab=alasan_hanya_baca(actor,visit,9,workflow)
+        sebab=alasan_cppt_hanya_baca(actor,visit,workflow)
         if sebab:raise PermissionDenied(sebab)
 
 def authorize_professional_operation(operation,visit,workflow,actor,data):
