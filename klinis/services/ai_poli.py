@@ -37,7 +37,8 @@ PESAN_GAGAL = 'Saran AI tidak tersedia atau jawabannya tidak valid. Isi manual t
 SALT_TIKET = 'igd-ai-suggestion'
 MAKS_KANDIDAT = 30
 SALT_ASUHAN = 'poli-ai-asuhan'
-UMUR_TIKET = 900
+#: Tiket asuhan keperawatan: cukup lama untuk melengkapi formulir sebelum menekan Simpan.
+UMUR_TIKET = 4 * 60 * 60
 MAKS_SARAN_KEPERAWATAN = 3
 
 #: Pilihan evaluasi A yang boleh dipilih AI: kode tetap, bukan teks bebas.

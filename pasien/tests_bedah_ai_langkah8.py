@@ -5,6 +5,7 @@ Penyedia AI selalu ditiru; tidak ada panggilan jaringan.
 import json
 import time
 from unittest import mock
+from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
@@ -15,7 +16,7 @@ from klinis.models import MasterIcd10, Pemetaan3S, SdkiDiagnosis, SikiIntervensi
 from klinis.services import ai_poli
 from pasien.models import AsuhanPpa, IgdAssessmentWorkflow
 from pasien.services import asuhan_ppa
-from pasien.services.igd_assessment_workflow import WorkflowValidation
+from pasien.services.igd_assessment_workflow import WorkflowValidation, save_step
 from pasien.tests_bedah_asuhan_ppa import data_perawat
 from pasien.tests_bedah_langkah8_ui import Layar, Pohon
 
@@ -285,6 +286,25 @@ class SimpanDariSaranTest(Dasar):
                 'isi': {'etiologi': 'a', 'tanda_gejala': 'b'}}, user=self.dpjp_b))
         self.assertEqual(AsuhanPpa.objects.count(), 0)
 
+    def test_tiket_berlaku_selama_formulir_diisi(self):
+        data = self.data_ai()
+        with mock.patch('django.core.signing.time.time', return_value=time.time() + 3.5 * 3600):
+            self.assertEqual(self.simpan_asuhan(data=data).sumber, 'AI')
+
+    def test_tiket_tidak_sah_ditolak_walau_catatannya_sudah_bersumber_ai(self):
+        baris = self.simpan_asuhan(data=self.data_ai())
+        basi = self.tiket(user=self.nurse2_b)
+        sekarang = time.time()
+        nanti = sekarang + ai_poli.UMUR_TIKET + 60
+        for nama, tiket, jam in (('kedaluwarsa', basi, nanti), ('rusak', 'rusak', sekarang),
+                                 ('kosong', '', sekarang)):
+            data = self.data_ai(tiket)
+            data['isi'] = {**data['isi'], 'target_waktu': '48 jam'}
+            with self.subTest(nama), mock.patch('django.core.signing.time.time', return_value=jam):
+                self.assertIn('sumber', self.galat(data=data, user=self.nurse2_b, pk=baris.pk))
+        baris.refresh_from_db()
+        self.assertEqual((baris.disetujui_oleh, baris.isi['target_waktu']), (self.nurse_b, '24 jam'))
+
     def test_tiket_kedaluwarsa_ditolak(self):
         data = self.data_ai()
         nanti = time.time() + ai_poli.UMUR_TIKET + 60
@@ -389,6 +409,67 @@ class MetodeInputDanTombolTest(Dasar):
         self.assertEqual(self.pohon(self.dpjp_b).satu('data-l8').attrs['data-l8-mode'], 'MASTER')
         self.simpan(8, {'input_mode': 'AI', 'lateralitas_diagnosis': 'KANAN'})
         self.assertEqual(self.workflow().draft_payload['8']['lateralitas_diagnosis'], 'KANAN')
+
+
+class JalanKeluarDrafTest(Dasar):
+    def diagnosis_ai(self, user, visit, kode, tiket):
+        wf = IgdAssessmentWorkflow.objects.get(kunjungan=visit)
+        return self.kirim('poli_workflow_action', user, {
+            'operation': 'diagnosis_set', 'version': wf.version, 'request_id': str(uuid4()),
+            'fields': {'changes': [{
+                'op': 'upsert', 'temp_id': 'dx-ai', 'ranah': 'MEDIS', 'mode': 'AI', 'code': kode,
+                'text': '', 'is_primary': False, 'ai_ticket': tiket}]},
+        }, visit=visit)
+
+    def saran_lalu_simpan(self, visit, user, poli):
+        def simpan(mode):
+            wf = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
+            save_step(visit.pk, user, 8, {'input_mode': mode}, wf.version if wf else 0,
+                      service_line=poli)
+
+        simpan('MANUAL')
+        with self.jawab(medical=[{'kode': 'K40.9', 'alasan': 'x'}]):
+            tiket = ai_poli.saran_diagnosis(
+                visit, IgdAssessmentWorkflow.objects.get(kunjungan=visit), user)['ticket']
+        simpan('MASTER')
+        return tiket
+
+    def test_tiket_diagnosis_bedah_tidak_basi_oleh_simpan_langkah8(self):
+        self.ai()
+        for kode, nama in (('K40.9', 'Hernia inguinalis'), ('K35.8', 'Apendisitis akut')):
+            MasterIcd10.objects.get_or_create(kode=kode, defaults={'nama': nama})
+        # Poli Jantung tetap mengikat tiket pada versi asesmen.
+        tiket = self.saran_lalu_simpan(self.visit, self.dpjp_user, 'RAJAL_JANTUNG')
+        self.assertEqual(
+            self.diagnosis_ai(self.dpjp_user, self.visit, 'K40.9', tiket).status_code, 400)
+        tiket = self.saran_lalu_simpan(self.visit_b, self.dpjp_b, 'RAJAL_BEDAH')
+        self.assertEqual(self.diagnosis_ai(self.dpjp_b, self.visit_b, 'K35.8', tiket).status_code, 400)
+        res = self.diagnosis_ai(self.dpjp_b, self.visit_b, 'K40.9', tiket)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.visit_b.diagnoses.get().mode, 'AI')
+
+    def test_formulir_perawat_punya_tombol_buang_draf(self):
+        akar = self.pohon(self.dpjp_b)
+        tombol = akar.satu('data-l8-form', 'PERAWAT').satu('data-l8-buang-draf')
+        self.assertIsNotNone(tombol)
+        self.assertIn('hidden', tombol.attrs)
+        self.assertEqual(tombol.teks(), 'Buang draf usulan')
+        self.assertEqual(len(list(akar.semua('data-l8-buang-draf'))), 1)
+
+    def test_mode_ai_tersimpan_dikirim_sebagai_master_saat_ai_mati(self):
+        self.ai()
+        for langkah in (8, 9):
+            self.simpan(langkah, {'input_mode': 'AI'})
+
+        def terkirim():
+            self.client.force_login(self.dpjp_b)
+            url = reverse('pasien:poli_workflow', args=[self.visit_b.pk])
+            return [Pohon(self.client.get(url, {'step': langkah}).content.decode()).akar.satu(
+                'id', 'poli-field-input_mode').attrs['value'] for langkah in (8, 9)]
+
+        self.assertEqual(terkirim(), ['AI', 'AI'])
+        self.ai(False)
+        self.assertEqual(terkirim(), ['MASTER', 'MASTER'])
 
 
 class DataPengkajianTest(Dasar):

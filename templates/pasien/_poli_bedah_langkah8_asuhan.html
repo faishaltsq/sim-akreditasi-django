@@ -105,6 +105,7 @@
     <div class="poli-l8-aksi">
       <button type="button" class="btn btn-sm btn-primary" data-l8-simpan>Simpan catatan {{ p.tab }}</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-batal hidden>Batal ubah</button>
+      {% if p.kode == 'PERAWAT' %}<button type="button" class="btn btn-sm btn-outline-secondary" data-l8-buang-draf hidden>Buang draf usulan</button>{% endif %}
     </div>
     <p class="poli-status" data-l8-status role="status" aria-live="polite"></p>
   </div>

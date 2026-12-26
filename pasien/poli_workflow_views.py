@@ -220,7 +220,7 @@ def poli_workflow(request, pk):
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
         'penunjang': _konteks_penunjang(request.user, visit, can_fill) if step == 7 else None,
         **konteks_step8,
-        **_mode_input_bedah(poli, step),
+        **_mode_input_bedah(poli, step, values, bisa_simpan),
         **_bedah_context(poli, visit, workflow, step),
         **_asuhan_context(poli, visit, step, values, can_fill, role),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
@@ -241,7 +241,7 @@ def poli_workflow(request, pk):
     })
 
 
-def _mode_input_bedah(poli, step):
+def _mode_input_bedah(poli, step, values, bisa_simpan):
     """Toolbar Poli Bedah: Bantuan AI dapat dipilih bila administrator menyalakannya."""
     if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
         return {}
@@ -250,13 +250,17 @@ def _mode_input_bedah(poli, step):
 
     mode = [{'value': kode, 'label': INPUT_MODE_LABELS[kode], 'available': True}
             for kode in INPUT_MODE_CHOICES]
-    if not ai_poli_aktif():
-        mode = [m if m['value'] != 'AI' else {
-            'value': 'AI', 'label': 'Bantuan AI', 'available': False,
-            'keterangan': 'belum diaktifkan administrator',
-            'judul': 'Bantuan AI belum diaktifkan administrator',
-        } for m in mode]
-    return {'input_modes': mode}
+    if ai_poli_aktif():
+        return {'input_modes': mode}
+    hasil = {'input_modes': [m if m['value'] != 'AI' else {
+        'value': 'AI', 'label': 'Bantuan AI', 'available': False,
+        'keterangan': 'belum diaktifkan administrator',
+        'judul': 'Bantuan AI belum diaktifkan administrator',
+    } for m in mode]}
+    # Formulir yang masih dapat disimpan mengirim Master, sama dengan yang ditampilkan.
+    if bisa_simpan and values.get('input_mode') == 'AI':
+        hasil['input_mode_value'] = 'MASTER'
+    return hasil
 
 
 def _igd_transfer_context(user, visit, role):

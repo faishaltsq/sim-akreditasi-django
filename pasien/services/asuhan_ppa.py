@@ -44,7 +44,7 @@ WAJIB = 'Wajib diisi.'
 DARI_MASTER = 'Pilih dari daftar master.'
 BASI = 'Catatan ini sudah diubah orang lain. Muat ulang lalu periksa.'
 TIKET_AI = ('Saran AI tidak dapat dipakai (nonaktif, kedaluwarsa, atau bukan untuk diagnosis ini). '
-            'Minta saran lagi, atau pilih Manual atau Master.')
+            'Tekan Buang draf usulan, lalu minta saran lagi atau isi sendiri.')
 #: Isi salinan yang ditandatangani. Daftar tetap: digest tanda tangan bergantung padanya, jadi
 #: kunci tampilan baru ditambahkan di ``_butir``, bukan di sini.
 KOLOM_SALINAN = ('pk', 'profesi', 'kode', 'nama', 'status', 'isi', 'sumber', 'disetujui_oleh',
@@ -276,7 +276,10 @@ def _bersihkan(profesi, data, lama, tiket_sah):
     elif status == 'BERISIKO' and not nama.lower().startswith(('risiko', 'resiko')):
         galat('status', 'Status Berisiko hanya untuk diagnosis risiko.')
     if sumber == 'AI':
-        if not (_ai_tersimpan(lama, kode, nama) or tiket_sah(kode)):
+        # Tiket yang disertakan harus sah: pengecualian catatan AI tersimpan hanya tanpa tiket,
+        # supaya isi dari saran tidak tercatat disetujui orang yang tidak pernah melihatnya.
+        sah = tiket_sah(kode) if 'ai_ticket' in data else _ai_tersimpan(lama, kode, nama)
+        if not sah:
             galat('sumber', TIKET_AI)
     elif sumber == 'MASTER':
         jenis = MASTER_UTAMA.get(profesi)
