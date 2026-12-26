@@ -75,12 +75,26 @@ tercatat atau sedang dibuka, dan topik edukasi. Param: ``step9.right_panel``, ``
     <p class="poli-hint">Belum ada topik edukasi dipilih pada Langkah 9.</p>
     {% endif %}
     {% if p.tindakan_tercatat %}<p class="poli-hint">Tindakan hari ini: {{ p.tindakan_tercatat|join:", " }}.</p>{% endif %}
-    {% include "pasien/_poli_ai.html" with jenis="brosur" label="Bantuan AI (butir instruksi)" %}
+    {% for blok in step9.draf_ai.blok %}{% if step9.draf_ai.bisa or blok.tersimpan %}{% include "pasien/_poli_ai_draf_bedah.html" with draf=step9.draf_ai %}{% endif %}{% endfor %}
     <div class="poli-actions">
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak brosur edukasi</a>
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}" target="_blank" rel="noopener">Unduh PDF</a>
     </div>
   </section>
+
+  {% with draf=step9.draf_ai %}
+  <section class="pj-ai" data-poli-draf="soap" data-ai-url="{% url 'pasien:poli_ai_saran' kunjungan.pk 'soap' %}" aria-labelledby="poli-draf-soap-heading">
+    <h3 id="poli-draf-soap-heading">Ringkasan SOAP</h3>
+    {% if draf.bisa %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-draf-minta{% if not draf.aktif %} disabled{% endif %}>Bantuan AI: ringkasan SOAP</button>
+    <p class="poli-hint" data-draf-info role="status" aria-live="polite">{% if draf.aktif %}Draf usulan dari data tersimpan. Salin ke formulir CPPT, periksa, lalu simpan di sana.{% else %}Bantuan AI belum diaktifkan administrator.{% endif %}</p>
+    <ul class="pj-ai__hasil" data-draf-hasil hidden></ul>
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    {% else %}
+    <p class="poli-hint">Draf ringkasan SOAP disusun oleh DPJP atau perawat yang mengisi Langkah 9.</p>
+    {% endif %}
+  </section>
+  {% endwith %}
 
   {% if p.dokumen %}
   <section aria-labelledby="poli-dokumen-kasus-heading">

@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+from functools import partial
 from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
@@ -997,7 +998,10 @@ def poli_asuhan_master(request, pk):
 
 
 def _tulis_asuhan(request, pk, wajib, pilihan, tulis):
-    """Satu tulisan asuhan Langkah 8 Bedah dari badan JSON; galat dipetakan seperti draf."""
+    """Satu tulisan Poli Bedah di luar formulir langkah, dari badan JSON; galat dipetakan seperti draf.
+
+    ``tulis`` mengembalikan baris asuhan, atau dict yang ikut pada jawaban.
+    """
     from .models import KunjunganPasien
 
     require_poli_rollout(pk)
@@ -1019,7 +1023,8 @@ def _tulis_asuhan(request, pk, wajib, pilihan, tulis):
     except (ValueError, TypeError, UnicodeDecodeError):
         return JsonResponse({'success': False, 'error': 'Payload atau nilai field tidak valid.'},
                             status=400)
-    return JsonResponse({'success': True, 'pk': getattr(baris, 'pk', isi.get('pk'))})
+    tambahan = baris if isinstance(baris, dict) else {'pk': getattr(baris, 'pk', isi.get('pk'))}
+    return JsonResponse({'success': True, **tambahan})
 
 
 @login_required
@@ -2665,16 +2670,36 @@ def poli_edukasi_ekspor(request, pk):
 def poli_ai_saran(request, pk, jenis):
     """Saran AI opsional (Task 25). Tidak menyimpan apa pun ke rekam klinis."""
     require_poli_rollout(pk)
-    from klinis.services import ai_poli
+    from klinis.services import ai_bedah_draf, ai_poli
 
+    service_line = poli_for_pk(pk).service_line
     fungsi = {
         'diagnosis': ai_poli.saran_diagnosis,
         'keperawatan': ai_poli.saran_keperawatan,
         'evaluasi': ai_poli.saran_evaluasi,
         'brosur': ai_poli.brosur_ai,
     }.get(jenis)
+    if fungsi is None and jenis in ai_bedah_draf.JENIS and service_line == 'RAJAL_BEDAH':
+        fungsi = partial(ai_bedah_draf.susun, jenis, lokasi=request.POST.get('lokasi', ''))
     if fungsi is None:
         raise Http404('Jenis saran AI tidak dikenal.')
-    visit, workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
+    visit, workflow = get_visit(pk, request.user, service_line=service_line)
     hasil = fungsi(visit, workflow, request.user)
     return JsonResponse(hasil, status=200 if hasil.get('success') else 409)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_draf_bedah_simpan(request, pk):
+    """Setujui, atau hapus dari brosur, satu draf bantuan AI Langkah 9 Bedah."""
+    from klinis.services import ai_bedah_draf
+
+    def tulis(visit, isi):
+        if isi.get('hapus'):
+            ai_bedah_draf.hapus(visit.pk, request.user, isi['jenis'])
+            return {}
+        return {'draf': ai_bedah_draf.setujui(
+            visit.pk, request.user, isi['jenis'], isi.get('ticket'), isi.get('butir'))}
+
+    return _tulis_asuhan(request, pk, {'jenis'}, {'ticket', 'butir', 'hapus'}, tulis)

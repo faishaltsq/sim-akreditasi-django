@@ -1,0 +1,33 @@
+{% comment %}
+Satu draf bantuan AI Langkah 9 Poli Bedah yang masuk brosur. Hasil permintaan hanya usulan:
+tersimpan setelah butirnya ditinjau lalu disetujui. Param: ``blok``, ``draf`` (konteks), ``kunjungan``.
+{% endcomment %}
+<div class="pj-ai" data-poli-draf="{{ blok.jenis }}" data-ai-url="{% url 'pasien:poli_ai_saran' kunjungan.pk blok.jenis %}"
+     data-simpan-url="{% url 'pasien:poli_draf_bedah_simpan' kunjungan.pk %}">
+  <h4>{{ blok.judul }}</h4>
+  {% if draf.bisa %}
+  {% if blok.jenis == 'luka' %}
+  <div class="pj-field">
+    <label class="pj-field__label" for="poli-draf-lokasi">Lokasi luka</label>
+    <select id="poli-draf-lokasi" class="form-select" data-draf-lokasi>
+      <option value="">Belum dipilih</option>
+      {% for kode, nama in draf.lokasi %}<option value="{{ kode }}">{{ nama }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-draf-minta{% if not draf.aktif %} disabled{% endif %}>{{ blok.tombol }}</button>
+  <p class="poli-hint" data-draf-info role="status" aria-live="polite">{% if draf.aktif %}Draf usulan untuk ditinjau. Tidak tersimpan sebelum Anda menyetujuinya.{% else %}Bantuan AI belum diaktifkan administrator.{% endif %}</p>
+  <ul class="pj-ai__hasil" data-draf-hasil hidden></ul>
+  <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+  {% endif %}
+  <div data-draf-tersimpan{% if not blok.tersimpan %} hidden{% endif %}>
+    <p class="poli-hint"><strong data-draf-status>{% if blok.tersimpan and not blok.tersimpan.tercetak %}Tidak ikut tercetak: klasifikasi operasi sudah berubah. Susun dan setujui ulang.{% else %}Masuk brosur:{% endif %}</strong></p>
+    {% with isi=blok.tersimpan %}
+    <p class="poli-hint" data-draf-lokasi-tersimpan{% if not isi.lokasi_label %} hidden{% endif %}>Lokasi luka: <span>{{ isi.lokasi_label }}</span></p>
+    <ul class="poli-doc-list" data-draf-teks>{% for teks in isi.teks %}<li>{{ teks }}</li>{% endfor %}</ul>
+    <p class="poli-hint" data-draf-cap>Sumber: Bantuan AI · Disetujui: {{ isi.disetujui_nama }}, {{ isi.disetujui_pada }}</p>
+    {% endwith %}
+    {% if draf.bisa %}<button type="button" class="btn btn-sm btn-outline-danger" data-draf-hapus>Hapus dari brosur</button>{% endif %}
+  </div>
+</div>

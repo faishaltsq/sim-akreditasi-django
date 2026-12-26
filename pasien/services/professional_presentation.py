@@ -293,7 +293,10 @@ def step9_context(visit, workflow, actor, revision=None):
         'right_panel': right_panel_context(visit, workflow),
     }
     if resolve_service_line(visit, workflow) == 'RAJAL_BEDAH':
+        from klinis.services.ai_bedah_draf import konteks_layar
+
         konteks.update(_cppt_bedah(visit, workflow, actor, services, panel['professional_notes']))
+        konteks['draf_ai'] = konteks_layar(actor, visit, workflow)
     return konteks
 
 

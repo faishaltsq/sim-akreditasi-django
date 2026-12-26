@@ -1,6 +1,7 @@
 """PDF generation for Resume Medis / Discharge Summary."""
 from io import BytesIO
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -435,6 +436,18 @@ def generate_edukasi_kardio_pdf(kunjungan_pk: int, ttd_penerima: bytes = None,
         ], styles))
         story.append(SP(2))
     story.append(_text_box(proof['catatan'] or '-', styles))
+    # Draf bantuan AI yang disetujui (Poli Bedah); paragraf lepas supaya bisa pindah halaman.
+    for bagian in proof['draf_ai']:
+        story.append(SP(3))
+        story.append(_section_header(bagian['judul'].upper(), styles))
+        if bagian['lokasi_label']:
+            story.append(Paragraph(f'Lokasi luka: {bagian["lokasi_label"]}', styles['value']))
+        story.extend(Paragraph(f'• {escape(teks)}', styles['value']) for teks in bagian['teks'])
+        story.append(Paragraph(
+            f'Sumber: Bantuan AI · Disetujui: {escape(bagian["disetujui_nama"])}, '
+            f'{bagian["disetujui_pada"]}'
+            + (' · Teks baku ini perlu ditinjau klinisi sebelum dipakai resmi'
+               if bagian['perlu_tinjau'] else ''), styles['footer']))
     story.append(SP(6))
 
     story.append(_section_header('4. TANDA TANGAN', styles))

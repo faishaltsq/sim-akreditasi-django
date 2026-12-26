@@ -10,7 +10,6 @@
   'use strict';
 
   var blok = document.querySelectorAll('[data-poli-ai]');
-  if (!blok.length) return;
 
   function buat(tag, kelas, teks) {
     var node = document.createElement(tag);
@@ -19,22 +18,28 @@
     return node;
   }
 
-  function minta(url, token) {
+  function minta(url, token, isi, jenisIsi) {
+    var headers = { 'Accept': 'application/json', 'X-CSRFToken': token };
+    if (jenisIsi) headers['Content-Type'] = jenisIsi;
     return fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'X-CSRFToken': token }
+      headers: headers,
+      body: isi
     }).then(function (response) {
       return response.json().then(function (data) { return { ok: response.ok, data: data }; });
     });
   }
 
-  function tambahKeAsesmen(teks) {
-    var kolom = document.querySelector('[data-cppt-field="asesmen"]');
-    if (!kolom) return;
+  function tambahKeKolom(kolom, teks) {
     var sekarang = kolom.value.replace(/\s+$/, '');
     kolom.value = sekarang ? sekarang + '\n' + teks : teks;
     kolom.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function tambahKeAsesmen(teks) {
+    var kolom = document.querySelector('[data-cppt-field="asesmen"]');
+    if (kolom) tambahKeKolom(kolom, teks);
   }
 
   function tampilDiagnosis(hasil, data) {
@@ -149,6 +154,165 @@
         hasil.hidden = false;
       }).catch(function () {
         info.textContent = 'Saran AI gagal: koneksi terputus.';
+      }).then(function () {
+        tombol.disabled = false;
+      });
+    });
+  });
+
+  // ── Draf bantuan AI Langkah 9 Poli Bedah ────────────────────────────────
+  // Draf brosur baru tersimpan setelah butirnya ditinjau lalu disetujui. Ringkasan SOAP hanya
+  // disalin ke formulir CPPT; disimpan dan ditandatangani di sana.
+
+  function tampilButir(kotak, hasil, data, info, token) {
+    var li = buat('li');
+    var daftar = buat('ul', 'pj-ai__pilihan');
+    data.butir.forEach(function (butir) {
+      var baris = buat('li');
+      var label = buat('label', 'poli-check');
+      var centang = buat('input');
+      centang.type = 'checkbox';
+      centang.value = butir.kode;
+      centang.checked = true;
+      label.appendChild(centang);
+      label.appendChild(buat('span', '', butir.teks));
+      baris.appendChild(label);
+      daftar.appendChild(baris);
+    });
+    li.appendChild(daftar);
+    if (data.perlu_tinjau) {
+      li.appendChild(buat('p', 'poli-hint', 'Teks baku ini perlu ditinjau klinisi sebelum dipakai resmi.'));
+    }
+    var tombol = buat('button', 'btn btn-sm btn-outline-primary', 'Sudah ditinjau: masukkan ke brosur');
+    tombol.type = 'button';
+    tombol.addEventListener('click', function () {
+      var pilih = Array.prototype.map.call(daftar.querySelectorAll('input:checked'), function (node) {
+        return node.value;
+      });
+      if (!pilih.length) {
+        info.textContent = 'Pilih minimal satu butir.';
+        return;
+      }
+      tombol.disabled = true;
+      simpanDraf(kotak, token, { jenis: kotak.getAttribute('data-poli-draf'), ticket: data.ticket, butir: pilih })
+        .then(function (jawaban) {
+          tampilTersimpan(kotak, jawaban.draf);
+          hasil.hidden = true;
+          hasil.textContent = '';
+          info.textContent = 'Tersimpan. Ikut tercetak pada brosur edukasi.';
+        }).catch(function (galat) {
+          info.textContent = galat.message;
+          tombol.disabled = false;
+        });
+    });
+    li.appendChild(tombol);
+    hasil.appendChild(li);
+  }
+
+  function simpanDraf(kotak, token, isi) {
+    return minta(kotak.getAttribute('data-simpan-url'), token, JSON.stringify(isi), 'application/json')
+      .then(function (respons) {
+        if (!respons.ok) throw new Error(respons.data.error || 'Draf gagal disimpan.');
+        return respons.data;
+      }, function () {
+        throw new Error('Draf gagal disimpan: koneksi terputus.');
+      });
+  }
+
+  function tampilTersimpan(kotak, draf) {
+    var wadah = kotak.querySelector('[data-draf-tersimpan]');
+    wadah.querySelector('[data-draf-status]').textContent = 'Masuk brosur:';
+    var lokasi = wadah.querySelector('[data-draf-lokasi-tersimpan]');
+    lokasi.hidden = !draf.lokasi_label;
+    lokasi.querySelector('span').textContent = draf.lokasi_label;
+    var daftar = wadah.querySelector('[data-draf-teks]');
+    daftar.textContent = '';
+    draf.teks.forEach(function (teks) { daftar.appendChild(buat('li', '', teks)); });
+    wadah.querySelector('[data-draf-cap]').textContent =
+      'Sumber: Bantuan AI · Disetujui: ' + draf.disetujui_nama + ', ' + draf.disetujui_pada;
+    wadah.hidden = false;
+  }
+
+  var BAGIAN_SOAP = [['subjektif', 'S'], ['objektif', 'O'], ['asesmen', 'A'], ['plan', 'P']];
+
+  function salinKeCppt(soap) {
+    var wadah = document.querySelector('[data-cppt-format="SOAP"]');
+    if (!wadah || wadah.hidden) return null;
+    var pertama = null;
+    BAGIAN_SOAP.forEach(function (bagian) {
+      var kolom = wadah.querySelector('[data-cppt-field="' + bagian[0] + '"]');
+      var teks = soap[bagian[0]];
+      if (bagian[0] === 'asesmen') teks = (teks ? teks + '\n' : '') + '(Ringkasan dibantu AI, ditinjau pencatat)';
+      if (!kolom || !teks) return;
+      tambahKeKolom(kolom, teks);
+      pertama = pertama || kolom;
+    });
+    return pertama;
+  }
+
+  function tampilSoap(hasil, data, info) {
+    var li = buat('li');
+    BAGIAN_SOAP.forEach(function (bagian) {
+      li.appendChild(buat('strong', '', bagian[1]));
+      li.appendChild(buat('p', 'pj-ai__soap', data.soap[bagian[0]] || 'Belum ada data.'));
+    });
+    var tombol = buat('button', 'btn btn-sm btn-outline-primary', 'Salin ke formulir CPPT');
+    tombol.type = 'button';
+    tombol.addEventListener('click', function () {
+      var kolom = salinKeCppt(data.soap);
+      if (!kolom) {
+        info.textContent = 'Formulir CPPT format SOAP tidak tersedia untuk akun atau profesi ini.';
+        return;
+      }
+      tombol.disabled = true;
+      info.textContent = 'Disalin ke formulir CPPT. Periksa lalu simpan di sana.';
+      kolom.scrollIntoView({ block: 'center' });
+    });
+    li.appendChild(tombol);
+    hasil.appendChild(li);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-poli-draf]'), function (kotak) {
+    var tombol = kotak.querySelector('[data-draf-minta]');
+    var info = kotak.querySelector('[data-draf-info]');
+    var hasil = kotak.querySelector('[data-draf-hasil]');
+    var lokasi = kotak.querySelector('[data-draf-lokasi]');
+    var hapus = kotak.querySelector('[data-draf-hapus]');
+    var token = kotak.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (!token) return;
+
+    if (hapus) hapus.addEventListener('click', function () {
+      if (!window.confirm('Hapus draf ini dari brosur?')) return;
+      hapus.disabled = true;
+      simpanDraf(kotak, token.value, { jenis: kotak.getAttribute('data-poli-draf'), hapus: true })
+        .then(function () {
+          kotak.querySelector('[data-draf-tersimpan]').hidden = true;
+          info.textContent = 'Draf dihapus dari brosur.';
+        }).catch(function (galat) {
+          info.textContent = galat.message;
+        }).then(function () {
+          hapus.disabled = false;
+        });
+    });
+
+    if (tombol) tombol.addEventListener('click', function () {
+      tombol.disabled = true;
+      info.textContent = 'Menyusun draf...';
+      hasil.hidden = true;
+      hasil.textContent = '';
+      var isi = lokasi ? new URLSearchParams({ lokasi: lokasi.value }) : undefined;
+      minta(kotak.getAttribute('data-ai-url'), token.value, isi).then(function (respons) {
+        if (!respons.ok || !respons.data.success) {
+          info.textContent = respons.data.error || 'Draf AI tidak tersedia.';
+          return;
+        }
+        info.textContent = 'Draf usulan untuk ditinjau. Belum tersimpan.';
+        tampilSumber(hasil, respons.data.sumber_data);
+        if (respons.data.soap) tampilSoap(hasil, respons.data, info);
+        else tampilButir(kotak, hasil, respons.data, info, token.value);
+        hasil.hidden = false;
+      }).catch(function () {
+        info.textContent = 'Draf AI gagal: koneksi terputus.';
       }).then(function () {
         tombol.disabled = false;
       });
