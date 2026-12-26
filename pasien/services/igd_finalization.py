@@ -19,12 +19,16 @@ from .igd_actions import validate, digest, require_doctor, DOCTORS, NURSES
 from pasien import poli_registry
 from pasien.services import asuhan_ppa, poli_bedah_alur
 from .igd_assessment_workflow import RAJAL_JANTUNG_SERVICE_LINE, WorkflowConflict, WorkflowValidation
-from .poli_completeness import data_wajib_kurang, step_hidden_only, step_minimally_filled
+from .poli_completeness import (
+    data_wajib_kurang, data_wajib_kurang_rinci, step_hidden_only, step_minimally_filled,
+)
 from .poli_rbac import require_dpjp
 
 EXEMPTIONS = {'triage','anamnesis','primary_survey','initial_vitals','screening','physical_exam','diagnosis','nursing','investigations','care','evaluation'}
 #: Kunci pengecualian langkah RAJAL_JANTUNG (``step_1`` … ``step_10``).
 RAJAL_EXEMPTIONS = frozenset(f'step_{number}' for number in RAJAL_JANTUNG_STEP_NUMBERS)
+TANDA_TANGAN_BASI = ('Isi asesmen berubah setelah ditandatangani. Muat ulang, tinjau, '
+                     'lalu tandatangani kembali')
 
 def _is_rajal(workflow):
     return workflow is not None and workflow.service_line in poli_registry.rajal_service_lines()
@@ -77,6 +81,10 @@ def clinical_snapshot(visit, workflow):
 
 
 def sign(visit, workflow, user, data):
+    penanda = None
+    if _is_bedah(workflow) and isinstance(data, dict):
+        data = dict(data)
+        penanda = data.pop('asuhan', None)
     values = validate(SignatureForm, data)
     section = values['section']
     if _is_rajal(workflow):
@@ -84,6 +92,13 @@ def sign(visit, workflow, user, data):
         require_dpjp(user, visit)
         if section != 'MEDIS':
             raise PermissionDenied(f'Tanda tangan asesmen {_unit_poli(workflow)} hanya oleh DPJP (bagian medis).')
+        if penanda is not None:
+            from .bedah_penutupan import penanda_asuhan
+
+            # Catatan asuhan tidak menaikkan versi draf, jadi diperiksa sendiri.
+            if penanda != penanda_asuhan(visit):
+                raise WorkflowConflict('Catatan asuhan berubah sesudah halaman dimuat. Muat ulang, '
+                                       'tinjau, lalu tandatangani kembali.')
     elif section == 'MEDIS':
         require_doctor(user)
     elif user.profile.profesi not in NURSES:
@@ -102,19 +117,31 @@ def sign(visit, workflow, user, data):
         # K5: pengecualian di atas sudah diterapkan, jadi data wajib dinilai ulang.
         kurang = data_wajib_kurang(workflow)
         if kurang:
-            raise WorkflowValidation({'data_wajib': [f'Langkah {number:02d}: {label}'
-                                                      for number, label in kurang]})
+            raise WorkflowValidation(
+                {'data_wajib': [f'Langkah {number:02d}: {label}' for number, label in kurang]},
+                _rincian(workflow, [(number, name, f'{label} belum diisi')
+                                    for number, name, label in data_wajib_kurang_rinci(workflow)]))
         if _is_bedah(workflow):
             # Simpan peran lain boleh meninggalkan disposisi yang belum selaras; di sini ditolak.
             langkah10 = (workflow.draft_payload or {}).get('10') or {}
             galat = poli_bedah_alur.galat_langkah10(langkah10, workflow.draft_payload)
             if galat:
-                raise WorkflowValidation(galat)
+                raise WorkflowValidation(galat, _rincian(
+                    workflow, [(10, name, teks) for name, pesan in galat.items() for teks in pesan]))
     signature = {'user_id':user.pk, 'name':user.get_full_name() or user.username,
                  'profession':user.profile.profesi, 'signed_at':timezone.now().isoformat(),
                  'content_digest':digest(clinical_snapshot(visit,workflow))}
     workflow.signatures = {**workflow.signatures, section:signature}
     return {'signed_section':section}
+
+
+def _rincian(workflow, butir_kurang):
+    """Tautan per galat untuk layar Poli Bedah; poli lain tidak memakainya."""
+    if not _is_bedah(workflow):
+        return None
+    from .bedah_penutupan import butir
+
+    return [butir(*item) for item in butir_kurang]
 
 
 def missing_rajal_sections(workflow):
@@ -292,6 +319,9 @@ def _record_incident(visit, workflow, user, now):
     if not jenis:
         return None
     unit = visit.unit_kerja or workflow.origin_unit
+    if _is_bedah(workflow):
+        # Laporan milik poli tempat kejadian, bukan bangsal tujuan bila pasien dirawat.
+        unit = workflow.origin_unit or unit
     spec = poli_registry.by_service_line(workflow.service_line)
     if _is_bedah(workflow):
         # Bedah: kronologi dan tindak lanjut awal Langkah 10 ikut ke laporan insiden unit.
@@ -401,14 +431,15 @@ def _month_bounds(now):
     end = date(now.year + (now.month == 12), (now.month % 12) + 1, 1)
     return start, end
 
-def _finished_rajal_visits(unit_id, now, service_line=RAJAL_JANTUNG_SERVICE_LINE):
+def _finished_rajal_visits(unit_id, now, service_line=RAJAL_JANTUNG_SERVICE_LINE,
+                           kolom_unit='unit_kerja_id'):
     from pasien.models import KunjunganPasien
 
     start, end = _month_bounds(now)
     return (
         KunjunganPasien.objects
         .filter(
-            unit_kerja_id=unit_id,
+            **{kolom_unit: unit_id},
             igd_workflow__service_line=service_line,
             igd_workflow__status='FINAL',
             tanggal_kunjungan__gte=start, tanggal_kunjungan__lt=end,
@@ -600,17 +631,31 @@ def _finalize_rajal(visit, workflow, user, data):
     values = validate(RajalFinalizationForm, data)
     snapshot = clinical_snapshot(visit, workflow)
     fingerprint = digest(snapshot)
-    errors = missing_rajal_sections(workflow)
-    errors.extend(f'Langkah {number:02d}: {label}'
-                  for number, label in data_wajib_kurang(workflow))
+    rincian = None
+    if _is_bedah(workflow):
+        from .bedah_penutupan import kurang_penutupan
+
+        rincian = kurang_penutupan(visit, workflow)
+        errors = [item['teks'] for item in rincian]
+    else:
+        errors = missing_rajal_sections(workflow)
+        errors.extend(f'Langkah {number:02d}: {label}'
+                      for number, label in data_wajib_kurang(workflow))
     signature = workflow.signatures.get('MEDIS', {})
     if signature.get('content_digest') != fingerprint:
-        errors.append('Tanda tangan MEDIS untuk data terkini')
+        # Menyimpan langkah mengosongkan tanda tangan; riwayat aksi masih mencatatnya.
+        basi = _is_bedah(workflow) and (
+            signature or workflow.actions.filter(operation='sign').exists())
+        pesan = TANDA_TANGAN_BASI if basi else 'Tanda tangan MEDIS untuk data terkini'
+        errors.append(pesan)
+        if rincian is not None:
+            rincian.append({'teks': pesan})
     payload = _langkah10(workflow)
     kondisi = payload.get('kondisi_akhir_rajal')
     if _is_bedah(workflow):
-        errors.extend(poli_bedah_alur.galat_final(
-            visit, workflow, (workflow.draft_payload or {}).get('10') or {}))
+        # Admisi menuntut nama DPJP; penutup kunjungan adalah DPJP episode itu sendiri.
+        if not (values.get('dpjp') or visit.dpjp):
+            values['dpjp'] = user.get_full_name() or user.username
         jadwal = (poli_bedah_alur.jadwal_aktif(visit)
                   if payload.get('disposisi') == 'TINDAKAN_ELEKTIF' else None)
         if jadwal is not None:
@@ -623,7 +668,7 @@ def _finalize_rajal(visit, workflow, user, data):
         if branch_errors:
             errors.extend(message for messages in branch_errors.values() for message in messages)
     if errors:
-        raise WorkflowValidation({'finalisasi': errors})
+        raise WorkflowValidation({'finalisasi': errors}, rincian)
     now = timezone.now()
     kondisi_pulang = KONDISI_AKHIR_TO_KONDISI_PULANG[kondisi]
     disposition = _apply_rajal_disposition(visit, user, payload, values, kondisi_pulang, now)

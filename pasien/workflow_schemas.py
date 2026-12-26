@@ -1524,7 +1524,7 @@ RAJAL_BEDAH_STEPS = {
                       for nama in ('sdki_kode', 'slki_kode', 'siki_kode', 'idnt_kode',
                                    'drp_masalah', 'drp_penyebab'))),
     )),
-    10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
+    10: StepSpec(10, 'Evaluasi Akhir Kunjungan, Disposisi & Mutu STARKES', (
         StepField('kondisi_akhir_bedah', 'select', label='Kondisi akhir kunjungan',
                   choices=_sb.CHOICES['kondisi_akhir_bedah']),
         StepField('respons_tindakan_bedah', 'select', label='Respons tindakan / evaluasi akhir',

@@ -64,8 +64,10 @@ def _cppt(selesai, now):
 
 def hitung_indikator_bedah(visit, now):
     """Hitung ulang 02, 04, 05 bulan ``now``; hasil ``{kode: pk CatatanIndikator}``."""
+    # Unit asal episode, bukan unit kunjungan: admisi memindahkan pasien ke unit bangsal.
     selesai = list(_finished_rajal_visits(
-        visit.unit_kerja_id, now, service_line=SERVICE_LINE_BEDAH))
+        visit.igd_workflow.origin_unit_id, now, service_line=SERVICE_LINE_BEDAH,
+        kolom_unit='igd_workflow__origin_unit_id'))
     hasil = {}
     for kode, fungsi in ((KODE_WAKTU_TUNGGU, _waktu_tunggu), (KODE_CONSENT, _consent),
                          (KODE_CPPT, _cppt)):

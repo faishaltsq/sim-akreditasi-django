@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="pj-shell" data-poli-root
+<div class="pj-shell" data-poli-root{% if poli.service_line == 'RAJAL_BEDAH' %} data-poli-bedah{% endif %}
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
      data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
@@ -152,7 +152,7 @@
 
     <form id="poli-step-form" method="post" action="{{ request.path }}">
       {% csrf_token %}
-      {% if l8 %}{% include 'pasien/_poli_bedah_langkah8.html' %}{% elif kategori %}{% include 'pasien/_poli_bedah_kategori_isi.html' %}{% else %}<div class="pj-grid">
+      {% if l8 %}{% include 'pasien/_poli_bedah_langkah8.html' %}{% elif kategori %}{% include 'pasien/_poli_bedah_kategori_isi.html' %}{% elif step10.bedah %}{% include 'pasien/_poli_bedah_langkah10.html' %}{% else %}<div class="pj-grid">
         {% for item in fields_l1 %}
         {% if not item.hidden %}
         {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
@@ -822,6 +822,7 @@
     {% if step10 %}
     <section aria-labelledby="poli-step10-heading" data-poli-step10{% if step10.bedah %} data-poli-bedah-step10{% endif %}>
       {% if step10.bedah %}
+      {% include 'pasien/_poli_bedah_penutupan_status.html' %}
       <h3 id="poli-step10-heading">Percabangan disposisi</h3>
       <ul class="poli-hint">
         <li><strong>Pulang (Selesai)</strong> · berkas: resume rawat jalan, e-resep, surat kontrol, bukti edukasi.</li>
@@ -908,7 +909,12 @@
         {% endif %}
       </section>
       {% endif %}
-      {% if step10.disposition.disposisi or step10.disposition.disposisi_bedah %}
+      {% if step10.bedah %}{% if penutupan.cabang %}
+      <p class="poli-hint">Cabang tersimpan:
+        <strong>{{ penutupan.cabang }}</strong>
+        {% if penutupan.cabang_poli %}· tujuan {{ penutupan.cabang_poli }}{% endif %}
+      </p>
+      {% endif %}{% elif step10.disposition.disposisi or step10.disposition.disposisi_bedah %}
       <p class="poli-hint">Cabang tersimpan:
         <strong>{% if step10.disposition.disposisi_bedah %}{{ step10.disposition.disposisi_bedah }}{% else %}{{ step10.disposition.disposisi }}{% endif %}</strong>
         {% if step10.disposition.disposisi_poli %}· tujuan {{ step10.disposition.disposisi_poli }}{% endif %}
@@ -934,18 +940,25 @@
         <textarea id="poli-resume" name="resume" form="poli-final-form">{{ step10.resume_awal }}</textarea>
         <small class="text-muted d-block">Terisi otomatis dari diagnosis, tindakan, obat, edukasi, dan tagihan; sunting bila perlu.</small>
       </div>
-      <div class="poli-field">
+      {% if poli.service_line == 'RAJAL_BEDAH' %}{% include 'pasien/_poli_bedah_penutupan_panel.html' %}{% else %}<div class="poli-field">
         <label for="poli-bed">Bed tujuan (hanya cabang Dirawat Inap)</label>
         <input type="number" id="poli-bed" name="bed_id" min="1" form="poli-final-form">
         <small class="text-muted d-block">Ketersediaan bed diperiksa ulang saat finalisasi.</small>
-      </div>
+      </div>{% endif %}
       <form id="poli-final-form">
         <div class="poli-actions">
-          <button type="button" class="btn btn-secondary" data-poli-action="sign">Tandatangani (medis)</button>
-          <button type="button" class="btn btn-primary" data-poli-action="finalize">Finalisasi &amp; Kunci Kunjungan</button>
+          <button type="button" class="btn btn-secondary" data-poli-action="sign"{% if penutupan.penanda_asuhan %} data-poli-penanda-asuhan="{{ penutupan.penanda_asuhan }}"{% endif %}>Tandatangani (medis)</button>
+          <button type="button" class="btn btn-primary" data-poli-action="finalize"{% if penutupan.usulan_menunggu %} data-poli-konfirmasi="Masih ada {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP. Lanjutkan finalisasi?"{% endif %}>Finalisasi &amp; Kunci Kunjungan</button>
           <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
         </div>
       </form>
+      {% if poli.service_line == 'RAJAL_BEDAH' %}<div class="poli-banner poli-banner--warning l10-galat" data-poli-galat-penutupan role="alert" hidden></div>
+      <p class="poli-banner" data-l10-dirawat role="status" tabindex="-1" hidden>Kunjungan ditutup. Pasien dipindahkan ke rawat inap, sehingga layar asesmen poli untuk kunjungan ini tidak terbuka lagi. <a href="{% url 'pasien:rajal_dashboard' %}">Kembali ke antrean rawat jalan</a></p>{% endif %}
+    </section>
+    {% elif step10.bedah and not is_final %}
+    <section aria-labelledby="poli-final-heading">
+      <h3 id="poli-final-heading">Penutupan episode</h3>
+      <p>Penutupan dilakukan DPJP.</p>
     </section>
     {% endif %}
 
@@ -1109,4 +1122,5 @@
 {% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
 {% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
 {% if l8 %}<script src="{% static 'js/poli-bedah-langkah8.js' %}"></script>{% endif %}
+{% if step10.bedah or penutupan %}<script src="{% static 'js/poli-bedah-langkah10.js' %}"></script>{% endif %}
 {% endblock %}

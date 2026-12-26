@@ -351,11 +351,20 @@
     stepForm.addEventListener('invalid', function (event) { revealLayer(event.target); }, true);
     // Menyimpan draf langkah. Hasilnya '' bila isian yang tampil sudah tersimpan,
     // selain itu kalimat sebabnya, supaya aksi lain dapat menunggu simpan ini.
+    var berjalan = null;
+    var dikirim = 0;
     function simpan() {
+      // Poli Bedah: Simpan lalu ekspor yang ditekan berurutan tidak mengirim versi yang sama.
+      if (berjalan && root.hasAttribute('data-poli-bedah')) {
+        return berjalan.then(function (sebab) {
+          return berjalan || changes !== dikirim ? simpan() : sebab;
+        });
+      }
       var node = stepForm.querySelector('[data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
       var sending = changes;
-      return post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
+      dikirim = sending;
+      var janji = post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
         if (result.ok) {
           savedChanges = sending;
           // kotor: ada ketikan setelah permintaan dikirim; draf lokal harus dipertahankan.
@@ -391,7 +400,12 @@
         // Draf lokal ditawarkan kembali saat peramban online lagi.
         stepForm.dispatchEvent(new CustomEvent('poli:draf-gagal-kirim'));
         return 'Gagal menghubungi server.';
+      }).then(function (sebab) {
+        berjalan = null;
+        return sebab;
       });
+      berjalan = janji;
+      return janji;
     }
     stepForm.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -441,8 +455,13 @@
           section.removeAttribute('data-poli-unsaved');
         });
       }
+      var tanya = button.getAttribute('data-poli-konfirmasi');
+      if (tanya && !window.confirm(tanya)) return;
       if (operation === 'sign') {
         payload = { section: 'MEDIS' };
+        // Catatan asuhan yang tampil saat halaman dimuat; server menolak bila sudah berubah.
+        var penanda = button.getAttribute('data-poli-penanda-asuhan');
+        if (penanda) payload.asuhan = penanda;
       } else if (operation === 'addendum') {
         var reasonNode = document.querySelector('[data-addendum-field="reason"]');
         var textNode = document.querySelector('[data-addendum-field="text"]');
@@ -468,10 +487,14 @@
         if (result.ok) {
           applyVersion(result.data.version);
           setStatus(node, 'Selesai. Versi ' + result.data.version + '.', false);
-          if (operation === 'finalize' || operation === 'addendum') window.location.reload();
+          // Halaman boleh menolak muat ulang (Poli Bedah sesudah pasien masuk rawat inap).
+          if ((operation === 'finalize' || operation === 'addendum') && button.dispatchEvent(
+            new CustomEvent('poli:aksi-selesai', { bubbles: true, cancelable: true, detail: result.data })
+          )) window.location.reload();
           return;
         }
         setStatus(node, result.data.error || 'Aksi ditolak.', true);
+        button.dispatchEvent(new CustomEvent('poli:aksi-ditolak', { bubbles: true, detail: result.data }));
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
       });

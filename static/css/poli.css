@@ -214,6 +214,24 @@ fieldset.pj-layer3 > legend {
 /* Poli Bedah Langkah 9 Lapis 1: satu kategori rencana tampil, target sentuh 48px.
    Awalan .pj-main mengalahkan aturan 44px layar sempit di bawah. */
 [data-poli-kategori][hidden] { display: none !important; }
+
+/* Langkah 10 Poli Bedah. */
+[data-l10-bila][hidden], [data-l10-bed][hidden], [data-l10-sebab][hidden], [data-l10-tinjau][hidden],
+.l10-galat[hidden], [data-l10-dirawat][hidden] { display: none !important; }
+[data-l10-dirawat] a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
+.l10-blok { grid-column: 1 / -1; display: grid; gap: .5rem; min-width: 0; justify-items: start; }
+.l10-blok p { margin: 0; }
+.l10-daftar { margin: 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.l10-daftar a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
+.l10-asuhan summary, [data-l10-usulan] a, [data-l10-ambil-ttv] { min-height: 48px; min-width: 48px; }
+.l10-asuhan summary { padding: .75rem 0; cursor: pointer; }
+[data-l10-usulan] a { display: inline-flex; align-items: center; }
+/* Isian Langkah 10 dan panel penutupan Bedah bertarget 48px di semua lebar layar. */
+[data-poli-bedah][data-step="10"] #poli-step-form select,
+[data-poli-bedah][data-step="10"] #poli-step-form input:not([type="hidden"]),
+[data-poli-bedah][data-step="10"] #poli-step-form .btn,
+[data-poli-bedah] #poli-final-form .btn,
+[data-poli-bedah] [data-l10-bed] select { min-height: 48px; }
 .pj-main .poli-kategori select, .pj-main [data-poli-kategori] select, .pj-main [data-poli-kategori] .btn,
 .pj-main [data-poli-kategori] .pj-check, .pj-main [data-poli-kategori] .poli-check,
 .pj-main [data-poli-kategori] input:not([type="hidden"]):not([type="checkbox"]) { min-height: 48px; }

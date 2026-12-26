@@ -158,6 +158,12 @@ def poli_workflow(request, pk):
     fields_l3 = _with_derived(
         [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
          if item.layer == 3 and not item.tersembunyi and item.name not in dipanel], clinical)
+    fields_l2 = _with_derived(
+        [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
+         if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical)
+    # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka: perawat yang boleh
+    # mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
+    can_finalize = bisa_finalisasi(request.user, visit, workflow)
     konteks_step8 = _step8_context(request, visit, workflow, step, values)
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
@@ -178,9 +184,7 @@ def poli_workflow(request, pk):
         'step_title': spec.title,
         'fields': [_field_view(item, values) for item in spec.fields if not item.tersembunyi],
         'fields_l1': fields_l1,
-        'fields_l2': _with_derived(
-            [_mark_locked(_field_view(item, values), item, role, poli) for item in spec.fields
-             if item.layer == 2 and not item.tersembunyi and item.name not in dipanel], clinical),
+        'fields_l2': fields_l2,
         # Nilai Lapis 2 yang sudah terisi tetap terbaca saat mode "Lapis 1":
         # melipat fieldset tidak boleh menyembunyikan data yang sudah ada.
         'layer2_filled': _layer_filled(spec, values, 2, dipanel),
@@ -190,9 +194,7 @@ def poli_workflow(request, pk):
         'sebut_tanpa_lapis2': not (poli.service_line == 'RAJAL_BEDAH' and step >= 7),
         'can_fill': can_fill,
         'bisa_simpan': bisa_simpan,
-        # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka:
-        # perawat yang boleh mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
-        'can_finalize': bisa_finalisasi(request.user, visit, workflow),
+        'can_finalize': can_finalize,
         'readonly': not can_fill,
         'readonly_reason': alasan_baca,
         'readonly_antrean_url': (
@@ -228,6 +230,8 @@ def poli_workflow(request, pk):
         'cek_rujukan': _cek_rujukan_context(poli, visit, role),
         **_step9_context(request, visit, workflow, step),
         **_step10_context(visit, workflow, step, poli, role=role),
+        **_penutupan_bedah_context(
+            poli, visit, workflow, step, values, can_finalize, fields_l1 + fields_l2),
         'registrasi': (
             _registrasi_context(visit, _dpjp_display(visit, workflow)) if spec.hidden_only else []
         ),
@@ -240,6 +244,49 @@ def poli_workflow(request, pk):
             request.user, poli, visit, workflow, step, values, role, fields_l1, fields_l3,
             bisa_simpan, konteks_step8),
     })
+
+
+#: Isian Langkah 10 Bedah yang hanya tampil untuk cabang disposisinya.
+_CABANG_DISPOSISI = {
+    'disposisi_poli': ('RUJUK_ANTAR_POLI',),
+    'disposisi_alasan': ('RUJUK_ANTAR_POLI', 'RUJUK_KELUAR'),
+    'disposisi_rs_tujuan': ('RUJUK_KELUAR',),
+    'disposisi_stabilisasi': ('RUJUK_KELUAR',),
+}
+_ISIAN_RINCIAN_INSIDEN = ('insiden_kronologi_bedah', 'insiden_tindak_lanjut_bedah')
+
+
+def _penutupan_bedah_context(poli, visit, workflow, step, values, can_finalize, fields):
+    """Data penutupan Poli Bedah; di Langkah 10 juga menandai isian cabang pada ``fields``."""
+    final = bool(workflow and workflow.status == 'FINAL')
+    if poli.service_line != 'RAJAL_BEDAH' or not (step == 10 or (can_finalize and not final)):
+        return {}
+    from .services import bedah_penutupan
+
+    data = {} if final else bedah_penutupan.konteks_panel(visit, workflow)
+    if step != 10:
+        return {'penutupan': data}
+    data.update(bedah_penutupan.konteks_langkah10(visit, workflow))
+    insiden = values.get('insiden_mutu_bedah') not in (None, '', 'TIDAK_ADA')
+    disposisi = values.get('disposisi_bedah')
+    for view in fields:
+        nama = view['name']
+        if nama == 'disposisi_bedah':
+            for pilihan in view['choices']:
+                if pilihan['value'] not in data['boleh']:
+                    pilihan['label'] = f"{pilihan['label']} (tidak sesuai)"
+            continue
+        if nama in _CABANG_DISPOSISI:
+            view['bila'] = ' '.join(_CABANG_DISPOSISI[nama])
+            aktif = disposisi in _CABANG_DISPOSISI[nama]
+        elif nama in _ISIAN_RINCIAN_INSIDEN:
+            view['bila'] = 'INSIDEN'
+            aktif = insiden
+        else:
+            continue
+        # Teks yang sudah tersimpan tetap terlihat, supaya tidak ditandatangani tanpa dibaca.
+        view['tersembunyi'] = not aktif and not view['value']
+    return {'penutupan': data}
 
 
 def _mode_input_bedah(poli, step, values, bisa_simpan):
@@ -347,7 +394,10 @@ def _lapis_diminta(raw):
 
 def lapis_dari_asal(request):
     """``&lapis=..&kategori=..`` pilihan pada halaman pengirim formulir, untuk redirect."""
-    asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    try:
+        asal = parse_qs(urlsplit(request.META.get('HTTP_REFERER', '')).query)
+    except ValueError:  # Referer rusak (mis. kurung siku tanpa pasangan) tidak membawa pilihan.
+        return ''
     jumlah = _lapis_diminta(asal.get('lapis', [''])[0])
     kategori = asal.get('kategori', [''])[0]
     return ((f'&lapis={"123"[:jumlah]}' if jumlah else '')
@@ -1599,7 +1649,8 @@ def poli_workflow_draft(request, pk, step):
         'values': saved,
         'warnings': getattr(workflow, 'peringatan', []),
         'derived': _clinical_context(workflow.kunjungan, workflow, saved)['derived'],
-        'saved_at': workflow.updated_at.isoformat(),
+        # Kosong bila tidak ada yang berubah, supaya layar tidak mengaku baru menyimpan.
+        'saved_at': workflow.updated_at.isoformat() if getattr(workflow, 'berubah', True) else None,
         'step': workflow.last_step,
     })
 
@@ -1623,7 +1674,9 @@ def poli_workflow_action(request, pk):
     except WorkflowConflict as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=409)
     except WorkflowValidation as exc:
-        return JsonResponse({'success': False, 'error': str(exc), 'fields': exc.errors}, status=400)
+        rincian = {'rincian': exc.rincian} if exc.rincian else {}
+        return JsonResponse(
+            {'success': False, 'error': str(exc), 'fields': exc.errors, **rincian}, status=400)
     except PermissionDenied as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=403)
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
