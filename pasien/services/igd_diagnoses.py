@@ -104,6 +104,12 @@ def set_diagnoses(visit, workflow, user, data):
         if mode == 'AI' and row.pk and row.mode=='AI' and row.kode==code and row.nama==text and not change.get('ai_ticket'):
             provenance=row.provenance
         elif mode == 'AI':
+            # Poli Bedah: saran yang masih tertahan di layar tidak disimpan sesudah AI dimatikan.
+            if _poli_bedah(visit):
+                from klinis.services.ai_poli import PESAN_NONAKTIF, ai_poli_aktif
+
+                if not ai_poli_aktif():
+                    invalid(f'Kandidat AI tidak dapat disimpan. {PESAN_NONAKTIF}')
             try:
                 try:
                     claims = signing.loads(change.get('ai_ticket', ''), salt='igd-ai-target', max_age=900)

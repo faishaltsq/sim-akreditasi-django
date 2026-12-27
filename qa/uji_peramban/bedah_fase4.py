@@ -371,15 +371,16 @@ def isi(keluaran, laporan, base, browser):
         n_panel = p.locator('[data-l8]').count()
         grup = p.eval_on_selector_all('[data-l8-panel]', 'els => els.map(e => e.getAttribute("data-l8-panel"))')
         edit = {g: p.locator(f'[data-l8-panel="{g}"] input, [data-l8-panel="{g}"] select, '
-                             f'[data-l8-panel="{g}"] textarea').count() for g in ('PERAWAT', 'GIZI', 'FARMASI')}
-        baca = sum('Hanya baca' in (p.locator(f'[data-l8-panel="{g}"]').text_content() or '') for g in ('GIZI', 'FARMASI'))
+                             f'[data-l8-panel="{g}"] textarea').count() for g in grup}
+        lain = [g for g in grup if g != 'PERAWAT']
+        baca = sum('Hanya baca' in (p.locator(f'[data-l8-panel="{g}"]').text_content() or '') for g in lain)
         d.screenshot(p, keluaran, 'a_panel_asuhan_perawat')
         try:
             p.locator('[data-l8-panel="PERAWAT"]').screenshot(path=str(Path(keluaran) / 'a_panel_perawat.png'))
         except Exception:  # noqa: BLE001
             pass
         ok = (r.status == 200 and n_panel == 1 and grup[:3] == ['PERAWAT', 'GIZI', 'FARMASI']
-              and edit['PERAWAT'] >= 5 and edit['GIZI'] == 0 and edit['FARMASI'] == 0 and baca == 2)
+              and edit['PERAWAT'] >= 5 and all(edit[g] == 0 for g in lain) and baca == len(lain))
         return ok, (f'HTTP {r.status}; panel={n_panel}; kelompok={grup}; kontrol per kelompok={edit}; '
                     f'panel baca-saja={baca}')
     uji('a-1 Perawat: panel per profesi, hanya keperawatan bisa diisi', p, a1)
@@ -434,11 +435,13 @@ def isi(keluaran, laporan, base, browser):
         ketik(p, isian('PERAWAT', 'diagnosis'), sd.kode)
         tunggu_saran(p, 'PERAWAT', 'diagnosis', sd.kode)
         p.keyboard.press('Tab')
-        wadah = form.locator('[data-l8-usulan="slki"]')
-        wadah.wait_for(state='visible')
-        pesan = rapat(wadah.inner_text())
+        baris_pesan = form.locator('[data-l8-pemetaan]:not(:empty)')
+        baris_pesan.wait_for(state='visible')
+        pesan = rapat(baris_pesan.inner_text())
         n_usul = form.locator('[data-l8-pakai]').count()
-        tanpa_name = form.locator('[data-l8-kunci="slki"]').get_attribute('name') is None
+        # Tanpa pemetaan, kotak cari master SLKI dan SIKI tetap dapat diisi.
+        kotak = [form.locator(f'[data-l8-ref="{k}"]').first for k in ('slki', 'siki')]
+        terbuka = all(k.is_visible() and k.is_editable() for k in kotak)
         ketik(p, isian('PERAWAT', 'slki'), sl.kode)
         tunggu_saran(p, 'PERAWAT', 'slki', sl.kode)
         opsi_slki = opsi_datalist(p, 'PERAWAT', 'slki')
@@ -455,10 +458,10 @@ def isi(keluaran, laporan, base, browser):
         muat_ulang(p)
         kartu = kartu_asuhan(p, 'PERAWAT')
         cari = (f'{sd.kode} {sd.nama}', f'{sl.kode} {sl.nama}', f'{si.kode} {si.nama}', 'Sumber: Master')
-        ok = (pesan == 'Pemetaan 3S untuk diagnosis ini belum tersedia.' and n_usul == 0 and tanpa_name
+        ok = (pesan == 'Pemetaan 3S untuk diagnosis ini belum tersedia.' and n_usul == 0 and terbuka
               and status.startswith('Catatan tersimpan') and all(x in kartu for x in cari))
         return ok, (f'SDKI tanpa pemetaan {sd.kode}: pesan={pesan!r}; tombol usulan={n_usul}; '
-                    f'kotak cari SLKI tanpa atribut name={tanpa_name}; master SLKI untuk {sl.kode!r}: '
+                    f'kotak cari SLKI dan SIKI terbuka={terbuka}; master SLKI untuk {sl.kode!r}: '
                     f'{len(opsi_slki)} opsi; status simpan={status!r}; kartu setelah muat ulang: {potong(kartu)!r}')
     uji('a2 Perawat: SDKI tanpa Pemetaan3S, SLKI/SIKI lewat kotak cari master', p, a2b)
 
@@ -735,8 +738,8 @@ def isi(keluaran, laporan, base, browser):
     def h1():
         r = buka(pj, vj, 9)
         html = pj.content()
-        panel = pj.locator('[data-poli-asuhan]').count()
-        skrip = 'poli-asuhan.js' in html
+        panel = pj.locator('[data-poli-asuhan-lama], [data-poli-kategori="terapi"]').count()
+        skrip = 'poli-bedah-langkah' in html
         cari = pj.locator('[data-poli-rx-cari]').count()
         lencana = pj.locator('.pj-flag, [data-flag]').count()
         draf = pj.locator('[data-poli-rx-row]').count()
@@ -746,7 +749,7 @@ def isi(keluaran, laporan, base, browser):
         panel += pj.locator('[data-l8]').count()
         d.screenshot(pj, keluaran, 'h_jantung_langkah9')
         ok = (r.status == 200 and panel == 0 and not skrip and cari == 0 and lencana == 0 and ada_draf and hint8)
-        return ok, (f'HTTP {r.status}; panel data-poli-asuhan={panel}; poli-asuhan.js dimuat={skrip}; kotak cari={cari}; '
+        return ok, (f'HTTP {r.status}; panel asuhan atau bagian terapi Bedah={panel}; skrip Bedah dimuat={skrip}; kotak cari={cari}; '
                     f'lencana pj-flag/data-flag={lencana}; baris draf tampil={draf} (nama draf ada={ada_draf}, '
                     f'snapshot flags HIGH_ALERT+LASA); petunjuk gizi lama "Master IDNT belum tersedia" di Langkah 8={hint8}. '
                     f'Catatan: Jantung tidak punya kotak cari produk, jadi lencana hasil pencarian tidak ada untuk diuji.')

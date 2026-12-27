@@ -779,7 +779,7 @@ def isi(keluaran, laporan, base, browser):
         kartu = {p: kartu_asuhan(pd_, p) for p in ('PERAWAT', 'GIZI', 'FARMASI')}
         drp = pilihan.get('drp') or ('(tidak ada)',) * 2
         ada = {'sdki': pem.sdki.kode in kartu['PERAWAT'], 'idnt': pilihan.get('idnt', '(tidak ada)') in kartu['GIZI'],
-               'drp': drp[0] in kartu['FARMASI']}
+               'drp': all(kode in kartu['FARMASI'] for kode in drp)}
         d.screenshot(pd_, keluaran, 'a9_dpjp_tiga_kelompok')
         return (r.status == 200 and all(ada.values()), f'HTTP {r.status}; tiga kelompok terbaca DPJP: {ada}')
     uji('a9 Asuhan terstruktur: DPJP melihat isian ketiga kelompok peran utuh', pd_, a9)

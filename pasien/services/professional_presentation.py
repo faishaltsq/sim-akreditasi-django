@@ -362,6 +362,7 @@ def _cppt_bedah(visit, workflow, actor, services, notes):
             'profesi': profesi, 'fokus': FOKUS_BEDAH, 'ringkas': ', '.join(ringkas),
             'tim_asuhan': tim_asuhan(visit, actor),
             'ada_beralih': any(row['beralih'] for row in services),
+            'ada_spiritual': any(row['note_format'] == 'SPIRITUAL' for row in services),
             'anatomi': anatomi_bedah(workflow),
             'profesi_options': [{'code': kode, 'label': label} for kode, label in PROFESI_CPPT
                                 if any(row['profesi'] == kode for row in services)],
