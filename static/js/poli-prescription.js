@@ -341,6 +341,11 @@
     jumlah.inputMode = 'decimal';
     jumlah.placeholder = 'Otomatis';
     sel(jumlah, 'data-poli-rx-qty', 'Jumlah');
+    var info = document.createElement('small');
+    info.className = 'text-muted d-block';
+    info.setAttribute('data-poli-rx-qty-info', '');
+    info.setAttribute('role', 'status');
+    jumlah.parentNode.appendChild(info);
     var alasan = document.createElement('input');
     alasan.type = 'text';
     alasan.maxLength = 2000;
@@ -354,6 +359,34 @@
       if (row) { row.remove(); rxTracker.touch(); }
     }
   });
+
+  // Jumlah manual dihitung dokter untuk dosis dan durasi tertentu. Bila isian itu berubah, jumlah
+  // dan alasannya dikosongkan supaya tidak terkirim lagi tanpa diisi ulang.
+  var ISIAN_JUMLAH = ['data-poli-rx-dose', 'data-poli-rx-dose-unit', 'data-poli-rx-times', 'data-poli-rx-days'];
+
+  rowsBody.addEventListener('input', function (event) {
+    if (!ISIAN_JUMLAH.some(function (atribut) { return event.target.hasAttribute(atribut); })) return;
+    var row = event.target.closest('[data-poli-rx-row]');
+    var jumlah = row && row.querySelector('[data-poli-rx-qty]');
+    if (!jumlah) return;
+    var alasan = row.querySelector('[data-poli-rx-qty-reason]');
+    if (!jumlah.value && !alasan.value) return;
+    jumlah.value = '';
+    alasan.value = '';
+    row.querySelector('[data-poli-rx-qty-info]').textContent =
+      'Jumlah manual dikosongkan karena dosis, frekuensi, atau durasi berubah. Isi ulang bila tetap perlu.';
+  });
+
+  function tampilkanTersimpan(jumlah) {
+    if (!jumlah) return;
+    rowsBody.querySelectorAll('[data-poli-rx-row]').forEach(function (row) {
+      var info = row.querySelector('[data-poli-rx-qty-info]');
+      if (!info) return;
+      var manual = row.querySelector('[data-poli-rx-qty]').value.trim();
+      var angka = jumlah[row.getAttribute('data-product-id')];
+      info.textContent = !manual && angka ? 'Tersimpan: ' + angka : '';
+    });
+  }
 
   // Satu baris per produk: pilihan kedua memperbarui baris yang sama, bukan
   // menambah baris ganda (S9-L1-19 "satu sumber kebenaran").
@@ -527,6 +560,7 @@
           applyVersion(result.data.version);
           prescriptionId = result.data.prescription_id || prescriptionId;
           rxSection.setAttribute('data-prescription-id', String(prescriptionId || ''));
+          tampilkanTersimpan(result.data.jumlah_tersimpan);
           setStatus(status, 'Draf resep tersimpan (versi ' + result.data.version + ').', false);
           return result.data.prescription_id;
         }

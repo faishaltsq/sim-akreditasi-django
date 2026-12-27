@@ -8,12 +8,16 @@ from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
+from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from akreditasi.models import AuditLog
 from klinis.models import ProdukFarmasi
 from pasien.casemix_models import AturanPemetaanCbg
+from pasien.forms_ibs import JadwalOperasiForm
 from pasien.models import (
     CPPT, AlokasiTagihan, BillingItem, DiagnosisKunjungan, IgdAssessmentWorkflow, KunjunganPasien,
     OrderPenunjang, PharmacyServiceGrant, ResepDetail, ResepElektronik,
@@ -46,11 +50,12 @@ class ResepBase(CariProdukBase):
         self.obat = self.produk('G2-OBAT', nama='Obat Uji G2')
         PharmacyServiceGrant.objects.get_or_create(user=self.apoteker_b, unit=self.unit_b)
 
-    def aksi(self, operasi, fields):
-        self.client.force_login(self.dpjp_b)
-        wf = IgdAssessmentWorkflow.objects.filter(kunjungan=self.visit_b).first()
+    def aksi(self, operasi, fields, user=None, visit=None):
+        visit = visit or self.visit_b
+        self.client.force_login(user or self.dpjp_b)
+        wf = IgdAssessmentWorkflow.objects.filter(kunjungan=visit).first()
         return self.client.post(
-            reverse('pasien:poli_workflow_action', args=[self.visit_b.pk]),
+            reverse('pasien:poli_workflow_action', args=[visit.pk]),
             json.dumps({'operation': operasi, 'version': wf.version if wf else 0,
                         'request_id': str(uuid.uuid4()), 'fields': fields}),
             content_type='application/json')
@@ -81,6 +86,19 @@ class IsianResepTest(ResepBase):
         self.assertRegex(isi, r'data-poli-rx-qty value="10"')
         self.assertIn('value="Satu strip utuh"', isi)
         self.assertIn('<option value="Sesudah makan" selected>', isi)
+
+    def test_keterangan_jumlah_ada_di_tiap_baris(self):
+        self.simpan()
+        self.assertIn('data-poli-rx-qty-info', self.buka9(self.dpjp_b, self.visit_b))
+
+    def test_balasan_simpan_memuat_jumlah_tersimpan_hanya_di_poli_bedah(self):
+        isi = {'serving_unit_id': self.unit_b.pk,
+               'lines': [{'product_id': self.obat.pk, 'kind': 'OBAT', 'regimen': dict(REGIMEN)}]}
+        res = self.aksi('prescription_save', isi)
+        self.assertEqual(res.json().get('jumlah_tersimpan'), {str(self.obat.pk): '6'}, res.content)
+        res = self.aksi('prescription_save', isi, user=self.dpjp_user, visit=self.visit)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertNotIn('jumlah_tersimpan', res.json())
 
     def test_jantung_tidak_berubah(self):
         isi = self.buka9(self.dpjp_user, self.visit)
@@ -115,24 +133,44 @@ class RiwayatResepTest(ResepBase):
                                    detail__contains='dispensing')
         return f'{timezone.localtime(log.timestamp):%d/%m/%Y %H:%M}'
 
-    def test_belum_ditelaah(self):
-        self.kirim()
-        self.assertIn('belum ditelaah apoteker', self.riwayat())
+    def assertTanpaKlaimTelaah(self, teks, *lain):
+        self.assertIn('telaah resep belum tercatat', teks)
+        for klaim in ('telaah apoteker', 'ditelaah', *lain):
+            self.assertNotIn(klaim, teks)
 
-    def test_waktu_order_telaah_dan_serah_terima(self):
+    def test_belum_diterima_farmasi(self):
+        self.kirim()
+        self.assertTanpaKlaimTelaah(self.riwayat(), 'diterima apoteker')
+
+    def test_waktu_order_diterima_apoteker_dan_serah_terima(self):
         rx = self.kirim()
         waktu = self.proses(self.apoteker_b, rx)
         teks = self.riwayat()
         self.assertIn('order ', teks)
-        self.assertIn(f'telaah apoteker {waktu}', teks)
+        self.assertIn(f'diterima apoteker {waktu} · telaah resep belum tercatat', teks)
         self.assertIn('serah terima belum diserahkan', teks)
+        self.assertTanpaKlaimTelaah(teks)
 
-    def test_diproses_petugas_selain_apoteker_tidak_disebut_telaah(self):
+    def test_diterima_petugas_selain_apoteker_tidak_disebut_apoteker(self):
         rx = self.kirim()
         ttk = self._account('ttk_g2', 'TTK', self.unit_b)
         PharmacyServiceGrant.objects.create(user=ttk, unit=self.unit_b)
         self.proses(ttk, rx)
-        self.assertIn('telaah apoteker belum tercatat', self.riwayat())
+        self.assertTanpaKlaimTelaah(self.riwayat(), 'diterima apoteker')
+
+    def test_jejak_penerimaan_hanya_dibaca_untuk_poli_bedah(self):
+        def kueri_jejak(user, visit):
+            with CaptureQueriesContext(connection) as tangkap:
+                self.buka9(user, visit)
+            return [q['sql'] for q in tangkap.captured_queries
+                    if 'akreditasi_auditlog' in q['sql'] and 'ResepElektronik' in q['sql']]
+
+        self.kirim()
+        ResepElektronik.objects.create(
+            no_resep='RX-G2-JTG', kunjungan=self.visit, dokter_peresep=self.dpjp_user,
+            status='DIKIRIM', jenis_resep='RAWAT_JALAN')
+        self.assertTrue(kueri_jejak(self.dpjp_b, self.visit_b))
+        self.assertEqual(kueri_jejak(self.dpjp_user, self.visit), [])
 
 
 # ── Booking operasi (K-137, K-140, K-142) ────────────────────────────────────
@@ -181,6 +219,15 @@ class BookingOperasiTest(IbsHttpBase):
     def test_perawat_tetap_tidak_dapat_membooking(self):
         self.klasifikasi('OPERASI_ELEKTIF')
         self.assertEqual(self.kirim({**POST_JADWAL, 'lanjut': 'surat'}, user=self.nurse_b).status_code, 403)
+
+    def test_pesan_isian_memakai_label_layar(self):
+        res = self.jadwalkan_http(durasi_menit='90.5', darah_kolf='dua')
+        pesan = ' | '.join(str(m) for m in get_messages(res.wsgi_request))
+        self.assertIn('Perkiraan durasi: Harus menghasilkan menit bulat.', pesan)
+        self.assertIn('Jumlah kolf: ', pesan)
+        for nama in ('durasi_menit', 'darah_kolf'):
+            self.assertNotIn(nama, pesan)
+        self.assertEqual([n for n, f in JadwalOperasiForm.base_fields.items() if not f.label], [])
 
     def test_tautan_surat_pada_ringkasan_jadwal(self):
         self.jadwal_siap()
@@ -235,6 +282,14 @@ class RincianTagihanTest(Lapis23Base):
         self.alokasi(self.item('Darah lengkap', '100000', 'LAB'), '60000', '40000', status='BATAL')
         self.assertEqual(self.komponen(), {
             'sarana': 0, 'medis': 0, 'bmhp': 0, 'obat': 0, 'lain': Decimal('100000')})
+
+    def test_komponen_melebihi_subtotal_tampil_belum_dirinci(self):
+        # Harga baris diturunkan di luar layanan tagihan, alokasinya masih angka lama.
+        self.alokasi(self.item('Darah lengkap', '50000', 'LAB'), '60000', '40000')
+        self.assertEqual(self.komponen(), {
+            'sarana': 0, 'medis': 0, 'bmhp': 0, 'obat': 0, 'lain': Decimal('50000')})
+        baris = tindakan_poli.tagihan_berjalan(self.visit_b, self.wf())['baris'][0]
+        self.assertEqual(baris['rincian'], [('Belum dirinci', Decimal('50000'))])
 
     def test_layar_merinci_tiap_baris_dan_totalnya(self):
         self.alokasi(self.item('Darah lengkap', '100000', 'LAB'), '60000', '40000')

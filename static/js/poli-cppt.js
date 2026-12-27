@@ -146,8 +146,8 @@
     return option.getAttribute('data-format') || 'SOAP';
   }
 
-  // Draf yang dilanjutkan sesudah muat ulang: isi yang tidak punya kolom di layar (goresan, alasan
-  // "tidak tercatat", penandaan obat lama) dibawa kembali saat disimpan.
+  // Draf yang dilanjutkan sesudah muat ulang: isi yang tidak punya kolom di layar (alasan "tidak
+  // tercatat", penandaan obat lama) dibawa kembali saat disimpan.
   var lanjutan = null;
 
   function bawaIsiLama(payload) {
@@ -160,13 +160,6 @@
     Object.keys(obat).forEach(function (id) {
       if (!root.querySelector('[data-cppt-drugs] [data-drug-id="' + id + '"]')) payload.kepatuhan_obat[id] = obat[id];
     });
-    var lama = lanjutan.isi.goresan;
-    if (!lama) return;
-    var baru = payload.goresan || {};
-    var gabung = {};
-    Object.keys(lama).forEach(function (bagian) { gabung[bagian] = lama[bagian]; });
-    Object.keys(baru).forEach(function (bagian) { gabung[bagian] = (gabung[bagian] || []).concat(baru[bagian]); });
-    payload.goresan = gabung;
   }
 
   function payloadFromForm() {
@@ -476,6 +469,7 @@
         if (formatSelect) formatSelect.value = format;
         terapkanFormat();
         isiDraf(isi, format);
+        if (window.poliCpptInk) window.poliCpptInk.muat(isi.goresan);
         cpptDraft = { id: Number(tombol.getAttribute('data-cppt-lanjut')),
                       version: Number(tombol.getAttribute('data-note-version')) };
         lanjutan = { id: cpptDraft.id, isi: isi };

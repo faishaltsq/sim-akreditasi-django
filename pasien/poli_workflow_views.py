@@ -166,7 +166,8 @@ def poli_workflow(request, pk):
     # Penutupan episode adalah Langkah 10, bukan langkah yang sedang dibuka: perawat yang boleh
     # mengisi Langkah 2 (atau 10 di Bedah) tetap tidak boleh finalisasi.
     can_finalize = bisa_finalisasi(request.user, visit, workflow)
-    konteks_step8 = _step8_context(request, visit, workflow, step, values)
+    konteks_step8 = _step8_context(
+        request, visit, workflow, step, values, poli.service_line == 'RAJAL_BEDAH')
     return render(request, 'pasien/poli_workflow.html', {
         'kunjungan': visit,
         'pasien': visit.pasien,
@@ -1238,7 +1239,7 @@ def _angka_jumlah(nilai):
     return f'{nilai.normalize():f}' if nilai is not None else ''
 
 
-def _step8_context(request, visit, workflow, step, values):
+def _step8_context(request, visit, workflow, step, values, bedah):
     """Data Langkah 8/9: toolbar, diagnosis, GDMT, resep draf, edukasi, SKDP.
 
     Semua daftar berasal dari matriks (``workflow_schemas``) atau katalog
@@ -1307,7 +1308,7 @@ def _step8_context(request, visit, workflow, step, values):
         'draft_prescription': draft_rx,
         'draft_findings': evaluate_prescription(draft_rx) if draft_rx else [],
         'interaksi_status': status_aturan_interaksi(),
-        'riwayat_resep': ringkasan_resep(visit) if ada_rencana else [],
+        'riwayat_resep': ringkasan_resep(visit, penerimaan=bedah) if ada_rencana else [],
         'serving_units': serving_units,
         'prescription_lines': [
             {
@@ -1730,6 +1731,13 @@ def poli_workflow_action(request, pk):
         return JsonResponse({'success': False, 'error': ' '.join(exc.messages)}, status=400)
     except ObjectDoesNotExist:
         return JsonResponse({'success': False, 'error': 'Objek tidak ditemukan pada lingkup ini.'}, status=404)
+    if operation == 'prescription_save' and poli_for_pk(pk).service_line == 'RAJAL_BEDAH':
+        # Keterangan "Tersimpan: N" di layar diperbarui tanpa memuat ulang halaman.
+        from .models import ResepDetail
+
+        result = {**result, 'jumlah_tersimpan': {
+            str(produk): _angka_jumlah(jumlah) for produk, jumlah in ResepDetail.objects
+            .filter(resep_id=result['prescription_id']).values_list('product_id', 'quantity_decimal')}}
     return JsonResponse({'success': True, **result})
 
 

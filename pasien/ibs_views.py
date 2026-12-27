@@ -69,7 +69,8 @@ def ibs_simpan(request, pk):
     form = JadwalOperasiForm(request.POST)
     if not form.is_valid():
         for kolom, pesan in form.errors.items():
-            messages.error(request, f'{kolom}: {" ".join(pesan)}')
+            label = form.fields[kolom].label if kolom in form.fields else kolom
+            messages.error(request, f'{label}: {" ".join(pesan)}')
         return _kembali(request, pk)
     try:
         jadwal = ibs.buat_jadwal(visit, request.user, form.cleaned_data)

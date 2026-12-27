@@ -58,7 +58,10 @@ def rincian_komponen(visit, items):
             bagian = {}
         # Sisa yang tidak tercakup komponen tarif tetap terlihat, sehingga jumlahnya utuh.
         sisa = subtotal - sum(bagian.values())
-        if sisa:
+        if sisa < 0:
+            # Harga baris tidak lagi cocok dengan komponennya: seluruhnya ditulis belum dirinci.
+            bagian = {'lain': subtotal}
+        elif sisa:
             bagian['lain'] = sisa
         for kode, nominal in bagian.items():
             total[kode] += nominal

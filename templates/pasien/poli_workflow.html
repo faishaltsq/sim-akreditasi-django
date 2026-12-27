@@ -356,7 +356,7 @@
         <h4>Resep episode ini dan tagihannya</h4>
         {% for resep in riwayat_resep %}
         <table class="poli-rx-table">
-          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · {% if bedah %}{% if resep.waktu_telaah %}telaah apoteker {{ resep.waktu_telaah|date:"d/m/Y H:i" }}{% elif resep.diproses_farmasi %}telaah apoteker belum tercatat{% else %}belum ditelaah apoteker{% endif %} · {% endif %}serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
+          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · {% if bedah %}{% if resep.waktu_diterima_apoteker %}diterima apoteker {{ resep.waktu_diterima_apoteker|date:"d/m/Y H:i" }} · {% endif %}telaah resep belum tercatat · {% endif %}serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
           <thead><tr><th scope="col">Obat</th><th scope="col">Jumlah</th><th scope="col">Tarif satuan</th><th scope="col">Subtotal</th><th scope="col">Tagihan</th></tr></thead>
           <tbody>
             {% for baris in resep.baris %}

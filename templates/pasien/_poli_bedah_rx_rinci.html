@@ -12,6 +12,6 @@ Baris baru dibuat poli-prescription.js (``tambahRinci``) dengan isian yang sama.
 </td>
 <td>
   <input type="text" inputmode="decimal" data-poli-rx-qty value="{{ line.jumlah_manual }}" placeholder="Otomatis" aria-label="Jumlah {{ line.nama }}">
-  {% if line.jumlah_tersimpan and not line.quantity_reason %}<small class="text-muted d-block">Tersimpan: {{ line.jumlah_tersimpan }}</small>{% endif %}
+  <small class="text-muted d-block" data-poli-rx-qty-info role="status">{% if line.jumlah_tersimpan and not line.quantity_reason %}Tersimpan: {{ line.jumlah_tersimpan }}{% endif %}</small>
 </td>
 <td><input type="text" data-poli-rx-qty-reason maxlength="2000" value="{{ line.quantity_reason }}" aria-label="Alasan jumlah {{ line.nama }}"></td>
