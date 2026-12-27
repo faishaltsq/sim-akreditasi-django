@@ -28,7 +28,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
         <td>{% if x.pesanan_pa %}Pesanan {{ x.pesanan_pa.get_status_display }}{% elif x.master.picu_pa %}Belum dikirim{% else %}Tidak berlaku{% endif %}</td>
         <td>
           <a href="{% url 'pasien:bedah_laporan_tindakan_pdf' kunjungan.pk x.pk %}" target="_blank" rel="noopener" data-poli-tindakan-laporan>Laporan PDF</a>
-          {% if x.master.picu_pa and not x.pesanan_pa %}
+          {% if x.master.picu_pa and not x.pesanan_pa and not t.final %}
           <form method="post" action="{% url 'pasien:tindakan_bedah_pa' kunjungan.pk x.pk %}" class="poli-tindakan-pa">
             {% csrf_token %}
             <div class="pj-field">
@@ -40,7 +40,7 @@ Satu formulir HTML per master tindakan; aturan dan penolakan ditegakkan server.
             <button type="submit" class="btn btn-sm btn-outline-primary" data-poli-tindakan-kirim-pa>Kirim jaringan ke PA</button>
           </form>
           {% endif %}
-          {% if baris.bisa_dibatalkan %}
+          {% if baris.bisa_dibatalkan and not t.final %}
           <form method="post" action="{% url 'pasien:tindakan_bedah_batal' kunjungan.pk x.pk %}" class="poli-tindakan-batal">
             {% csrf_token %}
             <input type="hidden" name="request_id" value="{{ baris.batal_id }}">

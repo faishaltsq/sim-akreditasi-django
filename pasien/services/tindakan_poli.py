@@ -545,9 +545,11 @@ def konteks_panel(visit, workflow):
     opsi = opsi_tindakan()
     for butir in opsi:
         butir['boleh'], butir['alasan'] = boleh_tindakan(klasifikasi, butir['master'])
-    return {'daftar': ringkasan_tindakan(visit), 'opsi': opsi,
+    final = getattr(workflow, 'status', None) == 'FINAL'
+    return {'daftar': ringkasan_tindakan(visit), 'opsi': opsi, 'final': final,
             'catatan': catatan_klasifikasi(klasifikasi),
-            'tersedia': any(butir['boleh'] for butir in opsi),
+            # Sesudah FINAL server menolak setiap tulisan, jadi form dan tombolnya tidak ditampilkan.
+            'tersedia': not final and any(butir['boleh'] for butir in opsi),
             'ditutup': [butir['master'].nama for butir in opsi if not butir['boleh']],
             'siki': pilihan_siki(visit),
             'pelaksana': PELAKSANA_CHOICES, 'sisi': SISI_TINDAKAN_CHOICES,

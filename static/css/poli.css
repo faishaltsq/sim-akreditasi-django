@@ -564,6 +564,17 @@ canvas[data-cppt-canvas] { display: block; max-width: 100%; height: auto; backgr
   .poli-rx-table input[type="radio"] { width: 44px; height: 44px; }
 }
 
+/* Poli Bedah di bawah 992px: sasaran sentuh 48px (dokumen Langkah 9, Mode 2), di atas aturan 44px. */
+@media (max-width: 991px) {
+  [data-poli-bedah] .pj-step-picker > summary,
+  [data-poli-bedah] .poli-toolbar__btn,
+  [data-poli-bedah] .poli-cek-rujukan__baris .form-control,
+  [data-poli-bedah] .poli-cek-rujukan__baris .btn,
+  [data-poli-bedah] #poli-step-form select,
+  [data-poli-bedah] #poli-step-form input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
+  [data-poli-bedah] #poli-step-form .btn { min-height: 48px; }
+}
+
 /* Header identitas kunjungan yang menempel (SKP 1). Bilah aplikasi yang juga
    sticky akan menutupinya saat digulir, jadi di halaman modul bilah itu ikut
    bergulir. */
