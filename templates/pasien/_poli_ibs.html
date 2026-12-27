@@ -3,7 +3,7 @@ Penjadwalan operasi IBS (Langkah 9, Poli Bedah). Param: ``bedah.ibs``, ``kunjung
 Formulir HTML biasa; aturan dan penolakan ditegakkan server.
 {% endcomment %}
 {% with ibs=bedah.ibs jadwal=bedah.ibs.jadwal %}
-<section aria-labelledby="poli-ibs-heading" data-poli-ibs>
+<section aria-labelledby="poli-ibs-heading" class="poli-sentuh48" data-poli-ibs>
   <h3 id="poli-ibs-heading">Penjadwalan operasi (IBS)</h3>
   {% if not jadwal %}
   <form method="post" action="{% url 'pasien:ibs_simpan' kunjungan.pk %}" data-poli-ibs-form class="poli-ibs-form pj-grid poli-form-grid">
@@ -37,8 +37,15 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
       <input id="ibs-jam" name="jam_mulai" type="time" required>
     </div>
     <div class="pj-field">
-      <label class="pj-field__label" for="ibs-durasi">Perkiraan durasi (menit)</label>
-      <input id="ibs-durasi" name="durasi_menit" type="number" min="1" required>
+      <label class="pj-field__label" for="ibs-durasi">Perkiraan durasi</label>
+      <input id="ibs-durasi" name="durasi_menit" type="number" min="0" step="any" required>
+    </div>
+    <div class="pj-field">
+      <label class="pj-field__label" for="ibs-durasi-satuan">Satuan durasi</label>
+      <select id="ibs-durasi-satuan" name="durasi_satuan">
+        <option value="menit">menit</option>
+        <option value="jam">jam</option>
+      </select>
     </div>
     <div class="pj-field">
       <label class="pj-field__label" for="ibs-jenis-ok">Jenis kamar operasi</label>
@@ -103,6 +110,7 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
       <textarea id="ibs-dilanjutkan" name="obat_dilanjutkan" rows="2"></textarea>
     </div>
     <button type="submit" class="btn btn-primary">Simpan jadwal operasi</button>
+    <button type="submit" class="btn btn-outline-primary" name="lanjut" value="surat">Cetak / Kirim Surat Pengantar Operasi &amp; Booking IBS</button>
   </form>
   {% else %}
   <table class="pj-penunjang__table" data-poli-ibs-ringkas>
@@ -117,7 +125,7 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
     </tbody>
   </table>
   <p>
-    <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:ibs_surat_pengantar' kunjungan.pk %}" target="_blank" rel="noopener">Cetak surat pengantar operasi</a>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:ibs_surat_pengantar' kunjungan.pk %}" target="_blank" rel="noopener">Cetak / Kirim Surat Pengantar Operasi &amp; Booking IBS</a>
   </p>
 
   {% if ibs.terkunci %}

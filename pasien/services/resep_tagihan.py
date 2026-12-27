@@ -5,18 +5,43 @@ item resep (bukan dari hitungan ulang), supaya angka di layar sama dengan yang
 dilihat kasir. Item tanpa tarif atau kuantitas yang tidak bisa ditagih ditandai
 belum ditagih; tidak ada nominal yang dikarang.
 """
+import json
 from decimal import Decimal
+
+
+def _diterima_apoteker(nomor):
+    """``{no_resep: waktu}`` resep yang diproses apoteker dari antrean farmasi.
+
+    Ini catatan penerimaan, bukan telaah resep: sistem belum punya langkah telaah tersendiri.
+    """
+    from akreditasi.models import AuditLog
+
+    hasil = {}
+    for log in (AuditLog.objects.filter(model_name='ResepElektronik', object_repr__in=nomor)
+                .select_related('user__profile').order_by('pk')):
+        try:
+            aksi = json.loads(log.detail).get('action')
+        except (ValueError, AttributeError):
+            continue
+        profesi = getattr(getattr(log.user, 'profile', None), 'profesi', '')
+        if aksi == 'dispensing' and profesi == 'APOTEKER':
+            hasil[log.object_repr] = log.timestamp
+    return hasil
 
 
 def _rupiah(nilai):
     return Decimal(nilai).quantize(Decimal('.01'))
 
 
-def ringkasan_resep(visit):
-    """Daftar resep episode (terbaru dulu) beserta baris, waktu, dan totalnya."""
+def ringkasan_resep(visit, *, penerimaan=False):
+    """Daftar resep episode (terbaru dulu) beserta baris, waktu, dan totalnya.
+
+    ``penerimaan`` menambahkan waktu resep diterima apoteker (layar Poli Bedah).
+    """
     hasil = []
-    resep_list = (visit.resep_list.exclude(status='BATAL')
-                  .prefetch_related('items__billing_item').order_by('-tanggal_resep', '-pk'))
+    resep_list = list(visit.resep_list.exclude(status='BATAL')
+                      .prefetch_related('items__billing_item').order_by('-tanggal_resep', '-pk'))
+    diterima = _diterima_apoteker([resep.no_resep for resep in resep_list]) if penerimaan else {}
     for resep in resep_list:
         baris = []
         total_item = Decimal('0')
@@ -44,6 +69,7 @@ def ringkasan_resep(visit):
             'no_resep': resep.no_resep,
             'status': resep.get_status_display(),
             'waktu_order': resep.tanggal_resep,
+            'waktu_diterima_apoteker': diterima.get(resep.no_resep),
             'waktu_serah_terima': resep.waktu_selesai,
             'baris': baris,
             'total_resep': _rupiah(total_item),

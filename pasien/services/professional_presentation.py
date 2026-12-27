@@ -8,7 +8,7 @@ from django.utils import timezone
 from .professional_cppt import FIELDS,note_snapshot,verification_state_at,VERIFICATION_LABELS
 from .professional_billing import professional_billing_summary
 from pasien.workflow_schemas import KELUHAN_CPPT_LABELS,KEPATUHAN_TERAPI_LABELS
-from pasien.anatomy_markers import KIND_LABELS,SIDE_LABELS
+from pasien.anatomy_markers import BEDAH_KIND_LABELS,BEDAH_SIDE_LABELS,KIND_LABELS,SIDE_LABELS
 
 LABELS={'subjektif':'S: Subjektif','objektif':'O: Objektif','asesmen':'A: Asesmen','plan':'P: Rencana','asesmen_gizi':'Asesmen gizi','diagnosis_gizi':'Diagnosis gizi','intervensi':'Intervensi','monitoring':'Monitoring','evaluasi':'Evaluasi','kondisi_psikospiritual':'Kondisi psikospiritual','pendampingan':'Pendampingan','respon_pasien':'Respons pasien'}
 
@@ -156,6 +156,31 @@ def marked_anatomy(visit):
     return list(visit.penanda_anatomi or [])
 
 
+_GAMBAR_TUBUH = (('FRONT', 'img/poli/tubuh-depan.svg'), ('BACK', 'img/poli/tubuh-belakang.svg'))
+
+
+def anatomi_bedah(workflow):
+    """Penanda anatomi Langkah 6 kunjungan ini untuk dibaca di bagian O CPPT; None bila kosong."""
+    draf = getattr(workflow, 'draft_payload', None) or {}
+    penanda = [m for m in (draf.get('6') or {}).get('penanda_anatomi') or [] if isinstance(m, dict)]
+    if not penanda:
+        return None
+    baris = [{
+        'nomor': nomor, 'label': m.get('label') or '',
+        'jenis': BEDAH_KIND_LABELS.get(m.get('kind'), m.get('kind') or ''),
+        'sisi_label': BEDAH_SIDE_LABELS.get(m.get('side'), m.get('side') or ''),
+    } for nomor, m in enumerate(penanda, 1)]
+    gambar = []
+    for sisi, berkas in _GAMBAR_TUBUH:
+        # Persen ditulis sebagai teks supaya tanda desimal tidak mengikuti bahasa layar.
+        titik = [{'nomor': nomor, 'left': f'{m["x"] * 100:.2f}', 'top': f'{m["y"] * 100:.2f}'}
+                 for nomor, m in enumerate(penanda, 1)
+                 if m.get('side') == sisi and all(isinstance(m.get(k), (int, float)) for k in ('x', 'y'))]
+        if titik:
+            gambar.append({'label': BEDAH_SIDE_LABELS[sisi], 'berkas': berkas, 'titik': titik})
+    return {'penanda': baris, 'gambar': gambar}
+
+
 def cppt_objective_default(visit, workflow=None):
     """Teks awal komponen O — bukan input manual (F6.2).
 
@@ -293,7 +318,10 @@ def step9_context(visit, workflow, actor, revision=None):
         'right_panel': right_panel_context(visit, workflow),
     }
     if resolve_service_line(visit, workflow) == 'RAJAL_BEDAH':
+        from klinis.services.ai_bedah_draf import konteks_layar
+
         konteks.update(_cppt_bedah(visit, workflow, actor, services, panel['professional_notes']))
+        konteks['draf_ai'] = konteks_layar(actor, visit, workflow)
     return konteks
 
 
@@ -315,6 +343,9 @@ def _cppt_bedah(visit, workflow, actor, services, notes):
     akun = getattr(getattr(actor, 'profile', None), 'profesi', '')
     profesi = dari_layanan.pop() if len(dari_layanan) == 1 else _PROFESI_AKUN.get(akun, 'NAKES_LAIN')
     lengkapi_catatan_bedah(notes)
+    # Layanan gizi boleh memilih ADIME (bawaan) atau SOAP.
+    for row in services:
+        row['beralih'] = row['profesi'] == 'NUTRISIONIS' or row['note_format'] == 'ADIME'
     menunggu = sum(1 for n in notes if n.get('status') == 'SIGNED' and not n.get('verification'))
     draf = sum(1 for n in notes if n.get('status') == 'DRAFT')
     ringkas = [f'{len(notes)} catatan'] if notes else []
@@ -330,6 +361,8 @@ def _cppt_bedah(visit, workflow, actor, services, notes):
         'bedah_cppt': {
             'profesi': profesi, 'fokus': FOKUS_BEDAH, 'ringkas': ', '.join(ringkas),
             'tim_asuhan': tim_asuhan(visit, actor),
+            'ada_beralih': any(row['beralih'] for row in services),
+            'anatomi': anatomi_bedah(workflow),
             'profesi_options': [{'code': kode, 'label': label} for kode, label in PROFESI_CPPT
                                 if any(row['profesi'] == kode for row in services)],
         },

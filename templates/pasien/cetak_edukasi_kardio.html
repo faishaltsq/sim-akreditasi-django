@@ -76,6 +76,12 @@
        <strong>Hubungan penerima dengan pasien:</strong> {{ proof.hubungan|default:"-" }}</p>
     {% endif %}
     <p>{{ proof.catatan|default:"-"|linebreaksbr }}</p>
+    {% for bagian in proof.draf_ai %}
+    <h4 style="margin: 14px 0 4px; border-bottom:1px solid #ccc; padding-bottom:3px;">{{ bagian.judul }}</h4>
+    {% if bagian.lokasi_label %}<p>Lokasi luka: {{ bagian.lokasi_label }}</p>{% endif %}
+    <ul>{% for teks in bagian.teks %}<li>{{ teks }}</li>{% endfor %}</ul>
+    <p class="note">Sumber: Bantuan AI · Disetujui: {{ bagian.disetujui_nama }}, {{ bagian.disetujui_pada }}{% if bagian.perlu_tinjau %} · Teks baku ini perlu ditinjau klinisi sebelum dipakai resmi{% endif %}</p>
+    {% endfor %}
 
     <div class="ttd-row">
         <div>

@@ -556,10 +556,14 @@ def konteks_panel(visit, workflow):
 
 def tagihan_berjalan(visit, workflow):
     """Tagihan kunjungan untuk panel: baris ``BillingItem`` dan yang tarifnya belum ditetapkan."""
+    from .tagihan_rincian import rincian_komponen
+
     final = getattr(workflow, 'status', None) == 'FINAL'
+    items = list(visit.billing.order_by('pk'))
+    rincian, komponen = rincian_komponen(visit, items)
     baris = [{'nama': b.nama_item, 'kategori': b.get_kategori_display(), 'kuantitas': b.kuantitas,
-              'harga': b.harga_satuan, 'subtotal': b.subtotal, 'batal': b.is_void}
-             for b in visit.billing.order_by('pk')]
+              'harga': b.harga_satuan, 'subtotal': b.subtotal, 'batal': b.is_void,
+              'rincian': rincian[b.pk]} for b in items]
     tanpa_tarif = []
     for t in (visit.tindakan_bedah_poli.select_related('master', 'tindakan_asesmen')
               .prefetch_related('pemakaian__produk')):
@@ -569,4 +573,4 @@ def tagihan_berjalan(visit, workflow):
         tanpa_tarif += [f'BMHP {p.produk.nama}' for p in t.pemakaian.all() if p.billing_item_id is None]
     return {'status': 'Siap Bayar / Final' if final else 'Draft / Berjalan', 'final': final,
             'baris': baris, 'total': sum((b['subtotal'] for b in baris), Decimal('0')),
-            'tanpa_tarif': tanpa_tarif}
+            'komponen': komponen, 'tanpa_tarif': tanpa_tarif}

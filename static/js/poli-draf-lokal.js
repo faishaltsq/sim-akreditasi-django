@@ -295,6 +295,7 @@
     var daftar = [];
     function tambah(kunci, el) { if (el) { daftar.push([kunci, el]); } }
     tambah('layanan', form.querySelector('[data-cppt-service]'));
+    tambah('format', form.querySelector('[data-cppt-format-select]'));
     tambah('profesi', form.querySelector('[data-cppt-profesi]'));
     tambah('pencatat', form.querySelector('[data-cppt-pencatat]'));
     Array.prototype.forEach.call(form.querySelectorAll('[data-cppt-field]'), function (el) {
@@ -322,7 +323,9 @@
       if (nilai === undefined || el.value === nilai) { return; }
       el.value = nilai;
       // Profesi tanpa peristiwa: "change"-nya menarik data server dan menimpa isian.
-      if (pasangan[0] === 'layanan') { el.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (pasangan[0] === 'layanan' || pasangan[0] === 'format') {
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       else if (pasangan[0] !== 'profesi') { el.dispatchEvent(new Event('input', { bubbles: true })); }
     });
   }

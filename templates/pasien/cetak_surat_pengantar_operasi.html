@@ -23,6 +23,8 @@
     <div class="no-print" style="background:#dcfce7; padding:8px; text-align:center; margin-bottom:10px; font-size:11px;">
         <strong>Preview cetak surat pengantar operasi</strong>
         <button onclick="window.print()" style="margin-left:10px; padding:3px 12px; cursor:pointer;">Cetak</button>
+        {% for message in messages %}<p role="status" style="margin:6px 0 0;">{{ message }}</p>{% endfor %}
+        <a href="{% url 'pasien:poli_workflow' kunjungan.pk %}?step=9" style="display:inline-flex; align-items:center; min-height:48px; min-width:48px;">Kembali ke Langkah 9</a>
     </div>
 
     <div class="header">

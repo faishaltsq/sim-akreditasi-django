@@ -21,6 +21,8 @@ from pasien.workflow_schemas import EDUKASI_KARDIO_CHOICES, EDUKASI_KARDIO_LABEL
 
 def edukasi_proof(visit, workflow, *, timestamp=None, edukator=None):
     """Data bukti edukasi untuk satu episode; murni baca, tanpa tulisan DB."""
+    from klinis.services.ai_bedah_draf import untuk_cetak
+
     from .poli_rencana import nilai_rencana
 
     draft = nilai_rencana(workflow.draft_payload) if workflow is not None else {}
@@ -35,6 +37,8 @@ def edukasi_proof(visit, workflow, *, timestamp=None, edukator=None):
     edukator = edukator or getattr(workflow, 'updated_by', None)
     dpjp_text = visit.dpjp or ''
     return {
+        # Poli Bedah: draf bantuan AI yang sudah ditinjau dan disetujui.
+        'draf_ai': untuk_cetak(visit, workflow) if bedah else [],
         'pasien': visit.pasien,
         'kunjungan': visit,
         'edukasi': [{'code': code, 'label': label[code]} for code in selected],

@@ -69,7 +69,8 @@ def ibs_simpan(request, pk):
     form = JadwalOperasiForm(request.POST)
     if not form.is_valid():
         for kolom, pesan in form.errors.items():
-            messages.error(request, f'{kolom}: {" ".join(pesan)}')
+            label = form.fields[kolom].label if kolom in form.fields else kolom
+            messages.error(request, f'{label}: {" ".join(pesan)}')
         return _kembali(request, pk)
     try:
         jadwal = ibs.buat_jadwal(visit, request.user, form.cleaned_data)
@@ -80,6 +81,8 @@ def ibs_simpan(request, pk):
     if jadwal.bentrok_elektif:
         messages.warning(request, 'Operasi cito ini bertumpuk dengan jadwal elektif di ruang yang sama; '
                                   'jadwal elektif tidak dihapus dan perlu dijadwalkan ulang petugas IBS.')
+    if request.POST.get('lanjut') == 'surat':
+        return redirect('pasien:ibs_surat_pengantar', pk)
     return _kembali(request, pk)
 
 
