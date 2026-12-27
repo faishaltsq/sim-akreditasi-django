@@ -312,7 +312,39 @@
     appendFlagBadges(tr.querySelector('[data-poli-rx-name]'), product.flags);
     tr.querySelector('[data-poli-rx-dose-unit]').value = product.unit || '';
     tr.querySelector('[data-poli-rx-route]').value = (product.routes && product.routes[0]) || '';
+    if (rxSection.hasAttribute('data-poli-rx-rinci')) tambahRinci(tr, product.name || '');
     return tr;
+  }
+
+  // Poli Bedah: waktu makan, jumlah, dan alasan jumlah, sama dengan baris dari server.
+  var WAKTU_MAKAN = ['', 'Sebelum makan', 'Sesudah makan'];
+
+  function tambahRinci(tr, nama) {
+    var hapus = tr.querySelector('[data-poli-rx-remove]').parentNode;
+    function sel(node, atribut, label) {
+      node.setAttribute(atribut, '');
+      node.setAttribute('aria-label', label + ' ' + nama);
+      var td = document.createElement('td');
+      td.appendChild(node);
+      tr.insertBefore(td, hapus);
+    }
+    var waktu = document.createElement('select');
+    WAKTU_MAKAN.forEach(function (teks) {
+      var pilihan = document.createElement('option');
+      pilihan.value = teks;
+      pilihan.textContent = teks || 'Tidak ditentukan';
+      waktu.appendChild(pilihan);
+    });
+    sel(waktu, 'data-poli-rx-timing', 'Waktu makan');
+    var jumlah = document.createElement('input');
+    jumlah.type = 'text';
+    jumlah.inputMode = 'decimal';
+    jumlah.placeholder = 'Otomatis';
+    sel(jumlah, 'data-poli-rx-qty', 'Jumlah');
+    var alasan = document.createElement('input');
+    alasan.type = 'text';
+    alasan.maxLength = 2000;
+    sel(alasan, 'data-poli-rx-qty-reason', 'Alasan jumlah');
   }
 
   rowsBody.addEventListener('click', function (event) {
@@ -457,11 +489,21 @@
         var note = row.getAttribute('data-gdmt-note') || '';
         regimen.instructions = 'GDMT: ' + adjust + (note ? '; ' + note : '');
       }
-      lines.push({
+      var line = {
         product_id: Number(row.getAttribute('data-product-id')),
         kind: 'OBAT',
         regimen: regimen
-      });
+      };
+      var waktu = row.querySelector('[data-poli-rx-timing]');
+      if (waktu && waktu.value) regimen.timing = waktu.value;
+      // Jumlah kosong: server menghitungnya dari dosis, frekuensi, dan durasi.
+      var jumlah = row.querySelector('[data-poli-rx-qty]');
+      var isian = jumlah ? (jumlah.value || '').trim().replace(',', '.') : '';
+      if (isian) {
+        line.quantity = isian;
+        line.quantity_reason = (row.querySelector('[data-poli-rx-qty-reason]').value || '').trim();
+      }
+      lines.push(line);
     });
     return lines;
   }

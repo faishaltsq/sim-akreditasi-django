@@ -284,7 +284,7 @@
 
     {% if step9 %}
     {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}<div data-poli-kategori="operasi"{% if kategori.aktif != 'operasi' %} hidden{% endif %}>{% include 'pasien/_poli_ibs.html' %}</div>{% endif %}{% endif %}
-    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if kategori %} data-poli-kategori="terapi"{% if kategori.aktif != 'terapi' %} hidden{% endif %}{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
+    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} class="poli-sentuh48" data-poli-rx-flags data-poli-rx-rinci{% endif %}{% if kategori %} data-poli-kategori="terapi"{% if kategori.aktif != 'terapi' %} hidden{% endif %}{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
       <p class="poli-banner poli-banner--draft" role="status">
@@ -315,7 +315,7 @@
 
       <table class="poli-rx-table">
         <thead>
-          <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>Hari</th><th>Rute</th><th></th></tr>
+          <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>{% if bedah %}Durasi (hari){% else %}Hari{% endif %}</th><th>Rute</th>{% if bedah %}<th>Waktu makan</th><th>Jumlah</th><th>Alasan jumlah</th>{% endif %}<th></th></tr>
         </thead>
         <tbody data-poli-rx-rows>
           {% for line in prescription_lines %}
@@ -327,11 +327,13 @@
             <td><input type="text" data-poli-rx-times value="{{ line.regimen.times_per_day|default:'' }}"></td>
             <td><input type="text" data-poli-rx-days value="{{ line.regimen.duration_days|default:'' }}"></td>
             <td><input type="text" data-poli-rx-route value="{{ line.regimen.route|default:'' }}"></td>
+            {% if bedah %}{% include 'pasien/_poli_bedah_rx_rinci.html' %}{% endif %}
             <td><button type="button" class="btn btn-sm btn-outline-danger" data-poli-rx-remove aria-label="Hapus baris">×</button></td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      {% if bedah %}<p class="poli-hint">Jumlah yang dikosongkan dihitung dari dosis, frekuensi, dan durasi. Jumlah yang diubah wajib disertai alasan.</p>{% endif %}
 
       {% if interaksi_status.pesan %}
       <p class="poli-hint" data-poli-interaksi-kosong>{{ interaksi_status.pesan }}. Pemeriksaan interaksi obat belum berjalan sampai aturan diisi pada kebijakan obat.</p>
@@ -354,7 +356,7 @@
         <h4>Resep episode ini dan tagihannya</h4>
         {% for resep in riwayat_resep %}
         <table class="poli-rx-table">
-          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
+          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · {% if bedah %}{% if resep.waktu_telaah %}telaah apoteker {{ resep.waktu_telaah|date:"d/m/Y H:i" }}{% elif resep.diproses_farmasi %}telaah apoteker belum tercatat{% else %}belum ditelaah apoteker{% endif %} · {% endif %}serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
           <thead><tr><th scope="col">Obat</th><th scope="col">Jumlah</th><th scope="col">Tarif satuan</th><th scope="col">Subtotal</th><th scope="col">Tagihan</th></tr></thead>
           <tbody>
             {% for baris in resep.baris %}

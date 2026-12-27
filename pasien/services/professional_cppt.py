@@ -289,7 +289,9 @@ def create_care_note(visit,workflow,actor,*,format_code,payload,context,source_a
     service=LayananProfesional.objects.get(pk=context['service_id'])
     current=resolve_professional_context(actor,visit,service,at=source_action.performed_at if source_action else timezone.now(),performer=context['performer_id'],supervisor=(context.get('supervisor') or {}).get('performer_id'),for_update=True)
     required='ADIME' if current['profession_code'] in {'DIET','NUTR'} else 'SPIRITUAL' if service.authority_kind=='SUPPORT' else service.note_format
-    if format_code!=required:raise ValidationError('Format tidak sesuai layanan/profesi yang ditinjau.')
+    # Layanan gizi Poli Bedah: ADIME bawaan, boleh beralih ke SOAP.
+    beralih=required=='ADIME' and format_code=='SOAP' and resolve_service_line(visit,workflow)=='RAJAL_BEDAH'
+    if format_code!=required and not beralih:raise ValidationError('Format tidak sesuai layanan/profesi yang ditinjau.')
     values=validate_note(format_code,_peran_pencatat(visit,workflow,actor,payload))
     if not source_action and not any(values.get(field,'').strip() for field in FIELDS[format_code]):
         raise ValidationError('Draft mandiri harus memiliki isi.')

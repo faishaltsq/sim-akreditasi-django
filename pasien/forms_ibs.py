@@ -8,7 +8,10 @@ from pasien.ibs_models import KOMORBID_CHOICES, AsesmenPraBedah
 class JadwalOperasiForm(forms.Form):
     tanggal_operasi = forms.DateField(required=False)
     jam_mulai = forms.TimeField(required=False)
-    durasi_menit = forms.IntegerField(required=False)
+    # Batas digit hanya pengaman teknis supaya perkalian ke menit tidak meluap.
+    durasi_menit = forms.DecimalField(required=False, label='Perkiraan durasi', max_digits=6, decimal_places=2)
+    durasi_satuan = forms.ChoiceField(required=False, label='Satuan durasi',
+                                      choices=[('menit', 'menit'), ('jam', 'jam')])
     jenis_ok = forms.CharField(required=False, max_length=10)
     ruang_ok = forms.CharField(required=False, max_length=30)
     kode_icd9 = forms.CharField(required=False, max_length=10)
@@ -26,6 +29,18 @@ class JadwalOperasiForm(forms.Form):
     dokter_anestesi = forms.CharField(required=False, max_length=150)
     obat_dihentikan = forms.CharField(required=False, max_length=2000)
     obat_dilanjutkan = forms.CharField(required=False, max_length=2000)
+
+    def clean(self):
+        """Durasi boleh diisi dalam jam; yang disimpan selalu menit bulat."""
+        data = super().clean()
+        durasi = data.get('durasi_menit')
+        if durasi is not None:
+            menit = durasi * 60 if data.get('durasi_satuan') == 'jam' else durasi
+            if menit != int(menit):
+                self.add_error('durasi_menit', 'Perkiraan durasi harus menghasilkan menit bulat.')
+            else:
+                data['durasi_menit'] = int(menit)
+        return data
 
 
 class _TigaKeadaan(forms.NullBooleanSelect):

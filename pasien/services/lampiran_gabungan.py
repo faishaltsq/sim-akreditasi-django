@@ -15,6 +15,8 @@ from .lampiran_ekspor import sebagai_pdf
 
 MAKS_KELUARAN = 4 * 1024 * 1024
 MAKS_BERKAS = 30
+#: Batas teknis ukuran masukan, supaya pilihan yang pasti terlalu berat ditolak sebelum dibaca.
+MAKS_MASUKAN = 20 * 1024 * 1024
 
 
 def pdf(visit, ids):
@@ -26,6 +28,9 @@ def pdf(visit, ids):
                     .order_by('diunggah_pada', 'pk'))
     if not lampiran:
         raise ValueError('Centang minimal satu berkas untuk digabung.')
+    if sum(berkas.ukuran for berkas in lampiran) > MAKS_MASUKAN:
+        raise ValueError(f'Total ukuran berkas yang dipilih terlalu besar (batas '
+                         f'{MAKS_MASUKAN // (1024 * 1024)} MB). Kurangi berkas yang dipilih.')
     hasil = PdfWriter()
     for berkas in lampiran:
         judul = berkas.judul or berkas.nama_asli

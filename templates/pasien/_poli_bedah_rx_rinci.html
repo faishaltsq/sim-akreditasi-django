@@ -1,0 +1,17 @@
+{% comment %}
+Waktu makan, jumlah, dan alasan jumlah satu baris e-Resep Poli Bedah. Param: ``line``.
+Baris baru dibuat poli-prescription.js (``tambahRinci``) dengan isian yang sama.
+{% endcomment %}
+<td>
+  <select data-poli-rx-timing aria-label="Waktu makan {{ line.nama }}">
+    <option value="">Tidak ditentukan</option>
+    <option value="Sebelum makan"{% if line.regimen.timing == 'Sebelum makan' %} selected{% endif %}>Sebelum makan</option>
+    <option value="Sesudah makan"{% if line.regimen.timing == 'Sesudah makan' %} selected{% endif %}>Sesudah makan</option>
+    {% if line.regimen.timing and line.regimen.timing != 'Sebelum makan' and line.regimen.timing != 'Sesudah makan' %}<option value="{{ line.regimen.timing }}" selected>{{ line.regimen.timing }}</option>{% endif %}
+  </select>
+</td>
+<td>
+  <input type="text" inputmode="decimal" data-poli-rx-qty value="{{ line.jumlah_manual }}" placeholder="Otomatis" aria-label="Jumlah {{ line.nama }}">
+  {% if line.jumlah_tersimpan and not line.quantity_reason %}<small class="text-muted d-block">Tersimpan: {{ line.jumlah_tersimpan }}</small>{% endif %}
+</td>
+<td><input type="text" data-poli-rx-qty-reason maxlength="2000" value="{{ line.quantity_reason }}" aria-label="Alasan jumlah {{ line.nama }}"></td>

@@ -225,7 +225,7 @@ def poli_workflow(request, pk):
         'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
         **konteks_step8,
         **_mode_input_bedah(poli, step, values, bisa_simpan),
-        **_bedah_context(poli, visit, workflow, step),
+        **_bedah_context(poli, visit, workflow, step, role),
         **_asuhan_context(poli, step, values),
         **_kategori_context(request, poli, visit, workflow, step, role, can_fill, fields_l1),
         'acuan_bedah': _acuan_bedah(poli, step, request.user),
@@ -517,7 +517,7 @@ def _missing_step_numbers(visit, workflow, steps_schema):
     return out
 
 
-def _bedah_context(poli, visit, workflow, step):
+def _bedah_context(poli, visit, workflow, step, role):
     """Alur lanjutan, pintasan diagnosis, dan pemicu rencana Poli Bedah (Langkah 8 dan 9)."""
     if poli.service_line != 'RAJAL_BEDAH' or step not in (8, 9):
         return {'bedah': None}
@@ -544,7 +544,7 @@ def _bedah_context(poli, visit, workflow, step):
         'ibs': _ibs_context(visit, alur) if step == 9 and 'form_ibs' in alur['aktif'] else None,
         # Panel tindakan selalu tampil di Langkah 9; klasifikasi menentukan isinya beserta sebabnya.
         'tindakan': _tindakan_context(visit, workflow) if step == 9 else None,
-        'tagihan': _tagihan_context(visit, workflow) if step == 9 else None,
+        'tagihan': _tagihan_context(visit, workflow, role) if step == 9 else None,
         'booking_kontrol': (
             visit.booking_kontrol.filter(status__in=('BOOKED', 'TANPA_SLOT')).first()
             if step == 9 else None
@@ -929,10 +929,18 @@ def _tindakan_context(visit, workflow):
     return konteks_panel(visit, workflow)
 
 
-def _tagihan_context(visit, workflow):
-    """Tagihan berjalan kunjungan (Langkah 9 Lapis 3)."""
+def _tagihan_context(visit, workflow, role):
+    """Tagihan berjalan kunjungan (Langkah 9 Lapis 3); pasien BPJS juga mendapat estimasi INA-CBG."""
     from .services.tindakan_poli import tagihan_berjalan
-    return tagihan_berjalan(visit, workflow)
+
+    tagihan = tagihan_berjalan(visit, workflow)
+    if visit.penjamin == 'BPJS':
+        from .services.shadow_billing import estimasi_kunjungan
+
+        # Aturan yang sama dengan Langkah 10: angka paket hanya untuk DPJP dan kasir/RM.
+        lihat = role in (DPJP, KASIR)
+        tagihan['bpjs'] = {'lihat': lihat, 'estimasi': estimasi_kunjungan(visit) if lihat else None}
+    return tagihan
 
 
 def _boleh_isi_langkah9(user, visit, workflow):
@@ -1225,6 +1233,11 @@ def poli_asuhan_usulan(request, pk):
     return JsonResponse(asuhan_bedah.usulan_3s(sdki))
 
 
+def _angka_jumlah(nilai):
+    """Jumlah resep tanpa nol di belakang koma; kosong bila belum ada."""
+    return f'{nilai.normalize():f}' if nilai is not None else ''
+
+
 def _step8_context(request, visit, workflow, step, values):
     """Data Langkah 8/9: toolbar, diagnosis, GDMT, resep draf, edukasi, SKDP.
 
@@ -1303,6 +1316,10 @@ def _step8_context(request, visit, workflow, step, values):
                 'dosis': item.dosis,
                 'aturan_pakai': item.aturan_pakai,
                 'jumlah': item.jumlah,
+                # Jumlah beralasan diisikan kembali; yang dihitung otomatis hanya ditampilkan.
+                'jumlah_tersimpan': _angka_jumlah(item.quantity_decimal),
+                'jumlah_manual': _angka_jumlah(item.quantity_decimal) if item.quantity_reason else '',
+                'quantity_reason': item.quantity_reason,
                 'regimen': item.regimen or {},
                 'flags': (item.product_snapshot or {}).get('flags') or [],
             }

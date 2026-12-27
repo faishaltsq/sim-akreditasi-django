@@ -34,6 +34,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
   {% if step9.can_verify_step9 %}
   <p><a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_verifikasi_cppt' %}">Antrean CPPT menunggu verifikasi</a></p>
   {% endif %}
+  {% if c.anatomi and not step9.professional_can_edit %}{% include 'pasien/_poli_cppt_anatomi.html' with anatomi=c.anatomi %}{% endif %}
   <div class="poli-cppt-list" aria-label="Riwayat CPPT semua profesi, urut waktu">
     {% for note in step9.professional_notes %}
     <article class="poli-cppt-note" id="cppt-note-{{ note.id }}" data-poli-note="{{ note.id }}">
@@ -95,6 +96,12 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
       <div class="poli-actions">
         <button type="button" class="btn btn-outline-primary" data-poli-verify="{{ note.id }}" data-note-version="{{ note.version }}">Verifikasi &amp; tanda tangan DPJP</button>
         <span class="poli-status" data-cppt-verify-status role="status" aria-live="polite"></span>
+      </div>
+      {% endif %}
+      {% if note.can_edit and note.status == 'DRAFT' and note.format_code != 'SPIRITUAL' %}
+      {{ note.content|json_script:note.dom_id }}
+      <div class="poli-actions">
+        <button type="button" class="btn btn-outline-primary" data-cppt-lanjut="{{ note.id }}" data-note-version="{{ note.version }}" data-service="{{ note.professional_snapshot.service_id }}" data-format="{{ note.format_code }}" data-isi-id="{{ note.dom_id }}">Lanjutkan draf</button>
       </div>
       {% endif %}
       {% if note.bisa_addendum %}
@@ -164,13 +171,22 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
       <select id="poli-cppt-service" data-cppt-service>
         <option value="">Pilih layanan</option>
         {% for service in step9.cppt_services %}
-        <option value="{{ service.id }}" data-format="{{ service.note_format }}" data-profesi="{{ service.profesi }}"{% if step9.cppt_services|length == 1 %} selected{% endif %}>{{ service.name }}</option>
+        <option value="{{ service.id }}" data-format="{% if service.beralih %}ADIME{% else %}{{ service.note_format }}{% endif %}"{% if service.beralih %} data-beralih="1"{% endif %} data-profesi="{{ service.profesi }}"{% if step9.cppt_services|length == 1 %} selected{% endif %}>{{ service.name }}</option>
         {% endfor %}
       </select>
       {% if not step9.cppt_services %}
       <p class="poli-hint">Akun ini belum punya SPK atau pemetaan layanan pada unit ini, jadi catatan belum dapat dibuat. Minta admin menautkan akun ke data pegawai dan pemetaan kewenangan layanan.</p>
       {% endif %}
     </div>
+    {% if c.ada_beralih %}
+    <div class="poli-field" data-cppt-format-pilih hidden>
+      <label for="poli-cppt-format">Format catatan</label>
+      <select id="poli-cppt-format" data-cppt-format-select>
+        <option value="ADIME">ADIME (asuhan gizi)</option>
+        <option value="SOAP">SOAP</option>
+      </select>
+    </div>
+    {% endif %}
 
     <div class="poli-actions">
       <button type="button" class="btn btn-outline-secondary" data-cppt-tarik data-profesi-aktor="{{ c.profesi }}">Tarik data terbaru</button>
@@ -211,6 +227,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
           <li{% if p.kritis %} class="pj-cppt-kritis"{% endif %}>{{ p.parameter }}{% if p.kritis %} <strong>(nilai kritis)</strong>{% endif %}</li>
           {% endfor %}
         </ul>
+        {% if c.anatomi %}{% include 'pasien/_poli_cppt_anatomi.html' with anatomi=c.anatomi %}{% endif %}
       </div>
       <div class="poli-field">
         <label for="poli-cppt-asesmen">A · Asesmen: analisis, perkembangan masalah, respons terapi; perawat: Diagnosa Keperawatan (SDKI) dan Luaran (SLKI)</label>

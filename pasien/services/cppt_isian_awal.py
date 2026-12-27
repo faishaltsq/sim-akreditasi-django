@@ -610,7 +610,7 @@ def isian_formulir(visit, workflow, profesi=None):
     if 'asesmen_gizi' in isian:
         isian = {**isian, 'subjektif': '', 'objektif': isian['asesmen_gizi'],
                  'asesmen': isian['diagnosis_gizi'],
-                 'plan': f"{isian['intervensi']}\n{isian['monitoring']}"}
+                 'plan': '\n'.join(isian[kunci] for kunci in ('intervensi', 'monitoring', 'evaluasi'))}
     return isian
 
 

@@ -80,6 +80,8 @@ def ibs_simpan(request, pk):
     if jadwal.bentrok_elektif:
         messages.warning(request, 'Operasi cito ini bertumpuk dengan jadwal elektif di ruang yang sama; '
                                   'jadwal elektif tidak dihapus dan perlu dijadwalkan ulang petugas IBS.')
+    if request.POST.get('lanjut') == 'surat':
+        return redirect('pasien:ibs_surat_pengantar', pk)
     return _kembali(request, pk)
 
 

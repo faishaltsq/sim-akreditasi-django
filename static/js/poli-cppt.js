@@ -140,11 +140,38 @@
     var select = root.querySelector('[data-cppt-service]');
     if (!select || !select.value) return 'SOAP';
     var option = select.options[select.selectedIndex];
+    // Layanan gizi (Poli Bedah) boleh beralih format; selain itu format mengikuti layanan.
+    var pilih = root.querySelector('[data-cppt-format-select]');
+    if (pilih && option.getAttribute('data-beralih')) return pilih.value;
     return option.getAttribute('data-format') || 'SOAP';
+  }
+
+  // Draf yang dilanjutkan sesudah muat ulang: isi yang tidak punya kolom di layar (goresan, alasan
+  // "tidak tercatat", penandaan obat lama) dibawa kembali saat disimpan.
+  var lanjutan = null;
+
+  function bawaIsiLama(payload) {
+    if (!lanjutan || !cpptDraft || lanjutan.id !== cpptDraft.id) return;
+    var alasan = lanjutan.isi.unavailable_reasons;
+    if (alasan && Object.keys(alasan).length) payload.unavailable_reasons = alasan;
+    if (activeFormat() !== 'SOAP') return;
+    // Obat yang tidak lagi ada pada daftar aktif tidak punya baris di layar.
+    var obat = lanjutan.isi.kepatuhan_obat || {};
+    Object.keys(obat).forEach(function (id) {
+      if (!root.querySelector('[data-cppt-drugs] [data-drug-id="' + id + '"]')) payload.kepatuhan_obat[id] = obat[id];
+    });
+    var lama = lanjutan.isi.goresan;
+    if (!lama) return;
+    var baru = payload.goresan || {};
+    var gabung = {};
+    Object.keys(lama).forEach(function (bagian) { gabung[bagian] = lama[bagian]; });
+    Object.keys(baru).forEach(function (bagian) { gabung[bagian] = (gabung[bagian] || []).concat(baru[bagian]); });
+    payload.goresan = gabung;
   }
 
   function payloadFromForm() {
     var payload = isiCatatan();
+    bawaIsiLama(payload);
     // Hanya formulir Bedah yang punya pilihan peran pencatat.
     var pencatat = root.querySelector('[data-cppt-pencatat]');
     if (pencatat) payload.instruksi_dari = pencatat.value;
@@ -199,8 +226,7 @@
   function selectedService() {
     var select = root.querySelector('[data-cppt-service]');
     if (!select || !select.value) return null;
-    var option = select.options[select.selectedIndex];
-    return { id: select.value, format: option.getAttribute('data-format') || 'SOAP' };
+    return { id: select.value, format: activeFormat() };
   }
 
   // Buat draf bila belum ada, lalu serahkan pegangan draf ke siap(); siap(null)
@@ -352,8 +378,15 @@
     var serviceSelect = root.querySelector('[data-cppt-service]');
     var profesiSelect = root.querySelector('[data-cppt-profesi]');
 
+    var formatSelect = root.querySelector('[data-cppt-format-select]');
+
     // Format catatan mengikuti layanan: SOAP atau ADIME menampilkan bagiannya.
     function terapkanFormat() {
+      var pilihan = root.querySelector('[data-cppt-format-pilih]');
+      if (pilihan && serviceSelect) {
+        var layanan = serviceSelect.options[serviceSelect.selectedIndex];
+        pilihan.hidden = !(serviceSelect.value && layanan.getAttribute('data-beralih'));
+      }
       var format = activeFormat();
       root.querySelectorAll('[data-cppt-format]').forEach(function (section) {
         section.hidden = section.getAttribute('data-cppt-format') !== format;
@@ -387,7 +420,69 @@
         saringLayanan();
       });
     }
+    if (formatSelect) {
+      // Format melekat pada catatan: menggantinya memulai catatan baru.
+      formatSelect.addEventListener('change', function () {
+        cpptDraft = null;
+        terapkanFormat();
+      });
+    }
     terapkanFormat();
+
+    /* Draf di server dilanjutkan penulisnya sesudah muat ulang: isi catatan kembali ke formulir
+       dan simpan berikutnya memperbarui catatan yang sama. */
+    function isiDraf(isi, format) {
+      cpptForm.querySelectorAll('[data-cppt-format="' + format + '"] [data-cppt-field]').forEach(function (node) {
+        node.value = isi[node.getAttribute('data-cppt-field')] || '';
+      });
+      var kepatuhan = cpptForm.querySelector('[data-cppt-compliance]');
+      if (kepatuhan) kepatuhan.value = isi.kepatuhan_terapi || '';
+      var obat = isi.kepatuhan_obat || {};
+      cpptForm.querySelectorAll('[data-cppt-drugs] [data-drug-id]').forEach(function (baris) {
+        var data = obat[baris.getAttribute('data-drug-id')] || {};
+        baris.querySelector('[data-drug-status]').value = data.status || '';
+        baris.querySelector('[data-drug-note]').value = data.catatan || '';
+      });
+      var pencatat = cpptForm.querySelector('[data-cppt-pencatat]');
+      if (!pencatat) return;
+      var instruksi = isi.instruksi;
+      var pemberi = instruksi ? String(instruksi.pemberi_id) : '';
+      if (pemberi && !Array.prototype.some.call(pencatat.options, function (o) { return o.value === pemberi; })) {
+        var pilihan = document.createElement('option');
+        pilihan.value = pemberi;
+        pilihan.textContent = instruksi.pemberi_nama;
+        pencatat.appendChild(pilihan);
+      }
+      pencatat.value = pemberi;
+    }
+
+    root.querySelectorAll('[data-cppt-lanjut]').forEach(function (tombol) {
+      tombol.addEventListener('click', function () {
+        var layanan = tombol.getAttribute('data-service');
+        var option = Array.prototype.filter.call(serviceSelect.options, function (o) {
+          return o.value === layanan;
+        })[0];
+        if (!option) {
+          setStatus(cpptStatus, 'Layanan catatan ini tidak tersedia lagi untuk akun Anda.', true);
+          return;
+        }
+        if (cpptForm.getAttribute('data-poli-unsaved') &&
+            !window.confirm('Isian CPPT yang belum tersimpan akan diganti dengan isi draf. Lanjutkan?')) return;
+        var isi = JSON.parse(document.getElementById(tombol.getAttribute('data-isi-id')).textContent);
+        var format = tombol.getAttribute('data-format');
+        if (profesiSelect) profesiSelect.value = option.getAttribute('data-profesi');
+        saringLayanan();
+        serviceSelect.value = layanan;
+        if (formatSelect) formatSelect.value = format;
+        terapkanFormat();
+        isiDraf(isi, format);
+        cpptDraft = { id: Number(tombol.getAttribute('data-cppt-lanjut')),
+                      version: Number(tombol.getAttribute('data-note-version')) };
+        lanjutan = { id: cpptDraft.id, isi: isi };
+        setStatus(cpptStatus, 'Draf dibuka. Periksa, lalu simpan atau tanda tangani.', false);
+        cpptForm.scrollIntoView();
+      });
+    });
 
     cpptForm.querySelector('[data-cppt-save]').addEventListener('click', function () {
       saveNote(cpptStatus);
