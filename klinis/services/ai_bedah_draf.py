@@ -105,7 +105,9 @@ def tanda(visit, workflow):
     from pasien.schemas_bedah import ANTIKOAGULAN_ANTIPLATELET, KODE_ALERGI_WAJIB_ZAT
 
     s2, s3, s6 = (ai_poli._draf(workflow, n) for n in (2, 3, 6))
-    hasil = {{'child': 'ANAK', 'older_adult': 'LANSIA'}.get(ai_poli._kelompok_umur(visit.pasien))}
+    # Usia pada hari kunjungan, supaya ulang tahun sesudahnya tidak mengubah butir yang berlaku.
+    umur = ai_poli._kelompok_umur(visit.pasien, timezone.localtime(visit.tanggal_masuk).date())
+    hasil = {{'child': 'ANAK', 'older_adult': 'LANSIA'}.get(umur)}
     hasil |= {_PENYERTA[k] for k in _kode(s3, 'riwayat_operasi') if k in _PENYERTA}
     if any(kode[:3] in ('E10', 'E11', 'E12', 'E13', 'E14') for kode, _ in _diagnosis_medis(visit)):
         hasil.add('DM')
@@ -384,9 +386,11 @@ def tampil(jenis, baris, visit, workflow):
 
     ``tercetak`` salah bila butir wajib bagi data pasien sekarang berbeda dari saat disetujui
     (misalnya klasifikasi operasi berubah, atau diabetes atau obat pengencer baru dicatat).
+    Pada kunjungan final draf yang sudah disetujui tercetak apa adanya.
     """
     if not baris:
         return None
+    final = bool(workflow and workflow.status == 'FINAL')
     return {
         'jenis': jenis, 'judul': BROSUR[jenis][0], 'teks': baris['teks'],
         'lokasi_label': baku.LOKASI_LUKA.get(baris['lokasi'], ''),
@@ -394,7 +398,8 @@ def tampil(jenis, baris, visit, workflow):
         'disetujui_pada': timezone.localtime(parse_datetime(baris['disetujui_pada'])).strftime(
             '%d/%m/%Y %H:%M'),
         'perlu_tinjau': not baku.TERTINJAU,
-        'tercetak': baris.get('wajib') == _wajib(_calon(jenis, visit, workflow, baris['lokasi'])),
+        'tercetak': final or baris.get('wajib') == _wajib(
+            _calon(jenis, visit, workflow, baris['lokasi'])),
     }
 
 

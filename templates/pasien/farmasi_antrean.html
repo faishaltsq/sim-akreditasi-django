@@ -36,7 +36,7 @@
     <p class="text-muted small mt-2">Kunjungan atau catatan 7 hari terakhir yang belum teratasi, untuk telaah farmasi / PKPO. Hanya baca.{% if drp_terpotong %} Hanya 50 catatan terbaru yang ditampilkan.{% endif %}</p>
     {% for d in drp_list %}<article class="border rounded p-3 mb-2"><h3 class="h6">{{ d.kunjungan.pasien.nama_lengkap }} <span class="font-monospace text-muted">{{ d.kunjungan.pasien.no_rm }}</span></h3>
     <p class="mb-1">Kunjungan {{ d.kunjungan.no_kunjungan }} · {{ d.kunjungan.tanggal_masuk|date:"d/m/Y H:i" }}</p>
-    <dl class="mb-1"><dt>Masalah</dt><dd>{{ d.nama }}</dd>{% if d.isi.penyebab %}<dt>Penyebab</dt><dd>{{ d.isi.penyebab_nama|default:d.isi.penyebab }}</dd>{% endif %}<dt>Rencana tindak lanjut</dt><dd>{{ d.isi.rencana }}</dd></dl>
+    <dl class="mb-1"><dt>Masalah</dt><dd>{{ d.nama }}{% if d.masalah_belum_ditinjau %} (perlu verifikasi){% endif %}</dd>{% if d.isi.penyebab %}<dt>Penyebab</dt><dd>{{ d.isi.penyebab_nama|default:d.isi.penyebab }}{% if d.penyebab_belum_ditinjau %} (perlu verifikasi){% endif %}</dd>{% endif %}<dt>Rencana tindak lanjut</dt><dd>{{ d.isi.rencana }}</dd></dl>
     <p class="small text-muted mb-0">Dicatat: {{ d.dicatat_oleh.get_full_name|default:d.dicatat_oleh.username }}, {{ d.dicatat_at|date:"d/m/Y H:i" }}{% if d.diubah_oleh %} · Diubah: {{ d.diubah_oleh.get_full_name|default:d.diubah_oleh.username }}, {{ d.diubah_at|date:"d/m/Y H:i" }}{% endif %}</p></article>{% endfor %}</details></section>{% endif %}
 
     <!-- STAT CARDS -->

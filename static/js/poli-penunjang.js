@@ -5,6 +5,11 @@
   var panel = document.querySelector('[data-poli-layer-penunjang]');
   if (!root || !panel) return;
 
+  // Poli Bedah: keranjang yang terisi ditandai pada panel, supaya ikut ditanyakan sebagai isian
+  // yang belum disimpan.
+  var bedah = root.hasAttribute('data-poli-bedah');
+  var pemilikTanda = bedah ? panel : root;
+
   var katalogUrl = panel.getAttribute('data-poli-katalog-url') || '';
   var actionUrl = panel.getAttribute('data-action-url') || root.getAttribute('data-action-url') || '';
   var canOrder = panel.getAttribute('data-poli-can-order') === '1';
@@ -304,8 +309,8 @@
       cartList.appendChild(li);
     });
     cartBox.hidden = cart.length === 0;
-    if (cart.length) root.setAttribute('data-poli-unsaved', '1');
-    else root.removeAttribute('data-poli-unsaved');
+    if (cart.length) pemilikTanda.setAttribute('data-poli-unsaved', bedah ? 'Keranjang order' : '1');
+    else pemilikTanda.removeAttribute('data-poli-unsaved');
   }
 
   function kirimOrder() {
@@ -355,7 +360,7 @@
       if (data && data.version !== undefined) {
         root.setAttribute('data-version', String(data.version));
       }
-      root.removeAttribute('data-poli-unsaved');
+      pemilikTanda.removeAttribute('data-poli-unsaved');
       window.location.reload();
     }).catch(function (error) {
       submitButton.disabled = false;

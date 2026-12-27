@@ -81,7 +81,7 @@ tercatat atau sedang dibuka, dan topik edukasi. Param: ``step9.right_panel``, ``
     <p class="poli-hint">Belum ada topik edukasi dipilih pada Langkah 9.</p>
     {% endif %}
     {% if p.tindakan_tercatat %}<p class="poli-hint">Tindakan hari ini: {{ p.tindakan_tercatat|join:", " }}.</p>{% endif %}
-    {% include "pasien/_poli_ai.html" with jenis="brosur" label="Bantuan AI: penjelasan topik edukasi (hanya layar)" %}
+    {% include "pasien/_poli_ai.html" with jenis="brosur" label="Bantuan AI: penjelasan topik edukasi (hanya layar)" nonaktif=step9.draf_ai.aktif|yesno:",1" %}
     {% for blok in step9.draf_ai.blok %}{% if step9.draf_ai.bisa or blok.tersimpan %}{% include "pasien/_poli_ai_draf_bedah.html" with draf=step9.draf_ai %}{% endif %}{% endfor %}
     <div class="poli-actions">
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak brosur edukasi</a>

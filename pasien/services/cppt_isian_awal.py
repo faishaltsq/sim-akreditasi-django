@@ -557,16 +557,20 @@ def _isian_gizi(visit, workflow):
 
 
 def _isian_apoteker(visit, workflow, dasar):
+    from .asuhan_ppa import drp_belum_ditinjau
     from .professional_presentation import active_drugs
 
     asesmen, plan = [], []
+    belum = drp_belum_ditinjau()
     for butir in _asuhan(visit, workflow, 'FARMASI'):
         isi = butir['isi'] or {}
         status = _judul_asuhan({**butir, 'kode': '', 'nama': isi.get('masalah') or butir['nama']})
-        asesmen.append(f'Masalah terkait obat (DRP): {status}')
+        tanda = ' (perlu verifikasi)' if ('MASALAH', butir['kode']) in belum else ''
+        asesmen.append(f'Masalah terkait obat (DRP): {status}{tanda}')
         penyebab = isi.get('penyebab_nama') or isi.get('penyebab')
         if penyebab:
-            asesmen.append(f'Penyebab: {penyebab}')
+            tanda = ' (perlu verifikasi)' if ('PENYEBAB', isi.get('penyebab')) in belum else ''
+            asesmen.append(f'Penyebab: {penyebab}{tanda}')
         plan.extend(f'{nama}: {isi[kunci]}' for kunci, nama in (('rencana', 'Rencana'),
                                                               ('catatan', 'Catatan'))
                     if isi.get(kunci))

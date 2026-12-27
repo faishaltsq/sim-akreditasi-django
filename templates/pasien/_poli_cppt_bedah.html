@@ -98,7 +98,7 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
         <span class="poli-status" data-cppt-verify-status role="status" aria-live="polite"></span>
       </div>
       {% endif %}
-      {% if note.can_edit and note.status == 'DRAFT' and note.format_code != 'SPIRITUAL' %}
+      {% if note.can_edit and note.status == 'DRAFT' %}
       {{ note.content|json_script:note.dom_id }}
       <div class="poli-actions">
         <button type="button" class="btn btn-outline-primary" data-cppt-lanjut="{{ note.id }}" data-note-version="{{ note.version }}" data-service="{{ note.professional_snapshot.service_id }}" data-format="{{ note.format_code }}" data-isi-id="{{ note.dom_id }}">Lanjutkan draf</button>
@@ -261,6 +261,23 @@ bertanda tangan lewat addendum, sehingga catatan asal tetap tampil utuh.
         <textarea id="poli-cppt-evaluasi" data-cppt-field="evaluasi" maxlength="10000" rows="3">{{ step9.cppt_isian.evaluasi }}</textarea>
       </div>
     </div>
+
+    {% if c.ada_spiritual %}
+    <div data-cppt-format="SPIRITUAL" hidden>
+      <div class="poli-field">
+        <label for="poli-cppt-psikospiritual">Kondisi psikospiritual</label>
+        <textarea id="poli-cppt-psikospiritual" data-cppt-field="kondisi_psikospiritual" maxlength="10000" rows="4"></textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-pendampingan">Pendampingan yang diberikan</label>
+        <textarea id="poli-cppt-pendampingan" data-cppt-field="pendampingan" maxlength="10000" rows="4"></textarea>
+      </div>
+      <div class="poli-field">
+        <label for="poli-cppt-respon">Respons pasien</label>
+        <textarea id="poli-cppt-respon" data-cppt-field="respon_pasien" maxlength="10000" rows="3"></textarea>
+      </div>
+    </div>
+    {% endif %}
 
     <fieldset class="poli-multi" data-cppt-tte>
       <legend>Tanda tangan elektronik</legend>

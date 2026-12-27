@@ -86,6 +86,7 @@
         <datalist id="l8-list-{{ p.kode }}-{{ f.kunci }}"></datalist>
         {% if f.contoh %}<p class="pj-field__hint" id="l8-{{ p.kode }}-{{ f.kunci }}-contoh">{{ f.contoh }}</p>{% endif %}
         <p class="pj-field__hint" data-l8-terpilih></p>
+        {% if f.master == 'sdki' %}<p class="pj-field__hint" data-l8-pemetaan role="status" aria-live="polite"></p>{% endif %}
         {% if f.kosong %}<p class="pj-field__hint">Master {{ f.nama_master }} belum diisi, tulis manual.</p>{% endif %}
         {% if f.master == 'slki' %}<div class="poli-l8-usulan" data-l8-usulan="slki" hidden></div>{% endif %}
         {% elif f.widget == 'pilih' %}

@@ -70,10 +70,17 @@ def clinical_snapshot(visit, workflow):
         snapshot['schema_version'] = 3
         snapshot['draft_payload'] = workflow.draft_payload or {}
     if _is_bedah(workflow):
-        # Kunci hanya ada bila ada catatan, supaya tanda tangan episode tanpa asuhan tetap berlaku.
+        # Kunci hanya ada bila ada isinya, supaya tanda tangan episode tanpa catatan itu tetap berlaku.
         asuhan = asuhan_ppa.salinan(visit)
         if asuhan:
             snapshot['asuhan_ppa'] = asuhan
+        consent = list(visit.consent_tindakan.order_by('pk').values(
+            'id','master_id','penolakan','pemberi','hubungan','saksi','alasan_penolakan','pemberi_info','isi','diberikan_at','dicatat_oleh_id'))
+        if consent:
+            snapshot['consent_tindakan'] = consent
+        siki = list(visit.tindakan_bedah_poli.exclude(siki_kode='').order_by('pk').values('id','asuhan_id','siki_kode','siki_nama'))
+        if siki:
+            snapshot['tindakan_siki'] = siki
     if getattr(settings,'IGD_PROFESSIONAL_CARE_ENABLED',False) or visit.cppt.exclude(status='LEGACY').exists():
         from .professional_presentation import snapshot_professional_care
         snapshot['professional_care']=snapshot_professional_care(visit)

@@ -74,6 +74,16 @@ def peringatan_cppt(visit):
             'diverifikasi.']
 
 
+def peringatan_draf_cppt(visit):
+    """Draf CPPT tidak menahan penutupan, tetapi sesudah final tidak dapat ditandatangani lagi."""
+    penulis = list(visit.cppt.filter(status='DRAFT').order_by('pk').values_list('nama_ppa', flat=True))
+    if not penulis:
+        return ''
+    return (f'{len(penulis)} catatan CPPT masih berupa draf (penulis: '
+            f'{", ".join(dict.fromkeys(penulis))}). Sesudah finalisasi draf tidak dapat '
+            'ditandatangani dan tidak tercetak pada rekam medis.')
+
+
 def _butir_cppt(note):
     """Verifikasi hanya bisa dilakukan sebelum FINAL, jadi catatan menunggu menahan penutupan."""
     return {'langkah': 9, 'lapis': 2, 'url': f'?step=9&lapis=12#cppt-note-{note.pk}',
@@ -186,6 +196,7 @@ def konteks_panel(visit, workflow):
         'usulan_menunggu': visit.usulan_penunjang.filter(status='MENUNGGU').count(),
         'penanda_asuhan': penanda_asuhan(visit),
         'asuhan': baris_asuhan(visit, workflow),
+        'draf_cppt': peringatan_draf_cppt(visit),
     }
 
 
@@ -200,9 +211,11 @@ def konteks_langkah10(visit, workflow):
     sesuai = '; '.join(_sb.LABELS['disposisi_bedah'][k]
                        for k in _sb.CHOICES['disposisi_bedah'] if k in boleh)
     sebab = f"{aturan['sebab']} Yang sesuai: {sesuai}." if sesuai else aturan['sebab']
+    draf = '' if final else peringatan_draf_cppt(visit)
     return {
         'kurang': [] if final else kurang_penutupan(visit, workflow),
-        'peringatan': [] if final else peringatan_disposisi(workflow) + peringatan_cppt(visit),
+        'peringatan': [] if final else (peringatan_disposisi(workflow) + peringatan_cppt(visit)
+                                        + ([draf] if draf else [])),
         'ttv4': ttv_langkah4(workflow),
         'aturan': aturan,
         'sebab': sebab if disposisi and disposisi not in boleh else '',

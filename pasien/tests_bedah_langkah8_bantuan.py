@@ -156,30 +156,29 @@ class SkripBantuanTest(SimpleTestCase):
     def test_diagnosis_tanpa_pemetaan_diberi_tahu(self):
         hasil = self.jalankan("""
           const diagnosis = kolom('diagnosis', 'sdki');
-          const slki = el(), siki = el();
+          const slki = el(), siki = el(), pemetaan = el();
           const { root, form } = layar('PERAWAT', [diagnosis], {
+            '[data-l8-pemetaan]': pemetaan,
             '[data-l8-usulan="slki"]': slki, '[data-l8-usulan="siki"]': siki });
           jalankan(root, { sdki: { kode: 'D.9100', nama: 'Tanpa pemetaan' }, slki: [], siki: [], hasil: [] });
           diagnosis.value = 'D.9100';
           form.pemicu('change', diagnosis);
           await tunggu();
-          console.log(JSON.stringify({ pesan: slki.textContent, tersembunyi: slki.hidden }));
+          console.log(JSON.stringify({ pesan: pemetaan.textContent, tombol: slki.textContent }));
         """)
         self.assertEqual(hasil, {'pesan': 'Pemetaan 3S untuk diagnosis ini belum tersedia.',
-                                 'tersembunyi': False})
+                                 'tombol': ''})
 
     def test_kode_sdki_di_luar_master_diberi_tahu(self):
         hasil = self.jalankan("""
           const diagnosis = kolom('diagnosis', 'sdki');
-          const slki = el(), siki = el();
-          const { root, form } = layar('PERAWAT', [diagnosis], {
-            '[data-l8-usulan="slki"]': slki, '[data-l8-usulan="siki"]': siki });
+          const pemetaan = el();
+          const { root, form } = layar('PERAWAT', [diagnosis], { '[data-l8-pemetaan]': pemetaan });
           jalankan(root, { sdki: null, slki: [], siki: [], hasil: [] });
           diagnosis.value = 'D.0000';
           form.pemicu('change', diagnosis);
           await tunggu();
-          console.log(JSON.stringify({ pesan: slki.textContent, tersembunyi: slki.hidden }));
+          console.log(JSON.stringify({ pesan: pemetaan.textContent }));
         """)
         self.assertEqual(hasil, {
-            'pesan': 'Kode SDKI belum ada di master; usulan luaran dan intervensi tidak tersedia.',
-            'tersembunyi': False})
+            'pesan': 'Kode SDKI belum ada di master; usulan luaran dan intervensi tidak tersedia.'})

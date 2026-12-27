@@ -1983,8 +1983,10 @@ def _consent_bedah(request, visit, data=None, galat=(), status=200):
                     and not (workflow and workflow.status == 'FINAL')
                     and consent_tindakan.boleh_mencatat(request.user, visit))
         if form_ttd:
-            # Isian kiriman hanya dipakai saat formulir ditolak; tautan tidak dapat mengisinya.
-            kiriman = request.POST if request.method == 'POST' else {}
+            # Isian kiriman hanya dipakai saat formulir ditolak, dan hanya untuk tindakan yang
+            # sama; tautan tidak dapat mengisinya.
+            kiriman = (request.POST if request.method == 'POST'
+                       and request.POST.get('master_kode') == tindakan[0].kode else {})
             konteks.update({
                 'sidik': consent_tindakan.sidik(tindakan[0], penolakan),
                 'penjelasan': [(nama, label, wajib, kiriman.get(nama, getattr(tindakan[0], nama)))

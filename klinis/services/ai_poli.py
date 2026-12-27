@@ -56,9 +56,9 @@ def _draf(workflow, langkah):
     return nilai if isinstance(nilai, dict) else {}
 
 
-def _kelompok_umur(pasien):
+def _kelompok_umur(pasien, hari=None):
     lahir = date.fromisoformat(str(pasien.tanggal_lahir))
-    hari = timezone.localdate()
+    hari = hari or timezone.localdate()
     tahun = hari.year - lahir.year - ((hari.month, hari.day) < (lahir.month, lahir.day))
     return 'child' if tahun < 18 else 'adult' if tahun < 65 else 'older_adult'
 

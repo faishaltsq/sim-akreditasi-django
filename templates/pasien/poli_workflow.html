@@ -969,7 +969,7 @@
       <form id="poli-final-form">
         <div class="poli-actions">
           <button type="button" class="btn btn-secondary" data-poli-action="sign"{% if penutupan.penanda_asuhan %} data-poli-penanda-asuhan="{{ penutupan.penanda_asuhan }}"{% endif %}>Tandatangani (medis)</button>
-          <button type="button" class="btn btn-primary" data-poli-action="finalize"{% if penutupan.usulan_menunggu %} data-poli-konfirmasi="Masih ada {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP. Lanjutkan finalisasi?"{% endif %}>Finalisasi &amp; Kunci Kunjungan</button>
+          <button type="button" class="btn btn-primary" data-poli-action="finalize"{% if penutupan.usulan_menunggu or penutupan.draf_cppt %} data-poli-konfirmasi="{% if penutupan.usulan_menunggu %}Masih ada {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP. {% endif %}{% if penutupan.draf_cppt %}{{ penutupan.draf_cppt }} {% endif %}Lanjutkan finalisasi?"{% endif %}>Finalisasi &amp; Kunci Kunjungan</button>
           <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
         </div>
       </form>

@@ -266,8 +266,10 @@
         info.textContent = 'Formulir CPPT format SOAP tidak tersedia untuk akun atau profesi ini.';
         return;
       }
-      if (!window.confirm('Isi formulir CPPT yang sekarang akan ditimpa dengan ringkasan ini. '
-                          + 'Kolom tanpa ringkasan tidak diubah. Lanjutkan?')) return;
+      if (!window.confirm('Isi formulir CPPT yang sekarang akan ditimpa dengan ringkasan ini, '
+                          + 'termasuk rincian isian awal (obat, order, hasil, anamnesis). Baris '
+                          + '"(Ringkasan dibantu AI, ditinjau pencatat)" ditambahkan ke A. Kolom lain '
+                          + 'yang tanpa ringkasan tidak diubah. Lanjutkan?')) return;
       salinKeCppt(data.soap, wadah);
       tombol.disabled = true;
       info.textContent = 'Disalin ke formulir CPPT. Periksa lalu simpan di sana.';
