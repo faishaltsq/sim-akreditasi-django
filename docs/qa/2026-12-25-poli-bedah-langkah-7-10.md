@@ -83,11 +83,23 @@ Menunggu data rumah sakit (alurnya ada, isinya belum):
 
 ## 6. Regresi penuh
 
-DIISI SESUDAH REGRESI AKHIR
+GitHub Actions, 27 Desember 2026. "Dasar" berarti kegagalan yang sudah ada di `master` dengan nama tes yang sama.
+
+| Aplikasi | SQLite | PostgreSQL |
+|---|---|---|
+| pasien | 3170 tes, 0 gagal (b06e5ab) | 3129 tes, 20 gagal, semuanya dasar (b06e5ab) |
+| klinis | 120 tes, 0 gagal | 96 tes, 25 gagal, semuanya dasar |
+| accounts | 101 tes, 0 gagal | 101 tes, 0 gagal |
+| sdm | 877 tes, 14 gagal, semuanya dasar | 877 tes, 34 gagal, semuanya dasar |
+| akreditasi | 2904 tes, 0 gagal | tidak dijalankan |
+
+Baris selain pasien dijalankan pada e09f73f; perubahan sesudahnya hanya satu berkas CSS beserta hasil bangunannya dan tesnya.
 
 ## 7. Hasil CI akhir
 
-DIISI SESUDAH REGRESI AKHIR
+- Delapan skrip peramban Poli Bedah pada e09f73f: 171 butir LULUS, 0 GAGAL (`bedah_langkah_7_10` dan `bedah_fase4` sampai `bedah_fase9`).
+- `bedah_langkah_7_10` diulang pada b06e5ab: 22 LULUS, 0 GAGAL.
+- Tidak ada kegagalan baru dibanding `master`.
 
 ## 8. Yang tidak diuji
 
