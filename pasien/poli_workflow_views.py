@@ -570,9 +570,6 @@ _PROFESI_LAYAR_8 = (
 #: Ranah diagnosis lama (DiagnosisKunjungan) yang tampil baca-saja pada panel profesinya.
 _RANAH_PROFESI = {'KEPERAWATAN': 'PERAWAT', 'GIZI': 'GIZI', 'FARMASI': 'FARMASI',
                   'FISIOTERAPI': 'FISIOTERAPI', 'PSIKOLOGI': 'PSIKOLOGI', 'ROHANI': 'ROHANI'}
-_EKSPEKTASI_LABEL = {'MENINGKAT': 'Meningkat', 'MENURUN': 'Menurun', 'MEMBAIK': 'Membaik'}
-_JENIS_SIKI_LABEL = {'OBSERVASI': 'Observasi', 'TERAPEUTIK': 'Terapeutik', 'EDUKASI': 'Edukasi',
-                     'KOLABORASI': 'Kolaborasi'}
 #: Bagian Langkah 9 (jangkar, label) yang dibuka tiap penanda alur ``URGENSI_ALUR['aktif']``.
 _TAUTAN_ALUR = {
     'terapi_kontrol': (('poli-rx-heading', 'Terapi obat (e-Resep)'),
@@ -654,11 +651,12 @@ _WAJIB_ASUHAN = {
 def _isian_asuhan(profesi, master_kosong):
     """Butir formulir satu profesi untuk template."""
     from .asuhan_models import STATUS_ASUHAN
+    from .services.asuhan_ppa import EKSPEKTASI_LABEL, JENIS_SIKI_LABEL
 
     pilihan = {
         'status': STATUS_ASUHAN,
-        'ekspektasi': (('', 'Pilih ekspektasi'), *_EKSPEKTASI_LABEL.items()),
-        'siki': tuple(_JENIS_SIKI_LABEL.items()),
+        'ekspektasi': (('', 'Pilih ekspektasi'), *EKSPEKTASI_LABEL.items()),
+        'siki': tuple(JENIS_SIKI_LABEL.items()),
     }
     return [{
         'kunci': kunci, 'label': label, 'widget': widget, 'master': master,
@@ -669,47 +667,18 @@ def _isian_asuhan(profesi, master_kosong):
     } for kunci, label, widget, master in _ISIAN_ASUHAN[profesi]]
 
 
-def _dua(kode, nama):
-    """Kode dan nama satu butir master; isian manual cukup sekali."""
-    return nama if not kode or kode == nama else f'{kode} {nama}'.strip()
-
-
-def _kartu_asuhan(butir):
+def _kartu_asuhan(butir, belum):
     """Satu catatan asuhan untuk dibaca di layar, plus data formulir ubahnya."""
     from .asuhan_models import STATUS_ASUHAN
+    from .services.asuhan_ppa import judul, rincian
 
-    isi, profesi = butir['isi'], butir['profesi']
-    if profesi == 'PERAWAT':
-        rincian = [
-            ('Data mayor', isi.get('data_mayor')), ('Data minor', isi.get('data_minor')),
-            ('Output / Luaran Keperawatan (SLKI)',
-             _dua(isi.get('slki_kode', ''), isi.get('slki_nama', ''))),
-            ('Ekspektasi', _EKSPEKTASI_LABEL.get(isi.get('ekspektasi'))),
-            ('Kriteria hasil', isi.get('kriteria')), ('Target waktu', isi.get('target_waktu')),
-            *((f"SIKI {_JENIS_SIKI_LABEL.get(s.get('jenis'), '')}".strip(),
-               _dua(s.get('kode', ''), s.get('nama', ''))) for s in isi.get('siki', [])),
-            ('Fokus asuhan', isi.get('fokus'))]
-    elif profesi == 'GIZI':
-        rincian = [
-            ('Pernyataan PES', isi.get('pes')), ('Etiologi', isi.get('etiologi')),
-            ('Sign/Symptoms', isi.get('tanda_gejala')),
-            ('Preskripsi diet', isi.get('preskripsi')),
-            ('Monitoring dan evaluasi', isi.get('monitoring'))]
-    elif profesi == 'FARMASI':
-        rincian = [
-            ('Penyebab', isi.get('penyebab_nama') or isi.get('penyebab')),
-            ('Rencana tindak lanjut', isi.get('rencana')), ('Catatan', isi.get('catatan'))]
-    else:
-        rincian = [
-            ('Temuan / asesmen', isi.get('temuan')), ('Tujuan', isi.get('tujuan')),
-            ('Intervensi', isi.get('intervensi')), ('Evaluasi', isi.get('evaluasi'))]
     kartu = {
         **butir,
-        'judul': _dua(butir['kode'], butir['nama']),
+        'judul': judul(butir, belum),
         'status_label': dict(STATUS_ASUHAN).get(butir['status'], ''),
         'sumber_label': {'MANUAL': 'Manual', 'MASTER': 'Master', 'AI': 'Bantuan AI'}.get(
             butir['sumber'], butir['sumber']),
-        'rincian': [(label, nilai) for label, nilai in rincian if nilai],
+        'rincian': rincian(butir, belum),
     }
     if not butir['warisan']:
         kartu['data_id'] = f"l8-butir-data-{butir['pk']}"
@@ -759,6 +728,7 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
     boleh = asuhan_ppa.profesi_boleh(user, visit, workflow)
     boleh_medis = step8['ranah_boleh_medis']
     catatan = asuhan_ppa.untuk_layar(visit, workflow)
+    belum = asuhan_ppa.drp_belum_ditinjau()
     lama = step8['diagnoses']
     master_kosong = {j: asuhan_bedah.master_kosong(j) for j in asuhan_bedah.JENIS_MASTER}
     profesi_akun = asuhan_ppa.PROFESI_PERAN.get(role)
@@ -766,7 +736,7 @@ def _langkah8_bedah_context(user, poli, visit, workflow, step, values, role, fie
         {'kode': kode, 'pilihan': pilihan, 'tab': tab, 'judul': judul, 'pengisi': pengisi,
          'bisa': kode in boleh, 'petunjuk': _PETUNJUK_PROFESI.get(kode, ''),
          'isian': _isian_asuhan(kode, master_kosong) if kode in boleh else [],
-         'butir': [_kartu_asuhan(b) for b in catatan.get(kode, [])],
+         'butir': [_kartu_asuhan(b, belum) for b in catatan.get(kode, [])],
          'tercatat': [d for d in lama if _RANAH_PROFESI.get(d.ranah) == kode]}
         for kode, pilihan, tab, judul, pengisi in _PROFESI_LAYAR_8]
     pilihan = [{'kode': 'DOKTER', 'pilihan': 'Dokter', 'pengisi': 'DPJP', 'bisa': boleh_medis},
@@ -860,11 +830,12 @@ def _ringkasan_ppa_langkah9(user, visit, workflow):
     from .services import asuhan_ppa
 
     aktif, teratasi = {}, 0
+    belum = asuhan_ppa.drp_belum_ditinjau()
     for profesi, catatan in asuhan_ppa.untuk_layar(visit, workflow).items():
         # Asuhan lama draf Langkah 9 (``warisan``) punya bagian hanya bacanya sendiri.
         catatan = [b for b in catatan if not b['warisan']]
         teratasi += sum(b['status'] == 'TERATASI' for b in catatan)
-        aktif[profesi] = [_kartu_asuhan(b) for b in catatan if b['status'] != 'TERATASI']
+        aktif[profesi] = [_kartu_asuhan(b, belum) for b in catatan if b['status'] != 'TERATASI']
     kelompok = []
     for judul, daftar, selalu in _RINGKASAN_LANGKAH9:
         butir = [{**kartu, 'anak_judul': anak}

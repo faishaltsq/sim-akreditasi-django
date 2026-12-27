@@ -281,6 +281,8 @@ fieldset.pj-layer3 > legend {
 .poli-multi { display: flex; flex-wrap: wrap; gap: .25rem 1rem; min-inline-size: 0; padding: .5rem .6rem; margin: 0 0 .6rem; border: 1px solid var(--line-strong); border-radius: 6px; }
 .poli-multi legend { float: none; width: auto; padding: 0 .25rem; margin: 0; }
 .poli-multi[data-cppt-tte] { display: grid; justify-items: start; gap: .4rem; }
+/* Bedah: di layar ponsel kotak tanda tangan diberi width 100%; bantalannya harus ikut dihitung. */
+.poli-sentuh48 .poli-multi[data-cppt-tte] { box-sizing: border-box; }
 .poli-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
 .poli-check input { flex: 0 0 auto; }
 .poli-hint { font-size: .8rem; color: var(--ink-500); margin: 0 0 .35rem; }

@@ -102,6 +102,7 @@
       </div>
       {% endfor %}
     </div>
+    {% if p.kode == 'GIZI' %}<p class="pj-field__hint">Pernyataan PES (pratinjau; nilai tersimpan dihitung sistem): <span data-l8-pes></span></p>{% endif %}
     <div class="poli-l8-aksi">
       <button type="button" class="btn btn-sm btn-primary" data-l8-simpan>Simpan catatan {{ p.tab }}</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-l8-batal hidden>Batal ubah</button>

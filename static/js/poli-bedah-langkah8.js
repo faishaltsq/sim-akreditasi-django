@@ -73,13 +73,15 @@
       });
   }
 
+  var BELUM_DITINJAU = ' (perlu verifikasi)';
+
   function datalist(node, baris) {
     if (!node) return;
     node.textContent = '';
     baris.forEach(function (satu) {
       var opsi = document.createElement('option');
       opsi.value = satu.kode || '';
-      opsi.label = satu.label || satu.nama || '';
+      opsi.label = (satu.label || satu.nama || '') + (satu.perlu_verifikasi ? BELUM_DITINJAU : '');
       node.appendChild(opsi);
     });
   }
@@ -174,10 +176,15 @@
   /* ── Catatan asuhan ──────────────────────────────────────────────────── */
   var masterUrl = layar.getAttribute('data-l8-master-url');
   var kamus = {};
+  var belum = {};
 
   function ingat(master, baris) {
     kamus[master] = kamus[master] || {};
-    baris.forEach(function (satu) { kamus[master][satu.kode] = satu.label || satu.nama; });
+    belum[master] = belum[master] || {};
+    baris.forEach(function (satu) {
+      kamus[master][satu.kode] = satu.label || satu.nama;
+      belum[master][satu.kode] = !!satu.perlu_verifikasi;
+    });
   }
 
   function kodeDariNama(master, teks) {
@@ -187,15 +194,34 @@
     })[0];
   }
 
+  /* Nama butir master yang sedang tertulis di satu kolom rujukan, bila dikenal. */
+  function namaRujukan(input) {
+    var nilai = input.value.trim();
+    return nilai === input.getAttribute('data-l8-awal')
+      ? input.getAttribute('data-l8-nama')
+      : (kamus[input.getAttribute('data-l8-ref')] || {})[nilai];
+  }
+
+  /* Gizi: kalimat PES seperti yang akan disusun server saat disimpan. */
+  function pratinjauPes(form) {
+    var node = form && form.querySelector('[data-l8-pes]');
+    if (!node) return;
+    var bagian = ['diagnosis', 'etiologi', 'tanda_gejala'].map(function (kunci) {
+      return form.querySelector('[data-l8-kunci="' + kunci + '"]').value.trim();
+    });
+    bagian[0] = namaRujukan(form.querySelector('[data-l8-kunci="diagnosis"]')) || bagian[0];
+    node.textContent = bagian.every(Boolean)
+      ? bagian[0] + ' berkaitan dengan ' + bagian[1] + ' ditandai dengan ' + bagian[2] : '';
+  }
+
   function tulisTerpilih(input) {
     var wadah = input.closest('.poli-l8-siki') || input.closest('.pj-field');
     var node = wadah && wadah.querySelector('[data-l8-terpilih]');
     if (!node) return;
     var nilai = input.value.trim();
-    var nama = nilai === input.getAttribute('data-l8-awal')
-      ? input.getAttribute('data-l8-nama')
-      : (kamus[input.getAttribute('data-l8-ref')] || {})[nilai];
-    node.textContent = nama && nama !== nilai ? 'Terpilih: ' + nama : '';
+    var nama = namaRujukan(input);
+    var tanda = (belum[input.getAttribute('data-l8-ref')] || {})[nilai] ? BELUM_DITINJAU : '';
+    node.textContent = nama && nama !== nilai ? 'Terpilih: ' + nama + tanda : '';
   }
 
   var cariMaster = tunda(function (input) {
@@ -209,6 +235,7 @@
       // Nilai yang sudah berupa satu kode tidak mengganti daftar yang sedang dipilih.
       datalist(document.getElementById(input.getAttribute('data-l8-list')), data.hasil);
       tulisTerpilih(input);
+      pratinjauPes(input.closest('[data-l8-form]'));
     });
   });
 
@@ -234,6 +261,14 @@
       ingat('siki', data.siki);
       tombolUsulan(form, 'slki', data.slki);
       tombolUsulan(form, 'siki', data.siki);
+      // Tanpa usulan tidak ada tombol; sebabnya dikatakan saat mengetik, bukan baru saat menyimpan.
+      var wadah = form.querySelector('[data-l8-usulan="slki"]');
+      if (wadah && !data.slki.length) {
+        wadah.appendChild(buat('span', 'poli-hint', data.sdki
+          ? 'Pemetaan 3S untuk diagnosis ini belum tersedia.'
+          : 'Kode SDKI belum ada di master; usulan luaran dan intervensi tidak tersedia.'));
+        wadah.hidden = !modeMaster();
+      }
     });
   }
 
@@ -293,6 +328,7 @@
     lepasPenandaDraf(form);
     form.querySelector('[data-l8-form-judul]').textContent = 'Tambah catatan';
     form.querySelector('[data-l8-batal]').hidden = true;
+    pratinjauPes(form);
   }
 
   function isiFormulir(form, data) {
@@ -326,6 +362,7 @@
     }
     form.querySelector('[data-l8-form-judul]').textContent = 'Ubah catatan';
     form.querySelector('[data-l8-batal]').hidden = false;
+    pratinjauPes(form);
     var pertama = form.querySelector('[data-l8-kunci]');
     pertama.focus();
     form.scrollIntoView({ block: 'start' });
@@ -474,6 +511,7 @@
         tulisTerpilih(event.target);
         cariMaster(event.target);
       }
+      pratinjauPes(form);
     });
     form.addEventListener('change', function (event) {
       tandai();

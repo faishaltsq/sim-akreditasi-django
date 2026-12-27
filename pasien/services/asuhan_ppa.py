@@ -35,6 +35,8 @@ PROFESI_PERAN = {
 STATUS = tuple(kode for kode, _ in STATUS_ASUHAN)
 EKSPEKTASI = ('MENINGKAT', 'MENURUN', 'MEMBAIK')
 JENIS_SIKI = ('OBSERVASI', 'TERAPEUTIK', 'EDUKASI', 'KOLABORASI')
+EKSPEKTASI_LABEL = {kode: kode.capitalize() for kode in EKSPEKTASI}
+JENIS_SIKI_LABEL = {kode: kode.capitalize() for kode in JENIS_SIKI}
 MAKS_AKTIF = 10
 MAKS_SIKI = 20
 #: Panjang terbesar: uraian, nama atau label master, dan kode.
@@ -494,3 +496,54 @@ def untuk_layar(visit, workflow):
         pernah = set(AsuhanPpa.objects.filter(kunjungan=visit).values_list('profesi', flat=True))
         hasil.update({p: butir for p, butir in warisan.items() if p not in pernah})
     return hasil
+
+
+def drp_belum_ditinjau():
+    """``{(jenis, kode)}`` master DRP yang belum ditinjau; tampil bertanda "perlu verifikasi"."""
+    from klinis.models import MasterDrp
+
+    return set(MasterDrp.objects.filter(perlu_verifikasi=True).values_list('jenis', 'kode'))
+
+
+def _dua(kode, nama, belum=False):
+    """Kode dan nama satu butir master; isian manual cukup sekali."""
+    teks = nama if not kode or kode == nama else f'{kode} {nama}'.strip()
+    return f'{teks} (perlu verifikasi)' if belum else teks
+
+
+def judul(butir, belum=frozenset()):
+    """Diagnosis atau masalah utama satu catatan, siap dibaca."""
+    return _dua(butir['kode'], butir['nama'],
+                butir['profesi'] == 'FARMASI' and ('MASALAH', butir['kode']) in belum)
+
+
+def rincian(butir, belum=frozenset()):
+    """``[(label, nilai)]`` isian satu catatan yang terisi, untuk layar dan cetak."""
+    isi, profesi = butir['isi'], butir['profesi']
+    if profesi == 'PERAWAT':
+        baris = [
+            ('Data mayor', isi.get('data_mayor')), ('Data minor', isi.get('data_minor')),
+            ('Output / Luaran Keperawatan (SLKI)',
+             _dua(isi.get('slki_kode', ''), isi.get('slki_nama', ''))),
+            ('Ekspektasi', EKSPEKTASI_LABEL.get(isi.get('ekspektasi'))),
+            ('Kriteria hasil', isi.get('kriteria')), ('Target waktu', isi.get('target_waktu')),
+            *((f"SIKI {JENIS_SIKI_LABEL.get(s.get('jenis'), '')}".strip(),
+               _dua(s.get('kode', ''), s.get('nama', ''))) for s in isi.get('siki', [])),
+            ('Fokus asuhan', isi.get('fokus'))]
+    elif profesi == 'GIZI':
+        baris = [
+            ('Pernyataan PES', isi.get('pes')), ('Etiologi', isi.get('etiologi')),
+            ('Sign/Symptoms', isi.get('tanda_gejala')),
+            ('Preskripsi diet', isi.get('preskripsi')),
+            ('Monitoring dan evaluasi', isi.get('monitoring'))]
+    elif profesi == 'FARMASI':
+        penyebab = isi.get('penyebab') or ''
+        baris = [
+            ('Penyebab', _dua(penyebab, isi.get('penyebab_nama') or penyebab,
+                              ('PENYEBAB', penyebab) in belum)),
+            ('Rencana tindak lanjut', isi.get('rencana')), ('Catatan', isi.get('catatan'))]
+    else:
+        baris = [
+            ('Temuan / asesmen', isi.get('temuan')), ('Tujuan', isi.get('tujuan')),
+            ('Intervensi', isi.get('intervensi')), ('Evaluasi', isi.get('evaluasi'))]
+    return [(label, nilai) for label, nilai in baris if nilai]

@@ -693,6 +693,30 @@ def asuhan_terstruktur_baris(draf9):
     return [(label, nilai) for label, nilai in baris if nilai]
 
 
+def asuhan_ppa_baris(visit):
+    """Catatan asuhan Langkah 8 yang aktif, tiap catatan diawali profesi dan masalahnya."""
+    from pasien.asuhan_models import PROFESI_ASUHAN, STATUS_ASUHAN
+    from pasien.services import asuhan_ppa
+
+    profesi_label, status_label = dict(PROFESI_ASUHAN), dict(STATUS_ASUHAN)
+    belum = asuhan_ppa.drp_belum_ditinjau()
+    baris = []
+    for profesi, catatan in asuhan_ppa.untuk_layar(visit, None).items():
+        for butir in catatan:
+            masalah = asuhan_ppa.judul(butir, belum)
+            baris.append((profesi_label[profesi], f'{masalah} [{status_label[butir["status"]]}]'))
+            baris += asuhan_ppa.rincian(butir, belum)
+            jejak = [f'{butir["dicatat_oleh"]}, {_tgl(butir["dicatat_at"], "%d/%m/%Y %H:%M")}',
+                     f'sumber {_SUMBER_LABEL.get(butir["sumber"], butir["sumber"])}']
+            if butir['disetujui_oleh']:
+                jejak.append(f'disetujui {butir["disetujui_oleh"]}')
+            if butir['diubah_at']:
+                jejak.append(f'diubah {butir["diubah_oleh"]}, '
+                             f'{_tgl(butir["diubah_at"], "%d/%m/%Y %H:%M")}')
+            baris.append(('Dicatat', '; '.join(jejak)))
+    return baris
+
+
 def bangun_rm_lengkap(visit, workflow, rs):
     """Seluruh langkah terisi, CPPT bertanda tangan, dan persetujuan tindakan."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
@@ -710,6 +734,8 @@ def bangun_rm_lengkap(visit, workflow, rs):
                 baris.append((item.label or item.name, tampil))
         if baris:
             bagian.append((escape(f'Langkah {nomor}: {spec.title}'), baris))
+        if nomor == 8 and (asuhan := asuhan_ppa_baris(visit)):
+            bagian.append(('Asuhan Terstruktur (Langkah 8)', asuhan))
         if nomor == 9 and (asuhan := asuhan_terstruktur_baris(draf)):
             bagian.append(('Asuhan Terstruktur (Langkah 9)', asuhan))
     for judul, baris in cppt_bertanda_tangan(visit):
