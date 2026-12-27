@@ -54,9 +54,11 @@ class TindakanSesudahFinalTest(Langkah10Hidup):
 class SasaranSentuhBedahTest(SimpleTestCase):
     def test_kontrol_bedah_di_layar_sempit_minimal_48px(self):
         css = (Path(settings.BASE_DIR) / 'static' / 'css' / 'poli.css').read_text(encoding='utf-8')
-        blok = re.search(r'/\* Poli Bedah di bawah 992px[^*]*\*/\s*@media \(max-width: 991px\) \{\s*'
-                         r'([^{}]+)\{\s*min-height: 48px;\s*\}\s*\}', css)
+        sempit = css[css.index('@media (max-width: 991px)'):]
+        sempit = sempit[:sempit.index('\n}')]  # satu-satunya blok layar sempit
+        blok = re.search(r'/\* Poli Bedah di bawah 992px[^*]*\*/\s*([^{}]+)\{\s*min-height: 48px;\s*\}', sempit)
         self.assertIsNotNone(blok, 'aturan 48px Poli Bedah belum ada')
+        self.assertIn('min-height: 44px', sempit[:blok.start()], 'sesudah aturan 44px')
         pemilih = [s.strip() for s in blok.group(1).split(',')]
         for kontrol in ('.pj-step-picker > summary', '.poli-toolbar__btn',
                         '.poli-cek-rujukan__baris .form-control', '.poli-cek-rujukan__baris .btn',
