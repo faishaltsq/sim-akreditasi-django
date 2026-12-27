@@ -291,6 +291,11 @@ def isi(keluaran, laporan, base, browser):
         page.wait_for_load_state('networkidle')
         return resp
 
+    def lapis_dua(page):
+        """Formulir hasil eksternal ada di Lapis 2; bawaan perawat di Langkah 7 hanya Lapis 1."""
+        page.click('[data-poli-layer-mode="L12"]')
+        page.locator('[data-poli-hasil-eksternal]').wait_for(state='visible')
+
     login = {}
     daftar_login = (('perawat', 'uji.perawat.bedah'), ('dpjp', 'uji.dpjp.bedah'), ('kasir', 'uji.kasir.bedah'),
                     ('dpjp_j', 'uji.dpjp.jantung'), ('analis', 'uji.analis.lab'),
@@ -538,6 +543,7 @@ def isi(keluaran, laporan, base, browser):
         n_order, n_tagihan = OrderPenunjang.objects.count(), tagihan()
         buka(pn, v1, 7)
         n_nk = pn.locator('[data-poli-non-katalog]').count()
+        lapis_dua(pn)
         pn.select_option('#he-order', str(luar.pk))
         pn.fill('#he-nama', 'Diabaikan karena order dipilih')
         pn.fill('#he-asal', 'Lab Uji Luar')
@@ -591,6 +597,7 @@ def isi(keluaran, laporan, base, browser):
         rad = OrderPenunjang.objects.get(nama_pemeriksaan=NAMA_RAD)
         n_order = OrderPenunjang.objects.count()
         buka(pn, v1, 7)
+        lapis_dua(pn)
         pilihan = pn.eval_on_selector_all('#he-order option', 'os => os.map(o => [o.value, o.textContent.trim()])')
         ada = [t for v, t in pilihan if v == str(rad.pk)]
         pn.select_option('#he-order', str(rad.pk))
