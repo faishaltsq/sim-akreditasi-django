@@ -86,6 +86,12 @@ tercatat atau sedang dibuka, dan topik edukasi. Param: ``step9.right_panel``, ``
     <div class="poli-actions">
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak brosur edukasi</a>
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}" target="_blank" rel="noopener">Unduh PDF</a>
+      {% if step9.can_fill_step9 %}
+      <form method="post" action="{% url 'pasien:poli_brosur_kirim_wa' kunjungan.pk %}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-outline-success">Kirim brosur ke WhatsApp</button>
+      </form>
+      {% endif %}
     </div>
   </section>
 

@@ -219,18 +219,43 @@ class RmLengkapTest(DokumenBedahBase):
         self.isi_langkah_1_sampai_9()
         with mock.patch('pasien.services.bedah_dokumen.snapshot_professional_care',
                         return_value=self._cppt(terverifikasi=True)):
-            isi = teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content)
+            isi = ' '.join(teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content).split())
         self.assertIn('Keluhan CPPT terverifikasi uji', isi)
         self.assertIn('DPJP Uji', isi)
         with mock.patch('pasien.services.bedah_dokumen.snapshot_professional_care',
                         return_value=self._cppt(terverifikasi=False)):
-            isi = teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content)
+            isi = ' '.join(teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content).split())
         self.assertIn('Keluhan CPPT terverifikasi uji', isi)
         self.assertIn('Belum diverifikasi DPJP', isi)
 
     def test_kunjungan_jantung_ditolak(self):
         self.client.force_login(self.dpjp_user)
         self.assertEqual(self.client.get(reverse(self.URL, args=[self.visit.pk])).status_code, 404)
+
+    def test_rm_lengkap_memuat_jejak_waktu_penunjang_dan_strip_bila_kosong(self):
+        from datetime import datetime
+        from django.utils import timezone
+        from pasien.models import OrderPenunjang
+
+        self.isi_langkah_1_sampai_9()
+        terima = timezone.make_aware(datetime(2026, 12, 20, 9, 15))
+        valid = timezone.make_aware(datetime(2026, 12, 20, 10, 45))
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='LAB', nama_pemeriksaan='Darah Lengkap',
+            status='SELESAI', diterima_at=terima, result_recorded_at=valid,
+        )
+        OrderPenunjang.objects.create(
+            kunjungan=self.visit_b, jenis='RADIOLOGI', nama_pemeriksaan='Rontgen Thorax',
+            status='DIPROSES',
+        )
+        isi = ' '.join(teks(self.client.get(reverse(self.URL, args=[self.visit_b.pk])).content).split())
+        self.assertIn('Jejak Waktu Pemeriksaan Penunjang', isi)
+        self.assertIn('Darah Lengkap', isi)
+        self.assertIn('20/12/2026 09:15', isi)
+        self.assertIn('20/12/2026 10:45', isi)
+        self.assertIn('Rontgen Thorax', isi)
+        self.assertIn('Diterima: -', isi)
+        self.assertNotIn('None', isi)
 
 
 class PanelDokumenTest(DokumenBedahBase):

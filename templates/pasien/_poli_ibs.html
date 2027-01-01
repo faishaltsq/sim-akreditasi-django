@@ -15,7 +15,9 @@ Formulir HTML biasa; aturan dan penolakan ditegakkan server.
     </div>
     <div class="pj-field">
       <label class="pj-field__label" for="ibs-icd9">Kode ICD-9-CM (opsional, harus ada di master)</label>
-      <input id="ibs-icd9" name="kode_icd9" type="text" maxlength="10">
+      <input id="ibs-icd9" name="kode_icd9" type="text" maxlength="10"
+             list="ibs-icd9-list" autocomplete="off" data-icd9-url="{% url 'pasien:api_icd9_master' %}">
+      <datalist id="ibs-icd9-list"></datalist>
     </div>
     <div class="pj-field">
       <label class="pj-field__label" for="ibs-sisi">Sisi</label>

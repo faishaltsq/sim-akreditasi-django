@@ -354,3 +354,47 @@ class FixRound1Test(TiketBase):
         konsul = KonsulPraAnestesi.objects.get(jadwal=jadwal)
         self.assertEqual((konsul.status, konsul.jawaban), ('DITOLAK', 'Belum laik'))
         self.assertEqual(PermintaanDarah.objects.get(jadwal=jadwal).status, 'BATAL')
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class ApiIcd9MasterTest(TiketBase):
+    def test_api_icd9_master_requires_login_and_rajal_module(self):
+        from klinis.models import MasterIcd9
+        MasterIcd9.objects.create(kode='47.09', nama='Appendectomy lainnya', invasif=True, requires_consent=True)
+        url = reverse('pasien:api_icd9_master')
+        self.assertEqual(self.client.get(url, {'q': '47'}).status_code, 302)
+        self.client.force_login(self.utd)
+        self.assertEqual(self.client.get(url, {'q': '47'}).status_code, 403)
+
+    def test_api_icd9_master_filters_kode_and_nama_and_caps_20(self):
+        from klinis.models import MasterIcd9
+        for i in range(25):
+            MasterIcd9.objects.get_or_create(
+                kode=f'86.{i:02d}',
+                defaults={'nama': f'Prosedur Bedah Kulit {i}', 'invasif': i % 2 == 0, 'requires_consent': False},
+            )
+        self.client.force_login(self.staf_bedah)
+        res = self.client.get(reverse('pasien:api_icd9_master'), {'q': '86'})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(len(data), 20)
+        self.assertEqual(set(data[0].keys()), {'kode', 'nama', 'invasif', 'requires_consent'})
+        res_nodot = self.client.get(reverse('pasien:api_icd9_master'), {'q': '8605'})
+        self.assertEqual([r['kode'] for r in res_nodot.json()], ['86.05'])
+        res_nama = self.client.get(reverse('pasien:api_icd9_master'), {'q': 'Kulit 12'})
+        self.assertEqual([r['kode'] for r in res_nama.json()], ['86.12'])
+
+    def test_api_icd9_master_short_query_returns_empty(self):
+        self.client.force_login(self.staf_bedah)
+        res = self.client.get(reverse('pasien:api_icd9_master'), {'q': 'a'})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), [])
+
+    def test_ibs_template_exposes_icd9_search_url(self):
+        self.klasifikasi('OPERASI_ELEKTIF')
+        self.client.force_login(self.dpjp_b)
+        res = self.client.get(
+            reverse('pasien:poli_workflow', args=[self.visit_b.pk]),
+            {'step': 9, 'lapis': 1, 'kategori': 'operasi'},
+        )
+        self.assertContains(res, f'data-icd9-url="{reverse("pasien:api_icd9_master")}"')

@@ -2,7 +2,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from akreditasi.models import RumahSakitProfile
+from pasien.decorators import require_patient_module
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
 from pasien.poli_workflow_views import lapis_dari_asal, require_poli_rollout
@@ -294,3 +295,30 @@ def ibs_daftar(request):
             'konsul_anestesi', 'permintaan_darah'),
         'ruang_pilihan': sorted({j.ruang_ok for j in semua if j.ruang_ok}),
     })
+
+
+@login_required
+@require_patient_module('rajal')
+@require_GET
+@never_cache
+def api_icd9_master(request):
+    """Pencarian MasterIcd9 untuk formulir jadwal operasi IBS (maks. 20 hasil)."""
+    from django.db.models import Q, Value
+    from django.db.models.functions import Replace
+    from klinis.models import MasterIcd9
+
+    q = (request.GET.get('q') or '').strip()
+    if len(q) < 2:
+        return JsonResponse([], safe=False)
+    q_nodot = q.replace('.', '')
+    rows = (
+        MasterIcd9.objects
+        .annotate(kode_polos=Replace('kode', Value('.'), Value('')))
+        .filter(Q(kode__icontains=q) | Q(kode_polos__icontains=q_nodot) | Q(nama__icontains=q))
+        .order_by('kode')[:20]
+    )
+    return JsonResponse([
+        {'kode': r.kode, 'nama': r.nama, 'invasif': r.invasif,
+         'requires_consent': r.requires_consent}
+        for r in rows
+    ], safe=False)
