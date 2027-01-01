@@ -37,6 +37,11 @@ EKSPEKTASI = ('MENINGKAT', 'MENURUN', 'MEMBAIK')
 JENIS_SIKI = ('OBSERVASI', 'TERAPEUTIK', 'EDUKASI', 'KOLABORASI')
 EKSPEKTASI_LABEL = {kode: kode.capitalize() for kode in EKSPEKTASI}
 JENIS_SIKI_LABEL = {kode: kode.capitalize() for kode in JENIS_SIKI}
+KEPUTUSAN_DRP = ('SESUAI', 'PERLU_KONFIRMASI_DPJP')
+KEPUTUSAN_DRP_LABEL = {
+    'SESUAI': 'Sesuai / selesai ditelaah',
+    'PERLU_KONFIRMASI_DPJP': 'Perlu konfirmasi DPJP',
+}
 MAKS_AKTIF = 10
 MAKS_SIKI = 20
 #: Panjang terbesar: uraian, nama atau label master, dan kode.
@@ -365,6 +370,9 @@ def simpan(visit, actor, profesi, data, pk=None, versi=None):
     _periksa_versi(baris, versi)
     sebelum = _nilai(baris)
     baru = _bersihkan(profesi, data, baris, tiket_sah)
+    # Pertahankan jejak telaah farmasi agar suntingan ulang DRP di Langkah 8 tidak menghapusnya.
+    if profesi == 'FARMASI' and 'telaah_farmasi' in (sebelum['isi'] or {}):
+        baru['isi']['telaah_farmasi'] = sebelum['isi']['telaah_farmasi']
     if all(sebelum[kolom] == nilai for kolom, nilai in baru.items()):
         return baris
     # Penyimpan saran AI adalah penyetujunya; simpan ulang tanpa saran baru mempertahankannya.
@@ -419,6 +427,59 @@ def drp_belum_teratasi(batas):
                 .exclude(status='TERATASI').exclude(kunjungan__status='BATAL')
                 .select_related('kunjungan__pasien', 'dicatat_oleh', 'diubah_oleh')
                 .order_by('-dicatat_at', '-pk')[:batas + 1])
+
+
+@transaction.atomic
+def tutup_telaah_drp(actor, pk, keputusan, catatan=''):
+    """Catat telaah farmasi atas satu DRP Poli Bedah (K-84) tanpa migrasi tabel baru.
+
+    ``SESUAI`` menandai catatan ``TERATASI`` sehingga keluar dari antrean aktif.
+    ``PERLU_KONFIRMASI_DPJP`` menyimpan catatan tindak lanjut (min. 5 karakter) sambil
+    mempertahankan status aktif sampai ada penyelesaian.
+    """
+    from pasien.models import PharmacyServiceGrant
+
+    if not PharmacyServiceGrant.objects.filter(user=actor).exists():
+        raise PermissionDenied('Telaah DRP hanya untuk petugas dengan hak layanan farmasi.')
+    if keputusan not in KEPUTUSAN_DRP:
+        raise _galat('keputusan', 'Pilih hasil telaah: Sesuai atau Perlu konfirmasi DPJP.')
+    catatan, pesan = _teks(catatan, MAKS_ALASAN)
+    if pesan:
+        raise _galat('catatan', pesan)
+    if keputusan == 'PERLU_KONFIRMASI_DPJP' and len(catatan) < 5:
+        raise _galat('catatan', 'Isi catatan tindak lanjut minimal 5 karakter untuk konfirmasi DPJP.')
+
+    baris = (AsuhanPpa.objects.select_for_update()
+             .select_related('kunjungan')
+             .filter(pk=pk, profesi='FARMASI', active=True)
+             .first())
+    if baris is None:
+        raise _galat('pk', 'Catatan DRP tidak ditemukan atau sudah ditarik.')
+    if baris.kunjungan.status == 'BATAL':
+        raise WorkflowConflict('Kunjungan sudah dibatalkan; telaah DRP tidak dapat disimpan.')
+    if baris.status == 'TERATASI':
+        raise WorkflowConflict('Catatan DRP ini sudah teratasi.')
+
+    sebelum = _nilai(baris)
+    now = timezone.now()
+    isi = dict(baris.isi or {})
+    isi['telaah_farmasi'] = {
+        'keputusan': keputusan,
+        'catatan': catatan,
+        'oleh_id': actor.pk,
+        'oleh': _orang(actor),
+        'at': now.isoformat(),
+    }
+    baris.isi = isi
+    if keputusan == 'SESUAI':
+        baris.status = 'TERATASI'
+    baris.diubah_oleh = actor
+    baris.diubah_at = now
+    baris.save(update_fields=['isi', 'status', 'diubah_oleh', 'diubah_at'])
+    _audit(actor, 'UPDATE', baris, {
+        'aksi_farmasi': 'TELAAH_DRP', 'sebelum': sebelum, 'sesudah': _nilai(baris),
+    })
+    return baris
 
 
 def _orang(user):
@@ -542,6 +603,12 @@ def rincian(butir, belum=frozenset()):
             ('Penyebab', _dua(penyebab, isi.get('penyebab_nama') or penyebab,
                               ('PENYEBAB', penyebab) in belum)),
             ('Rencana tindak lanjut', isi.get('rencana')), ('Catatan', isi.get('catatan'))]
+        telaah = isi.get('telaah_farmasi')
+        if isinstance(telaah, dict) and telaah.get('keputusan'):
+            label_telaah = KEPUTUSAN_DRP_LABEL.get(telaah['keputusan'], telaah['keputusan'])
+            ringkas = ' · '.join(p for p in (
+                label_telaah, telaah.get('catatan'), telaah.get('oleh')) if p)
+            baris.append(('Telaah farmasi', ringkas))
     else:
         baris = [
             ('Temuan / asesmen', isi.get('temuan')), ('Tujuan', isi.get('tujuan')),

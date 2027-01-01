@@ -625,8 +625,12 @@ class DrpDiAntreanFarmasiTest(Layar):
                     'Konfirmasi DPJP', 'Apoteker Uji'):
             self.assertIn(isi, teks)
         self.assertRegex(teks, r'\d{2}/\d{2}/\d{4} \d{2}:\d{2}')
-        for tag in ('form', 'button', 'input'):
-            self.assertIsNone(bagian.satu(tag=tag), tag)
+        # K-84: formulir telaah/penutupan DRP kini tersedia dan mengarah ke rute drp_telaah.
+        form = bagian.satu('data-drp-telaah-form')
+        self.assertIsNotNone(form)
+        self.assertEqual(form.attrs.get('action'), reverse('pasien:drp_telaah', args=[AsuhanPpa.objects.get(kunjungan=self.visit_b, profesi='FARMASI').pk]))
+        self.assertIsNotNone(form.satu(tag='input'))
+        self.assertIsNotNone(form.satu(tag='button'))
 
     def test_ditarik_teratasi_atau_kosong_tidak_tampil(self):
         self.assertNotIn(self.JUDUL, self.antrean())

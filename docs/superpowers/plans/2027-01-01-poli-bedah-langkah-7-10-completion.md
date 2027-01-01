@@ -290,21 +290,25 @@ Currently demo/dummy rows are noted in `docs/superpowers/plans/2026-12-19-poli-b
 
 ---
 
-## Execution Status (2027-01-01, branch `feat/bedah-langkah-7-10-delta` in `.worktrees/bedah-delta`, uncommitted)
+## Execution Status (2027-01-01)
 
-### Done (Local Worktree, Verified on SQLite)
-- **Task 1 (`K-136`) — IBS ICD-9-CM search picker:** Added `api_icd9_master` (`GET /pasien/api/icd9-master/?q=`) in `pasien/ibs_views.py` + `pasien/urls.py`, wired `<datalist id="ibs-icd9-list">` and `data-icd9-url` in `templates/pasien/_poli_ibs.html`, and added debounced fetch/auto-fill in `static/js/poli-bedah.js`. `node --check static/js/poli-bedah.js` exit 0. Tests: `pasien.tests_bedah_ibs_tiket.ApiIcd9MasterTest` (4 tests) passed in combined run (`task-188`).
-- **Task 2 (`K-253`) — Batch CPPT verification:** Added `verifikasi_banyak` in `pasien/services/antrean_verifikasi_cppt.py`, `poli_verifikasi_cppt_batch` (`POST /pasien/rajal/verifikasi-cppt/batch/`) in `pasien/poli_verifikasi_views.py` + `pasien/urls.py`, and checkboxes + `"Verifikasi catatan terpilih"` form in `templates/pasien/poli_verifikasi_cppt.html`. Tests: `pasien.tests_bedah_verifikasi_batch` (5 tests) passed (`task-193`, 5/5 OK).
-- **Task 3 (`K-320`) — WhatsApp brochure notice:** Added `poli_brosur_kirim_wa` (`POST /pasien/kunjungan/<pk>/asesmen-poli/brosur/kirim-wa/`) in `pasien/poli_workflow_views.py` + `pasien/urls.py` and `"Kirim brosur ke WhatsApp"` button in `templates/pasien/_poli_right_panel_bedah.html`. Message is generic/non-PHI (omits diagnosis) and uses `idempotency_key`. Tests: `pasien.tests_bedah_brosur_wa` (4 tests) passed in combined run (`task-188`).
-- **Task 4 (`K-35` only) — Supporting-order timestamps in RM PDF:** Added `penunjang_jejak_waktu_baris` (escaping `order.nama_pemeriksaan` and rendering `"-"` for missing timestamps, never `"None"`) in `pasien/services/bedah_dokumen.py`, called inside `bangun_rm_lengkap`. Tests: `pasien.tests_bedah_dokumen` + `pasien.tests_bedah_g1` passed in combined run (`task-188`: 100/101 OK; the single error was a fixture bug in `tests_bedah_verifikasi_batch.py`, subsequently fixed and passing 5/5 in `task-193`).
-- **Static checks:** `makemigrations --check --dry-run` ("No changes detected"), `manage.py check` ("System check identified no issues (1 silenced)").
+### Done & Merged / Rolled Out
+- **Task 0 (PR #64 merge & production seed):**
+  - PR #64 (`feat/bedah-langkah-7-10`, `aa87da8`) merged to `master` as `ec9aafd4d6a876084f4bd27f3629a5f1020ffcba`. `master` CI passed (`53128214203` Security Tests, `53128214192` Clinical Regression Gate).
+  - `status-migrasi` (`53128256492` & `53131975817`, success): `pasien` migrations `0050`–`0089` (including `0089_rls_consent_tindakan_poli`) all `[X]`.
+  - `seed-poli-bedah` with clinical reviewer `monsiskami` (`53132251942`, success): `Katalog Poli Spesialis Bedah` 0 new / 15 updated categories, **25 new / 25 updated items**; `seed_tindakan_poli_bedah` 9 actions / 30 BMHP components (all ICD-9-CM matched); `seed_draf_regulasi_bedah` 0 created / 6 skipped; `seed_poli_bedah_ep` 16 assessment rules / 2 procedure rules (`Bab tanpa sumber: tidak ada`).
+- **Tasks 1–4 (`K-136`, `K-253`, `K-320`, `K-35` — PR #65):**
+  - Branch `feat/bedah-langkah-7-10-delta` (`04cb3f131da09dd97815ad00b7eea95dfcbe4323`) merged to `master` as `9f0ba956df37d025abe4ce8d37647e28c0311036`.
+  - PR #65 CI and `master` push CI passed: `Security Tests` (`53131927228`, success), `Clinical Regression Gate` (`53131927216`, success).
+- **Task 5 (`K-84` only — Pharmacist DRP review closure, branch `feat/bedah-drp-telaah`):**
+  - Implemented zero-migration closure via `asuhan_ppa.tutup_telaah_drp` (metadata stored in `AsuhanPpa.isi['telaah_farmasi']`, preserved across subsequent Step 8 edits, audited via `AuditLog` with `aksi_farmasi='TELAAH_DRP'`, displayed in `rincian()`), `POST /pasien/farmasi/drp/<pk>/telaah/` (`pharmacy_views.drp_telaah`, enforcing `@require_patient_module('farmasi')` + `PharmacyServiceGrant` before object lookup), and inline form in `templates/pasien/farmasi_antrean.html`.
+  - Updated `DrpDiAntreanFarmasiTest.test_catatan_aktif_tampil_lengkap` (previously asserted read-only absence of form/button/input) to assert the `drp_telaah` form contract.
+  - Local checks: `makemigrations --check --dry-run` ("No changes detected"), `manage.py check` ("System check identified no issues (1 silenced)"), combined run `124/125` (single error in new test fixture `'MENUNGGU'` status fixed to `status_awal`), rerun `pasien.tests_bedah_drp_telaah` `5/5 OK`.
 
-### Not Done, Needs Live Environment / Approval
-- **Task 0 (Merge PR #64 & production rollout):** PR #64 (`feat/bedah-langkah-7-10`, `aa87da8`) is open on GitHub with `Clinical Regression Gate` and `Security Tests` passing. Not merged and `operasi-produksi.yml` (`status-migrasi`, `seed-poli-bedah`) not dispatched — awaiting explicit user approval.
-- **Task 5 (`K-84` / `K-132`):** Requires pharmacy workflow agreement and new migration/RLS if sign-off table is added.
+### Not Done, Needs Live Manual Check / Design / Hospital Data
+- **Task 0 Step 5 (`C4` manual UI check):** Verify `/pasien/rajal/?poli=Poli Bedah` Steps 7–10 manually in production as Nurse and DPJP.
+- **Task 5 (`K-132` — separate pharmacist prescription-review step):** Requires pharmacy workflow/billing alignment and `ResepElektronik` schema design.
 - **Phase 2 (`K-131`, `K-272`, `K-170`, `K-99/118/142`, `K-50/205/289`, `K-179`, `K-60`, `K-229/313-315`, `K-255`, `K-260-264`, `K-321`) & Phase 3 (`B5`/`C2` real hospital data):** Blocked on hospital datasets, clinical sign-off, or external API credentials.
-- **Git commit / push / Playwright browser run / PostgreSQL CI:** Not executed in this session (changes left uncommitted in `.worktrees/bedah-delta`; commit and push require explicit user authorization).
-- Note: Full `pasien.tests_bedah_ibs_tiket` (34 tests) ran once before the `self.visit_b` test-fixture fix (33/34 OK, only the new test failed); after fixing the test fixture, `ApiIcd9MasterTest` (4 tests) passed in `task-188`.
 
 ### Skipped on Purpose
 - **Task 4 (`K-158` — copying signed education PDF to Pusat Berkas):** Deliberately **not** implemented as public `Pusat Berkas` storage. Signed patient education PDFs contain PHI (patient name, No. RM, signature images), while `akreditasi/pusat_berkas.py` uses a public Supabase bucket readable by all profiled staff/superusers. `pasien/services/edukasi_kardio.py` already keeps the PDF private in `LampiranAsesmen` and appends a reference note to `KE` `KorelasiEpAsesmen` rows. A de-identified or private-access vault design is needed if stakeholders still want automated Pusat Berkas indexing.
