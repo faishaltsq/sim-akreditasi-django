@@ -142,9 +142,9 @@ Do **not** write code for these items until the hospital/user decides:
   - `status-migrasi` (`53128256492`, success): `pasien` migrations through `0089_rls_consent_tindakan_poli` show `[X]`. (Workflow prints `tail -40`, so earlier `akreditasi`/`klinis` lines scrolled above stdout.)
   - `petakan-jenjang-proker-dry-run` (`53128259507`, success): mapping already applied in production (earlier run `51546995111` on 2026-12-24 with encrypted backup) — Jenjang 1: `1`, Jenjang 2: `11`, Jenjang 3: `27`, Jenjang 4: `56`, `Diubah: 0`, `Dilewati (manual): 0`, `Tidak terpetakan: 67` (non-proker sub-areas/beds/organs).
   - `seed-proker-master` (`53131975817`, success): `Sasaran BSC: 4 dibuat, 0 diperbarui, 0 tetap`; `Instrumen survei: 1 dibuat, 0 diperbarui, 0 tetap`; `Butir survei: 16 dibuat, 0 diperbarui, 0 tetap`.
+  - `akun-uji-proker-nonaktif` (`53176924698`, success): all 6 UAT accounts (`uji.dirut`, `uji.ka.irin`, `uji.ka.irj`, `uji.kabid.yanmed`, `uji.pj.bangsal`, `uji.validator.pmkp`) deactivated (`6 akun uji ditutup.`).
 - **Task 2 (`origin/uji/pmkp-fase1`):** Verified strictly older than `origin/master:qa/uji_peramban/pmkp_fase1.py` and deleted remotely (`9af179514a8d5687d6745df4d5093c124ec4ac16`), confirmed absent via `git ls-remote origin`.
 
 ### Not Done, Needs User Confirmation / Governance / Hospital Data
-- **Task 1 (`akun-uji-proker-nonaktif`):** Run history confirms `akun-uji-proker` ran on 2026-12-24 (`51547213268`) and `akun-uji-proker-nonaktif` has **not** run yet. Left active until user confirms UAT is closed.
 - **Task 3 (`G1`–`G8` decisions):** Awaiting hospital/stakeholder confirmation (`Komite Mutu` legacy label in `LaporanMutu`, L2 division split, `[konfirmasi]` defaults, `ai_enable_proker`, billing xlsx vs API, global sidebar link, outpatient survey instrument, real `Ruangan.unit_kerja` + L1–L3 official mapping).
-- **Task 4 (Production smoke check):** Manual UI smoke check of topbar menus, upload/download, survey QR, and exports remains open.
+- **Task 4 (Production smoke check):** Unauthenticated HTTP check verified (`/accounts/login/` → `200`, `/proker/` → `302`, `/proker/kapasitas/` → `302`, `/pasien/rajal/?poli=Poli+Bedah` → `302`, `/pasien/farmasi/` → `302`); authenticated UI smoke check of topbar menus, upload/download, survey QR, and exports remains open.

@@ -310,3 +310,58 @@ def transition_prescription(actor,prescription_id,action,expected_version,reques
     PrescriptionOperation.objects.create(resep=rx,request_id=key,digest=fingerprint,actor=actor,result=result)
     AuditLog.objects.create(user=actor,aksi='UPDATE',model_name='ResepElektronik',object_repr=rx.no_resep,detail=json.dumps({'action':action,'reason':reason,'result':result}))
     return result
+
+
+KEPUTUSAN_TELAAH_RESEP_LABEL = {
+    'SESUAI': 'Sesuai',
+    'PERLU_KONFIRMASI_DPJP': 'Perlu konfirmasi DPJP',
+}
+
+
+def authorize_apoteker_telaah(actor, rx):
+    profile = getattr(actor, 'profile', None)
+    if (not actor.is_authenticated or not profile or profile.role == 'ASESOR'
+            or profile.profesi != 'APOTEKER'):
+        raise PermissionDenied('Telaah resep hanya untuk apoteker.')
+    if not PharmacyServiceGrant.objects.filter(user=actor, unit_id=rx.serving_unit_id).exists():
+        raise PermissionDenied('Resep di luar penugasan depo Anda.')
+
+
+@transaction.atomic
+def telaah_resep(actor, prescription_id, keputusan, catatan=''):
+    """Mencatat telaah resep apoteker (PKPO 5) tanpa mengubah status/versi resep."""
+    rx = ResepElektronik.objects.select_for_update().select_related('kunjungan__pasien').get(pk=prescription_id)
+    authorize_apoteker_telaah(actor, rx)
+    if rx.status not in ('DIKIRIM', 'DISPENSING'):
+        raise ValueError('Telaah resep hanya dapat dicatat pada resep berstatus dikirim atau dispensing.')
+    keputusan = (keputusan or '').strip()
+    if keputusan not in KEPUTUSAN_TELAAH_RESEP_LABEL:
+        raise ValueError('Pilih hasil telaah resep yang valid.')
+    if not isinstance(catatan, str):
+        raise ValueError('Catatan telaah resep harus berupa teks.')
+    catatan = catatan.strip()
+    if len(catatan) > 250:
+        raise ValueError('Catatan telaah resep maksimal 250 karakter.')
+    if keputusan == 'PERLU_KONFIRMASI_DPJP' and len(catatan) < 5:
+        raise ValueError('Catatan telaah wajib minimal 5 karakter bila perlu konfirmasi DPJP.')
+    if catatan:
+        rx.catatan_apoteker = catatan
+        rx.save(update_fields=['catatan_apoteker'])
+    log = AuditLog.objects.create(
+        user=actor,
+        aksi='UPDATE',
+        model_name='ResepElektronik',
+        object_repr=rx.no_resep,
+        detail=json.dumps({
+            'action': 'telaah_resep',
+            'keputusan': keputusan,
+            'catatan': catatan,
+            'status': rx.status,
+        }),
+    )
+    return {
+        'prescription_id': rx.pk,
+        'keputusan': keputusan,
+        'catatan': catatan,
+        'at': log.timestamp.isoformat(),
+    }
