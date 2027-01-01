@@ -1,4 +1,4 @@
-"""Task 4.3: panel asuhan terstruktur Langkah 9 Poli Bedah dan cetaknya di RM lengkap."""
+"""Task 4.3: asuhan terstruktur draf Langkah 9 Poli Bedah dan cetaknya di RM lengkap."""
 import json
 import re
 
@@ -8,7 +8,7 @@ from django.urls import reverse
 from akreditasi.system_models import SystemConfig
 from klinis.models import MasterDrp, MasterIdnt, SdkiDiagnosis, SikiIntervensi, SlkiLuaran
 from pasien.models import IgdAssessmentWorkflow
-from pasien.tests_bedah_asuhan import Master3S
+from pasien.tests_bedah_asuhan import Master3S, tulis_asuhan_lama
 from pasien.tests_bedah_dokumen import DokumenBedahBase, teks
 from pasien.tests_poli_workflow import TEST_STORAGES
 
@@ -53,28 +53,32 @@ class AsuhanUiBase(Master3S, DokumenBedahBase):
 
     def isi_asuhan(self):
         self.master_gizi_farmasi()
-        self.simpan(9, {
+        tulis_asuhan_lama(self.visit_b, {
             'asuhan_keperawatan': {'sdki_kode': 'D.0077', 'slki_kode': 'L.08066',
                                    'siki_kode': 'I.08238'},
             'asuhan_gizi': {'idnt_kode': 'NI-1.2', 'idnt_etiologi': 'nyeri pasca operasi',
-                            'idnt_tanda_gejala': 'asupan kurang dari 50 persen kebutuhan'},
+                            'idnt_tanda_gejala': 'asupan kurang dari 50 persen kebutuhan',
+                            'idnt_pes': PES},
             'asuhan_farmasi': {'drp_masalah': 'P1.2', 'drp_penyebab': 'C1.1'},
             'sumber_isian': {'sdki_kode': 'MASTER', 'idnt_kode': 'MASTER'},
         })
 
 
 class PanelTampilTest(AsuhanUiBase):
+    """Asuhan baru dicatat di Langkah 8; Langkah 9 hanya membaca isian lamanya."""
+
+    def halaman(self, user, visit=None):
+        isi = self.buka9(user, visit).content.decode()
+        for penanda in ('name="asuhan_', 'name="sumber_isian.', 'data-poli-asuhan-isian',
+                        'poli-asuhan.js'):
+            self.assertNotIn(penanda, isi)
+        return isi
+
     def test_panel_tampil_di_langkah_9_bedah_dan_tidak_di_jantung(self):
-        isi = self.buka9(self.dpjp_b).content.decode()
-        self.assertIn('data-poli-asuhan', isi)
-        for nama in ('asuhan_keperawatan.sdki_kode', 'asuhan_gizi.idnt_kode',
-                     'asuhan_farmasi.drp_masalah'):
-            self.assertEqual(isi.count(f'name="{nama}"'), 1, nama)
-        self.client.force_login(self.dpjp_user)
-        jantung = self.client.get(reverse('pasien:poli_workflow', args=[self.visit.pk]),
-                                  {'step': 9}).content.decode()
-        self.assertNotIn('data-poli-asuhan', jantung)
-        self.assertNotIn('poli-asuhan.js', jantung)
+        self.assertNotIn('data-poli-asuhan', self.halaman(self.dpjp_b))
+        self.isi_asuhan()
+        self.assertIn('data-poli-asuhan-lama', self.halaman(self.dpjp_b))
+        self.assertNotIn('data-poli-asuhan', self.halaman(self.dpjp_user, self.visit))
 
     def test_petunjuk_gizi_bedah_diganti_jantung_tetap(self):
         self.client.force_login(self.dpjp_b)
@@ -87,15 +91,9 @@ class PanelTampilTest(AsuhanUiBase):
                                   {'step': 8}).content.decode()
         self.assertIn('Master IDNT belum tersedia', jantung)
 
-    def test_pilih_sdki_memunculkan_usulan_slki_siki(self):
-        self.simpan(9, {'asuhan_keperawatan': {'sdki_kode': 'D.0077'}}, self.nurse_b)
-        resp = self.buka9(self.nurse_b)
-        usulan = resp.context['asuhan']['keperawatan']['usulan']
-        self.assertEqual([x['kode'] for x in usulan['slki']], ['L.08066', 'L.08065'])
-        self.assertEqual([x['kode'] for x in usulan['siki']], ['I.08238', 'I.08243'])
-        isi = resp.content.decode()
-        for kata in ('L.08066', 'Tingkat Nyeri', 'I.08238', 'Manajemen Nyeri'):
-            self.assertIn(kata, isi)
+    def test_sdki_lama_tampil_dengan_nama_dan_endpoint_usulan_tetap(self):
+        tulis_asuhan_lama(self.visit_b, {'asuhan_keperawatan': {'sdki_kode': 'D.0077'}})
+        self.assertIn('D.0077 - Nyeri Akut', self.halaman(self.nurse_b))
         url = reverse('pasien:poli_asuhan_usulan', args=[self.visit_b.pk])
         data = self.client.get(url, {'sdki': 'D.0077'}).json()
         self.assertEqual([x['kode'] for x in data['siki']], ['I.08238', 'I.08243'])
@@ -104,70 +102,18 @@ class PanelTampilTest(AsuhanUiBase):
         self.client.force_login(self.kasir_b)
         self.assertEqual(self.client.get(url, {'sdki': 'D.0077'}).status_code, 403)
 
-    def test_master_idnt_kosong_menampilkan_pesan_belum_diisi(self):
-        isi = self.buka9(self.gizi_b).content.decode()
-        self.assertIn('Master IDNT belum diisi', isi)
-        self.assertIn('name="asuhan_gizi.idnt_kode"', isi)
-        self.assertIn('Master DRP belum diisi', self.buka9(self.farmasi_b).content.decode())
-        self.master_gizi_farmasi()
-        isi = self.buka9(self.gizi_b).content.decode()
-        self.assertNotIn('Master IDNT belum diisi', isi)
-        self.assertNotIn('Master DRP belum diisi', self.buka9(self.farmasi_b).content.decode())
-
-    def test_master_sdki_kosong_menampilkan_pesan_tanpa_isian_bebas(self):
-        isi = self.buka9(self.nurse_b).content.decode()
-        self.assertNotIn('Master SDKI belum diisi', isi)
-        self.assertIn('name="asuhan_keperawatan.sdki_kode"', isi)
-        SdkiDiagnosis.objects.all().delete()
-        isi = self.buka9(self.nurse_b).content.decode()
-        self.assertIn('Master SDKI belum diisi; hubungi admin untuk mengisi master SDKI/SLKI/SIKI.',
-                      isi)
-        self.assertNotIn('ketik kode', isi.split('data-poli-asuhan-grup="keperawatan"')[1]
-                         .split('data-poli-asuhan-grup="gizi"')[0])
-        for nama in ('sdki_kode', 'slki_kode', 'siki_kode'):
-            self.assertNotIn(f'name="asuhan_keperawatan.{nama}"', isi)
-            self.assertNotIn(f'data-poli-asuhan-cari="{nama}"', isi)
-        # IDNT dan DRP tetap boleh manual.
-        self.assertIn('name="asuhan_gizi.idnt_kode"', self.buka9(self.gizi_b).content.decode())
-
-    def test_sdki_tanpa_pemetaan_tetap_menawarkan_pencarian_slki_siki(self):
-        SdkiDiagnosis.objects.create(kode='D.0100', nama='Diagnosis Tanpa Pemetaan')
-        self.simpan(9, {'asuhan_keperawatan': {'sdki_kode': 'D.0100'}}, self.nurse_b)
-        resp = self.buka9(self.nurse_b)
-        self.assertEqual(resp.context['asuhan']['keperawatan']['usulan']['slki'], [])
-        isi = resp.content.decode()
-        self.assertIn('data-poli-asuhan-cari="slki_kode"', isi)
-        self.assertIn('data-poli-asuhan-cari="siki_kode"', isi)
-        # Kotak cari tidak bernama: hanya select yang ikut terkirim.
-        self.assertEqual(isi.count('name="asuhan_keperawatan.slki_kode"'), 1)
-
-    def test_kelompok_milik_profesi_lain_hanya_baca_dengan_nama(self):
+    def test_semua_profesi_membaca_isian_lama_dengan_nama(self):
         self.isi_asuhan()
-        isi = self.buka9(self.gizi_b).content.decode()
-        self.assertIn('name="asuhan_gizi.idnt_kode"', isi)
-        self.assertNotIn('name="asuhan_keperawatan.sdki_kode"', isi)
-        self.assertNotIn('name="asuhan_farmasi.drp_masalah"', isi)
-        for kata in ('D.0077', 'Nyeri Akut', 'Tingkat Nyeri', 'Manajemen Nyeri',
-                     'P1.2', 'Efek terapi tidak optimal'):
-            self.assertIn(kata, isi)
-        # Hanya sumber isian milik profesi pengguna yang dikirim panel.
-        self.assertIn('name="sumber_isian.idnt_kode"', isi)
-        self.assertNotIn('name="sumber_isian.sdki_kode"', isi)
-        self.assertNotIn('name="sumber_isian.drp_masalah"', isi)
+        for user in (self.dpjp_b, self.nurse_b, self.gizi_b, self.farmasi_b):
+            isi = self.halaman(user)
+            for kata in ('D.0077', 'Nyeri Akut', 'Tingkat Nyeri', 'Manajemen Nyeri',
+                         'P1.2', 'Efek terapi tidak optimal', PES):
+                self.assertIn(kata, isi)
 
-    def test_perawat_hanya_memiliki_kontrol_keperawatan(self):
-        isi = self.buka9(self.nurse_b).content.decode()
-        self.assertIn('name="asuhan_keperawatan.sdki_kode"', isi)
-        self.assertNotIn('name="asuhan_gizi.idnt_kode"', isi)
-        self.assertIn('name="sumber_isian.sdki_kode"', isi)
-        self.assertIn('name="sumber_isian.siki_kode"', isi)
-        self.assertNotIn('name="sumber_isian.idnt_kode"', isi)
-
-    def test_penanda_perlu_verifikasi_dan_status_ai(self):
+    def test_penanda_perlu_verifikasi(self):
         self.master_gizi_farmasi()
-        resp = self.buka9(self.farmasi_b)
-        self.assertEqual(resp.context['asuhan']['ai_aktif'], False)
-        self.assertIn('data-ai-aktif="0"', resp.content.decode())
+        tulis_asuhan_lama(self.visit_b, {'asuhan_farmasi': {'drp_masalah': 'P1.2'}})
+        self.assertIn('(perlu verifikasi)', self.halaman(self.farmasi_b))
         jenis = {x['kode']: x['perlu_verifikasi']
                  for x in self.client.get(self.url_master(), {'jenis': 'drp_masalah'}).json()['hasil']}
         self.assertEqual(jenis, {'P1.2': True})
@@ -284,43 +230,25 @@ class SimpanDariPanelTest(AsuhanUiBase):
     def draf(self):
         return IgdAssessmentWorkflow.objects.get(kunjungan=self.visit_b).draft_payload['9']
 
-    def test_simpan_bentuk_panel_lalu_kosongkan_menghapus_sumber(self):
-        res = self.kirim(self.nurse_b, {
-            'asuhan_keperawatan': {'sdki_kode': 'D.0077', 'slki_kode': 'L.08066', 'siki_kode': ''},
-            'sumber_isian': {'sdki_kode': 'MASTER', 'slki_kode': 'MASTER', 'siki_kode': ''}})
+    def test_kiriman_halaman_lama_tidak_mengubah_asuhan_tersimpan(self):
+        self.isi_asuhan()
+        lama = self.draf()
+        res = self.kirim(self.dpjp_b, {
+            'asuhan_keperawatan.sdki_kode': 'D.0077', 'asuhan_keperawatan.slki_kode': '',
+            'asuhan_gizi.idnt_kode': '', 'sumber_isian.sdki_kode': '',
+            'cppt_ringkas': 'Kontrol baik'})
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(self.draf()['sumber_isian'], {'sdki_kode': 'MASTER', 'slki_kode': 'MASTER'})
-        res = self.kirim(self.nurse_b, {
-            'asuhan_keperawatan': {'sdki_kode': 'D.0077', 'slki_kode': '', 'siki_kode': ''},
-            'sumber_isian': {'sdki_kode': 'MASTER', 'slki_kode': '', 'siki_kode': ''}})
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(self.draf()['sumber_isian'], {'sdki_kode': 'MASTER'})
+        self.assertEqual(self.draf(), {**lama, 'cppt_ringkas': 'Kontrol baik'})
 
-    def test_simpan_slki_siki_di_luar_usulan_diterima(self):
+    def test_isian_lama_di_luar_usulan_tampil_dengan_nama(self):
         SdkiDiagnosis.objects.create(kode='D.0100', nama='Diagnosis Tanpa Pemetaan')
         SlkiLuaran.objects.create(kode='L.99999', nama='Luaran Tanpa Pemetaan')
         SikiIntervensi.objects.create(kode='I.99999', nama='Intervensi Tanpa Pemetaan')
-        res = self.kirim(self.nurse_b, {
-            'asuhan_keperawatan': {'sdki_kode': 'D.0100', 'slki_kode': 'L.99999',
-                                   'siki_kode': 'I.99999'},
-            'sumber_isian': {'sdki_kode': 'MASTER', 'slki_kode': 'MASTER', 'siki_kode': 'MASTER'}})
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(self.draf()['asuhan_keperawatan']['slki_kode'], 'L.99999')
-        self.assertEqual(self.draf()['sumber_isian']['siki_kode'], 'MASTER')
-        # Nilai dan namanya tetap tampil saat panel dibuka kembali.
+        tulis_asuhan_lama(self.visit_b, {'asuhan_keperawatan': {
+            'sdki_kode': 'D.0100', 'slki_kode': 'L.99999', 'siki_kode': 'I.99999'}})
         isi = self.buka9(self.nurse_b).content.decode()
         self.assertIn('L.99999 - Luaran Tanpa Pemetaan', isi)
         self.assertIn('I.99999 - Intervensi Tanpa Pemetaan', isi)
-
-    def test_simpan_gizi_tidak_menyentuh_sumber_perawat(self):
-        self.isi_asuhan()
-        res = self.kirim(self.gizi_b, {
-            'asuhan_gizi': {'idnt_kode': 'NI-1.2', 'idnt_etiologi': 'nyeri pasca operasi',
-                            'idnt_tanda_gejala': 'asupan kurang dari 50 persen kebutuhan'},
-            'sumber_isian': {'idnt_kode': 'MASTER'}})
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(self.draf()['sumber_isian'], {'sdki_kode': 'MASTER', 'idnt_kode': 'MASTER'})
-        self.assertEqual(self.draf()['asuhan_gizi']['idnt_pes'], PES)
 
 
 class RmLengkapAsuhanTest(AsuhanUiBase):
@@ -351,8 +279,9 @@ class RmLengkapAsuhanTest(AsuhanUiBase):
 
     def test_kode_di_luar_master_dicetak_apa_adanya(self):
         self.isi_langkah_1_sampai_9()
-        self.simpan(9, {'asuhan_gizi': {'idnt_kode': 'Risiko malnutrisi',
-                                        'idnt_etiologi': 'a', 'idnt_tanda_gejala': 'b'}})
+        tulis_asuhan_lama(self.visit_b, {'asuhan_gizi': {
+            'idnt_kode': 'Risiko malnutrisi', 'idnt_etiologi': 'a', 'idnt_tanda_gejala': 'b',
+            'idnt_pes': 'Risiko malnutrisi berkaitan dengan a ditandai dengan b'}})
         isi = self.cetak()
         self.assertIn('Risiko malnutrisi', isi)
         self.assertIn('Risiko malnutrisi berkaitan dengan a ditandai dengan b', isi)

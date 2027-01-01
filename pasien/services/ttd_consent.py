@@ -1,8 +1,9 @@
-"""Tanda tangan kanvas consent operasi: validasi PNG, penulisan baris, dan pembacaan untuk cetak.
+"""Tanda tangan kanvas consent: validasi PNG, penulisan baris, dan pembacaan untuk cetak.
 
-Byte PNG disimpan di baris ``TandaTanganConsent`` (tabel ber-RLS), bukan di penyimpanan berkas.
-Dekode data URL memakai ``professional_cppt.ttd_decode``; di sini hanya ditambah syarat PNG saja
-dan batas 200 KB.
+Dipakai consent operasi (``TandaTanganConsent``), consent penunjang
+(``TandaTanganConsentPenunjang``), dan consent tindakan poli (``TandaTanganConsentTindakan``); byte PNG disimpan di baris tabel ber-RLS, bukan di
+penyimpanan berkas. Dekode data URL memakai ``professional_cppt.ttd_decode``; di sini
+hanya ditambah syarat PNG saja dan batas 200 KB.
 """
 import base64
 
@@ -16,7 +17,8 @@ from .professional_cppt import ttd_decode
 
 UKURAN_MAKS = 200 * 1024
 PENANDA_UTAMA = ('PASIEN', 'WALI')
-LABEL = {'PASIEN': 'Tanda tangan pasien', 'WALI': 'Tanda tangan wali', 'SAKSI': 'Tanda tangan saksi'}
+LABEL = {'PASIEN': 'Tanda tangan pasien', 'WALI': 'Tanda tangan wali', 'SAKSI': 'Tanda tangan saksi',
+         'DOKTER': 'Tanda tangan dokter'}
 
 
 def wajib():
@@ -34,8 +36,9 @@ def dekode_png(data_url):
 
 
 def _baris(consent, actor, penanda, raw, sha):
-    return TandaTanganConsent(consent=consent, penanda=penanda, gambar=raw, sha256=sha,
-                              ukuran=len(raw), dicatat_oleh=actor)
+    # Model baris mengikuti jenis consent (operasi atau penunjang).
+    return consent.ttd.model(consent=consent, penanda=penanda, gambar=raw, sha256=sha,
+                             ukuran=len(raw), dicatat_oleh=actor)
 
 
 @transaction.atomic
@@ -87,6 +90,18 @@ def siapkan(data):
     return hasil, galat
 
 
+def siapkan_dengan_dokter(data):
+    """``siapkan`` ditambah kanvas dokter (``ttd_dokter``), untuk consent yang ditandatangani dokter."""
+    hasil, galat = siapkan(data)
+    dokter = (data.get('ttd_dokter') or '').strip()
+    if dokter:
+        try:
+            hasil['DOKTER'] = dekode_png(dokter)
+        except ValidationError as exc:
+            galat['ttd_dokter'] = list(exc.messages)
+    return hasil, galat
+
+
 def terapkan(consent, actor, hasil):
     """Tulis tanda tangan hasil ``siapkan`` dalam transaksi pemanggil.
 
@@ -108,7 +123,7 @@ def ttd_cetak(consent):
     """Daftar ``{'label', 'src'}`` (data URL base64) untuk formulir cetak; kosong bila tanpa consent."""
     if consent is None:
         return []
-    urutan = {'PASIEN': 0, 'WALI': 0, 'SAKSI': 1}
+    urutan = {'PASIEN': 0, 'WALI': 0, 'SAKSI': 1, 'DOKTER': 2}
     hasil = []
     for baris in sorted(consent.ttd.all(), key=lambda b: urutan[b.penanda]):
         src = 'data:image/png;base64,' + base64.b64encode(bytes(baris.gambar)).decode()

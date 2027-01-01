@@ -106,6 +106,7 @@ def siapkan_data():
     unit_lab = unit('LAB-BDRS', 'Laboratorium')
     unit('RAD', 'Radiologi')
     unit('PATOLOGI-MIKRO', 'Patologi')
+    unit('KSM-PD', 'KSM Penyakit Dalam')
     unit_ksm = unit('KSM-ANESTESI', 'KSM Anestesi')
     unit_bank = unit('BANK-DARAH-BDRS', 'Bank Darah', unit_lab, level=4)
     call_command('siapkan_akun_uji_bedah', stdout=io.StringIO())
@@ -219,6 +220,9 @@ def siapkan_data():
     vh1 = bedah('UJI7-HAMBATAN-1', 'Pasien Uji Tujuh Hambatan Satu', pendidikan='S1_S2_S3',
                 hambatan_komunikasi='Pasien <b>tuli</b> sebagian', hambatan_edukasi='Perlu juru bahasa isyarat')
     vh2 = bedah('UJI7-HAMBATAN-2', 'Pasien Uji Tujuh Hambatan Dua')
+    simpan(vh1, 5, {'risiko_jatuh_bedah': 'RENDAH', 'skrining_gizi_bedah': 'TIDAK_BERISIKO',
+                    'bahasa_edukasi': 'DAERAH', 'pendengaran_edukasi': 'TERGANGGU',
+                    'penglihatan_edukasi': 'BAIK'}, perawat)
 
     # ---- 7.5 tiket IBS: tujuh jadwal pada tanggal yang sama, jam berjarak dua jam, ruang berbeda.
     tgl_ibs = hari + timedelta(days=3)
@@ -327,8 +331,9 @@ def isi(keluaran, laporan, base, browser):
             page.wait_for_load_state('networkidle')
         return resp
 
-    def u_poli(visit, step):
-        return f"{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+    def u_poli(visit, step, kategori=None):
+        url = f"{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+        return f'{url}&kategori={kategori}' if kategori else url
 
     def simpan9(v, payload, user=None):
         return simpan(v, 9, payload, user or U['dpjp'])
@@ -341,7 +346,7 @@ def isi(keluaran, laporan, base, browser):
 
     def teks_booking(page):
         loc = page.locator('[data-booking-kontrol]')
-        return rapat(loc.first.inner_text()) if loc.count() else ''
+        return rapat(loc.first.inner_text()) if loc.count() and loc.first.is_visible() else ''
 
     p = pg('dpjp')
     vk1, vk2, vj = data['vk1'], data['vk2'], data['vj']
@@ -350,7 +355,7 @@ def isi(keluaran, laporan, base, browser):
     def b1():
         simpan9(vk1, {'jadwal_kontrol_bedah': 'H7'})
         daftar = booking_kontrol(vk1)
-        r = buka(p, u_poli(vk1, 9))
+        r = buka(p, u_poli(vk1, 9, 'kontrol'))
         teks = teks_booking(p)
         d.screenshot(p, keluaran, 'b1_booked')
         tgl_h7 = hari + timedelta(days=7)
@@ -359,7 +364,7 @@ def isi(keluaran, laporan, base, browser):
         # Kuota penuh: dokter kedua berkuota 1 yang sudah terisi pada tanggal H7.
         simpan9(vk2, {'jadwal_kontrol_bedah': 'H7'})
         daftar2 = booking_kontrol(vk2)
-        buka(p, u_poli(vk2, 9))
+        buka(p, u_poli(vk2, 9, 'kontrol'))
         teks2 = teks_booking(p)
         d.screenshot(p, keluaran, 'b1_tanpa_slot')
         ok_penuh = (len(daftar2) == 1 and daftar2[0].status == 'TANPA_SLOT' and 'Tanpa slot' in teks2
@@ -381,7 +386,7 @@ def isi(keluaran, laporan, base, browser):
     def b3():
         simpan9(vk1, {'jadwal_kontrol_bedah': 'H14'})
         daftar = booking_kontrol(vk1)
-        buka(p, u_poli(vk1, 9))
+        buka(p, u_poli(vk1, 9, 'kontrol'))
         teks = teks_booking(p)
         d.screenshot(p, keluaran, 'b3_ganti_tanggal')
         tgl_h14 = hari + timedelta(days=14)
@@ -405,7 +410,7 @@ def isi(keluaran, laporan, base, browser):
         simpan9(vk1, {'jadwal_kontrol_bedah': ''})
         daftar = booking_kontrol(vk1)
         aktif = [b for b in daftar if b.status in ('BOOKED', 'TANPA_SLOT', 'HADIR')]
-        buka(p, u_poli(vk1, 9))
+        buka(p, u_poli(vk1, 9, 'kontrol'))
         teks = teks_booking(p)
         d.screenshot(p, keluaran, 'b5_dikosongkan')
         return (not aktif and [b.status for b in daftar][-1] == 'BATAL',
@@ -419,7 +424,7 @@ def isi(keluaran, laporan, base, browser):
         simpan9(vk1, {'jadwal_kontrol_bedah': 'TANGGAL_MANUAL', 'tanggal_kontrol_manual': d2.isoformat()})
         daftar = booking_kontrol(vk1)
         aktif = [b for b in daftar if b.status == 'BOOKED']
-        buka(p, u_poli(vk1, 9))
+        buka(p, u_poli(vk1, 9, 'kontrol'))
         teks = teks_booking(p)
         return (len(awal) == 1 and awal[0].tanggal == d1 and len(aktif) == 1 and aktif[0].tanggal == d2
                 and tgl(d2) in teks,
@@ -660,31 +665,33 @@ def isi(keluaran, laporan, base, browser):
             n_b: e.querySelectorAll('b').length, html_dd: Array.from(e.querySelectorAll('dd')).map(x => x.innerHTML)})""")
 
     def h1():
-        r = buka(p, u_poli(vh1, 9))
+        r = buka(p, u_poli(vh1, 9, 'edukasi'))
+        p.locator('[data-hambatan-ke2]').wait_for(state='visible')
         a = baca_hambatan(p)
         d.screenshot(p, keluaran, 'h1_hambatan_terisi')
-        buka(p, u_poli(vh2, 9))
+        buka(p, u_poli(vh2, 9, 'edukasi'))
         b = baca_hambatan(p)
         d.screenshot(p, keluaran, 'h1_hambatan_kosong')
         if a is None or b is None:
             return False, f'[data-hambatan-ke2] tidak ada: terisi={a}, kosong={b}'
-        ok_a = (a['butir'] == [['Pendidikan', 'S1 / S2 / S3'], ['Hambatan komunikasi', 'Pasien <b>tuli</b> sebagian'],
-                               ['Hambatan edukasi', 'Perlu juru bahasa isyarat']] and a['n_b'] == 0
-                and '&lt;b&gt;' in a['html_dd'][1])
-        ok_b = b['butir'] == [['Pendidikan', 'Tidak dicatat'], ['Hambatan komunikasi', 'Tidak dicatat'],
-                              ['Hambatan edukasi', 'Tidak dicatat']]
+        label = ['Bahasa', 'Pendengaran', 'Penglihatan', 'Tingkat pendidikan', 'Hambatan komunikasi dan edukasi']
+        isi_a = ['Bahasa daerah', 'Terganggu', 'Baik', 'S1 / S2 / S3',
+                 'Pasien <b>tuli</b> sebagian; Perlu juru bahasa isyarat']
+        ok_a = (a['butir'] == [list(x) for x in zip(label, isi_a)] and a['n_b'] == 0
+                and '&lt;b&gt;' in a['html_dd'][4])
+        ok_b = b['butir'] == [[x, 'Tidak dicatat'] for x in label]
         return (r.status == 200 and ok_a and ok_b,
-                f'terisi: butir={a["butir"]}, elemen <b> baru={a["n_b"]}, innerHTML hambatan komunikasi={a["html_dd"][1]!r}; '
+                f'terisi: butir={a["butir"]}, elemen <b> baru={a["n_b"]}, innerHTML hambatan={a["html_dd"][-1]!r}; '
                 f'kosong: butir={b["butir"]}')
-    uji('h1 Langkah 9 Bedah: [data-hambatan-ke2] memuat Pendidikan, Hambatan komunikasi, Hambatan edukasi '
-        '(kosong "Tidak dicatat"); teks ber-<b> tampil literal tanpa elemen <b>', p, h1)
+    uji('h1 Langkah 9 Bedah: [data-hambatan-ke2] memuat bahasa, pendengaran, penglihatan, pendidikan, dan catatan '
+        'hambatan (kosong "Tidak dicatat"); teks ber-<b> tampil literal tanpa elemen <b>', p, h1)
 
     def h2():
-        buka(p, u_poli(vh1, 9))
-        teks = rapat(p.locator('[data-hambatan-ke2]').inner_text()).lower()
-        ada = [k for k in ('bahasa', 'pendengaran', 'penglihatan') if k in teks.replace('juru bahasa isyarat', '')]
-        return not ada, f'teks ringkasan: {teks!r}; butir terlarang yang muncul={ada} (frasa "juru bahasa isyarat" dari data uji diabaikan)'
-    uji('h2 Butir bahasa, pendengaran, dan penglihatan tidak ada di ringkasan', p, h2)
+        buka(p, u_poli(vh1, 9, 'edukasi'))
+        teks = rapat(p.locator('[data-hambatan-ke2]').inner_text())
+        kurang = [k for k in ('Bahasa daerah', 'Pendengaran', 'Penglihatan', 'Terganggu', 'Baik') if k not in teks]
+        return not kurang, f'teks ringkasan: {teks!r}; butir Langkah 5 yang tidak tampil={kurang}'
+    uji('h2 Butir bahasa, pendengaran, dan penglihatan dari Langkah 5 tampil di ringkasan', p, h2)
 
     def h3():
         pj = pg('dpjp_j')
@@ -897,7 +904,8 @@ def isi(keluaran, laporan, base, browser):
         daftar = (('pengingat H-1', 'super', f'{url_pengingat}?tanggal={besok.isoformat()}'),
                   ('tiket IBS', 'super', url_tiket),
                   ('daftar IBS', 'super', f'{url_daftar}?tanggal={tgl_ibs.isoformat()}'),
-                  ('Langkah 9 (panel booking)', 'dpjp', u_poli(vk1, 9)))
+                  *((f'Langkah {kategori}', 'dpjp', u_poli(vk1, 9, kategori))
+                    for kategori in ('tindak-lanjut', 'asuhan', 'terapi', 'edukasi', 'kontrol', 'operasi')))
         hasil, geser = [], []
         for nama, peran, url in daftar:
             page = pg(peran)

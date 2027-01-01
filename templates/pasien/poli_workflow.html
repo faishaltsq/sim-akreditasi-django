@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="pj-shell" data-poli-root
+<div class="pj-shell" data-poli-root{% if poli.service_line == 'RAJAL_BEDAH' %} data-poli-bedah{% endif %}
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
      data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
@@ -69,7 +69,7 @@
 
     {% if readonly_reason and not is_final %}
     <div class="pj-banner pj-banner--draft" role="status" data-poli-readonly>
-      <span>{{ readonly_reason }}</span>
+      <span>{{ readonly_reason }}{% if bedah and step9.professional_can_edit and not step9.can_fill_step9 %} CPPT tetap dapat ditulis di Lapis 2 dan diverifikasi DPJP.{% endif %}</span>
       {% if readonly_antrean_url %}
       <a class="btn btn-sm btn-outline-secondary" href="{{ readonly_antrean_url }}">Buka antrean rawat jalan</a>
       {% endif %}
@@ -108,14 +108,14 @@
         <span class="pj-steps__num pj-mono">{{ step|stringformat:"02d" }}</span> {{ step_title }}
         <small class="pj-field__hint d-block">Langkah {{ step }} dari {{ step_total }}</small>
       </h2>
-      <div class="pj-toggle" role="group" aria-label="Mode tampilan lapis" data-poli-layer-toggle{% if langkah_tanpa_isian %} hidden{% endif %}>
+      <div class="pj-toggle{% if poli.service_line == 'RAJAL_BEDAH' %} pj-toggle--bedah{% endif %}" role="group" aria-label="Mode tampilan lapis" data-poli-layer-toggle{% if langkah_tanpa_isian %} hidden{% endif %}>
         {% for mode in layer_modes %}
         <button type="button" data-poli-layer-mode="{{ mode.value }}"
                 aria-pressed="{% if layer_mode == mode.value %}true{% else %}false{% endif %}">{{ mode.label }}</button>
         {% endfor %}
       </div>
     </div>
-    {% if not fields_l2 and not langkah_tanpa_isian %}
+    {% if not fields_l2 and not langkah_tanpa_isian and sebut_tanpa_lapis2 %}
     <p class="pj-field__hint mb-0">Langkah ini tidak memiliki isian Lapis 2; pilihan mode berlaku di langkah lain.</p>
     {% endif %}
 
@@ -143,12 +143,16 @@
     {% endif %}
 
     {% if show_toolbar %}
+      {% if bisa_simpan %}
       {% include "pasien/_poli_input_toolbar.html" %}
-    {% endif %}
+      {% else %}
+      {% include "pasien/_poli_input_toolbar.html" with readonly=True %}
+      {% endif %}
+    {% endif %}{% if kategori %}{% include 'pasien/_poli_bedah_kategori.html' %}{% endif %}
 
     <form id="poli-step-form" method="post" action="{{ request.path }}">
       {% csrf_token %}
-      <div class="pj-grid">
+      {% if l8 %}{% include 'pasien/_poli_bedah_langkah8.html' %}{% elif kategori %}{% include 'pasien/_poli_bedah_kategori_isi.html' %}{% elif step10.bedah %}{% include 'pasien/_poli_bedah_langkah10.html' %}{% else %}<div class="pj-grid">
         {% for item in fields_l1 %}
         {% if not item.hidden %}
         {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
@@ -157,40 +161,23 @@
       </div>
 
       {% if fields_l2 %}
-      <section class="pj-layer2-read" aria-labelledby="pj-layer2-read-heading" data-poli-layer2-read{% if layer_mode != 'L1' or not layer2_filled %} hidden{% endif %}>
-        <h3 id="pj-layer2-read-heading" class="pj-legend">Lapis 2 sudah terisi</h3>
-        <dl>
-          {% for row in layer2_filled %}
-          <dt>{{ row.label }}</dt>
-          <dd>{{ row.text }}</dd>
-          {% endfor %}
-        </dl>
-        <p class="pj-field__hint" data-poli-layer2-hint>Pilih "Lapis 1 + 2" untuk menyunting isian ini.</p>
-      </section>
-
-      <fieldset class="pj-layer2" data-poli-layer="2"{% if layer_mode == 'L1' %} hidden{% endif %}>
-        <legend>Lapis 2: asesmen mendalam</legend>
-        <div class="pj-grid">
-          {% for item in fields_l2 %}
-          {% if not item.hidden %}
-          {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
-          {% endif %}
-          {% endfor %}
-        </div>
-      </fieldset>
+      {% include "pasien/_poli_lapis.html" with nomor=2 judul="asesmen mendalam" isian=fields_l2 terisi=layer2_filled %}
       {% endif %}
-      {% if asuhan %}{% include 'pasien/_poli_bedah_asuhan.html' %}{% endif %}
+      {% if fields_l3 %}
+      {% include "pasien/_poli_lapis.html" with nomor=3 judul="klasifikasi dan asuhan lanjutan" isian=fields_l3 terisi=layer3_filled %}
+      {% endif %}
+      {% endif %}
       {% if not fields and not langkah_tanpa_isian %}
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
 
       {% if can_fill or next_step %}
       <div class="pj-actions">
-        {% if can_fill and not langkah_tanpa_isian %}
+        {% if bisa_simpan and not langkah_tanpa_isian %}
         <button type="submit" class="btn btn-primary">Simpan langkah {{ step }}</button>
         {% endif %}
         {% if next_step %}
-        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}&amp;lapis={{ layer_mode }}">Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
+        <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}{% if next_tujuan.lapis %}&amp;lapis={{ next_tujuan.lapis }}{% endif %}"{% if next_tujuan.lapis_maks %} data-poli-lapis-maks="{{ next_tujuan.lapis_maks }}"{% endif %}>Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
         {% endif %}
         {% if can_fill %}
         <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
@@ -226,7 +213,7 @@
       <ul class="poli-data-wajib-langkah">
         {% for langkah in data_wajib_kurang %}
         <li>
-          <a href="?step={{ langkah.number }}&amp;lapis=12">Langkah {{ langkah.number }}</a>
+          <a href="?step={{ langkah.number }}&amp;lapis={{ langkah.lapis }}"{% if bedah %} data-poli-lapis-tetap{% endif %}>Langkah {{ langkah.number }}</a>
           <ul>
             {% for isian in langkah.items %}
             <li>{{ isian }}</li>
@@ -238,11 +225,13 @@
     </section>
     {% endif %}
     {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% endif %}
-    <section aria-labelledby="poli-dx-heading" data-poli-diagnosis
+    {% if not l8 %}<section aria-labelledby="poli-dx-heading" data-poli-diagnosis
              data-poli-icd10-url="{% url 'pasien:api_icd10_master' %}"
              data-poli-sdki-url="{% url 'pasien:api_sdki' %}">
       <h3 id="poli-dx-heading">Diagnosis episode (ICD-10)</h3>
+      {% if not bedah or ranah_boleh_medis %}
       {% include "pasien/_poli_ai.html" with jenis="diagnosis" label="Saran diagnosis (AI)" %}
+      {% endif %}
       <p class="poli-hint">
         Satu diagnosis utama aktif per episode, ditegakkan oleh basis data dan
         oleh server. Diagnosis lain tersimpan sebagai sekunder/komorbid.
@@ -289,13 +278,13 @@
         <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
       </div>
       {% endif %}
-    </section>
+    </section>{% endif %}
 
     {% endif %}
 
     {% if step9 %}
-    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}{% include 'pasien/_poli_ibs.html' %}{% endif %}{% if bedah.tindakan %}{% include 'pasien/_poli_tindakan_bedah.html' %}{% endif %}{% endif %}
-    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} data-poli-rx-flags{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
+    {% if bedah %}{% include 'pasien/_poli_bedah_alur.html' %}{% include 'pasien/_poli_bedah_rencana.html' %}{% if bedah.ibs %}<div data-poli-kategori="operasi"{% if kategori.aktif != 'operasi' %} hidden{% endif %}>{% include 'pasien/_poli_ibs.html' %}</div>{% endif %}{% endif %}
+    <section aria-labelledby="poli-rx-heading" data-poli-rx{% if bedah %} class="poli-sentuh48" data-poli-rx-flags data-poli-rx-rinci{% endif %}{% if kategori %} data-poli-kategori="terapi"{% if kategori.aktif != 'terapi' %} hidden{% endif %}{% endif %}{% if draft_prescription %} data-prescription-id="{{ draft_prescription.pk }}"{% endif %}>
       <h3 id="poli-rx-heading">Terapi farmakologis (e-Resep)</h3>
       {% if not serving_units %}
       <p class="poli-banner poli-banner--draft" role="status">
@@ -326,7 +315,7 @@
 
       <table class="poli-rx-table">
         <thead>
-          <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>Hari</th><th>Rute</th><th></th></tr>
+          <tr><th></th><th>Obat</th><th>Dosis</th><th>Satuan</th><th>x/hari</th><th>{% if bedah %}Durasi (hari){% else %}Hari{% endif %}</th><th>Rute</th>{% if bedah %}<th>Waktu makan</th><th>Jumlah</th><th>Alasan jumlah</th>{% endif %}<th></th></tr>
         </thead>
         <tbody data-poli-rx-rows>
           {% for line in prescription_lines %}
@@ -338,11 +327,13 @@
             <td><input type="text" data-poli-rx-times value="{{ line.regimen.times_per_day|default:'' }}"></td>
             <td><input type="text" data-poli-rx-days value="{{ line.regimen.duration_days|default:'' }}"></td>
             <td><input type="text" data-poli-rx-route value="{{ line.regimen.route|default:'' }}"></td>
+            {% if bedah %}{% include 'pasien/_poli_bedah_rx_rinci.html' %}{% endif %}
             <td><button type="button" class="btn btn-sm btn-outline-danger" data-poli-rx-remove aria-label="Hapus baris">×</button></td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      {% if bedah %}<p class="poli-hint">Jumlah yang dikosongkan dihitung dari dosis, frekuensi, dan durasi. Jumlah yang diubah wajib disertai alasan.</p>{% endif %}
 
       {% if interaksi_status.pesan %}
       <p class="poli-hint" data-poli-interaksi-kosong>{{ interaksi_status.pesan }}. Pemeriksaan interaksi obat belum berjalan sampai aturan diisi pada kebijakan obat.</p>
@@ -365,7 +356,7 @@
         <h4>Resep episode ini dan tagihannya</h4>
         {% for resep in riwayat_resep %}
         <table class="poli-rx-table">
-          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
+          <caption>{{ resep.no_resep }} · {{ resep.status }} · order {{ resep.waktu_order|date:"d/m/Y H:i" }} · {% if bedah %}{% if resep.waktu_diterima_apoteker %}diterima apoteker {{ resep.waktu_diterima_apoteker|date:"d/m/Y H:i" }} · {% endif %}telaah resep belum tercatat · {% endif %}serah terima {% if resep.waktu_serah_terima %}{{ resep.waktu_serah_terima|date:"d/m/Y H:i" }}{% else %}belum diserahkan{% endif %}</caption>
           <thead><tr><th scope="col">Obat</th><th scope="col">Jumlah</th><th scope="col">Tarif satuan</th><th scope="col">Subtotal</th><th scope="col">Tagihan</th></tr></thead>
           <tbody>
             {% for baris in resep.baris %}
@@ -441,27 +432,24 @@
       {% endif %}
     </section>
 
-    <section aria-labelledby="poli-edu-heading">
+    <section aria-labelledby="poli-edu-heading"{% if kategori %} data-poli-kategori="edukasi"{% if kategori.aktif != 'edukasi' %} hidden{% endif %}{% endif %}>
       <h3 id="poli-edu-heading">Bukti edukasi (Standar KE)</h3>
       {% if edukasi_codes %}
       <p>{{ edukasi_codes|length }} materi tercatat untuk episode ini.</p>
       {% else %}
       <p>Belum ada materi edukasi tercatat pada langkah ini.</p>
       {% endif %}
-      {% if bedah.hambatan_ke2 %}
-      <dl class="poli-hambatan" data-hambatan-ke2 aria-label="Hambatan komunikasi dan edukasi pasien">
-        {% for h in bedah.hambatan_ke2 %}<div><dt>{{ h.butir }}</dt><dd>{{ h.nilai }}</dd></div>{% endfor %}
-      </dl>
-      {% endif %}
+      {% if kategori %}<p class="poli-hint">Isian edukasi ada di bagian kategori di atas. Unduh dan cetak memakai isian yang sudah disimpan.</p>{% endif %}
       <p>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'pasien:poli_edukasi_pdf' kunjungan.pk %}">Unduh PDF bukti edukasi</a>
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:poli_edukasi_cetak' kunjungan.pk %}" target="_blank" rel="noopener">Cetak bukti edukasi</a>
       </p>
       {% if step9 and step9.can_fill_step9 %}
-      <div class="pj-ttd-edukasi" data-edukasi-ttd data-ekspor-url="{% url 'pasien:poli_edukasi_ekspor' kunjungan.pk %}">
+      <div class="pj-ttd-edukasi" data-edukasi-ttd{% if kategori %} data-simpan-dulu{% endif %} data-ekspor-url="{% url 'pasien:poli_edukasi_ekspor' kunjungan.pk %}">
         {% csrf_token %}
         <h4>Tanda tangan bukti edukasi</h4>
-        <p class="poli-hint">Dua tanda tangan kanvas. Gambar disimpan hanya di dalam PDF bukti yang aksesnya dibatasi pada episode ini.</p>
+        <p class="poli-hint">Dua tanda tangan kanvas. Gambar disimpan hanya di dalam PDF bukti yang aksesnya dibatasi pada episode ini.</p>{% if kategori %}
+        <p class="poli-hint">Tombol ekspor menyimpan Langkah 9 lebih dulu, lalu membuat PDF.</p>{% endif %}
         <div class="pj-ttd-edukasi__pad">
           <figure>
             <canvas width="420" height="140" data-ttd-kanvas="penerima" aria-label="Tanda tangan pasien atau keluarga"></canvas>
@@ -474,13 +462,13 @@
             <button type="button" class="btn btn-sm btn-outline-secondary" data-ttd-hapus="edukator">Bersihkan</button>
           </figure>
         </div>
-        <button type="button" class="btn btn-sm btn-primary" data-ttd-ekspor>Ekspor PDF Bukti Edukasi</button>
+        <button type="button" class="btn btn-sm btn-primary" data-ttd-ekspor>{% if kategori %}Simpan &amp; Ekspor{% else %}Ekspor{% endif %} PDF Bukti Edukasi</button>
         <span class="poli-status" data-ttd-status role="status" aria-live="polite"></span>
       </div>
       {% endif %}
     </section>
 
-    <section aria-labelledby="poli-skdp-heading">
+    <section aria-labelledby="poli-skdp-heading"{% if kategori %} data-poli-kategori="kontrol"{% if kategori.aktif != 'kontrol' %} hidden{% endif %}{% endif %}>
       <h3 id="poli-skdp-heading">Surat kontrol (e-SKDP)</h3>
       {% if skdp and skdp.skdp_nomor %}
       <p><a class="btn btn-sm btn-outline-secondary" href="{% url 'pasien:cetak_skdp' kunjungan.pk %}" target="_blank" rel="noopener">Cetak surat kontrol</a></p>
@@ -499,6 +487,7 @@
     {% endif %}
 
     {% if step9 %}
+    {% if bedah %}{% include 'pasien/_poli_cppt_bedah.html' %}{% else %}
     <section aria-labelledby="poli-cppt-heading" data-poli-cppt>
       <div class="pj-cppt-judul">
         <h3 id="poli-cppt-heading">CPPT multiprofesi</h3>
@@ -762,7 +751,25 @@
       </form>
       {% endif %}
     </section>
+    {% endif %}
 
+    {% if bedah %}
+    {% if bedah.tindakan.daftar or bedah.tagihan.baris or step9.right_panel.attachments %}
+    <section class="pj-layer3-read" data-poli-ringkas-lipat="3"{% if lapis_aktif >= 3 %} hidden{% endif %} aria-labelledby="poli-ringkas-tindakan-heading">
+      <h3 id="poli-ringkas-tindakan-heading" class="pj-legend">Lapis 3 sudah terisi</h3>
+      <dl>
+        <dt>Tindakan</dt><dd>{% for b in bedah.tindakan.daftar %}{{ b.tindakan.master.nama }}{% if not forloop.last %}, {% endif %}{% empty %}Belum ada{% endfor %}</dd>
+        <dt>Tagihan</dt><dd>{{ bedah.tagihan.status }}, total Rp {{ bedah.tagihan.total|floatformat:"0g" }}</dd>
+        <dt>Dokumen pendukung</dt><dd>{{ step9.right_panel.attachments|length }} berkas</dd>
+      </dl>
+      <p class="pj-field__hint">Pilih "Lapis 1 + 2 + 3" untuk membuka tindakan dan dokumen pendukung.</p>
+    </section>
+    {% endif %}
+    <div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>
+      {% include 'pasien/_poli_tindakan_bedah.html' %}
+      {% include 'pasien/_poli_tagihan_bedah.html' %}
+    </div>
+    {% else %}
     <section aria-labelledby="poli-tindakan-heading" data-poli-tindakan
              data-add-url="{% url 'pasien:poli_tindakan_tambah' kunjungan.pk %}"
              data-void-url="{% url 'pasien:poli_tindakan_void' kunjungan.pk %}">
@@ -831,10 +838,12 @@
       {% endif %}
     </section>
     {% endif %}
+    {% endif %}
 
     {% if step10 %}
     <section aria-labelledby="poli-step10-heading" data-poli-step10{% if step10.bedah %} data-poli-bedah-step10{% endif %}>
       {% if step10.bedah %}
+      {% include 'pasien/_poli_bedah_penutupan_status.html' %}
       <h3 id="poli-step10-heading">Percabangan disposisi</h3>
       <ul class="poli-hint">
         <li><strong>Pulang (Selesai)</strong> · berkas: resume rawat jalan, e-resep, surat kontrol, bukti edukasi.</li>
@@ -921,7 +930,12 @@
         {% endif %}
       </section>
       {% endif %}
-      {% if step10.disposition.disposisi or step10.disposition.disposisi_bedah %}
+      {% if step10.bedah %}{% if penutupan.cabang %}
+      <p class="poli-hint">Cabang tersimpan:
+        <strong>{{ penutupan.cabang }}</strong>
+        {% if penutupan.cabang_poli %}· tujuan {{ penutupan.cabang_poli }}{% endif %}
+      </p>
+      {% endif %}{% elif step10.disposition.disposisi or step10.disposition.disposisi_bedah %}
       <p class="poli-hint">Cabang tersimpan:
         <strong>{% if step10.disposition.disposisi_bedah %}{{ step10.disposition.disposisi_bedah }}{% else %}{{ step10.disposition.disposisi }}{% endif %}</strong>
         {% if step10.disposition.disposisi_poli %}· tujuan {{ step10.disposition.disposisi_poli }}{% endif %}
@@ -947,18 +961,25 @@
         <textarea id="poli-resume" name="resume" form="poli-final-form">{{ step10.resume_awal }}</textarea>
         <small class="text-muted d-block">Terisi otomatis dari diagnosis, tindakan, obat, edukasi, dan tagihan; sunting bila perlu.</small>
       </div>
-      <div class="poli-field">
+      {% if poli.service_line == 'RAJAL_BEDAH' %}{% include 'pasien/_poli_bedah_penutupan_panel.html' %}{% else %}<div class="poli-field">
         <label for="poli-bed">Bed tujuan (hanya cabang Dirawat Inap)</label>
         <input type="number" id="poli-bed" name="bed_id" min="1" form="poli-final-form">
         <small class="text-muted d-block">Ketersediaan bed diperiksa ulang saat finalisasi.</small>
-      </div>
+      </div>{% endif %}
       <form id="poli-final-form">
         <div class="poli-actions">
-          <button type="button" class="btn btn-secondary" data-poli-action="sign">Tandatangani (medis)</button>
-          <button type="button" class="btn btn-primary" data-poli-action="finalize">Finalisasi &amp; Kunci Kunjungan</button>
+          <button type="button" class="btn btn-secondary" data-poli-action="sign"{% if penutupan.penanda_asuhan %} data-poli-penanda-asuhan="{{ penutupan.penanda_asuhan }}"{% endif %}>Tandatangani (medis)</button>
+          <button type="button" class="btn btn-primary" data-poli-action="finalize"{% if penutupan.usulan_menunggu or penutupan.draf_cppt %} data-poli-konfirmasi="{% if penutupan.usulan_menunggu %}Masih ada {{ penutupan.usulan_menunggu }} usulan order penunjang menunggu DPJP. {% endif %}{% if penutupan.draf_cppt %}{{ penutupan.draf_cppt }} {% endif %}Lanjutkan finalisasi?"{% endif %}>Finalisasi &amp; Kunci Kunjungan</button>
           <span class="poli-status" data-poli-status role="status" aria-live="polite"></span>
         </div>
       </form>
+      {% if poli.service_line == 'RAJAL_BEDAH' %}<div class="poli-banner poli-banner--warning l10-galat" data-poli-galat-penutupan role="alert" hidden></div>
+      <p class="poli-banner" data-l10-dirawat role="status" tabindex="-1" hidden>Kunjungan ditutup. Pasien dipindahkan ke rawat inap, sehingga layar asesmen poli untuk kunjungan ini tidak terbuka lagi. <a href="{% url 'pasien:rajal_dashboard' %}">Kembali ke antrean rawat jalan</a></p>{% endif %}
+    </section>
+    {% elif step10.bedah and not is_final %}
+    <section aria-labelledby="poli-final-heading">
+      <h3 id="poli-final-heading">Penutupan episode</h3>
+      <p>Penutupan dilakukan DPJP.</p>
     </section>
     {% endif %}
 
@@ -1004,7 +1025,7 @@
       <dt>Belum lengkap</dt>
       <dd class="pj-panel__links">
         {% for item in missing_sections %}
-        <a class="pj-chip" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}">{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
+        <a class="pj-chip" href="?step={{ item.number }}{% if item.lapis %}&amp;lapis={{ item.lapis }}{% endif %}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %}>{{ item.number|stringformat:"02d" }} {{ item.title }}</a>
         {% endfor %}
       </dd>
       {% endif %}
@@ -1099,7 +1120,8 @@
       {% endif %}
     </dl>
     {% if step9 %}
-    {% include "pasien/_poli_right_panel.html" %}
+    {% if bedah %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% include "pasien/_poli_right_panel_bedah.html" %}</div>
+    {% else %}{% include "pasien/_poli_right_panel.html" %}{% endif %}
     {% endif %}
   </aside>
 </div>
@@ -1116,8 +1138,9 @@
 <script src="{% static 'js/poli-edukasi-ttd.js' %}"></script>
 <script src="{% static 'js/poli-ai.js' %}"></script>
 <script src="{% static 'js/poli-kritis.js' %}"></script>
-{% if bedah or cek_rujukan %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}{% if bedah %}<script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
+{% if bedah or cek_rujukan %}<script src="{% static 'js/poli-bedah.js' %}"></script>{% endif %}{% if bedah or penunjang.can_consent %}<script src="{% static 'js/poli-ttd-consent.js' %}"></script>{% endif %}
 {% if idle_menit %}<script src="{% static 'js/poli-kunci.js' %}"></script>{% endif %}
 {% if draf_kunci %}<script src="{% static 'js/poli-draf-lokal.js' %}"></script>{% endif %}
-{% if asuhan %}<script src="{% static 'js/poli-asuhan.js' %}"></script>{% endif %}
+{% if l8 %}<script src="{% static 'js/poli-bedah-langkah8.js' %}"></script>{% endif %}
+{% if step10.bedah or penutupan %}<script src="{% static 'js/poli-bedah-langkah10.js' %}"></script>{% endif %}
 {% endblock %}

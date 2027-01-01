@@ -5,12 +5,13 @@ Param: ``bedah`` (konteks).
 {% if bedah.antikoagulan.perlu %}
 <p class="poli-banner pj-chip--warning" role="alert" data-poli-antikoagulan>
   Pasien memakai <strong>{{ bedah.antikoagulan.obat|join:", " }}</strong> dan operasinya terencana.
-  Catat instruksi penghentian atau penyesuaian obat: pilih "Instruksi Penghentian / Penyesuaian Obat
-  Pra-Operasi" pada status terapi, lalu tulis obat dan waktunya.
+  Catat instruksi penghentian atau penyesuaian obat: buka kategori "Terapi Farmakologis / E-Resep",
+  pilih "Instruksi Penghentian / Penyesuaian Obat Pra-Operasi" pada status terapi, lalu tulis obat
+  dan waktunya.
 </p>
 {% endif %}
 {% if bedah.dokumen_pemicu %}
-<section aria-labelledby="poli-pemicu-heading" data-poli-dokumen-pemicu>
+<section aria-labelledby="poli-pemicu-heading" data-poli-dokumen-pemicu data-poli-kategori="tindak-lanjut"{% if kategori.aktif != 'tindak-lanjut' %} hidden{% endif %}>
   <h3 id="poli-pemicu-heading">Dokumen yang dipicu rencana tindak lanjut</h3>
   <ul class="poli-doc-list">
     {% for item in bedah.dokumen_pemicu %}

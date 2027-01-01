@@ -38,7 +38,8 @@ def bedah_dokumen_pdf(request, pk, kode):
 def bedah_rm_lengkap_pdf(request, pk):
     """Cetak RM lengkap: seluruh langkah terisi ditambah CPPT SOAP/ADIME terverifikasi."""
     visit, workflow = _kunjungan_bedah(request, pk, tulis=False)
-    if workflow is None:
+    # Asuhan Langkah 8 disimpan di luar draf langkah, jadi bisa ada sebelum alur kerja dibuat.
+    if workflow is None and not visit.asuhan_ppa.filter(active=True).exists():
         raise Http404
     data = bedah_dokumen.bangun_rm_lengkap(visit, workflow, RumahSakitProfile.objects.first())
     return _pdf(data, f'RM_LENGKAP_{visit.pasien.no_rm}')

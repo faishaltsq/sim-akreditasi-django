@@ -16,7 +16,7 @@ Param: ``nav_variant`` = 'rail' | 'strip' | 'picker'.
     <ol class="pj-steps">
       {% for item in steps %}
       <li>
-        <a class="pj-steps__link" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}" data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
+        <a class="pj-steps__link" href="?step={{ item.number }}{% if item.lapis %}&amp;lapis={{ item.lapis }}{% endif %}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %} data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
           <span class="pj-steps__num pj-mono">{{ item.number|stringformat:"02d" }}</span>
           <span>{{ item.title }}</span>
           {% if item.filled %}<span class="pj-steps__done" aria-hidden="true">&#10003;</span><span class="visually-hidden">(terisi)</span>{% endif %}
@@ -32,7 +32,7 @@ Param: ``nav_variant`` = 'rail' | 'strip' | 'picker'.
   <ol class="pj-steps">
     {% for item in steps %}
     <li>
-      <a class="pj-steps__link" href="?step={{ item.number }}&amp;lapis={{ layer_mode }}" data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
+      <a class="pj-steps__link" href="?step={{ item.number }}{% if item.lapis %}&amp;lapis={{ item.lapis }}{% endif %}"{% if item.lapis_maks %} data-poli-lapis-maks="{{ item.lapis_maks }}"{% endif %} data-poli-step-link{% if item.current %} aria-current="step"{% endif %}>
         <span class="pj-steps__num pj-mono">{{ item.number|stringformat:"02d" }}</span>
         <span>{{ item.title }}</span>
         {% if item.filled %}<span class="pj-steps__done" aria-hidden="true">&#10003;</span><span class="visually-hidden">(terisi)</span>{% endif %}

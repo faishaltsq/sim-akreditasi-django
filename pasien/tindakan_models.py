@@ -40,6 +40,11 @@ class TindakanPoliMaster(models.Model):
     tanpa_tindakan = models.BooleanField('Tidak ada tindakan tambahan', default=False)
     aktif = models.BooleanField(default=True)
     sumber = models.CharField(max_length=120, blank=True)
+    # Isi penjelasan informed consent; kosong tampil sebagai "belum ditetapkan".
+    tujuan = models.TextField('Tujuan tindakan', blank=True, default='')
+    risiko = models.TextField(blank=True, default='')
+    komplikasi = models.TextField(blank=True, default='')
+    alternatif = models.TextField('Alternatif tindakan', blank=True, default='')
 
     class Meta:
         ordering = ['urutan', 'pk']
@@ -106,6 +111,11 @@ class TindakanBedahPoli(models.Model):
     regio = models.CharField('Regio tubuh', max_length=200, blank=True)
     jumlah_lesi = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
     catatan = models.TextField(blank=True)
+    # Butir intervensi keperawatan (SIKI) dari asuhan perawat Langkah 8 yang dikerjakan lewat tindakan ini.
+    asuhan = models.ForeignKey('pasien.AsuhanPpa', null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='+')
+    siki_kode = models.CharField(max_length=20, blank=True, default='')
+    siki_nama = models.CharField(max_length=255, blank=True, default='')
     invasif = models.BooleanField(default=False)
     timeout_pasien = models.BooleanField(default=False)
     timeout_tindakan = models.BooleanField(default=False)
@@ -167,3 +177,54 @@ class MutasiStok(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['stok', 'tindakan'], name='unik_mutasi_stok_tindakan')]
+
+
+class ConsentTindakanPoli(models.Model):
+    """Persetujuan atau penolakan tindakan poli yang ditandatangani di layar.
+
+    Hanya menambah: keputusan baru menjadi baris baru dan baris lama tetap tersimpan. ``isi``
+    membekukan penjelasan dan pernyataan yang dibaca saat ditandatangani.
+    """
+    kunjungan = models.ForeignKey('pasien.KunjunganPasien', on_delete=models.PROTECT,
+                                  related_name='consent_tindakan')
+    master = models.ForeignKey(TindakanPoliMaster, on_delete=models.PROTECT, related_name='+')
+    penolakan = models.BooleanField('Penolakan', default=False)
+    pemberi = models.CharField('Pemberi persetujuan', max_length=150)
+    hubungan = models.CharField('Hubungan dengan pasien', max_length=50, blank=True)
+    saksi = models.CharField(max_length=150, blank=True)
+    alasan_penolakan = models.CharField('Alasan penolakan', max_length=500, blank=True)
+    pemberi_info = models.CharField('Dokter pemberi informasi', max_length=150)
+    isi = models.JSONField(default=dict, editable=False)
+    diberikan_at = models.DateTimeField(auto_now_add=True)
+    dicatat_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                     related_name='+')
+
+    class Meta:
+        ordering = ['pk']
+        verbose_name = 'Consent Tindakan Poli'
+        verbose_name_plural = 'Consent Tindakan Poli'
+
+
+class TandaTanganConsentTindakan(models.Model):
+    """Tanda tangan kanvas consent tindakan poli; byte PNG disimpan di baris (tabel ber-RLS).
+
+    Bentuknya sama dengan tanda tangan consent penunjang, jadi ``ttd_consent`` dapat dipakai.
+    """
+    PENANDA_CHOICES = [('PASIEN', 'Pasien'), ('WALI', 'Wali'), ('SAKSI', 'Saksi'), ('DOKTER', 'Dokter')]
+
+    consent = models.ForeignKey(ConsentTindakanPoli, on_delete=models.CASCADE, related_name='ttd')
+    penanda = models.CharField(max_length=10, choices=PENANDA_CHOICES)
+    gambar = models.BinaryField(editable=False)
+    sha256 = models.CharField(max_length=64)
+    ukuran = models.PositiveIntegerField()
+    dicatat_oleh = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    dicatat_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['consent', 'penanda'],
+                                    name='unik_ttd_tindakan_per_penanda'),
+            models.UniqueConstraint(fields=['consent'], condition=Q(penanda__in=['PASIEN', 'WALI']),
+                                    name='unik_ttd_tindakan_pasien_atau_wali'),
+        ]

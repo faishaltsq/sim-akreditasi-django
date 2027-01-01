@@ -182,7 +182,7 @@ class ConsentServisTest(ConsentFixture):
 class ConsentEndpointTest(ConsentFixture):
     def post(self, user, order, visit=None, **extra):
         self.client.force_login(user)
-        data = {'pemberi': 'Budi Santoso', 'hubungan': 'Suami', 'saksi': 'Ani'}
+        data = {'pemberi': 'Budi Santoso', 'hubungan': 'Suami', 'saksi': 'Ani', 'keputusan': 'setuju'}
         data.update(extra)
         url = reverse('pasien:poli_penunjang_consent', args=[(visit or self.visit_b).pk, order.pk])
         return self.client.post(url, data)

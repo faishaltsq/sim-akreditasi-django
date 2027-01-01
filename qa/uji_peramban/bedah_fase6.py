@@ -274,12 +274,14 @@ def isi(keluaran, laporan, base, browser):
         konteks[peran] = (ctx, page)
         masuk_ulang(page, username)
 
-    def u_poli(visit, step):
-        return f"{base}{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+    def u_poli(visit, step, kategori=None):
+        url = f"{base}{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+        return f'{url}&kategori={kategori}' if kategori else url
 
-    def buka(page, visit, step, tunggu=True):
-        halaman.add(u_poli(visit, step).replace(base, ''))
-        resp = page.goto(u_poli(visit, step))
+    def buka(page, visit, step, tunggu=True, kategori=None):
+        url = u_poli(visit, step, kategori)
+        halaman.add(url.replace(base, ''))
+        resp = page.goto(url)
         if tunggu:
             page.wait_for_load_state('networkidle')
         return resp
@@ -543,7 +545,7 @@ def isi(keluaran, laporan, base, browser):
         return r.status, r.text().count(PREFIKS_PNG)
 
     def t1():
-        buka(p, vc, 9)
+        buka(p, vc, 9, kategori='operasi')
         n_form = p.locator(sel_form).count()
         n_pw = p.locator(f'{sel_form} canvas[data-ttd-consent-kanvas="pasien_wali"]').count()
         n_sk = p.locator(f'{sel_form} canvas[data-ttd-consent-kanvas="saksi"]').count()
@@ -574,7 +576,7 @@ def isi(keluaran, laporan, base, browser):
     uji('t2 Cetak ibs BEDAH memuat dua gambar data:image/png; cetak consent poli umum tanpa gambar', p, t2)
 
     def t3():
-        buka(p, vc, 9)
+        buka(p, vc, 9, kategori='operasi')
         isi_consent(p)
         gambar(p, 'pasien_wali')
         gambar(p, 'saksi')
@@ -594,7 +596,7 @@ def isi(keluaran, laporan, base, browser):
     uji('t3 Tombol hapus mengosongkan kanvas pasien_wali; input ttd_pasien_wali kosong saat submit', p, t3)
 
     def t4():
-        buka(p, vc, 9)
+        buka(p, vc, 9, kategori='operasi')
         isi_consent(p)
         post = kirim_consent(p)
         param = dict(item.split('=', 1) for item in post.split('&') if '=' in item)
@@ -660,8 +662,9 @@ def isi(keluaran, laporan, base, browser):
         hasil = {}
         for w, t in ((375, 800), (768, 900), (1280, 900)):
             p.set_viewport_size({'width': w, 'height': t})
-            buka(p, vc, 9)
-            hasil[w] = p.evaluate("""() => {
+            for kategori in ('tindak-lanjut', 'asuhan', 'terapi', 'edukasi', 'kontrol', 'operasi'):
+                buka(p, vc, 9, kategori=kategori)
+                hasil[f'{w} {kategori}'] = p.evaluate("""() => {
               const c = document.documentElement.clientWidth;
               const luber = Array.from(document.querySelectorAll('body *')).map(e => [e, e.getBoundingClientRect()])
                 .filter(([e, r]) => r.width > 0 && r.right > c + 0.5 && getComputedStyle(e).position !== 'fixed')
@@ -672,7 +675,8 @@ def isi(keluaran, laporan, base, browser):
             }""")
             d.screenshot(p, keluaran, f'u2_langkah9_{w}')
         p.set_viewport_size({'width': 1280, 'height': 900})
-        return all(x['s'] <= x['c'] for x in hasil.values()), f'scrollWidth/clientWidth (+ elemen yang melewati tepi kanan): {hasil}'
+        meluber = {k: x for k, x in hasil.items() if x['s'] > x['c']}
+        return not meluber, f'diperiksa={list(hasil)}; meluber (scrollWidth, clientWidth, elemen)={meluber}'
     uji('u2b Lebar 375/768/1280: RME Bedah Langkah 9 (consent + kanvas) tidak meluber', p, u2b)
 
     # ============================================================ d. draf lokal (tambahan)

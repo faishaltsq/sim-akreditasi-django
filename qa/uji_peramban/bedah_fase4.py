@@ -68,15 +68,15 @@ class Uji:
         return ok
 
 
-def opsi_datalist(page, nama):
+def opsi_datalist(page, profesi, kunci):
     return page.eval_on_selector_all(
-        f'[data-poli-asuhan-saran="{nama}"] option', 'els => els.map(e => [e.value, e.label])')
+        f'#l8-list-{profesi}-{kunci} option', 'els => els.map(e => [e.value, e.label])')
 
 
-def tunggu_saran(page, nama):
+def tunggu_saran(page, profesi, kunci, kode):
     page.wait_for_function(
-        'n => document.querySelectorAll(\'[data-poli-asuhan-saran="\' + n + \'"] option\').length > 0',
-        arg=nama)
+        'a => Array.from(document.querySelectorAll("#" + a[0] + " option")).some(o => o.value === a[1])',
+        arg=[f'l8-list-{profesi}-{kunci}', kode])
 
 
 def ketik(page, selektor, nilai):
@@ -98,6 +98,40 @@ def simpan_langkah(page):
 def muat_ulang(page):
     page.reload()
     page.wait_for_load_state('networkidle')
+
+
+# Catatan asuhan diisi di Langkah 8 Lapis 2, satu tab dan satu formulir per profesi.
+def tab_asuhan(page, profesi):
+    if not page.locator('[data-l8-lapis="2"]').is_visible():
+        page.click('[data-poli-layer-mode="L12"]')
+    page.click(f'[data-l8-tab="{profesi}"]')
+    return page.locator(f'[data-l8-form="{profesi}"]')
+
+
+def isian(profesi, kunci):
+    return f'[data-l8-form="{profesi}"] [data-l8-kunci="{kunci}"]'
+
+
+def simpan_asuhan(page, profesi):
+    form = page.locator(f'[data-l8-form="{profesi}"]')
+    form.locator('[data-l8-simpan]').click()
+    page.wait_for_function(
+        """p => { const s = document.querySelector(`[data-l8-form="${p}"] [data-l8-status]`);
+            return s && s.textContent.trim() && !s.textContent.includes('Menyimpan'); }""", arg=profesi)
+    status = rapat(form.locator('[data-l8-status]').inner_text())
+    page.wait_for_load_state('networkidle')
+    return status
+
+
+def kartu_asuhan(page, profesi):
+    """Teks kartu catatan satu profesi seperti terbaca di layar."""
+    tab_asuhan(page, profesi)
+    return rapat(' '.join(page.locator(f'[data-l8-daftar="{profesi}"] [data-l8-butir]').all_inner_texts()))
+
+
+def terpilih(page, profesi, kunci):
+    kolom = page.locator(f'[data-l8-form="{profesi}"] .pj-field', has=page.locator(f'[data-l8-kunci="{kunci}"]'))
+    return rapat(kolom.locator('[data-l8-terpilih]').inner_text())
 
 
 # --------------------------------------------------------------------------- data
@@ -141,7 +175,10 @@ def siapkan_data(laporan, keluaran):
         idnt0 = MasterIdnt.objects.count()
         call_command('seed_master_idnt', stdout=io.StringIO())
         idnt1 = MasterIdnt.objects.count()
-        laporan.butir('Seed IDNT (harapan 0 baris)', idnt1 == 0, f'sebelum={idnt0}; sesudah={idnt1}')
+        call_command('seed_master_idnt', stdout=io.StringIO())
+        idnt2 = MasterIdnt.objects.count()
+        laporan.butir('Seed IDNT dua kali (harapan 36 baris, idempoten)', idnt0 == 0 and idnt1 == idnt2 == 36,
+                      f'sebelum={idnt0}; sesudah seed ke-1={idnt1}; sesudah seed ke-2={idnt2}')
     except Exception as exc:  # noqa: BLE001
         laporan.butir('Seed DRP dan IDNT', False, f'{type(exc).__name__}: {exc}')
 
@@ -291,11 +328,12 @@ def isi(keluaran, laporan, base, browser):
             raise RuntimeError(f'login {peran} gagal; url akhir {akhir}')
         return ctx, page
 
-    def u9(visit, step=9):
-        return f"{base}{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+    def u9(visit, step=9, kategori=None):
+        url = f"{base}{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+        return f'{url}&kategori={kategori}' if kategori else url
 
-    def buka(page, visit, step=9):
-        url = u9(visit, step)
+    def buka(page, visit, step=9, kategori=None):
+        url = u9(visit, step, kategori)
         halaman_dikunjungi.append(url.replace(base, ''))
         resp = page.goto(url)
         page.wait_for_load_state('networkidle')
@@ -318,7 +356,8 @@ def isi(keluaran, laporan, base, browser):
     def pg(peran):
         return konteks[peran][1] if peran in konteks else None
 
-    from klinis.models import MasterDrp
+    from klinis.models import MasterDrp, MasterIdnt
+    from pasien.models import AsuhanPpa
 
     sdki, slki, siki = pem.sdki, pem.slki, pem.siki
     pilihan = {}
@@ -327,185 +366,198 @@ def isi(keluaran, laporan, base, browser):
     p = pg('perawat')
 
     def a1():
-        r = buka(p, v1)
-        n_panel = p.locator('[data-poli-asuhan]').count()
-        grup = p.eval_on_selector_all('[data-poli-asuhan-grup]', 'els => els.map(e => e.getAttribute("data-poli-asuhan-grup"))')
-        edit = {g: p.locator(f'[data-poli-asuhan-grup="{g}"] input, [data-poli-asuhan-grup="{g}"] select, '
-                             f'[data-poli-asuhan-grup="{g}"] textarea').count() for g in ('keperawatan', 'gizi', 'farmasi')}
-        baca = p.locator('[data-poli-asuhan-baca]').count()
+        r = buka(p, v1, 8)
+        tab_asuhan(p, 'PERAWAT')
+        n_panel = p.locator('[data-l8]').count()
+        grup = p.eval_on_selector_all('[data-l8-panel]', 'els => els.map(e => e.getAttribute("data-l8-panel"))')
+        edit = {g: p.locator(f'[data-l8-panel="{g}"] input, [data-l8-panel="{g}"] select, '
+                             f'[data-l8-panel="{g}"] textarea').count() for g in grup}
+        lain = [g for g in grup if g != 'PERAWAT']
+        baca = sum('Hanya baca' in (p.locator(f'[data-l8-panel="{g}"]').text_content() or '') for g in lain)
         d.screenshot(p, keluaran, 'a_panel_asuhan_perawat')
         try:
-            p.locator('[data-poli-asuhan]').screenshot(path=str(Path(keluaran) / 'a_panel_perawat.png'))
+            p.locator('[data-l8-panel="PERAWAT"]').screenshot(path=str(Path(keluaran) / 'a_panel_perawat.png'))
         except Exception:  # noqa: BLE001
             pass
-        ok = (r.status == 200 and n_panel == 1 and grup == ['keperawatan', 'gizi', 'farmasi']
-              and edit['keperawatan'] >= 5 and edit['gizi'] == 0 and edit['farmasi'] == 0 and baca == 2)
+        ok = (r.status == 200 and n_panel == 1 and grup[:3] == ['PERAWAT', 'GIZI', 'FARMASI']
+              and edit['PERAWAT'] >= 5 and all(edit[g] == 0 for g in lain) and baca == len(lain))
         return ok, (f'HTTP {r.status}; panel={n_panel}; kelompok={grup}; kontrol per kelompok={edit}; '
-                    f'blok baca-saja={baca}')
-    uji('a-1 Perawat: panel tiga kelompok, hanya keperawatan bisa diisi', p, a1)
+                    f'panel baca-saja={baca}')
+    uji('a-1 Perawat: panel per profesi, hanya keperawatan bisa diisi', p, a1)
 
     def a2():
-        ketik(p, '#poli-asuhan-sdki', sdki.kode)
-        tunggu_saran(p, 'sdki_kode')
-        opsi = opsi_datalist(p, 'sdki_kode')
+        form = tab_asuhan(p, 'PERAWAT')
+        ketik(p, isian('PERAWAT', 'diagnosis'), sdki.kode)
+        tunggu_saran(p, 'PERAWAT', 'diagnosis', sdki.kode)
+        opsi = opsi_datalist(p, 'PERAWAT', 'diagnosis')
         ada = any(o[0] == sdki.kode for o in opsi)
         p.keyboard.press('Tab')
-        p.wait_for_function("() => document.querySelectorAll('#poli-asuhan-slki option').length > 1")
-        slki_opsi = p.eval_on_selector_all('#poli-asuhan-slki option', 'els => els.map(e => e.textContent)')
-        siki_opsi = p.eval_on_selector_all('#poli-asuhan-siki option', 'els => els.map(e => e.textContent)')
-        p.select_option('#poli-asuhan-slki', index=1)
-        p.select_option('#poli-asuhan-siki', index=1)
-        pilihan['slki'] = p.input_value('#poli-asuhan-slki')
-        pilihan['siki'] = p.input_value('#poli-asuhan-siki')
-        sumber = {k: p.input_value(f'[data-poli-asuhan-sumber="{k}"]') for k in ('sdki_kode', 'slki_kode', 'siki_kode')}
-        nama = rapat(p.inner_text('[data-poli-asuhan-nama="sdki_kode"]'))
+        usul_slki = form.locator('[data-l8-usulan="slki"] [data-l8-pakai]')
+        usul_siki = form.locator('[data-l8-usulan="siki"] [data-l8-pakai]')
+        usul_slki.first.wait_for()
+        slki_opsi = usul_slki.all_inner_texts()
+        siki_opsi = usul_siki.all_inner_texts()
+        nama = terpilih(p, 'PERAWAT', 'diagnosis')
+        pilihan['slki'] = usul_slki.first.get_attribute('data-l8-pakai')
+        pilihan['siki'] = usul_siki.first.get_attribute('data-l8-pakai')
+        usul_slki.first.click()
+        usul_siki.first.click()
         d.screenshot(p, keluaran, 'a_usulan_slki_siki')
-        ok = ada and len(slki_opsi) > 1 and len(siki_opsi) > 1 and set(sumber.values()) == {'MASTER'}
+        ok = ada and len(slki_opsi) >= 1 and len(siki_opsi) >= 1 and sdki.nama in nama
         return ok, (f'Daftar master SDKI saat mengetik {sdki.kode!r}: {len(opsi)} opsi, memuat kode itu={ada} '
                     f'(contoh {opsi[:3]}); usulan SLKI={slki_opsi}; usulan SIKI={siki_opsi}; dipilih '
-                    f'SLKI={pilihan["slki"]}, SIKI={pilihan["siki"]}; sumber={sumber}; nama SDKI tampil={nama!r}')
+                    f'SLKI={pilihan["slki"]}, SIKI={pilihan["siki"]}; nama SDKI tampil={nama!r}')
     uji('a-2 Perawat: cari SDKI, usulan SLKI/SIKI muncul, pilih keduanya', p, a2)
 
     def a3():
-        status = simpan_langkah(p)
+        form = p.locator('[data-l8-form="PERAWAT"]')
+        form.locator('[data-l8-siki-jenis]').first.select_option('OBSERVASI')
+        form.locator('[data-l8-kunci="ekspektasi"]').select_option('MENURUN')
+        form.locator('[data-l8-kunci="target_waktu"]').fill('1 x 24 jam')
+        status = simpan_asuhan(p, 'PERAWAT')
         muat_ulang(p)
-        nilai = {'sdki': p.input_value('#poli-asuhan-sdki'), 'slki': p.input_value('#poli-asuhan-slki'),
-                 'siki': p.input_value('#poli-asuhan-siki')}
-        nama_sdki = rapat(p.inner_text('[data-poli-asuhan-nama="sdki_kode"]'))
-        teks_slki = rapat(p.eval_on_selector('#poli-asuhan-slki', 'e => e.options[e.selectedIndex].textContent'))
-        teks_siki = rapat(p.eval_on_selector('#poli-asuhan-siki', 'e => e.options[e.selectedIndex].textContent'))
-        sumber = {k: p.input_value(f'[data-poli-asuhan-sumber="{k}"]') for k in ('sdki_kode', 'slki_kode', 'siki_kode')}
-        ok = (status.startswith('Tersimpan') and nilai['sdki'] == sdki.kode and nilai['slki'] == pilihan['slki']
-              and nilai['siki'] == pilihan['siki'] and sdki.nama in nama_sdki
-              and pilihan['slki'] in teks_slki and ' - ' in teks_slki and ' - ' in teks_siki
-              and set(sumber.values()) == {'MASTER'})
-        return ok, (f'Status simpan: {status!r}; setelah dimuat ulang nilai={nilai}; nama SDKI={nama_sdki!r}; '
-                    f'SLKI="{teks_slki}"; SIKI="{teks_siki}"; sumber={sumber}')
-    uji('a-3 Perawat: simpan, muat ulang, kode dan nama tersimpan (sumber MASTER)', p, a3)
+        kartu = kartu_asuhan(p, 'PERAWAT')
+        slki_o = __import__('klinis.models', fromlist=['SlkiLuaran']).SlkiLuaran.objects.get(kode=pilihan['slki'])
+        siki_o = __import__('klinis.models', fromlist=['SikiIntervensi']).SikiIntervensi.objects.get(kode=pilihan['siki'])
+        cari = (f'{sdki.kode} {sdki.nama}', f'{slki_o.kode} {slki_o.nama}', f'{siki_o.kode} {siki_o.nama}',
+                'Sumber: Master')
+        ok = status.startswith('Catatan tersimpan') and all(x in kartu for x in cari)
+        return ok, f'Status simpan: {status!r}; kartu setelah dimuat ulang: {potong(kartu)!r}'
+    uji('a-3 Perawat: simpan, muat ulang, kode dan nama tersimpan (sumber Master)', p, a3)
 
     # ---- a2. SDKI tanpa pemetaan (kunjungan kedua)
     def a2b():
         sd = data['sdki_tanpa']
         sl = data['slki_lain']
         si = data['siki_lain']
-        buka(p, v2)
-        ketik(p, '#poli-asuhan-sdki', sd.kode)
-        tunggu_saran(p, 'sdki_kode')
+        buka(p, v2, 8)
+        form = tab_asuhan(p, 'PERAWAT')
+        ketik(p, isian('PERAWAT', 'diagnosis'), sd.kode)
+        tunggu_saran(p, 'PERAWAT', 'diagnosis', sd.kode)
         p.keyboard.press('Tab')
-        p.wait_for_function(
-            "() => (document.querySelector('[data-poli-asuhan-galat=\"keperawatan\"]').textContent || '').length > 0")
-        pesan = rapat(p.inner_text('[data-poli-asuhan-galat="keperawatan"]'))
-        n_slki = p.locator('#poli-asuhan-slki option').count()
-        n_siki = p.locator('#poli-asuhan-siki option').count()
-        kotak = {k: p.locator(f'[data-poli-asuhan-cari="{k}"]').count() for k in ('slki_kode', 'siki_kode')}
-        tanpa_name = all(p.locator(f'[data-poli-asuhan-cari="{k}"]').get_attribute('name') is None
-                         for k in ('slki_kode', 'siki_kode'))
-        ketik(p, '[data-poli-asuhan-cari="slki_kode"]', sl.kode)
-        tunggu_saran(p, 'slki_kode')
-        opsi_slki = opsi_datalist(p, 'slki_kode')
+        baris_pesan = form.locator('[data-l8-pemetaan]:not(:empty)')
+        baris_pesan.wait_for(state='visible')
+        pesan = rapat(baris_pesan.inner_text())
+        n_usul = form.locator('[data-l8-pakai]').count()
+        # Tanpa pemetaan, kotak cari master SLKI dan SIKI tetap dapat diisi.
+        kotak = [form.locator(f'[data-l8-ref="{k}"]').first for k in ('slki', 'siki')]
+        terbuka = all(k.is_visible() and k.is_editable() for k in kotak)
+        ketik(p, isian('PERAWAT', 'slki'), sl.kode)
+        tunggu_saran(p, 'PERAWAT', 'slki', sl.kode)
+        opsi_slki = opsi_datalist(p, 'PERAWAT', 'slki')
         p.keyboard.press('Tab')
-        p.wait_for_function("k => document.querySelector('#poli-asuhan-slki').value === k", arg=sl.kode)
-        ketik(p, '[data-poli-asuhan-cari="siki_kode"]', si.kode)
-        tunggu_saran(p, 'siki_kode')
+        kotak_siki = '[data-l8-form="PERAWAT"] .poli-l8-siki [data-l8-ref="siki"]'
+        ketik(p, kotak_siki, si.kode)
+        tunggu_saran(p, 'PERAWAT', 'siki', si.kode)
         p.keyboard.press('Tab')
-        p.wait_for_function("k => document.querySelector('#poli-asuhan-siki').value === k", arg=si.kode)
-        sumber_sebelum = {k: p.input_value(f'[data-poli-asuhan-sumber="{k}"]') for k in ('slki_kode', 'siki_kode')}
+        form.locator('[data-l8-siki-jenis]').first.select_option('TERAPEUTIK')
+        form.locator('[data-l8-kunci="ekspektasi"]').select_option('MEMBAIK')
+        form.locator('[data-l8-kunci="kriteria"]').fill('Napas lega (data uji).')
         d.screenshot(p, keluaran, 'a2_sdki_tanpa_pemetaan')
-        status = simpan_langkah(p)
+        status = simpan_asuhan(p, 'PERAWAT')
         muat_ulang(p)
-        nilai = {'sdki': p.input_value('#poli-asuhan-sdki'), 'slki': p.input_value('#poli-asuhan-slki'),
-                 'siki': p.input_value('#poli-asuhan-siki')}
-        teks_slki = rapat(p.eval_on_selector('#poli-asuhan-slki', 'e => e.options[e.selectedIndex].textContent'))
-        teks_siki = rapat(p.eval_on_selector('#poli-asuhan-siki', 'e => e.options[e.selectedIndex].textContent'))
-        sumber = {k: p.input_value(f'[data-poli-asuhan-sumber="{k}"]') for k in ('sdki_kode', 'slki_kode', 'siki_kode')}
-        ok = (n_slki == 1 and n_siki == 1 and all(kotak.values()) and tanpa_name
-              and sumber_sebelum == {'slki_kode': 'MASTER', 'siki_kode': 'MASTER'}
-              and status.startswith('Tersimpan') and nilai == {'sdki': sd.kode, 'slki': sl.kode, 'siki': si.kode}
-              and sl.nama in teks_slki and si.nama in teks_siki and sumber['slki_kode'] == 'MASTER'
-              and sumber['siki_kode'] == 'MASTER')
-        return ok, (f'SDKI tanpa pemetaan {sd.kode}: pesan={pesan!r}; opsi usulan SLKI={n_slki}, SIKI={n_siki} '
-                    f'(hanya placeholder); kotak cari ada={kotak}; kotak cari tanpa atribut name={tanpa_name}; '
-                    f'master SLKI untuk {sl.kode!r}: {len(opsi_slki)} opsi; sumber sebelum simpan={sumber_sebelum}; '
-                    f'status simpan={status!r}; setelah muat ulang nilai={nilai}, SLKI="{teks_slki}", '
-                    f'SIKI="{teks_siki}", sumber={sumber}')
+        kartu = kartu_asuhan(p, 'PERAWAT')
+        cari = (f'{sd.kode} {sd.nama}', f'{sl.kode} {sl.nama}', f'{si.kode} {si.nama}', 'Sumber: Master')
+        ok = (pesan == 'Pemetaan 3S untuk diagnosis ini belum tersedia.' and n_usul == 0 and terbuka
+              and status.startswith('Catatan tersimpan') and all(x in kartu for x in cari))
+        return ok, (f'SDKI tanpa pemetaan {sd.kode}: pesan={pesan!r}; tombol usulan={n_usul}; '
+                    f'kotak cari SLKI dan SIKI terbuka={terbuka}; master SLKI untuk {sl.kode!r}: '
+                    f'{len(opsi_slki)} opsi; status simpan={status!r}; kartu setelah muat ulang: {potong(kartu)!r}')
     uji('a2 Perawat: SDKI tanpa Pemetaan3S, SLKI/SIKI lewat kotak cari master', p, a2b)
 
     # ---- b. Ahli gizi
     p = pg('gizi')
 
-    def b1():
-        buka(p, v1)
-        hint = rapat(p.inner_text('[data-poli-asuhan-master-kosong="idnt"]'))
-        ada_input = p.locator('#poli-asuhan-idnt').count() == 1
-        ketik(p, '#poli-asuhan-idnt', PES_UJI[0])
-        p.fill('#poli-asuhan-etiologi', PES_UJI[1])
-        p.fill('#poli-asuhan-tanda', PES_UJI[2])
+    def b0():
+        butir = MasterIdnt.objects.filter(aktif=True).order_by('kode').first()
+        buka(p, v1, 8)
+        form = tab_asuhan(p, 'GIZI')
+        ketik(p, isian('GIZI', 'diagnosis'), butir.kode)
+        tunggu_saran(p, 'GIZI', 'diagnosis', butir.kode)
         p.keyboard.press('Tab')
-        pes = rapat(p.inner_text('[data-poli-asuhan-pes]'))
+        nama = terpilih(p, 'GIZI', 'diagnosis')
+        p.fill(isian('GIZI', 'etiologi'), PES_UJI[1])
+        p.fill(isian('GIZI', 'tanda_gejala'), PES_UJI[2])
+        pes = rapat(form.locator('[data-l8-pes]').inner_text())
+        ekspektasi = f'{butir.label} berkaitan dengan {PES_UJI[1]} ditandai dengan {PES_UJI[2]}'
+        for kunci in ('diagnosis', 'etiologi', 'tanda_gejala'):
+            p.fill(isian('GIZI', kunci), '')  # isian uji tidak disimpan
+        ok = butir.label in nama and pes == ekspektasi
+        return ok, f'Kode {butir.kode!r}: nama terpilih={nama!r}; pratinjau PES={pes!r}'
+    uji('b-0 Ahli gizi: master IDNT terisi, kode dari master memunculkan nama dan pratinjau PES', p, b0)
+
+    def b1():
+        # Isian manual hanya berlaku saat master kosong, jadi master dikosongkan untuk butir berikutnya.
+        MasterIdnt.objects.all().delete()
+        buka(p, v1, 8)
+        form = tab_asuhan(p, 'GIZI')
+        hint = rapat(form.inner_text())
+        ada_input = p.locator(isian('GIZI', 'diagnosis')).count() == 1
+        ketik(p, isian('GIZI', 'diagnosis'), PES_UJI[0])
+        p.fill(isian('GIZI', 'etiologi'), PES_UJI[1])
+        p.fill(isian('GIZI', 'tanda_gejala'), PES_UJI[2])
+        p.keyboard.press('Tab')
+        pes = rapat(form.locator('[data-l8-pes]').inner_text())
         ekspektasi = f'{PES_UJI[0]} berkaitan dengan {PES_UJI[1]} ditandai dengan {PES_UJI[2]}'
-        sumber = p.input_value('[data-poli-asuhan-sumber="idnt_kode"]')
         d.screenshot(p, keluaran, 'b_panel_asuhan_gizi')
         ok = 'Master IDNT belum diisi' in hint and ada_input and pes == ekspektasi
-        return ok, f'Petunjuk={hint!r}; isian manual ada={ada_input}; pratinjau PES={pes!r}; sumber isian={sumber!r}'
+        return ok, f'Petunjuk ada={"Master IDNT belum diisi" in hint}; isian manual ada={ada_input}; pratinjau PES={pes!r}'
     uji('b-1 Ahli gizi: "Master IDNT belum diisi", isian manual, pratinjau PES satu kalimat', p, b1)
 
     def b2():
-        status = simpan_langkah(p)
+        status = simpan_asuhan(p, 'GIZI')
         muat_ulang(p)
-        pes = rapat(p.inner_text('[data-poli-asuhan-pes]'))
-        nilai = p.input_value('#poli-asuhan-idnt')
-        baca = rapat(p.inner_text('[data-poli-asuhan-grup="keperawatan"] [data-poli-asuhan-baca]'))
-        n_kontrol = p.locator('[data-poli-asuhan-grup="keperawatan"] input, [data-poli-asuhan-grup="keperawatan"] select').count()
+        kartu = kartu_asuhan(p, 'GIZI')
+        baca = kartu_asuhan(p, 'PERAWAT')
+        n_kontrol = p.locator('[data-l8-form="PERAWAT"]').count()
         ekspektasi = f'{PES_UJI[0]} berkaitan dengan {PES_UJI[1]} ditandai dengan {PES_UJI[2]}'
         utuh = (sdki.kode in baca and sdki.nama in baca and pilihan['slki'] in baca and pilihan['siki'] in baca)
         d.screenshot(p, keluaran, 'b_setelah_simpan_gizi')
-        ok = status.startswith('Tersimpan') and pes == ekspektasi and nilai == PES_UJI[0] and utuh and n_kontrol == 0
-        return ok, (f'Status={status!r}; setelah muat ulang IDNT={nilai!r}; PES={pes!r}; keperawatan baca-saja '
-                    f'(kontrol={n_kontrol}): {potong(baca, 350)!r}; isian perawat utuh={utuh}')
+        ok = (status.startswith('Catatan tersimpan') and ekspektasi in kartu and PES_UJI[0] in kartu and utuh
+              and n_kontrol == 0)
+        return ok, (f'Status={status!r}; kartu gizi: {potong(kartu)!r}; keperawatan baca-saja '
+                    f'(formulir={n_kontrol}): {potong(baca, 350)!r}; isian perawat utuh={utuh}')
     uji('b-2 Ahli gizi: simpan, PES tersimpan, keperawatan utuh dan baca-saja dengan nama', p, b2)
 
     # ---- c. Apoteker
     p = pg('apoteker')
 
     def c1():
-        buka(p, v1)
+        buka(p, v1, 8)
+        tab_asuhan(p, 'FARMASI')
         masalah = MasterDrp.objects.filter(jenis='MASALAH').order_by('kode').first()
         penyebab = MasterDrp.objects.filter(jenis='PENYEBAB').order_by('kode').first()
         pilihan['drp_m'], pilihan['drp_p'] = masalah, penyebab
-        ketik(p, '#poli-asuhan-drp-masalah', masalah.kode)
-        tunggu_saran(p, 'drp_masalah')
-        om = opsi_datalist(p, 'drp_masalah')
-        p.keyboard.press('Tab')
-        p.wait_for_function(
-            "() => /perlu verifikasi/.test(document.querySelector('[data-poli-asuhan-nama=\"drp_masalah\"]').textContent)")
-        nama_m = rapat(p.inner_text('[data-poli-asuhan-nama="drp_masalah"]'))
-        ketik(p, '#poli-asuhan-drp-penyebab', penyebab.kode)
-        tunggu_saran(p, 'drp_penyebab')
-        op = opsi_datalist(p, 'drp_penyebab')
-        p.keyboard.press('Tab')
-        p.wait_for_function(
-            "() => /perlu verifikasi/.test(document.querySelector('[data-poli-asuhan-nama=\"drp_penyebab\"]').textContent)")
-        nama_p = rapat(p.inner_text('[data-poli-asuhan-nama="drp_penyebab"]'))
-        penanda = [o for o in om + op if 'perlu verifikasi' in o[1]]
-        sumber = {k: p.input_value(f'[data-poli-asuhan-sumber="{k}"]') for k in ('drp_masalah', 'drp_penyebab')}
+        opsi, nama = {}, {}
+        for kunci, butir in (('masalah', masalah), ('penyebab', penyebab)):
+            ketik(p, isian('FARMASI', kunci), butir.kode)
+            tunggu_saran(p, 'FARMASI', kunci, butir.kode)
+            opsi[kunci] = opsi_datalist(p, 'FARMASI', kunci)
+            p.keyboard.press('Tab')
+            nama[kunci] = terpilih(p, 'FARMASI', kunci)
+        penanda = [o for daftar in opsi.values() for o in daftar if 'perlu verifikasi' in o[1]]
         d.screenshot(p, keluaran, 'c_panel_asuhan_apoteker')
-        ok = bool(om) and bool(op) and len(penanda) >= 1 and 'perlu verifikasi' in nama_m and 'perlu verifikasi' in nama_p
-        return ok, (f'Cari masalah {masalah.kode!r}: {len(om)} opsi, contoh {om[:2]}; cari penyebab {penyebab.kode!r}: '
-                    f'{len(op)} opsi, contoh {op[:2]}; opsi bertanda perlu verifikasi={len(penanda)}; nama terpilih: '
-                    f'{nama_m!r} / {nama_p!r}; sumber={sumber}')
+        ok = all(opsi.values()) and len(penanda) >= 1 and all('perlu verifikasi' in x for x in nama.values())
+        return ok, (f'Cari masalah {masalah.kode!r}: {len(opsi["masalah"])} opsi, contoh {opsi["masalah"][:2]}; cari penyebab '
+                    f'{penyebab.kode!r}: {len(opsi["penyebab"])} opsi, contoh {opsi["penyebab"][:2]}; opsi bertanda perlu '
+                    f'verifikasi={len(penanda)}; nama terpilih: {nama}')
     uji('c-1 Apoteker: cari DRP masalah dan penyebab, penanda "perlu verifikasi"', p, c1)
 
     def c2():
-        status = simpan_langkah(p)
+        p.fill(isian('FARMASI', 'rencana'), 'Konfirmasi DPJP (data uji).')
+        status = simpan_asuhan(p, 'FARMASI')
         muat_ulang(p)
         m, pb = pilihan['drp_m'], pilihan['drp_p']
-        nilai = (p.input_value('#poli-asuhan-drp-masalah'), p.input_value('#poli-asuhan-drp-penyebab'))
-        k_baca = rapat(p.inner_text('[data-poli-asuhan-grup="keperawatan"] [data-poli-asuhan-baca]'))
-        g_baca = rapat(p.inner_text('[data-poli-asuhan-grup="gizi"] [data-poli-asuhan-baca]'))
+        kartu = kartu_asuhan(p, 'FARMASI')
+        k_baca = kartu_asuhan(p, 'PERAWAT')
+        g_baca = kartu_asuhan(p, 'GIZI')
+        baris = AsuhanPpa.objects.filter(kunjungan=v1, profesi='FARMASI', active=True).first()
+        nilai = (baris.isi.get('masalah'), baris.isi.get('penyebab')) if baris else None
         utuh = sdki.kode in k_baca and pilihan['slki'] in k_baca and PES_UJI[0] in g_baca and PES_UJI[1] in g_baca
-        ok = status.startswith('Tersimpan') and nilai == (m.kode, pb.kode) and utuh
-        return ok, (f'Status={status!r}; setelah muat ulang DRP={nilai}; keperawatan baca-saja: {potong(k_baca, 200)!r}; '
-                    f'gizi baca-saja: {potong(g_baca, 260)!r}; isian lain utuh={utuh}')
+        ok = (status.startswith('Catatan tersimpan') and nilai == (m.kode, pb.kode) and utuh
+              and f'{m.kode} {m.label} (perlu verifikasi)' in kartu and pb.kode in kartu and 'Sumber: Master' in kartu)
+        return ok, (f'Status={status!r}; DRP tersimpan={nilai}; kartu farmasi: {potong(kartu)!r}; keperawatan: '
+                    f'{potong(k_baca, 200)!r}; gizi: {potong(g_baca, 260)!r}; isian lain utuh={utuh}')
     uji('c-2 Apoteker: simpan, muat ulang, keperawatan dan gizi utuh', p, c2)
 
     # ---- d. Kasir
@@ -513,15 +565,18 @@ def isi(keluaran, laporan, base, browser):
     ctx_k = konteks['kasir'][0] if 'kasir' in konteks else None
 
     def d1():
+        r8 = buka(p, v1, 8)
+        formulir = p.locator('[data-l8-form]').count()
+        kontrol = p.locator('[data-l8-panel] input, [data-l8-panel] select, [data-l8-panel] textarea').count()
         r = buka(p, v1)
-        kontrol = p.locator('[data-poli-asuhan] input, [data-poli-asuhan] select, [data-poli-asuhan] textarea').count()
         nama_asuhan = p.locator('[name^="asuhan_"], [name^="sumber_isian"]').count()
         tombol = p.locator('#poli-step-form button[type="submit"]').count()
         d.screenshot(p, keluaran, 'd_langkah9_kasir')
-        ok = r.status == 200 and kontrol == 0 and nama_asuhan == 0 and tombol == 0
-        return ok, (f'HTTP {r.status}; kontrol isian di panel asuhan={kontrol}; elemen bernama asuhan_*/sumber_isian={nama_asuhan}; '
-                    f'tombol simpan langkah={tombol}')
-    uji('d-1 Kasir: Langkah 9 hanya baca, tanpa kontrol asuhan', p, d1)
+        ok = (r8.status == 200 and r.status == 200 and formulir == 0 and kontrol == 0 and nama_asuhan == 0
+              and tombol == 0)
+        return ok, (f'HTTP {r8.status}/{r.status}; formulir asuhan Langkah 8={formulir}; kontrol di panel asuhan={kontrol}; '
+                    f'elemen bernama asuhan_*/sumber_isian di Langkah 9={nama_asuhan}; tombol simpan langkah={tombol}')
+    uji('d-1 Kasir: Langkah 8 dan 9 hanya baca, tanpa kontrol asuhan', p, d1)
 
     def d2():
         url_master = f"{base}{reverse('pasien:poli_asuhan_master', args=[v1.pk])}"
@@ -536,46 +591,45 @@ def isi(keluaran, laporan, base, browser):
     p = pg('dpjp')
 
     def e1():
-        r = buka(p, v1)
-        nama = [p.locator(f'[name="{n}"]').count() for n in (
-            'asuhan_keperawatan.sdki_kode', 'asuhan_gizi.idnt_kode', 'asuhan_farmasi.drp_masalah')]
-        nilai0 = {'sdki': p.input_value('#poli-asuhan-sdki'), 'idnt': p.input_value('#poli-asuhan-idnt'),
-                  'drp': p.input_value('#poli-asuhan-drp-masalah')}
+        r = buka(p, v1, 8)
+        tab_asuhan(p, 'PERAWAT')
+        ada = [p.locator(f'[data-l8-form="{n}"]').count() for n in ('PERAWAT', 'GIZI', 'FARMASI')]
+        kartu = {n: kartu_asuhan(p, n) for n in ('PERAWAT', 'GIZI', 'FARMASI')}
         d.screenshot(p, keluaran, 'e_panel_asuhan_dpjp')
-        ok = r.status == 200 and nama == [1, 1, 1]
-        return ok, f'HTTP {r.status}; kontrol SDKI/IDNT/DRP masing-masing ada={nama}; nilai awal={nilai0}'
+        terbaca = (sdki.kode in kartu['PERAWAT'] and PES_UJI[0] in kartu['GIZI']
+                   and pilihan['drp_m'].kode in kartu['FARMASI'])
+        ok = r.status == 200 and ada == [1, 1, 1] and terbaca
+        return ok, f'HTTP {r.status}; formulir PERAWAT/GIZI/FARMASI={ada}; catatan ketiganya terbaca={terbaca}'
     uji('e-1 DPJP: tiga kelompok bisa diisi', p, e1)
 
     def e2():
         baru = PES_UJI[1] + ' (diubah DPJP)'
-        p.fill('#poli-asuhan-etiologi', baru)
-        p.keyboard.press('Tab')
-        status = simpan_langkah(p)
+        sebelum = {n: kartu_asuhan(p, n) for n in ('PERAWAT', 'FARMASI')}
+        tab_asuhan(p, 'GIZI')
+        p.locator('[data-l8-daftar="GIZI"] [data-l8-ubah]').first.click()
+        p.fill(isian('GIZI', 'etiologi'), baru)
+        status = simpan_asuhan(p, 'GIZI')
         muat_ulang(p)
-        et = p.input_value('#poli-asuhan-etiologi')
-        sdki_v = p.input_value('#poli-asuhan-sdki')
-        slki_v = p.input_value('#poli-asuhan-slki')
-        drp = (p.input_value('#poli-asuhan-drp-masalah'), p.input_value('#poli-asuhan-drp-penyebab'))
-        idnt = p.input_value('#poli-asuhan-idnt')
-        ok = (status.startswith('Tersimpan') and et == baru and sdki_v == sdki.kode and slki_v == pilihan['slki']
-              and drp == (pilihan['drp_m'].kode, pilihan['drp_p'].kode) and idnt == PES_UJI[0])
-        return ok, (f'Status={status!r}; etiologi setelah muat ulang={et!r}; SDKI={sdki_v}, SLKI={slki_v}; '
-                    f'DRP={drp}; IDNT={idnt!r}')
+        kartu = kartu_asuhan(p, 'GIZI')
+        sesudah = {n: kartu_asuhan(p, n) for n in ('PERAWAT', 'FARMASI')}
+        ok = (status.startswith('Catatan tersimpan') and baru in kartu and PES_UJI[0] in kartu
+              and sesudah == sebelum)
+        return ok, f'Status={status!r}; kartu gizi setelah muat ulang: {potong(kartu)!r}; kelompok lain utuh={sesudah == sebelum}'
     uji('e-2 DPJP: ubah satu isian gizi, simpan, kelompok lain utuh', p, e2)
 
     # ---- f. E-resep
     def f1():
-        r = buka(p, v1)
+        r = buka(p, v1, 9, 'terapi')
         n_cari = p.locator('[data-poli-rx-cari]').count()
         pn = pg('perawat')
-        buka(pn, v1)
+        buka(pn, v1, 9, 'terapi')
         n_cari_perawat = pn.locator('[data-poli-rx-cari]').count()
         return n_cari == 1 and n_cari_perawat == 0, (
             f'DPJP: kotak cari={n_cari}; perawat: kotak cari={n_cari_perawat}')
     uji('f-1 E-resep Bedah: kotak cari ada untuk DPJP, tidak untuk perawat', p, f1)
 
     def f2():
-        buka(p, v1)
+        buka(p, v1, 9, 'terapi')
         ketik(p, '[data-poli-rx-cari]', 'Uji Obat')
         p.wait_for_selector('[data-poli-rx-cari-pilih]')
         p.wait_for_function("() => document.querySelectorAll('[data-poli-rx-cari-pilih]').length >= 3")
@@ -684,17 +738,18 @@ def isi(keluaran, laporan, base, browser):
     def h1():
         r = buka(pj, vj, 9)
         html = pj.content()
-        panel = pj.locator('[data-poli-asuhan]').count()
-        skrip = 'poli-asuhan.js' in html
+        panel = pj.locator('[data-poli-asuhan-lama], [data-poli-kategori="terapi"]').count()
+        skrip = 'poli-bedah-langkah' in html
         cari = pj.locator('[data-poli-rx-cari]').count()
         lencana = pj.locator('.pj-flag, [data-flag]').count()
         draf = pj.locator('[data-poli-rx-row]').count()
         ada_draf = 'OBATJANTUNGUJI' in html
         buka(pj, vj, 8)
         hint8 = 'Master IDNT belum tersedia' in pj.content()
+        panel += pj.locator('[data-l8]').count()
         d.screenshot(pj, keluaran, 'h_jantung_langkah9')
         ok = (r.status == 200 and panel == 0 and not skrip and cari == 0 and lencana == 0 and ada_draf and hint8)
-        return ok, (f'HTTP {r.status}; panel data-poli-asuhan={panel}; poli-asuhan.js dimuat={skrip}; kotak cari={cari}; '
+        return ok, (f'HTTP {r.status}; panel asuhan atau bagian terapi Bedah={panel}; skrip Bedah dimuat={skrip}; kotak cari={cari}; '
                     f'lencana pj-flag/data-flag={lencana}; baris draf tampil={draf} (nama draf ada={ada_draf}, '
                     f'snapshot flags HIGH_ALERT+LASA); petunjuk gizi lama "Master IDNT belum tersedia" di Langkah 8={hint8}. '
                     f'Catatan: Jantung tidak punya kotak cari produk, jadi lencana hasil pencarian tidak ada untuk diuji.')
@@ -705,20 +760,25 @@ def isi(keluaran, laporan, base, browser):
         hasil = {}
         for lebar, tinggi in ((375, 800), (768, 900), (1366, 900)):
             p.set_viewport_size({'width': lebar, 'height': tinggi})
-            buka(p, v1, 9)
+            buka(p, v1, 8)
+            tab_asuhan(p, 'PERAWAT')
             ukur = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
             panel = p.evaluate(
-                "() => { const e = document.querySelector('[data-poli-asuhan]'); return e ? [e.scrollWidth, e.clientWidth] : null; }")
-            hasil[lebar] = {'scrollWidth': ukur[0], 'clientWidth': ukur[1], 'panel(scroll,client)': panel}
+                "() => { const e = document.querySelector('[data-l8]'); return e ? [e.scrollWidth, e.clientWidth] : null; }")
+            hasil[f'8 {lebar}'] = {'scrollWidth': ukur[0], 'clientWidth': ukur[1], 'panel(scroll,client)': panel}
             if lebar == 375:
-                d.screenshot(p, keluaran, 'j_langkah9_375')
+                d.screenshot(p, keluaran, 'j_langkah8_375')
                 try:
-                    p.locator('[data-poli-asuhan]').screenshot(path=str(Path(keluaran) / 'j_panel_asuhan_375.png'))
+                    p.locator('[data-l8]').screenshot(path=str(Path(keluaran) / 'j_panel_asuhan_375.png'))
                 except Exception:  # noqa: BLE001
                     pass
+            for kategori in ('tindak-lanjut', 'asuhan', 'terapi', 'edukasi', 'kontrol', 'operasi'):
+                buka(p, v1, 9, kategori)
+                ukur = p.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+                hasil[f'9 {kategori} {lebar}'] = {'scrollWidth': ukur[0], 'clientWidth': ukur[1]}
         p.set_viewport_size({'width': 1366, 'height': 900})
         ok = all(v['scrollWidth'] <= v['clientWidth'] for v in hasil.values())
-        return ok, f'Langkah 9 Bedah (DPJP): {hasil}'
+        return ok, f'Langkah 8 dan 9 Bedah (DPJP): {hasil}'
     uji('j Lebar layar 375/768/1366: scrollWidth <= clientWidth', p, j1)
 
     # ---- i. Galat JavaScript

@@ -45,8 +45,10 @@ def _consent(selesai, now):
 def _cppt(selesai, now):
     penyebut = pembilang = 0
     for visit in selesai:
+        # Catatan sesudah asesmen poli final (mis. catatan bangsal setelah admisi) bukan milik poli.
+        batas = visit.igd_workflow.finalized_at
         for note in visit.cppt.all():
-            if note.status != 'SIGNED':
+            if note.status != 'SIGNED' or (batas and note.tanggal > batas):
                 continue
             penyebut += 1
             revisi = (CpptRevision.objects.filter(note=note).order_by('-version')
@@ -64,8 +66,10 @@ def _cppt(selesai, now):
 
 def hitung_indikator_bedah(visit, now):
     """Hitung ulang 02, 04, 05 bulan ``now``; hasil ``{kode: pk CatatanIndikator}``."""
+    # Unit asal episode, bukan unit kunjungan: admisi memindahkan pasien ke unit bangsal.
     selesai = list(_finished_rajal_visits(
-        visit.unit_kerja_id, now, service_line=SERVICE_LINE_BEDAH))
+        visit.igd_workflow.origin_unit_id, now, service_line=SERVICE_LINE_BEDAH,
+        kolom_unit='igd_workflow__origin_unit_id'))
     hasil = {}
     for kode, fungsi in ((KODE_WAKTU_TUNGGU, _waktu_tunggu), (KODE_CONSENT, _consent),
                          (KODE_CPPT, _cppt)):

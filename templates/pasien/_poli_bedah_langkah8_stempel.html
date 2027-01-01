@@ -1,0 +1,1 @@
+{% if s %}Disimpan{% if s.user %} oleh {{ s.user.get_full_name|default:s.user.username }}{% endif %}, {{ s.timestamp|date:"d/m/Y H:i" }}{% endif %}

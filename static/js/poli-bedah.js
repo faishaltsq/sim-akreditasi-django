@@ -65,6 +65,35 @@
   });
 }());
 
+/* Poli Spesialis Bedah: "Alur lanjutan kasus" mengikuti klasifikasi tersimpan tanpa muat ulang.
+ * Hanya bagian itu yang diganti, jadi isian yang belum disimpan tidak tersentuh. */
+(function () {
+  'use strict';
+  var formulir = document.getElementById('poli-step-form');
+  if (!formulir || !document.querySelector('[data-poli-urgensi]')) { return; }
+  var permintaan = 0;
+  formulir.addEventListener('poli:draf-tersimpan', function () {
+    var urutan = ++permintaan;
+    fetch(window.location.href, { credentials: 'same-origin' }).then(function (response) {
+      return response.ok ? response.text() : '';
+    }).then(function (html) {
+      if (!html || urutan !== permintaan) { return; }
+      var baru = new DOMParser().parseFromString(html, 'text/html')
+        .querySelector('[data-poli-urgensi]');
+      var lama = document.querySelector('[data-poli-urgensi]');
+      if (!baru || !lama || baru.textContent === lama.textContent) { return; }
+      baru = document.importNode(baru, true);
+      // Konfirmasi transfer dipasang saat muat halaman; formulir yang baru memerlukannya lagi.
+      Array.prototype.forEach.call(baru.querySelectorAll('form[data-poli-confirm]'), function (form) {
+        form.addEventListener('submit', function (event) {
+          if (!window.confirm(form.getAttribute('data-poli-confirm'))) { event.preventDefault(); }
+        });
+      });
+      lama.replaceWith(baru);
+    }).catch(function () { /* Panel lama tetap tampil; muat ulang halaman memperbaruinya. */ });
+  });
+}());
+
 /* Poli Spesialis Bedah: pintasan kode diagnosis mengisi kolom kode di panel diagnosis. */
 (function () {
   'use strict';
@@ -157,4 +186,83 @@
   }
   document.addEventListener('mouseover', sorot);
   document.addEventListener('focusin', sorot);
+}());
+
+/* Langkah 9 Lapis 1: satu kategori rencana asuhan tampil; isian lain tetap di formulir. */
+(function () {
+  'use strict';
+  var pilih = document.querySelector('[data-poli-kategori-pilih]');
+  if (!pilih) { return; }
+
+  function kotak(node) { return node && node.closest ? node.closest('[data-poli-kategori]') : null; }
+
+  function tampilkan(kode) {
+    pilih.value = kode;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-poli-kategori]'), function (node) {
+      node.hidden = node.getAttribute('data-poli-kategori') !== kode;
+    });
+    var url = new URL(window.location.href);
+    url.searchParams.set('kategori', kode);
+    window.history.replaceState(window.history.state, '', url);
+  }
+
+  // Tautan ke judul di bagian tersembunyi (mis. dari Langkah 8) membuka kategorinya.
+  function ikutiJangkar() {
+    var target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    var bagian = kotak(target);
+    if (!bagian) { return; }
+    tampilkan(bagian.getAttribute('data-poli-kategori'));
+    target.scrollIntoView();
+  }
+
+  pilih.addEventListener('change', function () { tampilkan(pilih.value); });
+  document.addEventListener('poli:tampilkan', function (event) {
+    var bagian = kotak(event.target);
+    if (bagian) { tampilkan(bagian.getAttribute('data-poli-kategori')); }
+  });
+  window.addEventListener('hashchange', ikutiJangkar);
+  ikutiJangkar();
+
+  var formulir = document.getElementById('poli-step-form');
+  if (formulir) {
+    formulir.addEventListener('poli:draf-tersimpan', function () {
+      var usulan = document.querySelector('[data-poli-usulan-rencana]');
+      if (usulan) { usulan.remove(); }
+    });
+  }
+}());
+
+/* Langkah 9: panel kanan mengikuti tindakan yang sedang dibuka (isi consent dan urutan regulasi). */
+(function () {
+  'use strict';
+  var rincian = document.querySelectorAll('[data-poli-tindakan-master]');
+  if (!rincian.length) { return; }
+  var daftar = document.querySelector('[data-poli-regulasi-daftar]');
+  var urutanAsal = daftar ? Array.prototype.slice.call(daftar.children) : [];
+  var kosong = document.querySelector('[data-poli-consent-kosong]');
+
+  function ikuti() {
+    var terbuka = [];
+    Array.prototype.forEach.call(rincian, function (r) {
+      if (r.open) { terbuka.push(r.getAttribute('data-poli-tindakan-master')); }
+    });
+    var kata = [];
+    var tampil = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-poli-consent-master]'), function (blok) {
+      var dibuka = terbuka.indexOf(blok.getAttribute('data-poli-consent-master')) !== -1;
+      blok.hidden = !(dibuka || blok.hasAttribute('data-poli-tercatat'));
+      if (!blok.hidden) { tampil += 1; }
+      if (dibuka) { kata = kata.concat(blok.getAttribute('data-kata').split(' ')); }
+    });
+    if (kosong) { kosong.hidden = tampil > 0; }
+    function skor(li) {
+      var judul = (li.getAttribute('data-kata-judul') || '').split(' ');
+      return judul.filter(function (k) { return k && kata.indexOf(k) !== -1; }).length;
+    }
+    // Urutan dari server dipertahankan untuk skor yang sama.
+    urutanAsal.slice().sort(function (a, b) { return skor(b) - skor(a); })
+      .forEach(function (li) { daftar.appendChild(li); });
+  }
+
+  Array.prototype.forEach.call(rincian, function (r) { r.addEventListener('toggle', ikuti); });
 }());

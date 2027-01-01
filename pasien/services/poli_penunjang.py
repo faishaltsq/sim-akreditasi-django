@@ -3,16 +3,19 @@
 Status kartu diturunkan dari OrderPenunjang terbaru, bukan disimpan ulang,
 supaya layar order dan riwayat pemeriksaan tidak saling basi.
 """
+import json
+
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Q
 from django.utils import timezone
 
 from klinis.models import ItemPenunjang, TarifPenunjang
 from pasien.models import OrderPenunjang
 
-from .alokasi_tagihan import label_komponen
+from .alokasi_tagihan import komponen_tarif, label_komponen
 from .consent_penunjang import order_terjadwal_terbuka
 from .nilai_rujukan import tampilan_hasil, tren_teks
-from .penunjang_billing import tarif_aktif
+from .penunjang_billing import tarif_aktif, tarif_aktif_massal
 
 KATEGORI_LAPIS1 = (
     ('LABORATORIUM', 'Laboratorium'),
@@ -23,13 +26,16 @@ KATEGORI_LAPIS1 = (
     ('INVASIF', 'Tindakan Invasif'),
 )
 
-#: Kategori Lapis 1 Poli Bedah mengikuti empat kategori Level 1 dokumen v2.3.
+#: Kategori Lapis 1 Poli Bedah mengikuti empat kategori Level 1 katalog Langkah 7.
 KATEGORI_LAPIS1_BEDAH = (
     ('LABORATORIUM', 'Laboratorium'),
     ('RADIOLOGI', 'Radiologi & Pencitraan'),
     ('PA', 'Patologi Anatomi & Mikrobiologi'),
-    ('PRAANESTESI', 'Penunjang Pra-Anestesi & Kardiopulmoner'),
+    ('PRAANESTESI', 'Penunjang Pra-Anestesi'),
 )
+
+PEMBEBANAN_BPJS = 'Paket klaim INA-CBG, tarif riil dicatat sebagai shadow billing'
+PEMBEBANAN_KASIR = 'Tagihan kasir pasien'
 
 KODE_EKG = 'kardio-ekg-12-lead'
 KODE_TTE = 'kardio-tte'
@@ -116,6 +122,35 @@ def _tarif_per_penjamin(item, hari):
     return hasil
 
 
+def estimasi_massal(item_ids, penjamin, hari=None):
+    """``{item_id: estimasi}`` dengan satu query tarif; ``None`` untuk yang belum ditetapkan."""
+    tarif = tarif_aktif_massal(item_ids, penjamin, hari)
+    pembebanan = PEMBEBANAN_BPJS if penjamin == 'BPJS' else PEMBEBANAN_KASIR
+    hasil = {}
+    for item_id in item_ids:
+        baris = tarif.get(item_id)
+        # Sama dengan tagihan: nominal nol berarti belum ditetapkan.
+        if baris is None or baris.nominal <= 0:
+            baris = None
+        jasa, alat = komponen_tarif(baris)
+        hasil[item_id] = {'nominal': baris.nominal if baris else None,
+                          'jasa': jasa, 'alat': alat, 'pembebanan': pembebanan}
+    return hasil
+
+
+def estimasi_item(item, penjamin, hari=None):
+    return estimasi_massal([item.pk], penjamin, hari)[item.pk]
+
+
+def bundel_berestimasi(bundel, penjamin):
+    """Tambah estimasi tarif ke item paket supaya keranjang dapat merincinya."""
+    estimasi = estimasi_massal([i['id'] for b in bundel for i in b['item']], penjamin)
+    for paket in bundel:
+        paket['item_json'] = json.dumps(
+            [dict(i, estimasi=estimasi[i['id']]) for i in paket['item']], cls=DjangoJSONEncoder)
+    return bundel
+
+
 def daftar_order(visit, dengan_hasil=False):
     """Order kunjungan; ``dengan_hasil`` (Poli Bedah) menambah hasil terstruktur dan rujukannya."""
     hari = timezone.localdate()
@@ -143,6 +178,16 @@ def daftar_order(visit, dengan_hasil=False):
                 order.non_katalog and not order.hasil_eksternal and order.status == 'DIPROSES')
             or order_terjadwal_terbuka(order),
         }
+        if dengan_hasil:
+            jasa, alat = komponen_tarif(tarif_kunjungan)
+            baris.update({
+                'item_id': order.catalogue_item_id,
+                'waktu_order': order.created_at,
+                'diterima_at': order.diterima_at,
+                'tervalidasi_at': order.result_recorded_at if order.status == 'SELESAI' else None,
+                'jasa': jasa, 'alat': alat,
+                'pembebanan': PEMBEBANAN_BPJS if order.kunjungan.penjamin == 'BPJS' else PEMBEBANAN_KASIR,
+            })
         if order.non_katalog or order.hasil_eksternal:
             baris.update({
                 'non_katalog': order.non_katalog,

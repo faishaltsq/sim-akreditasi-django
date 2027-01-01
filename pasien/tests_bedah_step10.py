@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from akreditasi.risiko_models import InsidenKeselamatan
 from pasien.models import DischargeRecord, IgdAssessmentRevision, IgdAssessmentWorkflow
-from pasien.services import bedah_klinis, poli_bedah_alur
+from pasien.services import bedah_klinis, bedah_penutupan, poli_bedah_alur
 from pasien.services.igd_actions import perform_action
 from pasien.services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation, save_step
 from pasien.services.poli_completeness import data_wajib_kurang
@@ -74,7 +74,11 @@ class Langkah10Bedah(BedahFixture):
         self.simpan(9, {'cppt_ringkas': 'Edukasi luka.', 'rencana_tindak_lanjut_bedah': rencana})
 
     def aksi(self, operasi, fields=None, user=None):
-        return perform_action(self.visit_b.pk, user or self.dpjp_b, operasi, fields or {},
+        fields = dict(fields or {})
+        if operasi == 'sign':
+            # Layar selalu mengirim penanda catatan asuhan; tanpa itu tanda tangan ditolak.
+            fields.setdefault('asuhan', bedah_penutupan.penanda_asuhan(self.visit_b))
+        return perform_action(self.visit_b.pk, user or self.dpjp_b, operasi, fields,
                               self.versi(), str(uuid.uuid4()), service_line=BEDAH)
 
     def finalkan(self, user=None):
@@ -112,9 +116,11 @@ class SkemaLangkah10BedahTest(Langkah10Bedah):
         self.assertEqual(wf.draft_payload['10']['disposisi_bedah'], 'PULANG')
         self.assertEqual(wf.draft_payload['10']['ttv_pulang_rr'], 18)
 
-    def test_perawat_tidak_mengisi_langkah_10(self):
+    def test_perawat_tidak_mengisi_disposisi_langkah_10(self):
         with self.assertRaises(PermissionDenied):
             self.simpan10(LANGKAH10, user=self.nurse_b)
+        wf = self.simpan10({'ttv_pulang_nadi': 80}, user=self.nurse_b)
+        self.assertEqual(wf.draft_payload['10'], {'ttv_pulang_nadi': 80})
 
 
 class TtvAkhirTest(Langkah10Bedah):

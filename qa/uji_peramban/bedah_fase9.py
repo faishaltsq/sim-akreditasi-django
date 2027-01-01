@@ -40,6 +40,8 @@ DESKRIPSI_PAKET = 'Paket dummy uji Fase 9'
 TARIF_PAKET = Decimal('5000000')
 
 FORM = '#poli-step-form'
+#: Langkah 9 Bedah menampilkan satu kategori rencana asuhan; lebar layar diperiksa di semuanya.
+KATEGORI = ('tindak-lanjut', 'asuhan', 'terapi', 'edukasi', 'kontrol', 'operasi')
 
 TTV_AKHIR = {'ttv_pulang_sistole': 122, 'ttv_pulang_diastole': 78, 'ttv_pulang_nadi': 76,
              'ttv_pulang_rr': 18, 'ttv_pulang_suhu': 36.5, 'ttv_pulang_spo2': 99}
@@ -202,6 +204,7 @@ def siapkan_data(laporan):
     unit_lab = unit('LAB-BDRS', 'Laboratorium')
     unit('RAD', 'Radiologi')
     unit('PATOLOGI-MIKRO', 'Patologi')
+    unit('KSM-PD', 'KSM Penyakit Dalam')
     unit_ksm = unit('KSM-ANESTESI', 'KSM Anestesi')
     unit('BANK-DARAH-BDRS', 'Bank Darah', unit_lab, level=4)
     induk_lab = unit('INST-LAB', 'Instalasi Laboratorium')
@@ -440,11 +443,12 @@ def isi(keluaran, laporan, base, browser):
                 return c['value']
         return ''
 
-    def u_poli(visit, step):
-        return f"{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+    def u_poli(visit, step, kategori=None):
+        url = f"{reverse('pasien:poli_workflow', args=[visit.pk])}?step={step}"
+        return f'{url}&kategori={kategori}' if kategori else url
 
-    def buka(peran, visit, step, tunggu=True):
-        url = u_poli(visit, step)
+    def buka(peran, visit, step, tunggu=True, kategori=None):
+        url = u_poli(visit, step, kategori)
         halaman.add(url)
         resp = pg(peran).goto(base + url)
         if tunggu:
@@ -464,9 +468,30 @@ def isi(keluaran, laporan, base, browser):
         kotak.fill('')
         kotak.press_sequentially(nilai, delay=25)
 
-    def tunggu_saran(page, nama):
+    def buka_asuhan(peran, profesi):
+        """Catatan asuhan diisi di Langkah 8 Lapis 2, pada tab profesinya."""
+        r = buka(peran, vb, 8)
+        page = pg(peran)
+        if not page.locator('[data-l8-lapis="2"]').is_visible():
+            page.click('[data-poli-layer-mode="L12"]')
+        page.click(f'[data-l8-tab="{profesi}"]')
+        return r, page, page.locator(f'[data-l8-form="{profesi}"]')
+
+    def simpan_asuhan(page, form, profesi):
+        form.locator('[data-l8-simpan]').click()
         page.wait_for_function(
-            'n => document.querySelectorAll(\'[data-poli-asuhan-saran="\' + n + \'"] option\').length > 0', arg=nama)
+            """p => { const s = document.querySelector(`[data-l8-form="${p}"] [data-l8-status]`);
+                return s && s.textContent.trim() && !s.textContent.includes('Menyimpan'); }""", arg=profesi)
+        status = rapat(form.locator('[data-l8-status]').inner_text())
+        page.wait_for_load_state('networkidle')
+        return status
+
+    def kartu_asuhan(page, profesi):
+        """Teks kartu catatan satu profesi seperti terbaca di layar."""
+        if not page.locator('[data-l8-lapis="2"]').is_visible():
+            page.click('[data-poli-layer-mode="L12"]')
+        page.click(f'[data-l8-tab="{profesi}"]')
+        return rapat(' '.join(page.locator(f'[data-l8-daftar="{profesi}"] [data-l8-butir]').all_inner_texts()))
 
     def wf(v):
         return IgdAssessmentWorkflow.objects.get(kunjungan=v)
@@ -549,6 +574,7 @@ def isi(keluaran, laporan, base, browser):
         pd_.fill(f'#cs-pemberi-{order.pk}', 'Wali Uji Sembilan')
         pd_.fill(f'#cs-hubungan-{order.pk}', 'Suami')
         pd_.fill(f'#cs-saksi-{order.pk}', 'Saksi Uji')
+        pd_.check(f'[data-poli-consent][action$="/{order.pk}/consent/"] input[value="setuju"]')
         pd_.click(f'[data-poli-consent][action$="/{order.pk}/consent/"] button[type="submit"]')
         pd_.wait_for_load_state('networkidle')
         order.refresh_from_db()
@@ -564,7 +590,7 @@ def isi(keluaran, laporan, base, browser):
 
     # ============================================================ a3 jadwal operasi dan surat SPO-BED
     def a3():
-        r = buka('dpjp', vb, 9)
+        r = buka('dpjp', vb, 9, kategori='operasi')
         n_form = pd_.locator('[data-poli-ibs-form]').count()
         jalur = 'formulir Langkah 9'
         if n_form:
@@ -590,7 +616,7 @@ def isi(keluaran, laporan, base, browser):
             jadwal = JadwalOperasi.objects.filter(kunjungan=vb).exclude(status='BATAL').first()
             n_form = -1
         rs = ctx_('dpjp').request.get(base + reverse('pasien:ibs_surat_pengantar', args=[vb.pk]))
-        buka('dpjp', vb, 9)
+        buka('dpjp', vb, 9, kategori='operasi')
         ringkas = pd_.locator('[data-poli-ibs-ringkas]').count()
         halaman_surat = pg('dpjp').context.new_page()
         lacak('dpjp-surat', halaman_surat)
@@ -607,7 +633,7 @@ def isi(keluaran, laporan, base, browser):
 
     # ============================================================ a4 asesmen pra-bedah
     def a4():
-        buka('dpjp', vb, 9)
+        buka('dpjp', vb, 9, kategori='operasi')
         sel_form = 'form[data-poli-asesmen-prabedah]'
         pd_.select_option(sel_form + ' [name="kesimpulan"]', 'LAIK')
         pd_.select_option(sel_form + ' [name="asa"]', 'II')
@@ -619,12 +645,12 @@ def isi(keluaran, laporan, base, browser):
         tersimpan = asesmen is not None and asesmen.kesimpulan == 'LAIK' and asesmen.asa == 'II'
         # Perawat menandatangani sebagai pengkaji, DPJP menandatangani dan mengunci.
         pp = pg('perawat')
-        buka('perawat', vb, 9)
+        buka('perawat', vb, 9, kategori='operasi')
         n_ttd = pp.locator('form[data-poli-asesmen-ttd="pengkaji"] button').count()
         if n_ttd:
             pp.click('form[data-poli-asesmen-ttd="pengkaji"] button')
             pp.wait_for_load_state('networkidle')
-        buka('dpjp', vb, 9)
+        buka('dpjp', vb, 9, kategori='operasi')
         if pd_.locator('form[data-poli-asesmen-ttd="dpjp"] button').count():
             pd_.click('form[data-poli-asesmen-ttd="dpjp"] button')
             pd_.wait_for_load_state('networkidle')
@@ -662,7 +688,7 @@ def isi(keluaran, laporan, base, browser):
             hasil[aksi] = ps.locator(f'section[data-tiket-jenis="ANESTESI"] tr[data-tiket="{tiket.pk}"]').get_attribute('data-tiket-status')
         d.screenshot(ps, keluaran, 'a5_tiket_anestesi')
         tiket.refresh_from_db()
-        buka('dpjp', vb, 9)
+        buka('dpjp', vb, 9, kategori='operasi')
         ringkas = rapat(pd_.locator('[data-poli-ibs-ringkas]').inner_text()) if pd_.locator('[data-poli-ibs-ringkas]').count() else ''
         return (status_awal == 'MENUNGGU' and status_tampil == 'MENUNGGU' and hasil == {'DIPROSES': 'DIPROSES', 'SELESAI': 'SELESAI'}
                 and tiket.status == 'SELESAI' and 'konsul pra-anestesi' in ringkas.lower(),
@@ -670,79 +696,92 @@ def isi(keluaran, laporan, base, browser):
     uji('a5 Tiket anestesi: terbentuk dari jadwal GA (MENUNGGU), diproses lalu diselesaikan akun KSM Anestesi', pg('sp_an'), a5)
 
     # ============================================================ a6-a8 asuhan terstruktur per peran
+    from klinis.models import MasterIdnt
+
+    from pasien.models import AsuhanPpa
+
     pilihan = {}
 
+    def tersimpan(profesi):
+        return AsuhanPpa.objects.filter(kunjungan=vb, profesi=profesi, active=True).first()
+
     def a6():
-        pp = pg('perawat')
         sdki = pem.sdki
-        r = buka('perawat', vb, 9)
-        ketik(pp, '#poli-asuhan-sdki', sdki.kode)
-        tunggu_saran(pp, 'sdki_kode')
+        r, pp, form = buka_asuhan('perawat', 'PERAWAT')
+        ketik(pp, '[data-l8-form="PERAWAT"] [data-l8-kunci="diagnosis"]', sdki.kode)
         pp.keyboard.press('Tab')
-        pp.wait_for_function("() => document.querySelectorAll('#poli-asuhan-slki option').length > 1")
-        pp.select_option('#poli-asuhan-slki', index=1)
-        pp.select_option('#poli-asuhan-siki', index=1)
-        pilihan['slki'], pilihan['siki'] = pp.input_value('#poli-asuhan-slki'), pp.input_value('#poli-asuhan-siki')
-        status = simpan_langkah(pp)
+        usul_slki = form.locator('[data-l8-usulan="slki"] [data-l8-pakai]').first
+        usul_siki = form.locator('[data-l8-usulan="siki"] [data-l8-pakai]').first
+        pilihan['slki'], pilihan['siki'] = (usul_slki.get_attribute('data-l8-pakai'),
+                                            usul_siki.get_attribute('data-l8-pakai'))
+        usul_slki.click()
+        usul_siki.click()
+        form.locator('[data-l8-siki-jenis]').first.select_option('OBSERVASI')
+        form.locator('[data-l8-kunci="ekspektasi"]').select_option('MENURUN')
+        form.locator('[data-l8-kunci="target_waktu"]').fill('1 x 24 jam')
+        status = simpan_asuhan(pp, form, 'PERAWAT')
         pp.reload()
         pp.wait_for_load_state('networkidle')
-        nilai = (pp.input_value('#poli-asuhan-sdki'), pp.input_value('#poli-asuhan-slki'), pp.input_value('#poli-asuhan-siki'))
+        kartu = kartu_asuhan(pp, 'PERAWAT')
         d.screenshot(pp, keluaran, 'a6_asuhan_perawat')
-        return (r.status == 200 and status.startswith('Tersimpan')
-                and nilai == (sdki.kode, pilihan['slki'], pilihan['siki']),
-                f'HTTP {r.status}; status={status!r}; setelah muat ulang SDKI/SLKI/SIKI={nilai}')
-    uji('a6 Asuhan terstruktur Langkah 9, perawat: SDKI dengan usulan SLKI/SIKI tersimpan', pg('perawat'), a6)
+        kode = (sdki.kode, pilihan['slki'], pilihan['siki'])
+        return (r.status == 200 and status.startswith('Catatan tersimpan') and tersimpan('PERAWAT') is not None
+                and all(k in kartu for k in kode),
+                f'HTTP {r.status}; status={status!r}; SDKI/SLKI/SIKI={kode}; kartu setelah muat ulang: {potong(kartu)!r}')
+    uji('a6 Asuhan terstruktur Langkah 8, perawat: SDKI dengan usulan SLKI/SIKI tersimpan', pg('perawat'), a6)
 
     def a7():
-        pz = pg('gizi')
-        r = buka('gizi', vb, 9)
-        ketik(pz, '#poli-asuhan-idnt', PES_UJI[0])
-        pz.fill('#poli-asuhan-etiologi', PES_UJI[1])
-        pz.fill('#poli-asuhan-tanda', PES_UJI[2])
+        idnt = MasterIdnt.objects.filter(aktif=True).order_by('kode').first()
+        pilihan['idnt'] = idnt.kode
+        r, pz, form = buka_asuhan('gizi', 'GIZI')
+        ketik(pz, '[data-l8-form="GIZI"] [data-l8-kunci="diagnosis"]', idnt.kode)
         pz.keyboard.press('Tab')
-        status = simpan_langkah(pz)
+        form.locator('[data-l8-kunci="etiologi"]').fill(PES_UJI[1])
+        form.locator('[data-l8-kunci="tanda_gejala"]').fill(PES_UJI[2])
+        status = simpan_asuhan(pz, form, 'GIZI')
         pz.reload()
         pz.wait_for_load_state('networkidle')
-        pes = rapat(pz.inner_text('[data-poli-asuhan-pes]'))
-        nilai = pz.input_value('#poli-asuhan-idnt')
-        baca = rapat(pz.inner_text('[data-poli-asuhan-grup="keperawatan"] [data-poli-asuhan-baca]'))
-        harapan = f'{PES_UJI[0]} berkaitan dengan {PES_UJI[1]} ditandai dengan {PES_UJI[2]}'
+        kartu = kartu_asuhan(pz, 'GIZI')
+        baca = kartu_asuhan(pz, 'PERAWAT')
+        harapan = f'{idnt.label} berkaitan dengan {PES_UJI[1]} ditandai dengan {PES_UJI[2]}'
         d.screenshot(pz, keluaran, 'a7_asuhan_gizi')
-        return (r.status == 200 and status.startswith('Tersimpan') and nilai == PES_UJI[0] and pes == harapan
-                and pem.sdki.kode in baca,
-                f'HTTP {r.status}; status={status!r}; IDNT={nilai!r}; PES={pes!r}; keperawatan baca-saja utuh={pem.sdki.kode in baca}')
-    uji('a7 Asuhan terstruktur Langkah 9, ahli gizi: IDNT dan PES satu kalimat tersimpan, isian perawat utuh', pg('gizi'), a7)
+        return (r.status == 200 and status.startswith('Catatan tersimpan') and idnt.kode in kartu and harapan in kartu
+                and pem.sdki.kode in baca and not pz.locator('[data-l8-form="PERAWAT"]').count(),
+                f'HTTP {r.status}; status={status!r}; kartu gizi: {potong(kartu)!r}; '
+                f'keperawatan baca-saja utuh={pem.sdki.kode in baca}')
+    uji('a7 Asuhan terstruktur Langkah 8, ahli gizi: IDNT dan PES satu kalimat tersimpan, isian perawat utuh', pg('gizi'), a7)
 
     def a8():
-        pa = pg('apoteker')
         masalah = MasterDrp.objects.filter(jenis='MASALAH').order_by('kode').first()
         penyebab = MasterDrp.objects.filter(jenis='PENYEBAB').order_by('kode').first()
         if masalah is None or penyebab is None:
             return False, 'MasterDrp kosong (seed_master_drp tidak menghasilkan baris MASALAH/PENYEBAB)'
         pilihan['drp'] = (masalah.kode, penyebab.kode)
-        r = buka('apoteker', vb, 9)
-        ketik(pa, '#poli-asuhan-drp-masalah', masalah.kode)
-        tunggu_saran(pa, 'drp_masalah')
-        pa.keyboard.press('Tab')
-        ketik(pa, '#poli-asuhan-drp-penyebab', penyebab.kode)
-        tunggu_saran(pa, 'drp_penyebab')
-        pa.keyboard.press('Tab')
-        status = simpan_langkah(pa)
+        r, pa, form = buka_asuhan('apoteker', 'FARMASI')
+        for kunci, kode in (('masalah', masalah.kode), ('penyebab', penyebab.kode)):
+            ketik(pa, f'[data-l8-form="FARMASI"] [data-l8-kunci="{kunci}"]', kode)
+            pa.keyboard.press('Tab')
+        form.locator('[data-l8-kunci="rencana"]').fill('Konfirmasi DPJP (data uji).')
+        status = simpan_asuhan(pa, form, 'FARMASI')
         pa.reload()
         pa.wait_for_load_state('networkidle')
-        nilai = (pa.input_value('#poli-asuhan-drp-masalah'), pa.input_value('#poli-asuhan-drp-penyebab'))
+        kartu = kartu_asuhan(pa, 'FARMASI')
+        baris = tersimpan('FARMASI')
+        nilai = (baris.isi.get('masalah'), baris.isi.get('penyebab')) if baris else None
         d.screenshot(pa, keluaran, 'a8_asuhan_farmasi')
-        return (r.status == 200 and status.startswith('Tersimpan') and nilai == pilihan['drp'],
-                f'HTTP {r.status}; status={status!r}; DRP setelah muat ulang={nilai} (harapan {pilihan["drp"]})')
-    uji('a8 Asuhan terstruktur Langkah 9, apoteker: DRP masalah dan penyebab tersimpan', pg('apoteker'), a8)
+        return (r.status == 200 and status.startswith('Catatan tersimpan') and nilai == pilihan['drp']
+                and masalah.label in kartu and penyebab.label in kartu,
+                f'HTTP {r.status}; status={status!r}; DRP tersimpan={nilai} (harapan {pilihan["drp"]}); kartu: {potong(kartu)!r}')
+    uji('a8 Asuhan terstruktur Langkah 8, apoteker: DRP masalah dan penyebab tersimpan', pg('apoteker'), a8)
 
     def a9():
-        r = buka('dpjp', vb, 9)
-        nilai = {'sdki': pd_.input_value('#poli-asuhan-sdki'), 'idnt': pd_.input_value('#poli-asuhan-idnt'),
-                 'drp': (pd_.input_value('#poli-asuhan-drp-masalah'), pd_.input_value('#poli-asuhan-drp-penyebab'))}
-        return (r.status == 200 and nilai['sdki'] == pem.sdki.kode and nilai['idnt'] == PES_UJI[0]
-                and nilai['drp'] == pilihan.get('drp'),
-                f'HTTP {r.status}; tiga kelompok terbaca DPJP: {nilai}')
+        r = buka('dpjp', vb, 8)
+        kartu = {p: kartu_asuhan(pd_, p) for p in ('PERAWAT', 'GIZI', 'FARMASI')}
+        drp = pilihan.get('drp') or ('(tidak ada)',) * 2
+        ada = {'sdki': pem.sdki.kode in kartu['PERAWAT'], 'idnt': pilihan.get('idnt', '(tidak ada)') in kartu['GIZI'],
+               'drp': all(kode in kartu['FARMASI'] for kode in drp)}
+        d.screenshot(pd_, keluaran, 'a9_dpjp_tiga_kelompok')
+        return (r.status == 200 and all(ada.values()), f'HTTP {r.status}; tiga kelompok terbaca DPJP: {ada}')
     uji('a9 Asuhan terstruktur: DPJP melihat isian ketiga kelompok peran utuh', pd_, a9)
 
     # ============================================================ a10 booking kontrol
@@ -758,9 +797,10 @@ def isi(keluaran, laporan, base, browser):
             simpan(vb, 9, {'cppt_ringkas': payload['cppt_ringkas'],
                            'rencana_tindak_lanjut_bedah': payload['rencana_tindak_lanjut_bedah']}, U['dpjp'])
             simpan(vb, 9, {'jadwal_kontrol_bedah': 'H7'}, U['dpjp'])
-        r = buka('dpjp', vb, 9)
+        r = buka('dpjp', vb, 9, kategori='kontrol')
         daftar = list(BookingKontrol.objects.filter(kunjungan_asal=vb).order_by('pk'))
-        teks = rapat(pd_.locator('[data-booking-kontrol]').first.inner_text()) if pd_.locator('[data-booking-kontrol]').count() else ''
+        panel = pd_.locator('[data-booking-kontrol]')
+        teks = rapat(panel.first.inner_text()) if panel.count() and panel.first.is_visible() else ''
         d.screenshot(pd_, keluaran, 'a10_booking_kontrol')
         tgl_h7 = hari + timedelta(days=7)
         return (r.status == 200 and len(daftar) == 1 and daftar[0].status == 'BOOKED' and daftar[0].tanggal == tgl_h7
@@ -793,9 +833,10 @@ def isi(keluaran, laporan, base, browser):
         hasil = {}
         pd_.set_viewport_size({'width': 375, 'height': 800})
         try:
-            for step in (9, 10):
-                buka('dpjp', vb, step)
-                hasil[step] = pd_.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
+            for step, kategori in (*((9, k) for k in KATEGORI), (10, None)):
+                buka('dpjp', vb, step, kategori=kategori)
+                nama = f'{step} {kategori}' if kategori else str(step)
+                hasil[nama] = pd_.evaluate('() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]')
                 d.screenshot(pd_, keluaran, f'u2_375px_langkah{step}')
         finally:
             pd_.set_viewport_size({'width': 1280, 'height': 900})
@@ -806,7 +847,9 @@ def isi(keluaran, laporan, base, browser):
     # ============================================================ a12 finalisasi Langkah 10
     def a12():
         buka('dpjp', vb, 10)
-        r1 = post_json('dpjp', vb, 'sign', {'section': 'MEDIS'})
+        tombol = pd_.locator('[data-poli-action="sign"]')
+        penanda = tombol.first.get_attribute('data-poli-penanda-asuhan') if tombol.count() else ''
+        r1 = post_json('dpjp', vb, 'sign', {'section': 'MEDIS', 'asuhan': penanda})
         t1 = rapat(r1.text())[:300]
         r2 = post_json('dpjp', vb, 'finalize', {'resume': 'Kontrol pasca-operasi (data uji).'})
         t2 = rapat(r2.text())[:300]
@@ -858,7 +901,7 @@ def isi(keluaran, laporan, base, browser):
         href = tautan.first.get_attribute('href') if tautan.count() else reverse('pasien:bedah_rm_lengkap_pdf', args=[vb.pk])
         ok, obs = periksa_pdf('rm_lengkap', href)
         teks = (keluaran / 'rm_lengkap_teks.txt').read_text(encoding='utf-8')
-        asuhan = 'Asuhan Terstruktur' in teks
+        asuhan = 'Asuhan Terstruktur' in teks and pem.sdki.kode in teks
         return ok and asuhan, f'tautan di Langkah 10 ada={bool(tautan.count())}; bagian "Asuhan Terstruktur" ada={asuhan}; {obs}'
     uji('a13c Dokumen Langkah 10: RM lengkap HTTP 200, PDF valid, memuat Asuhan Terstruktur, tanpa teks estimasi', pd_, a13c)
 

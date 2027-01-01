@@ -48,8 +48,9 @@ def _employee_context(actor,visit,service,employee_id,at,for_update):
     profile=employee.akun.profile
     expected={'MEDIS':{'DOKTER_UMUM','DOKTER_SPESIALIS','DOKTER_GIGI'},'KEPERAWATAN_KEBIDANAN':{'PERAWAT','BIDAN'}}.get(profession.keluarga)
     if expected is None:
-        expected={ 'DIET':'NUTRISIONIS','NUTR':'NUTRISIONIS','APOTEKER':'APOTEKER','TTK':'TTK','ATLM':'ANALIS_LAB','RADG':'RADIOGRAFER','FISIO':'FISIOTERAPIS','PMIK':'PEREKAM_MEDIS' }
-        expected={expected.get(profession.code,'LAINNYA')}
+        kode={ 'DIET':'NUTRISIONIS','NUTR':'NUTRISIONIS','APOTEKER':'APOTEKER','TTK':'TTK','ATLM':'ANALIS_LAB','RADG':'RADIOGRAFER','FISIO':'FISIOTERAPIS','PMIK':'PEREKAM_MEDIS' }
+        # Profesi HC tanpa kode khusus: akun PPA lain, psikolog, atau rohaniawan.
+        expected={kode[profession.code]} if profession.code in kode else {'LAINNYA','PSIKOLOG','ROHANIAWAN'}
     if profile.profesi not in expected or profile.role=='ASESOR':raise PermissionDenied('Profesi akun tidak sesuai sumber HC.')
     context={'actor_id':actor.pk,'performer_id':str(employee.pk),'performer_account_id':employee.akun_id,'performer_name':employee.nama_lengkap,
              'profession_id':profession.pk,'profession_code':profession.code,'profession_name':profession.nama,'profession_family':profession.keluarga,

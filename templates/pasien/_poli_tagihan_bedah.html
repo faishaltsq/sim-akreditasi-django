@@ -1,0 +1,62 @@
+{% comment %}
+Tagihan berjalan kunjungan Poli Bedah (Langkah 9 Lapis 3). Param: ``bedah.tagihan``.
+Hanya baca; baris tagihan ditulis layanan tindakan, penunjang, dan e-Resep.
+{% endcomment %}
+{% with g=bedah.tagihan %}
+<section aria-labelledby="poli-tagihan-heading" data-poli-tagihan>
+  <h3 id="poli-tagihan-heading">Tagihan berjalan</h3>
+  <p>Status: <strong data-poli-tagihan-status>{{ g.status }}</strong></p>
+  <p class="poli-hint">Tindakan, BMHP, pemeriksaan penunjang, dan e-Resep terkumpul di sini. e-Resep masuk setelah selesai disiapkan farmasi.</p>
+  {% if g.baris %}
+  <div class="pj-table-scroll">
+    <table class="pj-penunjang__table">
+      <caption>Rincian tagihan kunjungan</caption>
+      <thead><tr><th scope="col">Item</th><th scope="col">Kategori</th><th scope="col">Jumlah</th><th scope="col">Harga satuan (Rp)</th><th scope="col">Subtotal (Rp)</th><th scope="col">Rincian komponen (Rp)</th></tr></thead>
+      <tbody>
+        {% for b in g.baris %}
+        <tr>
+          <td>{{ b.nama }}{% if b.batal %} (dibatalkan){% endif %}</td>
+          <td>{{ b.kategori }}</td>
+          <td>{{ b.kuantitas|floatformat:"-2" }}</td>
+          <td>{{ b.harga|floatformat:"0g" }}</td>
+          <td>{{ b.subtotal|floatformat:"0g" }}</td>
+          <td>{% for label, nominal in b.rincian %}<span class="d-block">{{ label }} {{ nominal|floatformat:"0g" }}</span>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="4">Total</th><td data-poli-tagihan-total>{{ g.total|floatformat:"0g" }}</td><td></td></tr></tfoot>
+    </table>
+  </div>
+  <div class="pj-table-scroll">
+    <table class="pj-penunjang__table" data-poli-tagihan-komponen>
+      <caption>Total menurut komponen tarif (Rp)</caption>
+      <tbody>
+        {% for k in g.komponen %}
+        <tr><th scope="row">{{ k.label }}</th><td data-komponen="{{ k.kode }}">{{ k.nominal|floatformat:"0g" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="poli-hint">Komponen diambil dari tarif rumah sakit. Nilai yang tarifnya belum dipecah menjadi komponen tampil sebagai Belum dirinci.</p>
+  {% else %}
+  <p class="poli-hint">Belum ada item tagihan pada kunjungan ini.</p>
+  {% endif %}
+  {% if g.bpjs %}
+  <div data-poli-tagihan-cbg>
+    <h4>Estimasi tarif INA-CBG (BPJS)</h4>
+    <p class="poli-hint">Estimasi, bukan hasil grouper E-Klaim.</p>
+    {% if not g.bpjs.lihat %}
+    <p>Estimasi tarif hanya dapat dilihat DPJP dan petugas kasir/rekam medis.</p>
+    {% elif g.bpjs.estimasi.tersedia %}
+    <p>Paket {{ g.bpjs.estimasi.paket.kode }} · {{ g.bpjs.estimasi.paket.deskripsi }}: Rp {{ g.bpjs.estimasi.tarif_cbg|floatformat:"0g" }}</p>
+    {% else %}
+    <p>Tarif paket: belum ditetapkan. {{ g.bpjs.estimasi.catatan }}</p>
+    {% endif %}
+    <p>Tarif riil RS: Rp {{ g.total|floatformat:"0g" }}</p>
+  </div>
+  {% endif %}
+  {% if g.tanpa_tarif %}
+  <p class="poli-hint">Tarif belum ditetapkan: {{ g.tanpa_tarif|join:", " }}.</p>
+  {% endif %}
+</section>
+{% endwith %}

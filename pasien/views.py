@@ -684,10 +684,16 @@ def discharge_planning_set(request, kunjungan_pk):
 
 @login_required
 def api_icd10_master(request):
-    """Saran ICD-10 dari master untuk kolom kode diagnosis Langkah 8."""
-    from django.db.models import Q
+    """Saran ICD-10 dari master untuk kolom kode diagnosis Langkah 8.
+
+    Kelompok diagnosis kerja Bedah boleh ditelusuri tanpa kata kunci; awalannya dicocokkan
+    tanpa titik karena master menyimpan kode dengan atau tanpa titik.
+    """
+    from django.db.models import Q, Value
+    from django.db.models.functions import Replace
 
     from klinis.models import MasterIcd10
+    from .schemas_bedah import PINTASAN_DIAGNOSIS
 
     awalan_kategori = {
         'I10': ('I10',),
@@ -697,16 +703,24 @@ def api_icd10_master(request):
         'I34_I38': ('I34', 'I35', 'I36', 'I37', 'I38'),
     }
     q = request.GET.get('q', '').strip()
-    if len(q) < 2:
+    kategori = request.GET.get('kategori', '').strip()
+    kelompok_bedah = PINTASAN_DIAGNOSIS.get(kategori, ())
+    if len(q) < 2 and not kelompok_bedah:
         return JsonResponse([], safe=False)
-    awalan = awalan_kategori.get(request.GET.get('kategori', '').strip(), ())
+    awalan = awalan_kategori.get(kategori, ())
     rows = MasterIcd10.objects.filter(Q(kode__icontains=q) | Q(nama__icontains=q))
     if awalan:
         kode_q = Q()
         for prefix in awalan:
             kode_q |= Q(kode__istartswith=prefix)
         rows = rows.filter(kode_q)
-    hasil = [{'kode': row.kode, 'nama': row.nama} for row in rows.order_by('kode')[:10]]
+    elif kelompok_bedah:
+        kode_q = Q()
+        for prefix in kelompok_bedah:
+            kode_q |= Q(kode_polos__istartswith=prefix.replace('.', ''))
+        rows = rows.annotate(kode_polos=Replace('kode', Value('.'), Value(''))).filter(kode_q)
+    batas = 30 if kelompok_bedah else 10
+    hasil = [{'kode': row.kode, 'nama': row.nama} for row in rows.order_by('kode')[:batas]]
     return JsonResponse(hasil, safe=False)
 
 
@@ -1430,6 +1444,19 @@ def _queue_unit_label(visit, index=None):
     return _POLIKLINIK_LABEL.get(raw, raw) or 'Poli Umum'
 
 
+def _antrean_cppt(user, poli_aktif):
+    """Tautan antrean verifikasi CPPT bagi dokter: tampil bila ada yang menunggu atau di Poli Bedah."""
+    from . import poli_registry
+    from .services import antrean_verifikasi_cppt as antrean
+
+    if not antrean.berlaku_untuk(user):
+        return None
+    jumlah = antrean.catatan_menunggu(user).count()
+    if not jumlah and poli_aktif != poli_registry.by_service_line(antrean.SERVICE_LINE).poli_code:
+        return None
+    return {'jumlah': jumlah}
+
+
 @login_required
 @require_patient_module('rajal')
 def rajal_dashboard(request):
@@ -1648,6 +1675,7 @@ def rajal_dashboard(request):
         'poli_active_code':    poli_active_code,
         'penunjang_items':     _penunjang_order_choices(),
         'available_beds':      available_beds,
+        'antrean_cppt':        _antrean_cppt(request.user, poli_active_code),
         'poli_filter_label':   poli_filter_label,
         'active_bookings':     active_bookings,
         'critical_orders':     critical_orders,
@@ -2124,9 +2152,11 @@ def cetak_spri(request, pk):
     today_str = timezone.localdate().strftime('%Y%m%d')
     no_spri = f"SPRI-{today_str}-{k.pk:04d}"
     from .services.poli_bedah_alur import instruksi_pra_operasi
+    from .services.bedah_penutupan import baris_asuhan
     workflow = IgdAssessmentWorkflow.objects.filter(kunjungan=k, service_line='RAJAL_BEDAH').first()
     return render(request, 'pasien/cetak_spri.html', {
         'k': k, 'p': k.pasien, 'no_spri': no_spri,
+        'asuhan': baris_asuhan(k, workflow) if workflow else [],
         'instruksi_pra_operasi': instruksi_pra_operasi(workflow),
         'rs': bedah_dokumen.profil_rs_bedah(k)})
 

@@ -15,7 +15,7 @@ from pasien.models import OrderPenunjang
 
 from .igd_assessment_workflow import WorkflowValidation
 from .igd_attachments import store_attachment
-from .poli_rbac import DPJP, FILL_ROLES, resolve_role
+from .poli_rbac import DPJP, fill_roles, resolve_role
 
 DOKTER = ('DOKTER_UMUM', 'DOKTER_SPESIALIS')
 
@@ -53,7 +53,7 @@ def catat_hasil_eksternal(visit, actor, nama, asal, tanggal, ringkasan, berkas, 
     ``order`` (opsional) adalah order non-katalog terbuka (dengan atau tanpa tujuan eksternal) milik kunjungan yang sama;
     bila diberikan, order itu yang diselesaikan dan tidak ada order baru.
     """
-    if resolve_role(actor, visit) not in FILL_ROLES[7]:
+    if resolve_role(actor, visit) not in fill_roles(7, visit):
         raise PermissionDenied('Hasil eksternal dicatat oleh perawat atau DPJP.')
     if order is not None and (order.kunjungan_id != visit.pk or not order.non_katalog
                               or order.hasil_eksternal

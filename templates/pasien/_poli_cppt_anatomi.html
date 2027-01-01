@@ -1,0 +1,17 @@
+{% load static %}
+{% comment %}
+Diagram anatomi bertanda milik kunjungan (Langkah 6), hanya baca, untuk bagian O CPPT Poli Bedah.
+Param: ``anatomi``. Atributnya sengaja berbeda dari widget penanda agar tidak dapat disunting.
+{% endcomment %}
+<figure class="pj-cppt-anatomi" data-cppt-anatomi>
+  <figcaption>Diagram anatomi bertanda dari Langkah 6</figcaption>
+  {% for g in anatomi.gambar %}
+  <div class="pj-cppt-anatomi__gambar">
+    <img src="{% static g.berkas %}" width="320" height="480" alt="Diagram {{ g.label|lower }} dengan penanda bernomor">
+    {% for t in g.titik %}<span class="pj-cppt-anatomi__titik" style="left:{{ t.left }}%;top:{{ t.top }}%" aria-hidden="true">{{ t.nomor }}</span>{% endfor %}
+  </div>
+  {% endfor %}
+  <ul>
+    {% for p in anatomi.penanda %}<li>{{ p.nomor }}. {{ p.jenis }}: {{ p.label }} ({{ p.sisi_label }})</li>{% endfor %}
+  </ul>
+</figure>

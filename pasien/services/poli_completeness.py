@@ -144,7 +144,12 @@ def _field_label(number, name, service_line=None):
 
 
 def data_wajib_kurang(workflow):
-    """Daftar ``(nomor_langkah, label_isian)`` yang masih kurang (K5).
+    """Daftar ``(nomor_langkah, label_isian)`` yang masih kurang (K5)."""
+    return [(number, label) for number, _name, label in data_wajib_kurang_rinci(workflow)]
+
+
+def data_wajib_kurang_rinci(workflow):
+    """Daftar ``(nomor_langkah, nama_isian, label_isian)`` yang masih kurang (K5).
 
     Dipakai penjaga tanda tangan/finalisasi dan blok peringatan Langkah 8.
     Langkah yang tercatat di ``workflow.exemptions`` tidak dituntut lagi.
@@ -163,7 +168,7 @@ def data_wajib_kurang(workflow):
             values = {}
         for name in wajib[number]:
             if values.get(name) in _EMPTY:
-                missing.append((number, _field_label(number, name, jalur)))
+                missing.append((number, name, _field_label(number, name, jalur)))
     if f'step_{PENUNJANG_STEP}' not in exemptions:
         values = draft.get(str(PENUNJANG_STEP))
         if not isinstance(values, dict):
@@ -173,5 +178,5 @@ def data_wajib_kurang(workflow):
             and workflow.kunjungan.order_penunjang.exclude(status='BATAL').exists()
         )
         if values.get('penunjang_catatan') in _EMPTY and not ada_order:
-            missing.append((PENUNJANG_STEP, PENUNJANG_LABEL))
+            missing.append((PENUNJANG_STEP, 'penunjang_catatan', PENUNJANG_LABEL))
     return missing

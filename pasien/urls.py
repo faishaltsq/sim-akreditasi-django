@@ -4,6 +4,7 @@ from . import apm_views
 from . import mobile_views
 from . import igd_workflow_views
 from . import poli_workflow_views
+from . import poli_verifikasi_views
 from . import ibs_views
 from . import bedah_dokumen_views
 from . import tindakan_bedah_views
@@ -19,6 +20,7 @@ app_name = 'pasien'
 urlpatterns = [
     path('penunjang/', ancillary_views.worklist, name='ancillary_worklist'),
     path('penunjang/<int:pk>/hasil/', ancillary_views.update_result, name='ancillary_result'),
+    path('penunjang/<int:pk>/terima/', ancillary_views.receive_order, name='ancillary_receive'),
     path('penunjang/<int:pk>/lampiran/', ancillary_views.upload_lampiran, name='ancillary_attachment'),
     path('kunjungan/<int:pk>/asesmen-igd/katalog-penunjang/', pharmacy_views.ancillary_catalogue, name='igd_penunjang_catalogue'),
     path('kunjungan/<int:pk>/asesmen-igd/katalog-obat/', pharmacy_views.medication_catalogue, name='igd_medication_catalogue'),
@@ -30,19 +32,27 @@ urlpatterns = [
     path('poli/kunci-buka/', poli_workflow_views.poli_kunci_buka, name='poli_kunci_buka'),
     path('kunjungan/<int:pk>/asesmen-poli/aksi/', poli_workflow_views.poli_workflow_action, name='poli_workflow_action'),
     # Task 11: katalog penunjang jantung untuk dropdown Lapis 2.
+    path('kunjungan/<int:pk>/asesmen-poli/penunjang/usulan/', poli_workflow_views.poli_usulan_buat, name='poli_usulan_buat'),
+    path('kunjungan/<int:pk>/asesmen-poli/penunjang/usulan/<int:usulan_pk>/', poli_workflow_views.poli_usulan_putus, name='poli_usulan_putus'),
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/non-katalog/', poli_workflow_views.poli_penunjang_non_katalog, name='poli_penunjang_non_katalog'),
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/eksternal/', poli_workflow_views.poli_penunjang_eksternal, name='poli_penunjang_eksternal'),
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/<int:order_pk>/consent/', poli_workflow_views.poli_penunjang_consent, name='poli_penunjang_consent'),
+    path('kunjungan/<int:pk>/asesmen-poli/penunjang/<int:order_pk>/consent/cetak/', poli_workflow_views.poli_consent_penunjang_cetak, name='poli_consent_penunjang_cetak'),
+    path('pengesahan/consent-penunjang/<str:token>/', poli_workflow_views.poli_consent_penunjang_verifikasi, name='poli_consent_penunjang_verifikasi'),
     path('kunjungan/<int:pk>/asesmen-poli/penunjang/<int:order_pk>/batal/', poli_workflow_views.poli_penunjang_batal, name='poli_penunjang_batal'),
     path('kunjungan/<int:pk>/asesmen-poli/katalog-penunjang/', poli_workflow_views.poli_penunjang_katalog, name='poli_penunjang_katalog'),
+    path('kunjungan/<int:pk>/asesmen-poli/penunjang/brosur/', poli_workflow_views.poli_brosur_penunjang, name='poli_brosur_penunjang'),
     path('kunjungan/<int:pk>/asesmen-poli/cppt-contoh/pdf/', poli_workflow_views.poli_cppt_contoh_pdf, name='poli_cppt_contoh_pdf'),
     path('pengesahan/cppt/<str:token>/', poli_workflow_views.poli_cppt_pengesahan, name='poli_cppt_pengesahan'),
     path('kunjungan/<int:pk>/asesmen-poli/ai/<str:jenis>/', poli_workflow_views.poli_ai_saran, name='poli_ai_saran'),
+    path('kunjungan/<int:pk>/asesmen-poli/draf-bantuan/simpan/', poli_workflow_views.poli_draf_bedah_simpan, name='poli_draf_bedah_simpan'),
     path('kunjungan/<int:pk>/cek-rujukan/', poli_workflow_views.poli_cek_rujukan, name='poli_cek_rujukan'),
     path('kunjungan/<int:pk>/resep/cari/', poli_workflow_views.poli_resep_cari, name='poli_resep_cari'),
     path('kunjungan/<int:pk>/asuhan/master/', poli_workflow_views.poli_asuhan_master, name='poli_asuhan_master'),
     path('kunjungan/<int:pk>/pratinjau-berkas/', poli_workflow_views.poli_pratinjau_berkas, name='poli_pratinjau_berkas'),
     path('kunjungan/<int:pk>/asuhan/usulan/', poli_workflow_views.poli_asuhan_usulan, name='poli_asuhan_usulan'),
+    path('kunjungan/<int:pk>/asuhan/simpan/', poli_workflow_views.poli_asuhan_simpan, name='poli_asuhan_simpan'),
+    path('kunjungan/<int:pk>/asuhan/hapus/', poli_workflow_views.poli_asuhan_hapus, name='poli_asuhan_hapus'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/pdf/', poli_workflow_views.poli_edukasi_pdf, name='poli_edukasi_pdf'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/ekspor/', poli_workflow_views.poli_edukasi_ekspor, name='poli_edukasi_ekspor'),
     path('kunjungan/<int:pk>/asesmen-poli/edukasi/cetak/', poli_workflow_views.poli_edukasi_cetak, name='poli_edukasi_cetak'),
@@ -53,7 +63,12 @@ urlpatterns = [
     # F6.8: unggahan dokumen pendukung panel kanan (batas sama dengan IGD).
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/', poli_workflow_views.poli_lampiran_upload, name='poli_lampiran_upload'),
     path('kunjungan/<int:pk>/asesmen-poli/lampiran/<int:lampiran_id>/pdf/', poli_workflow_views.poli_lampiran_unduh, name='poli_lampiran_unduh'),
+    path('kunjungan/<int:pk>/asesmen-poli/lampiran/ubah/', poli_workflow_views.poli_lampiran_ubah, name='poli_lampiran_ubah'),
+    path('kunjungan/<int:pk>/asesmen-poli/lampiran/gabungan/', poli_workflow_views.poli_lampiran_gabungan, name='poli_lampiran_gabungan'),
+    path('kunjungan/<int:pk>/asesmen-poli/cppt/isian/', poli_workflow_views.poli_cppt_isian, name='poli_cppt_isian'),
     path('kunjungan/<int:pk>/asesmen-poli/consent/cetak/', poli_workflow_views.poli_consent_cetak, name='poli_consent_cetak'),
+    path('kunjungan/<int:pk>/asesmen-poli/consent/simpan/', poli_workflow_views.poli_consent_tindakan_simpan,
+         name='poli_consent_tindakan_simpan'),
     path('kunjungan/<int:pk>/ibs/', ibs_views.ibs_simpan, name='ibs_simpan'),
     path('kunjungan/<int:pk>/ibs/batal/', ibs_views.ibs_batal, name='ibs_batal'),
     path('kunjungan/<int:pk>/ibs/site-marking/', ibs_views.ibs_site_marking, name='ibs_site_marking'),
@@ -127,6 +142,8 @@ urlpatterns = [
     path('igd/kunjungan/<int:pk>/batal/', views.igd_kunjungan_batal, name='igd_kunjungan_batal'),
     path('igd/kunjungan/<int:pk>/status/', views.igd_status_update, name='igd_status_update'),
     path('rajal/', views.rajal_dashboard, name='rajal_dashboard'),
+    path('rajal/verifikasi-cppt/', poli_verifikasi_views.poli_verifikasi_cppt,
+         name='poli_verifikasi_cppt'),
     path('rajal/notifikasi-kritis/', notifikasi_kritis_views.notifikasi_kritis,
          name='notifikasi_kritis'),
     path('rajal/notifikasi-kritis/<int:pk>/akui/', notifikasi_kritis_views.akui,

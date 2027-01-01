@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Brosur Edukasi Pemeriksaan Penunjang</title>
+    <style>
+        @page { size: A4; margin: 15mm 20mm; }
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #000; margin: 0; padding: 20px; background: #fff; overflow-wrap: anywhere; }
+        .header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #000; }
+        .header h1 { margin: 0; font-size: 14pt; }
+        .header p { margin: 4px 0 0; font-size: 9pt; color: #444; }
+        table.info { width: 100%; border-collapse: collapse; margin: 8px 0; }
+        table.info td { padding: 4px 8px; vertical-align: top; }
+        table.info .label { width: 35%; font-weight: bold; }
+        .tinjau { border: 1px solid #92400e; color: #92400e; padding: 8px; font-weight: bold; }
+        .item + .item { margin-top: 24px; border-top: 1px solid #999; }
+        h2 { font-size: 12pt; margin: 14px 0 6px; }
+        h3 { font-size: 10pt; margin: 10px 0 2px; }
+        .item p { margin: 0; }
+        .no-print { background: #e0f2fe; padding: 8px; text-align: center; margin-bottom: 10px; }
+        .no-print button { min-width: 48px; min-height: 48px; margin: 4px; padding: 8px 16px; cursor: pointer; }
+        @media print { .no-print { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <button type="button" onclick="window.print()">Cetak</button>
+        <button type="button" onclick="window.close()">Tutup</button>
+    </div>
+
+    <div class="header">
+        <h1>BROSUR EDUKASI PEMERIKSAAN PENUNJANG</h1>
+        <p>{{ rs.name|default:'RS MonsisKami' }}{% if rs.alamat %}<br>{{ rs.alamat }}{% if rs.kota %}, {{ rs.kota }}{% endif %}{% if rs.telepon %} | Telp: {{ rs.telepon }}{% endif %}{% endif %}</p>
+    </div>
+
+    <table class="info">
+        <tr><td class="label">No. Rekam Medis</td><td>{{ pasien.no_rm }}</td></tr>
+        <tr><td class="label">Nama Pasien</td><td><strong>{{ pasien.nama_lengkap }}</strong></td></tr>
+        <tr><td class="label">Tanggal Lahir</td><td>{{ pasien.tanggal_lahir|date:"d/m/Y" }}</td></tr>
+        <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
+    </table>
+
+    {% if not tertinjau %}
+    <p class="tinjau">Isi brosur ini perlu ditinjau klinisi sebelum dipakai resmi.</p>
+    {% endif %}
+
+    {% for b in brosur %}
+    <section class="item">
+        <h2>{{ b.nama }}</h2>
+        <h3>Definisi</h3><p>{{ b.definisi }}</p>
+        <h3>Tujuan</h3><p>{{ b.tujuan }}</p>
+        <h3>Manfaat</h3><p>{{ b.manfaat }}</p>
+        <h3>Persiapan</h3><p>{{ b.persiapan }}</p>
+        <h3>Prosedur</h3><p>{{ b.prosedur }}</p>
+        <h3>Risiko dan Efek Samping</h3><p>{{ b.risiko }}</p>
+        <h3>Estimasi Biaya</h3>
+        <p>{% if b.estimasi.nominal is None %}Tarif belum ditetapkan.{% else %}Rp {{ b.estimasi.nominal|floatformat:"0g" }}{% endif %}<br>
+           Pembebanan: {{ b.estimasi.pembebanan }}.</p>
+    </section>
+    {% endfor %}
+</body>
+</html>

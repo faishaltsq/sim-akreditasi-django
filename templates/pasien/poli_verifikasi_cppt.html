@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}CPPT menunggu verifikasi: ARIMA{% endblock %}
+{% block page_title %}Verifikasi CPPT{% endblock %}
+{% block page_subtitle %}Poli Bedah, batas 24 jam sejak catatan ditandatangani{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/poli.css' %}">
+<style>[data-cppt-countdown]::first-letter { text-transform: uppercase; }</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid p-0 poli-sentuh48">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h2 class="h5 mb-0 fw-semibold">CPPT menunggu verifikasi Anda ({{ daftar|length }})</h2>
+    <a class="btn btn-outline-secondary" href="{% url 'pasien:rajal_dashboard' %}">Kembali ke antrean</a>
+  </div>
+  <p class="text-muted">Buka tiap catatan, baca, lalu verifikasi satu per satu.</p>
+  <ul class="list-unstyled" data-cppt-antrean>
+    {% for item in daftar %}
+    <li class="card mb-2">
+      <div class="card-body text-break">
+        <p class="mb-1"><strong>{{ item.note.kunjungan.pasien.nama_lengkap }}</strong>, No. RM {{ item.note.kunjungan.pasien.no_rm }}</p>
+        <p class="mb-1">CPPT {{ item.note.get_profesi_display }} oleh {{ item.note.nama_ppa }}</p>
+        <p class="mb-2">
+          {% if item.lewat %}<span class="badge pj-cppt-lewat">Lewat batas 24 jam</span>
+          {% elif item.note.verifikasi_due_at %}<span class="badge bg-light text-dark" data-cppt-countdown="{{ item.note.verifikasi_due_at.isoformat }}">{{ item.sisa }}</span>{% endif %}
+          {% if item.note.verifikasi_due_at %}
+          <small class="text-muted d-block">Batas {{ item.note.verifikasi_due_at|date:"d/m/Y H:i" }}</small>
+          {% endif %}
+        </p>
+        <a class="btn btn-primary" href="{% url 'pasien:poli_workflow' item.note.kunjungan_id %}?step=9&amp;lapis=12#cppt-note-{{ item.note.pk }}">Baca dan verifikasi</a>
+      </div>
+    </li>
+    {% empty %}
+    <li>Tidak ada catatan yang menunggu verifikasi Anda.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/poli-cppt.js' %}"></script>
+{% endblock %}

@@ -11,23 +11,50 @@ from klinis.services.poli_bedah_seed import BUNDEL, bundel_bedah, kode_item_bund
 
 REVIEWER = 'dr-peninjau-bedah'
 
-#: Empat kategori Level 1 dan kelompok Level 2 persis seperti dokumen.
-KATEGORI_DOKUMEN = {
-    'Laboratorium': [
-        'Hematologi Rutin & Lengkap',
-        'Hemostasis / Koagulasi (PT, APTT, INR)',
-        'Kimia Klinik (Gula Darah, Fungsi Ginjal, Fungsi Hati, Elektrolit)',
-        'Imunoserologi / Penanda Infeksi & Tumor',
-    ],
-    'Radiologi & Pencitraan': [
-        'Foto Polos (X-Ray Konvensional)', 'Ultrasonografi (USG)',
-        'CT-Scan (Non-Kontras / Kontras)', 'MRI',
-    ],
-    'Patologi Anatomi & Mikrobiologi': [
-        'Sitologi / FNAB', 'Histopatologi Jaringan Kecil / Sedang / Besar',
-        'Kultur & Uji Resistensi Antibiotik',
-    ],
-    'Penunjang Pra-Anestesi & Kardiopulmoner': ['EKG, Ekokardiografi, Spirometri'],
+#: Kategori Level 1, kelompok Level 2 dan item persis tabel dokumen (K-10..K-12, K-29..K-32).
+#: Amilase / Lipase, Urinalisis dan USG Regio / Massa tetap ada karena dipakai paket order;
+#: histopatologi tetap tiga ukuran dan MRI tetap ada sesuai nama kelompoknya.
+KATALOG_DOKUMEN = {
+    'Laboratorium': {
+        'Hematologi & Hemostasis (Pra-Bedah)': [
+            'Darah Lengkap (CBC)', 'Golongan Darah ABO/Rhesus',
+            'Masa Perdarahan (BT) & Masa Pembekuan (CT)', 'PT, INR, & APTT'],
+        'Kimia Klinik, Ginjal & Elektrolit': [
+            'Gula Darah Sewaktu (GDS)', 'Gula Darah Puasa (GDP)', 'HbA1c', 'Ureum', 'Kreatinin (eGFR)',
+            'SGOT, SGPT', 'Elektrolit Lengkap (Na, K, Cl)', 'Albumin', 'Amilase / Lipase', 'Urinalisis'],
+        'Imunoserologi & Penanda Tumor': [
+            'HBsAg', 'Anti-HCV', 'Anti-HIV', 'CEA', 'AFP', 'CA 19-9', 'CA 125', 'PSA'],
+    },
+    'Radiologi & Pencitraan': {
+        'Radiologi Konvensional & Kontras': [
+            'Rontgen Thorax PA (evaluasi pra-anestesi)', 'Foto Polos Abdomen 3 Posisi (BNO)',
+            'Barium Enema', 'Appendicogram', 'Urografi Intravena (IVP)'],
+        'Ultrasonografi (USG) & CT-Scan / MRI': [
+            'USG Abdomen Atas-Bawah', 'USG Apendiks', 'USG Soft Tissue', 'USG Mammae', 'USG Tiroid',
+            'Doppler Vaskular', 'USG Regio / Massa',
+            'CT-Scan Abdomen Tanpa Kontras', 'CT-Scan Abdomen Dengan Kontras',
+            'CT-Scan Kepala Tanpa Kontras', 'CT-Scan Kepala Dengan Kontras',
+            'CT-Scan Toraks Tanpa Kontras', 'CT-Scan Toraks Dengan Kontras', 'MRI'],
+    },
+    'Patologi Anatomi & Mikrobiologi': {
+        'Sitologi, Histopatologi & Kultur': [
+            'FNAB (Biopsi Aspirasi Jarum Halus)',
+            'Histopatologi Jaringan Biopsi / Operasi Kecil',
+            'Histopatologi Jaringan Biopsi / Operasi Sedang',
+            'Histopatologi Jaringan Biopsi / Operasi Besar',
+            'Kultur Pus / Swab Luka & Uji Sensitivitas Antibiotik'],
+    },
+    'Penunjang Pra-Anestesi': {
+        'Evaluasi Kardiopulmonal': [
+            'EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid)', 'Konsultasi Pra-Anestesi',
+            'Konsultasi Penyakit Dalam', 'Konsultasi Jantung'],
+    },
+}
+
+#: Pemeriksaan berisiko yang menunggu consent.
+ITEM_CONSENT = {
+    'bedah-ct-abdomen-kontras', 'bedah-ct-kepala-kontras', 'bedah-ct-toraks-kontras', 'bedah-fnab',
+    'bedah-histopatologi-kecil', 'bedah-histopatologi-sedang', 'bedah-histopatologi-besar',
 }
 
 BUNDEL_DOKUMEN = {
@@ -46,7 +73,7 @@ class SeedPoliBedahPenunjangTests(TestCase):
         get_user_model().objects.create_user(username=REVIEWER, password='uji-bedah-2026')
         for kode, nama in (('LAB-BDRS', 'Laboratorium'), ('RAD', 'Radiologi'),
                            ('PATOLOGI-MIKRO', 'Patologi dan Mikrobiologi'),
-                           ('POLI-JANTUNG', 'Poli Jantung')):
+                           ('POLI-JANTUNG', 'Poli Jantung'), ('KSM-PD', 'KSM Penyakit Dalam')):
             UnitKerja.objects.get_or_create(code=kode, defaults={'name': nama, 'level': 3})
 
     def seed(self, **kwargs):
@@ -55,15 +82,29 @@ class SeedPoliBedahPenunjangTests(TestCase):
     def item_bedah(self):
         return ItemPenunjang.objects.filter(kode__startswith='bedah-')
 
-    def test_empat_kategori_level_1_dan_kelompok_sesuai_dokumen(self):
+    def test_kategori_kelompok_dan_item_aktif_sesuai_dokumen(self):
         self.seed()
-        level1 = KategoriPenunjang.objects.filter(kode__startswith='bedah-', level=1)
-        self.assertEqual(sorted(k.nama for k in level1), sorted(KATEGORI_DOKUMEN))
+        level1 = KategoriPenunjang.objects.filter(kode__startswith='bedah-', level=1, active=True)
+        self.assertEqual(sorted(k.nama for k in level1), sorted(KATALOG_DOKUMEN))
         for kategori in level1:
             kelompok = KategoriPenunjang.objects.filter(
-                kode__startswith='bedah-', level=3, parent__parent=kategori)
+                kode__startswith='bedah-', level=3, active=True, parent__parent=kategori)
             self.assertEqual(sorted(k.nama for k in kelompok),
-                             sorted(KATEGORI_DOKUMEN[kategori.nama]), kategori.nama)
+                             sorted(KATALOG_DOKUMEN[kategori.nama]), kategori.nama)
+            for k in kelompok:
+                self.assertEqual(sorted(i.nama for i in k.items.filter(active=True)),
+                                 sorted(KATALOG_DOKUMEN[kategori.nama][k.nama]), k.nama)
+
+    def test_consent_hanya_pada_pemeriksaan_berisiko(self):
+        self.seed()
+        self.assertEqual(set(self.item_bedah().filter(butuh_consent=True).values_list('kode', flat=True)),
+                         ITEM_CONSENT)
+
+    def test_consent_yang_dinyalakan_tidak_dimatikan_seed(self):
+        self.seed()
+        self.item_bedah().filter(kode='bedah-gds').update(butuh_consent=True)
+        self.seed()
+        self.assertTrue(ItemPenunjang.objects.get(kode='bedah-gds').butuh_consent)
 
     def test_seed_dua_kali_tidak_menggandakan(self):
         self.seed()
@@ -91,6 +132,9 @@ class SeedPoliBedahPenunjangTests(TestCase):
             'bedah-darah-lengkap': 'LAB-BDRS', 'bedah-rontgen-thorax': 'RAD',
             'bedah-fnab': 'PATOLOGI-MIKRO', 'bedah-kultur-resistensi': 'PATOLOGI-MIKRO',
             'bedah-ekg-12-lead': 'POLI-JANTUNG',
+            'bedah-konsultasi-pra-anestesi': 'POLI-JANTUNG',
+            'bedah-konsultasi-penyakit-dalam': 'KSM-PD',
+            'bedah-konsultasi-jantung': 'POLI-JANTUNG',
         }
         for kode, unit in tujuan.items():
             with self.subTest(kode):
@@ -116,6 +160,15 @@ class SeedPoliBedahPenunjangTests(TestCase):
     def test_kunci_map_tidak_dikenal_ditolak(self):
         with self.assertRaises(CommandError):
             self.seed(map=['KARDIO=POLI-JANTUNG'])
+
+    def test_tujuan_konsultasi_dapat_diganti_dengan_map(self):
+        for kode in ('UJI-PD', 'UJI-JTG'):
+            UnitKerja.objects.create(code=kode, name=kode, level=3)
+        self.seed(map=['KONSUL_PD=UJI-PD', 'KONSUL_JANTUNG=UJI-JTG'])
+        for kode, unit in (('bedah-konsultasi-penyakit-dalam', 'UJI-PD'),
+                           ('bedah-konsultasi-jantung', 'UJI-JTG'),
+                           ('bedah-konsultasi-pra-anestesi', 'POLI-JANTUNG')):
+            self.assertEqual(ItemPenunjang.objects.get(kode=kode).destination.code, unit)
 
     def test_tanpa_peninjau_ditolak(self):
         with self.assertRaises(CommandError):
@@ -144,7 +197,7 @@ class BundelBedahTests(TestCase):
         get_user_model().objects.create_user(username=REVIEWER, password='uji-bedah-2026')
         for kode, nama in (('LAB-BDRS', 'Laboratorium'), ('RAD', 'Radiologi'),
                            ('PATOLOGI-MIKRO', 'Patologi dan Mikrobiologi'),
-                           ('POLI-JANTUNG', 'Poli Jantung')):
+                           ('POLI-JANTUNG', 'Poli Jantung'), ('KSM-PD', 'KSM Penyakit Dalam')):
             UnitKerja.objects.get_or_create(code=kode, defaults={'name': nama, 'level': 3})
 
     def test_empat_bundel_bernama_sesuai_dokumen(self):
@@ -172,8 +225,8 @@ class BundelBedahTests(TestCase):
                 self.assertEqual(bundel['tidak_tersedia'], [])
                 self.assertEqual([i['kode'] for i in bundel['item']], kode_item_bundel(kunci))
         mayor = {i['nama'] for i in hasil['PRA_OPERASI_MAYOR']['item']}
-        self.assertIn('Rontgen Thorax', mayor)
-        self.assertIn('Elektrokardiografi (EKG 12 Lead)', mayor)
+        self.assertIn('Rontgen Thorax PA (evaluasi pra-anestesi)', mayor)
+        self.assertIn('EKG 12-Lead (usia ≥ 40 tahun atau dengan komorbid)', mayor)
 
     def test_bundel_melaporkan_item_yang_belum_dimuat(self):
         hasil = {b['kunci']: b for b in bundel_bedah()}

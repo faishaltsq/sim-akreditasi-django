@@ -11,6 +11,7 @@ from klinis.models import MasterIcd10
 from pasien import poli_registry
 from pasien.models import DiagnosisKunjungan
 from .igd_assessment_workflow import WorkflowValidation
+from .poli_rbac import RANAH_DIAGNOSIS_LABELS, _poli_bedah
 
 
 def invalid(message):
@@ -67,7 +68,7 @@ def set_diagnoses(visit, workflow, user, data):
         if row.pk and change.get('ranah', row.ranah) != row.ranah:
             invalid('Ranah diagnosis tersimpan tidak dapat diubah.')
         ranah = row.ranah if row.pk else change.get('ranah', 'MEDIS')
-        if ranah not in {'MEDIS', 'KEPERAWATAN', 'GIZI', 'FARMASI'}:
+        if ranah not in RANAH_DIAGNOSIS_LABELS:
             invalid('Ranah diagnosis tidak dikenal.')
         if ranah not in allowed_ranah:
             raise PermissionDenied('Ranah diagnosis ini bukan kewenangan akun Anda.')
@@ -84,6 +85,9 @@ def set_diagnoses(visit, workflow, user, data):
             invalid('Diagnosis maksimal 2.000 karakter.')
         code = change.get('code', '')
         if not isinstance(code, str) or len(code) > 10:
+            # Bedah: nama penyakit yang diketik di kotak cari tanpa memilih saran.
+            if isinstance(code, str) and _poli_bedah(visit):
+                invalid('Pilih diagnosis dari daftar saran.')
             invalid('Kode diagnosis tidak valid.')
         master = None
         if ranah != 'MEDIS':
@@ -100,14 +104,23 @@ def set_diagnoses(visit, workflow, user, data):
         if mode == 'AI' and row.pk and row.mode=='AI' and row.kode==code and row.nama==text and not change.get('ai_ticket'):
             provenance=row.provenance
         elif mode == 'AI':
+            # Poli Bedah: saran yang masih tertahan di layar tidak disimpan sesudah AI dimatikan.
+            if _poli_bedah(visit):
+                from klinis.services.ai_poli import PESAN_NONAKTIF, ai_poli_aktif
+
+                if not ai_poli_aktif():
+                    invalid(f'Kandidat AI tidak dapat disimpan. {PESAN_NONAKTIF}')
             try:
                 try:
                     claims = signing.loads(change.get('ai_ticket', ''), salt='igd-ai-target', max_age=900)
                     claims['medical'] = claims['codes'] if claims.get('target')=='medical' else []
                 except signing.BadSignature:
                     claims = signing.loads(change.get('ai_ticket', ''), salt='igd-ai-suggestion', max_age=900)
+                # Poli Bedah: Langkah 8 disimpan berkali-kali selagi saran ditinjau, jadi tiketnya
+                # terikat kunjungan, akun, kode, dan umur, bukan versi asesmen.
                 if (claims['visit'] != visit.pk or claims['user'] != user.pk or
-                        claims['version'] != workflow.version or code not in claims['medical'] or
+                        (not _poli_bedah(visit) and claims['version'] != workflow.version)
+                        or code not in claims['medical'] or
                         claims.get('target', 'medical') != 'medical'):
                     raise ValueError('binding')
             except (signing.BadSignature, ValueError, TypeError, KeyError) as exc:

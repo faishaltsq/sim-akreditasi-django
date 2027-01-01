@@ -33,6 +33,7 @@
 
   // Goresan per bagian: { subjektif: [ [[x,y],...], ... ], ... }
   var goresan = {};
+  var lukisUlang = {}; // per bagian: gambar ulang goresan pada kanvasnya
 
   function buat(tag, kelas, teks) {
     var node = document.createElement(tag);
@@ -48,6 +49,13 @@
         if (goresan[b] && goresan[b].length) keluar[b] = goresan[b];
       });
       return keluar;
+    },
+    // Draf yang dilanjutkan: goresannya ditampilkan lagi dan dapat dihapus seperti tulisan baru.
+    muat: function (lama) {
+      BAGIAN.forEach(function (b) {
+        goresan[b] = ((lama || {})[b] || []).map(function (garis) { return garis.slice(); });
+        if (lukisUlang[b]) lukisUlang[b]();
+      });
     }
   };
 
@@ -154,12 +162,25 @@
     kanvas.addEventListener('pointerup', selesai);
     kanvas.addEventListener('pointercancel', selesai);
 
-    tombolTulis.addEventListener('click', function () {
-      var buka = kanvas.hidden;
+    function tampilkan(buka) {
       kanvas.hidden = !buka;
       catatan.hidden = !buka || konversiTersedia;
       tombolTulis.setAttribute('aria-expanded', buka ? 'true' : 'false');
-    });
+    }
+    tombolTulis.addEventListener('click', function () { tampilkan(kanvas.hidden); });
+    lukisUlang[bagian] = function () {
+      var daftar = goresan[bagian];
+      konteks.clearRect(0, 0, kanvas.width, kanvas.height);
+      daftar.forEach(function (garis) {
+        konteks.beginPath();
+        konteks.moveTo(garis[0][0], garis[0][1]);
+        garis.slice(1).forEach(function (p) { konteks.lineTo(p[0], p[1]); });
+        konteks.stroke();
+      });
+      tombolHapus.hidden = !daftar.length;
+      if (kanvas._konversi) kanvas._konversi.hidden = !daftar.length;
+      if (daftar.length) tampilkan(true);
+    };
     tombolHapus.addEventListener('click', function () {
       goresan[bagian] = [];
       konteks.clearRect(0, 0, kanvas.width, kanvas.height);

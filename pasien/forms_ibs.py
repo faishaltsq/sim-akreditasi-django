@@ -6,26 +6,41 @@ from pasien.ibs_models import KOMORBID_CHOICES, AsesmenPraBedah
 
 
 class JadwalOperasiForm(forms.Form):
-    tanggal_operasi = forms.DateField(required=False)
-    jam_mulai = forms.TimeField(required=False)
-    durasi_menit = forms.IntegerField(required=False)
-    jenis_ok = forms.CharField(required=False, max_length=10)
-    ruang_ok = forms.CharField(required=False, max_length=30)
-    kode_icd9 = forms.CharField(required=False, max_length=10)
-    tindakan_nama = forms.CharField(required=False, max_length=300)
-    sisi = forms.CharField(required=False, max_length=10)
-    lokasi_anatomi = forms.CharField(required=False, max_length=300)
-    anestesi = forms.CharField(required=False, max_length=10)
-    kebutuhan_darah = forms.CharField(required=False, max_length=10)
-    darah_kolf = forms.IntegerField(required=False)
-    puasa_padat_jam = forms.CharField(required=False, max_length=40)
-    puasa_cair_jam = forms.CharField(required=False, max_length=40)
-    profilaksis_antibiotik = forms.CharField(required=False, max_length=300)
-    kategori_operasi = forms.CharField(required=False, max_length=6)
-    asisten_operator = forms.CharField(required=False, max_length=150)
-    dokter_anestesi = forms.CharField(required=False, max_length=150)
-    obat_dihentikan = forms.CharField(required=False, max_length=2000)
-    obat_dilanjutkan = forms.CharField(required=False, max_length=2000)
+    tanggal_operasi = forms.DateField(required=False, label='Tanggal operasi')
+    jam_mulai = forms.TimeField(required=False, label='Jam mulai')
+    # Batas digit hanya pengaman teknis supaya perkalian ke menit tidak meluap.
+    durasi_menit = forms.DecimalField(required=False, label='Perkiraan durasi', max_digits=6, decimal_places=2)
+    durasi_satuan = forms.ChoiceField(required=False, label='Satuan durasi',
+                                      choices=[('menit', 'menit'), ('jam', 'jam')])
+    jenis_ok = forms.CharField(required=False, max_length=10, label='Jenis kamar operasi')
+    ruang_ok = forms.CharField(required=False, max_length=30, label='Ruang OK')
+    kode_icd9 = forms.CharField(required=False, max_length=10, label='Kode ICD-9-CM')
+    tindakan_nama = forms.CharField(required=False, max_length=300, label='Nama rencana tindakan operasi')
+    sisi = forms.CharField(required=False, max_length=10, label='Sisi')
+    lokasi_anatomi = forms.CharField(required=False, max_length=300, label='Lokasi anatomi')
+    anestesi = forms.CharField(required=False, max_length=10, label='Jenis anestesi')
+    kebutuhan_darah = forms.CharField(required=False, max_length=10, label='Kebutuhan darah')
+    darah_kolf = forms.IntegerField(required=False, label='Jumlah kolf')
+    puasa_padat_jam = forms.CharField(required=False, max_length=40, label='Mulai puasa makan padat')
+    puasa_cair_jam = forms.CharField(required=False, max_length=40, label='Mulai puasa cairan jernih')
+    profilaksis_antibiotik = forms.CharField(required=False, max_length=300, label='Profilaksis antibiotik')
+    kategori_operasi = forms.CharField(required=False, max_length=6, label='Kategori operasi')
+    asisten_operator = forms.CharField(required=False, max_length=150, label='Asisten operator')
+    dokter_anestesi = forms.CharField(required=False, max_length=150, label='Dokter anestesi')
+    obat_dihentikan = forms.CharField(required=False, max_length=2000, label='Obat rutin yang dihentikan')
+    obat_dilanjutkan = forms.CharField(required=False, max_length=2000, label='Obat rutin yang dilanjutkan')
+
+    def clean(self):
+        """Durasi boleh diisi dalam jam; yang disimpan selalu menit bulat."""
+        data = super().clean()
+        durasi = data.get('durasi_menit')
+        if durasi is not None:
+            menit = durasi * 60 if data.get('durasi_satuan') == 'jam' else durasi
+            if menit != int(menit):
+                self.add_error('durasi_menit', 'Harus menghasilkan menit bulat.')
+            else:
+                data['durasi_menit'] = int(menit)
+        return data
 
 
 class _TigaKeadaan(forms.NullBooleanSelect):

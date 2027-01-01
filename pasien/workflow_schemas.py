@@ -720,7 +720,8 @@ class StepField:
     children: tuple = ()
     #: Hanya untuk ``kind='group'``: field kondisional antar sub-field.
     conditional: tuple = ()
-    #: Lapis matriks v2.2: 1 = Lapis 1 (isian cepat), 2 = Lapis 2 (asesmen mendalam).
+    #: Lapis matriks v2.2: 1 = isian cepat, 2 = asesmen mendalam, 3 = lapis lanjutan
+    #: (Poli Bedah).
     layer: int = 1
     #: Field warisan: diterima ``clean`` dan tidak pernah ditawarkan kosong;
     #: hanya dirender bila draf sudah memuat nilainya.
@@ -744,7 +745,7 @@ class StepField:
     #: kosong memakai diagram kardio (perilaku Jantung).
     anatomy_profile: str = ''
     #: Peran yang boleh mengubah field ini. Kosong berarti mengikuti matriks
-    #: langkah (``STEP_ACCESS``); diisi hanya bila isian pindah langkah tanpa
+    #: langkah (``fill_roles``); diisi hanya bila isian pindah langkah tanpa
     #: memindahkan kewenangan menulisnya.
     roles: frozenset = frozenset()
 
@@ -1305,10 +1306,6 @@ def validate_bedah_rules(step, values, draft=None):
                 errors['tanggal_kontrol_manual'] = [galat]
         elif not kosong('tanggal_kontrol_manual'):
             errors['tanggal_kontrol_manual'] = ['Tanggal manual hanya untuk pilihan Pilih Tanggal Manual.']
-        from pasien.services import asuhan_bedah
-        for nama, pesan in asuhan_bedah.validasi(
-                values, (draft or {}).get('9')).items():
-            errors.setdefault(nama, []).extend(pesan)
     return errors
 
 
@@ -1396,6 +1393,13 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['status_fungsional_bedah']),
         StepField('skrining_gizi_bedah', 'select', label='Skrining gizi awal (MST)',
                   choices=_sb.CHOICES['skrining_gizi_bedah']),
+        # Tidak wajib; diringkas di Langkah 9 sebagai hambatan edukasi (KE 2).
+        StepField('bahasa_edukasi', 'select', label='Bahasa sehari-hari pasien',
+                  choices=_sb.CHOICES['bahasa_edukasi']),
+        StepField('pendengaran_edukasi', 'select', label='Pendengaran',
+                  choices=_sb.CHOICES['pendengaran_edukasi']),
+        StepField('penglihatan_edukasi', 'select', label='Penglihatan',
+                  choices=_sb.CHOICES['penglihatan_edukasi']),
         StepField('kondisi_psikologis_bedah', 'select', label='Kondisi psikologis / kecemasan pra-tindakan',
                   choices=_sb.CHOICES['kondisi_psikologis_bedah'], layer=2),
         StepField('dukungan_sosial_bedah', 'select', label='Dukungan sosial & keluarga',
@@ -1436,33 +1440,34 @@ RAJAL_BEDAH_STEPS = {
     )),
     7: StepSpec(7, 'Pemeriksaan Penunjang', (
         StepField('status_radiologi_bedah', 'select', label='Status pemeriksaan radiologi',
-                  choices=_sb.CHOICES['status_radiologi_bedah']),
+                  choices=_sb.CHOICES['status_radiologi_bedah'], layer=2),
         StepField('interpretasi_radiologi_bedah', 'select', label='Interpretasi klinis radiologi',
-                  choices=_sb.CHOICES['interpretasi_radiologi_bedah']),
+                  choices=_sb.CHOICES['interpretasi_radiologi_bedah'], layer=2),
         StepField('status_pa_bedah', 'select', label='Status pemeriksaan patologi anatomi',
-                  choices=_sb.CHOICES['status_pa_bedah']),
+                  choices=_sb.CHOICES['status_pa_bedah'], layer=2),
         StepField('interpretasi_pa_bedah', 'select', label='Interpretasi klinis patologi anatomi',
-                  choices=_sb.CHOICES['interpretasi_pa_bedah']),
-        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60),
+                  choices=_sb.CHOICES['interpretasi_pa_bedah'], layer=2),
+        StepField('nomor_sediaan_pa', 'text', label='Nomor sediaan PA', max_length=60, layer=2),
         StepField('lokasi_pengambilan_pa', 'text', label='Lokasi pengambilan jaringan',
-                  max_length=200),
+                  max_length=200, layer=2),
         StepField('penunjang_catatan', 'text', label='Catatan penunjang'),
     )),
-    8: StepSpec(8, 'Penetapan Diagnosis', (
+    8: StepSpec(8, 'Penetapan Diagnosis Medis, Asuhan Keperawatan & Multiprofesi', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('diagnosis_utama_bedah', 'select', label='Diagnosis kerja utama',
-                  choices=_sb.CHOICES['diagnosis_utama_bedah']),
-        StepField('diagnosa_utama', 'text', label='Diagnosis utama'),
+                  choices=_sb.CHOICES['diagnosis_utama_bedah'], roles=frozenset({'DPJP'})),
+        StepField('diagnosa_utama', 'text', label='Diagnosis utama', roles=frozenset({'DPJP'})),
         StepField('lateralitas_diagnosis', 'select', label='Sisi anatomi (laterality)',
-                  choices=_sb.CHOICES['lateralitas_diagnosis']),
+                  choices=_sb.CHOICES['lateralitas_diagnosis'], roles=frozenset({'DPJP'})),
         StepField('status_kepastian_diagnosis', 'select', label='Status kepastian',
-                  choices=_sb.CHOICES['status_kepastian_diagnosis']),
+                  choices=_sb.CHOICES['status_kepastian_diagnosis'], roles=frozenset({'DPJP'})),
         StepField('klasifikasi_urgensi_bedah', 'select', label='Klasifikasi kasus dan urgensi bedah',
-                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=2),
+                  choices=_sb.CHOICES['klasifikasi_urgensi_bedah'], layer=3,
+                  roles=frozenset({'DPJP'})),
         StepField('indikasi_klasifikasi', 'text', label='Catatan indikasi / dasar klasifikasi',
-                  max_length=2000, layer=2),
+                  max_length=2000, layer=3, roles=frozenset({'DPJP'})),
     )),
-    9: StepSpec(9, 'Rencana dan Pelaksanaan (CPPT)', (
+    9: StepSpec(9, 'Rencana dan Pelaksanaan Asuhan: CPPT Multiprofesi, Tindakan Poli & Billing', (
         StepField('input_mode', 'select', label='Metode input', choices=INPUT_MODE_CHOICES),
         StepField('cppt_ringkas', 'text', label='Ringkasan asuhan'),
         StepField('rencana_tindak_lanjut_bedah', 'select', label='Rencana tindak lanjut utama',
@@ -1487,6 +1492,9 @@ RAJAL_BEDAH_STEPS = {
                   choices=_sb.CHOICES['jadwal_kontrol_bedah'], roles=frozenset({'DPJP'})),
         StepField('tanggal_kontrol_manual', 'date', label='Tanggal kontrol (manual)',
                   roles=frozenset({'DPJP'})),
+        # Empat isian di bawah hanya data lama: jalur simpan tidak menerima nilai baru
+        # (``asuhan_bedah.ISIAN_ASUHAN_LAMA``). Tetap dideklarasikan supaya kiriman dari
+        # halaman yang belum dimuat ulang diabaikan, bukan ditolak.
         StepField('asuhan_keperawatan', 'group', label='Asuhan keperawatan (SDKI-SLKI-SIKI)',
                   roles=frozenset({'PERAWAT', 'DPJP'}), layer=2, children=(
                       StepField('sdki_kode', 'text', label='Diagnosis keperawatan (SDKI)',
@@ -1516,7 +1524,7 @@ RAJAL_BEDAH_STEPS = {
                       for nama in ('sdki_kode', 'slki_kode', 'siki_kode', 'idnt_kode',
                                    'drp_masalah', 'drp_penyebab'))),
     )),
-    10: StepSpec(10, 'Evaluasi Akhir, Disposisi & Mutu', (
+    10: StepSpec(10, 'Evaluasi Akhir Kunjungan, Disposisi & Mutu STARKES', (
         StepField('kondisi_akhir_bedah', 'select', label='Kondisi akhir kunjungan',
                   choices=_sb.CHOICES['kondisi_akhir_bedah']),
         StepField('respons_tindakan_bedah', 'select', label='Respons tindakan / evaluasi akhir',
@@ -1534,13 +1542,15 @@ RAJAL_BEDAH_STEPS = {
                   label='Keluhan akut teratasi / pasien stabil untuk disposisi yang dipilih',
                   choices=_sb.CHOICES['stabil_disposisi_bedah']),
         StepField('disposisi_bedah', 'select', label='Disposisi pasien',
-                  choices=_sb.CHOICES['disposisi_bedah']),
+                  choices=_sb.CHOICES['disposisi_bedah'], roles=frozenset({'DPJP'})),
         StepField('disposisi_poli', 'select', label='Poliklinik tujuan (rujuk antar-poli)',
-                  choices=POLI_TUJUAN_BEDAH_CHOICES),
-        StepField('disposisi_alasan', 'text', label='Alasan konsultasi / rujukan', max_length=2000),
-        StepField('disposisi_rs_tujuan', 'text', label='RS tujuan (rujuk keluar)', max_length=200),
+                  choices=POLI_TUJUAN_BEDAH_CHOICES, roles=frozenset({'DPJP'})),
+        StepField('disposisi_alasan', 'text', label='Alasan konsultasi / rujukan', max_length=2000,
+                  roles=frozenset({'DPJP'})),
+        StepField('disposisi_rs_tujuan', 'text', label='RS tujuan (rujuk keluar)', max_length=200,
+                  roles=frozenset({'DPJP'})),
         StepField('disposisi_stabilisasi', 'text', label='Kondisi stabilisasi sebelum rujuk',
-                  max_length=2000),
+                  max_length=2000, roles=frozenset({'DPJP'})),
         StepField('insiden_mutu_bedah', 'select',
                   label='Catatan insiden keselamatan / risiko mutu unit',
                   choices=_sb.CHOICES['insiden_mutu_bedah'], layer=2),

@@ -40,9 +40,9 @@ class PilihanUrgensiTest(UrgensiBedahBase):
         self.assertEqual(langkah8['klasifikasi_urgensi_bedah'].choices, KLASIFIKASI_DOKUMEN)
         self.assertEqual(langkah9['rencana_tindak_lanjut_bedah'].choices, RENCANA_DOKUMEN)
 
-    def test_klasifikasi_di_lapis_dua_dan_catatan_indikasi_tersedia(self):
+    def test_klasifikasi_di_lapis_tiga_dan_catatan_indikasi_tersedia(self):
         langkah8 = {f.name: f for f in RAJAL_BEDAH_STEPS[8].fields}
-        self.assertEqual(langkah8['klasifikasi_urgensi_bedah'].layer, 2)
+        self.assertEqual(langkah8['klasifikasi_urgensi_bedah'].layer, 3)
         self.assertIn('indikasi_klasifikasi', langkah8)
 
     def test_klasifikasi_di_luar_dokumen_ditolak(self):

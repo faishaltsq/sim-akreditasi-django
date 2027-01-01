@@ -11,9 +11,11 @@ from django.utils import timezone
 from akreditasi.models import UnitKerja
 from django.contrib.auth.models import User
 from klinis.models import (
-    KasusTersering, KasusTindakan, KelompokLayanan, MasterIcd9, ProfessionalCareGrant,
+    ItemPenunjang, KasusTersering, KasusTindakan, KelompokLayanan, MasterIcd9, ProfessionalCareGrant,
 )
-from pasien.models import BillingItem, OrderPenunjang, PembatalanTagihan
+from akreditasi.models import AuditLog
+from klinis.models import TarifPenunjang
+from pasien.models import BillingItem, ConsentPenunjang, OrderPenunjang, PembatalanTagihan
 from pasien.services import tindakan_poli
 from pasien.services.igd_assessment_workflow import WorkflowConflict
 from pasien.tests_tindakan_poli_master import TIMEOUT, TindakanBase
@@ -163,6 +165,49 @@ class SpesimenPaTest(TindakanBase):
         with self.assertRaises(ValidationError):
             self.catat(kirim_pa=True, **EKSISI)
         self.assertEqual(TindakanBedahPoli.objects.count(), 0)
+
+
+class ConsentPaDariTindakanTest(TindakanBase):
+    """Informed consent tindakan yang sudah tercatat berlaku untuk pesanan PA-nya."""
+
+    def setUp(self):
+        super().setUp()
+        TarifPenunjang.objects.create(
+            item=ItemPenunjang.objects.get(kode='bedah-histopatologi-kecil'), penjamin='UMUM',
+            nominal=Decimal('150000'), valid_from=timezone.localdate())
+
+    def periksa_tercakup(self, order, tindakan):
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DIPROSES')
+        self.assertIsNotNone(order.billing_item)
+        self.assertEqual(order.billing_item.subtotal, Decimal('150000'))
+        consent = ConsentPenunjang.objects.get(order=order)
+        self.assertIn(f'informed consent tindakan poli #{tindakan.pk}', consent.pemberi)
+        self.assertEqual(consent.diberikan_at, tindakan.informed_consent_at)
+        self.assertEqual(consent.dicatat_oleh, tindakan.dicatat_oleh)
+        self.assertTrue(AuditLog.objects.filter(
+            model_name='ConsentPenunjang', object_repr=f'Order #{order.pk}').exists())
+
+    def test_consent_tindakan_dipakai_saat_kirim_pa_langsung(self):
+        t = self.catat(kirim_pa=True, **EKSISI)
+        self.periksa_tercakup(t.pesanan_pa, t)
+
+    def test_consent_tindakan_dipakai_pemicu_cepat(self):
+        t = self.catat(**EKSISI)
+        order = tindakan_poli.kirim_jaringan_pa(t, self.dpjp_b)
+        self.periksa_tercakup(order, t)
+        tindakan_poli.kirim_jaringan_pa(t, self.dpjp_b)
+        self.assertEqual(ConsentPenunjang.objects.count(), 1)
+        self.assertEqual(BillingItem.objects.filter(nama_item__startswith='Pemeriksaan').count(), 1)
+
+    def test_tanpa_consent_tindakan_pesanan_tetap_menunggu(self):
+        t = self.catat(**EKSISI)
+        TindakanBedahPoli.objects.filter(pk=t.pk).update(informed_consent=False, informed_consent_at=None)
+        order = tindakan_poli.kirim_jaringan_pa(t, self.dpjp_b)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DRAFT')
+        self.assertIsNone(order.billing_item)
+        self.assertEqual(ConsentPenunjang.objects.count(), 0)
 
 
 class TagihanBase(TindakanBase):
@@ -331,12 +376,16 @@ class PanelDanHttpTest(TagihanBase):
         self.client.force_login(user or self.dpjp_b)
         return self.client.post(reverse('pasien:tindakan_bedah_simpan', args=[self.visit_b.pk]), data)
 
-    def test_panel_muncul_hanya_untuk_bedah_minor(self):
+    def test_panel_selalu_tampil_dan_formulir_mengikuti_klasifikasi(self):
         self.assertIn('data-poli-tindakan-bedah', self.langkah9())
-        for kode in ('KONSERVATIF', 'OPERASI_ELEKTIF', 'OPERASI_CITO'):
+        for kode, ada_formulir in (('KONSERVATIF', True), ('OPERASI_ELEKTIF', True),
+                                   ('OPERASI_CITO', False)):
             with self.subTest(kode):
                 self.atur_langkah8(kode)
-                self.assertNotIn('data-poli-tindakan-bedah', self.langkah9())
+                html = self.langkah9()
+                self.assertIn('data-poli-tindakan-bedah', html)
+                self.assertEqual('data-poli-tindakan-master=' in html, ada_formulir)
+                self.assertNotIn('data-poli-timeout', html)
 
     def test_panel_memuat_sembilan_master_dan_time_out_untuk_invasif(self):
         html = self.langkah9()

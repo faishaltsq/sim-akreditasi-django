@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from akreditasi.models import RumahSakitProfile
 from pasien.forms_ibs import AsesmenPraBedahForm, JadwalOperasiForm
 from pasien.ibs_models import AsesmenPraBedah, JadwalOperasi
-from pasien.poli_workflow_views import require_poli_rollout
+from pasien.poli_workflow_views import lapis_dari_asal, require_poli_rollout
 from pasien.services import asesmen_pra_bedah, ibs, ttd_consent
 from pasien.services import ibs_tiket as ibs_tiket_service
 from pasien.services.igd_assessment_workflow import get_visit, poli_for_pk
@@ -32,12 +32,23 @@ def _kunjungan_bedah(request, pk, *, tulis):
     return visit, workflow
 
 
+def _kunjungan_penunjang(request, pk):
+    """Kunjungan Poli Bedah untuk tulisan Langkah 7; peran dan status ditegakkan di layanan."""
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 7, 'fill')
+    return visit
+
+
 def _jadwal_aktif(visit):
     return get_object_or_404(JadwalOperasi, kunjungan=visit, status='TERJADWAL')
 
 
-def _kembali(pk):
-    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9&lapis=12')
+def _kembali(request, pk):
+    return redirect(f'{reverse("pasien:poli_workflow", args=[pk])}?step=9{lapis_dari_asal(request)}')
 
 
 def _pesan_galat(request, exc):
@@ -58,18 +69,21 @@ def ibs_simpan(request, pk):
     form = JadwalOperasiForm(request.POST)
     if not form.is_valid():
         for kolom, pesan in form.errors.items():
-            messages.error(request, f'{kolom}: {" ".join(pesan)}')
-        return _kembali(pk)
+            label = form.fields[kolom].label if kolom in form.fields else kolom
+            messages.error(request, f'{label}: {" ".join(pesan)}')
+        return _kembali(request, pk)
     try:
         jadwal = ibs.buat_jadwal(visit, request.user, form.cleaned_data)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Jadwal operasi tersimpan.')
     if jadwal.bentrok_elektif:
         messages.warning(request, 'Operasi cito ini bertumpuk dengan jadwal elektif di ruang yang sama; '
                                   'jadwal elektif tidak dihapus dan perlu dijadwalkan ulang petugas IBS.')
-    return _kembali(pk)
+    if request.POST.get('lanjut') == 'surat':
+        return redirect('pasien:ibs_surat_pengantar', pk)
+    return _kembali(request, pk)
 
 
 def _aksi(request, pk, fungsi):
@@ -79,7 +93,7 @@ def _aksi(request, pk, fungsi):
         fungsi(jadwal)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -139,14 +153,14 @@ def ibs_asesmen_pra_bedah(request, pk):
             if kolom in form.fields:
                 kolom = form.fields[kolom].label or kolom
             messages.error(request, f'{kolom}: {" ".join(pesan)}')
-        return _kembali(pk)
+        return _kembali(request, pk)
     try:
         asesmen_pra_bedah.simpan_asesmen(jadwal, request.user, form.cleaned_data)
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Asesmen pra-bedah tersimpan. Tanda tangan pengkaji perlu diulang.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -162,9 +176,9 @@ def ibs_asesmen_tanda_tangan(request, pk, peran):
         asesmen_pra_bedah.tandatangani(asesmen, request.user, _PERAN_ASESMEN[peran])
     except ValidationError as exc:
         _pesan_galat(request, exc)
-        return _kembali(pk)
+        return _kembali(request, pk)
     messages.success(request, 'Tanda tangan asesmen pra-bedah tercatat.')
-    return _kembali(pk)
+    return _kembali(request, pk)
 
 
 @login_required
@@ -178,7 +192,9 @@ def ibs_surat_pengantar(request, pk):
     if jadwal is None:
         raise Http404
     langkah8 = ((workflow.draft_payload or {}).get('8') or {}) if workflow else {}
+    from .services.bedah_penutupan import baris_asuhan
     return render(request, 'pasien/cetak_surat_pengantar_operasi.html', {
+        'asuhan': baris_asuhan(visit, workflow),
         'kunjungan': visit, 'pasien': visit.pasien, 'jadwal': jadwal,
         'rs': RumahSakitProfile.objects.first(),
         'diagnosis': langkah8.get('diagnosa_utama') or visit.diagnosa_masuk,

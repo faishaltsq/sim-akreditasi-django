@@ -138,11 +138,10 @@
     return box ? labelText(box) : '';
   }
 
-  // Mode tampilan Lapis. Fieldset Lapis 2 dilipat (tidak dibuang) dan isinya
-  // diringkas dari kontrol yang ada di layar, sehingga ringkasan tidak pernah
-  // basi. Pilihan ditulis ke URL dan ke setiap tautan langkah.
-  var layerFieldset = root.querySelector('[data-poli-layer="2"]');
-  var layerRead = root.querySelector('[data-poli-layer2-read]');
+  // Mode tampilan Lapis (kumulatif). Setiap bagian bertanda data-poli-layer
+  // dilipat (tidak dibuang) bila nomornya di atas mode, di dalam maupun di luar
+  // formulir. Isian yang dilipat diringkas dari kontrol di layar, sehingga
+  // ringkasan tidak pernah basi. Pilihan ditulis ke URL dan ke setiap tautan.
   var layerToggle = root.querySelector('[data-poli-layer-toggle]');
 
   function labelText(box) {
@@ -174,11 +173,17 @@
     }).join(', ');
   }
 
-  // Mengembalikan true bila ada isian Lapis 2 yang diringkas.
-  function renderLayerRead() {
-    var list = layerRead.querySelector('dl');
+  function modeLabel(mode) {
+    var button = layerToggle.querySelector('[data-poli-layer-mode="' + mode + '"]');
+    return button ? button.textContent.trim() : '';
+  }
+
+  // Mengembalikan true bila ada isian lapis ``nomor`` yang diringkas.
+  function renderLayerRead(read, nomor) {
+    var list = read.querySelector('dl');
     list.textContent = '';
-    Array.prototype.forEach.call(layerFieldset.querySelectorAll(':scope > .pj-grid > .pj-field'), function (box) {
+    var boxes = root.querySelectorAll('fieldset[data-poli-layer="' + nomor + '"] > .pj-grid > .pj-field');
+    Array.prototype.forEach.call(boxes, function (box) {
       var text = fieldSummary(box);
       if (!text) return;
       var term = document.createElement('dt');
@@ -188,42 +193,72 @@
       list.appendChild(term);
       list.appendChild(detail);
     });
-    var hint = layerRead.querySelector('[data-poli-layer2-hint]');
+    var hint = read.querySelector('[data-poli-layer' + nomor + '-hint]');
     if (hint) {
       hint.textContent = (isDirty() ? 'Ada perubahan yang belum disimpan. ' : '') +
-        'Pilih "Lapis 1 + 2" untuk menyunting isian ini.';
+        'Pilih "' + modeLabel(nomor === 2 ? 'L12' : 'L123') + '" untuk menyunting isian ini.';
     }
     return list.children.length > 0;
   }
 
-  if (layerToggle) {
-    function setLayer(mode, persist) {
-      var collapsed = mode === 'L1';
-      if (layerFieldset) {
-        layerFieldset.hidden = collapsed;
-        if (layerRead) layerRead.hidden = !(collapsed && renderLayerRead());
-      }
-      Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
-        button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
-      });
-      root.setAttribute('data-layer', mode);
-      Array.prototype.forEach.call(root.querySelectorAll('a[href^="?"][href*="lapis="]'), function (link) {
-        var query = new URLSearchParams(link.getAttribute('href').slice(1));
-        query.set('lapis', mode);
-        link.setAttribute('href', '?' + query.toString());
-      });
-      if (persist && window.history && window.history.replaceState) {
-        var url = new URL(window.location.href);
-        url.searchParams.set('lapis', mode === 'L1' ? '1' : '12');
-        window.history.replaceState({}, '', url);
-      }
+  // "L1" = 1, "L12" = 2, "L123" = 3.
+  function layerCount(mode) { return mode.length - 1; }
+
+  function setLayer(mode, persist) {
+    var shown = layerCount(mode);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-layer]'), function (node) {
+      node.hidden = Number(node.getAttribute('data-poli-layer')) > shown;
+    });
+    [2, 3].forEach(function (nomor) {
+      var read = root.querySelector('[data-poli-layer' + nomor + '-read]');
+      if (read) read.hidden = !(nomor > shown && renderLayerRead(read, nomor));
+    });
+    // Ringkasan panel yang dilipat (CPPT, tindakan) dirender server; tampil selagi lapisnya tertutup.
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-ringkas-lipat]'), function (node) {
+      node.hidden = Number(node.getAttribute('data-poli-ringkas-lipat')) <= shown;
+    });
+    Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-poli-layer-mode') === mode));
+    });
+    root.setAttribute('data-layer', mode);
+    // "Semua lapis" tetap berarti semua lapis di langkah tujuan. Tautan
+    // bertanda data-poli-lapis-tetap selalu membuka semua lapis: tidak diubah.
+    var all = shown === layerToggle.querySelectorAll('[data-poli-layer-mode]').length;
+    // Poli Bedah: tautan baru membawa lapis setelah pengguna menekan tombol;
+    // sebelumnya bawaan peran di langkah tujuan yang berlaku.
+    var bedah = layerToggle.classList.contains('pj-toggle--bedah');
+    var links = persist || !bedah
+      ? root.querySelectorAll('a[href^="?step="]:not([data-poli-lapis-tetap])') : [];
+    Array.prototype.forEach.call(links, function (link) {
+      var maks = Number(link.getAttribute('data-poli-lapis-maks'));
+      var query = new URLSearchParams(link.getAttribute('href').slice(1));
+      query.set('lapis', all && maks ? 'L' + '123'.slice(0, maks) : mode);
+      link.setAttribute('href', '?' + query.toString());
+    });
+    if (persist && window.history && window.history.replaceState) {
+      var url = new URL(window.location.href);
+      url.searchParams.set('lapis', mode.slice(1));
+      window.history.replaceState({}, '', url);
     }
+  }
+
+  // Buka lapis yang memuat ``node`` supaya galat tidak tersembunyi di lipatan.
+  function revealLayer(node) {
+    // Layar berkategori (Langkah 9 Poli Bedah) membuka sendiri kategori yang memuat node.
+    if (node) node.dispatchEvent(new CustomEvent('poli:tampilkan', { bubbles: true }));
+    var box = node && node.closest('[data-poli-layer]');
+    if (!box || !box.hidden || !layerToggle) return;
+    var nomor = Number(box.getAttribute('data-poli-layer'));
+    setLayer(nomor === 3 ? 'L123' : 'L12', false);
+  }
+
+  if (layerToggle) {
     Array.prototype.forEach.call(layerToggle.querySelectorAll('[data-poli-layer-mode]'), function (button) {
       button.addEventListener('click', function () {
         setLayer(button.getAttribute('data-poli-layer-mode'), true);
       });
     });
-    setLayer(root.getAttribute('data-layer') === 'L1' ? 'L1' : 'L12', false);
+    setLayer(root.getAttribute('data-layer'), false);
   }
 
   // Pemilih langkah ponsel: tutup setelah memilih, dan Escape menutupnya.
@@ -316,38 +351,75 @@
       source.addEventListener('change', sync);
       sync();
     });
-    stepForm.addEventListener('submit', function (event) {
-      event.preventDefault();
+    // Galat bawaan peramban (mis. angka di luar batas) pada lapis terlipat.
+    stepForm.addEventListener('invalid', function (event) { revealLayer(event.target); }, true);
+    // Menyimpan draf langkah. Hasilnya '' bila isian yang tampil sudah tersimpan,
+    // selain itu kalimat sebabnya, supaya aksi lain dapat menunggu simpan ini.
+    var berjalan = null;
+    var dikirim = 0;
+    function simpan() {
+      // Poli Bedah: Simpan lalu ekspor yang ditekan berurutan tidak mengirim versi yang sama.
+      if (berjalan && root.hasAttribute('data-poli-bedah')) {
+        return berjalan.then(function (sebab) {
+          return berjalan || changes !== dikirim ? simpan() : sebab;
+        });
+      }
       var node = stepForm.querySelector('[data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
       var sending = changes;
-      post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
+      dikirim = sending;
+      var janji = post(draftUrl, { fields: collectFields(stepForm), version: currentVersion() }).then(function (result) {
         if (result.ok) {
           savedChanges = sending;
           // kotor: ada ketikan setelah permintaan dikirim; draf lokal harus dipertahankan.
           var kotor = changes !== savedChanges;
           applyVersion(result.data.version);
           applyDerived(result.data.derived);
-          setStatus(node, 'Tersimpan. Versi ' + result.data.version + '.', false);
+          // Peringatan tidak menahan simpan: isian milik peran lain yang perlu ditinjau.
+          var warnings = result.data.warnings || [];
+          setStatus(node, ['Tersimpan. Versi ' + result.data.version + '.'].concat(warnings).join(' '),
+            warnings.length > 0);
           // Draf lokal terenkripsi (poli-draf-lokal.js) dihapus setelah simpan sukses.
           stepForm.dispatchEvent(new CustomEvent('poli:draf-tersimpan', { detail: { kotor: kotor } }));
-          return;
+          return kotor ? 'Ada isian yang berubah saat menyimpan; tekan tombol sekali lagi.' : '';
         }
         if (result.status === 409) {
-          setStatus(node, 'Konflik versi: muat ulang halaman sebelum menyimpan lagi.', true);
-          return;
+          var konflik = 'Konflik versi: muat ulang halaman sebelum menyimpan lagi.';
+          setStatus(node, konflik, true);
+          return konflik;
         }
         var fields = result.data.fields || {};
+        Object.keys(fields).reverse().forEach(function (name) {
+          revealLayer(stepForm.querySelector(
+            '[name="' + name + '"], [name^="' + name + '."], #poli-field-' + name));
+        });
         var first = Object.keys(fields)[0];
         var label = first ? fieldLabel(first) : '';
         var reason = first && fields[first].join ? fields[first].join(' ') : '';
-        setStatus(node, (label ? label + ': ' : '') +
-          (reason || result.data.error || 'Gagal menyimpan.'), true);
+        var sebab = (label ? label + ': ' : '') + (reason || result.data.error || 'Gagal menyimpan.');
+        setStatus(node, sebab, true);
+        return sebab;
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
         // Draf lokal ditawarkan kembali saat peramban online lagi.
         stepForm.dispatchEvent(new CustomEvent('poli:draf-gagal-kirim'));
+        return 'Gagal menghubungi server.';
+      }).then(function (sebab) {
+        berjalan = null;
+        return sebab;
       });
+      berjalan = janji;
+      return janji;
+    }
+    stepForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      simpan();
+    });
+    // Aksi di luar formulir (ekspor bukti edukasi) menyimpan lewat jalur yang sama,
+    // dengan pemeriksaan isian bawaan peramban yang sama dengan tombol Simpan.
+    stepForm.addEventListener('poli:simpan', function (event) {
+      event.detail.hasil = stepForm.reportValidity()
+        ? simpan() : Promise.resolve('Periksa isian yang ditandai pada formulir.');
     });
   }
 
@@ -387,8 +459,13 @@
           section.removeAttribute('data-poli-unsaved');
         });
       }
+      var tanya = button.getAttribute('data-poli-konfirmasi');
+      if (tanya && !window.confirm(tanya)) return;
       if (operation === 'sign') {
         payload = { section: 'MEDIS' };
+        // Catatan asuhan yang tampil saat halaman dimuat; server menolak bila sudah berubah.
+        var penanda = button.getAttribute('data-poli-penanda-asuhan');
+        if (penanda) payload.asuhan = penanda;
       } else if (operation === 'addendum') {
         var reasonNode = document.querySelector('[data-addendum-field="reason"]');
         var textNode = document.querySelector('[data-addendum-field="text"]');
@@ -414,10 +491,14 @@
         if (result.ok) {
           applyVersion(result.data.version);
           setStatus(node, 'Selesai. Versi ' + result.data.version + '.', false);
-          if (operation === 'finalize' || operation === 'addendum') window.location.reload();
+          // Halaman boleh menolak muat ulang (Poli Bedah sesudah pasien masuk rawat inap).
+          if ((operation === 'finalize' || operation === 'addendum') && button.dispatchEvent(
+            new CustomEvent('poli:aksi-selesai', { bubbles: true, cancelable: true, detail: result.data })
+          )) window.location.reload();
           return;
         }
         setStatus(node, result.data.error || 'Aksi ditolak.', true);
+        button.dispatchEvent(new CustomEvent('poli:aksi-ditolak', { bubbles: true, detail: result.data }));
       }).catch(function () {
         setStatus(node, 'Gagal menghubungi server.', true);
       });

@@ -1,0 +1,26 @@
+{% comment %}
+Langkah 10 Poli Bedah di dalam formulir langkah: kondisi akhir, TTV akhir, disposisi per cabang,
+dan mutu/insiden. Param: ``penutupan`` (lihat bedah_penutupan), ``fields_l1``, ``fields_l2``.
+{% endcomment %}
+{{ penutupan.ttv4|json_script:"l10-ttv4" }}
+{{ penutupan.aturan|json_script:"l10-aturan" }}
+<div class="pj-grid">
+  {% for item in fields_l1 %}
+  {% if not item.hidden %}
+  {% if item.name == 'ttv_pulang_sistole' %}
+  <div class="l10-blok">
+    <button type="button" class="btn btn-outline-secondary" data-l10-ambil-ttv{% if readonly or not penutupan.ttv4 %} disabled{% endif %}>Ambil TTV terakhir</button>
+    <p class="poli-hint" data-l10-ttv-status role="status" aria-live="polite">{% if penutupan.ttv4 %}Mengisi TTV akhir dari Langkah 4.{% else %}TTV belum diisi di Langkah 4.{% endif %}</p>
+  </div>
+  {% endif %}
+  {% include "pasien/_poli_field.html" with item=item readonly=item.locked|default:readonly %}
+  {% if item.name == 'disposisi_bedah' %}
+  <div class="l10-blok">
+    <p class="poli-banner poli-banner--warning" data-l10-sebab role="status"{% if not penutupan.sebab %} hidden{% endif %}>{{ penutupan.sebab }}</p>
+    <p class="poli-banner poli-banner--warning" data-l10-tinjau role="status"{% if not penutupan.tinjau_pulang %} hidden{% endif %}>Kondisi akhir memburuk, tetapi disposisi yang dipilih Pulang. Tinjau disposisi.</p>
+  </div>
+  {% endif %}
+  {% endif %}
+  {% endfor %}
+</div>
+{% include "pasien/_poli_lapis.html" with nomor=2 judul="mutu dan keselamatan pasien" isian=fields_l2 terisi=layer2_filled %}
