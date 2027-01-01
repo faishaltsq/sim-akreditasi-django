@@ -12,11 +12,15 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from klinis.services.penunjang_catalogue import list_choices
 from klinis.services.medication_catalogue import medication_choices
+from pasien.asuhan_models import AsuhanPpa
+from pasien.decorators import require_patient_module
 from pasien.models import ResepElektronik, PharmacyServiceGrant, PpraReviewRequest
-from .services.igd_assessment_workflow import get_visit
+from .services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation, get_visit
 from .services.prescriptions import transition_prescription
 from .services.ppra_review import review_ppra
-from .services.asuhan_ppa import drp_belum_ditinjau, drp_belum_teratasi
+from .services.asuhan_ppa import (
+    KEPUTUSAN_DRP_LABEL, drp_belum_ditinjau, drp_belum_teratasi, tutup_telaah_drp,
+)
 
 
 def body(request,allowed):
@@ -99,6 +103,31 @@ def ppra_decision(request,pk):
     return redirect('pasien:farmasi_antrean')
 
 
+@login_required
+@require_patient_module('farmasi')
+@require_POST
+@never_cache
+def drp_telaah(request, pk):
+    if not PharmacyServiceGrant.objects.filter(user=request.user).exists():
+        raise PermissionDenied('Telaah DRP hanya untuk petugas dengan hak layanan farmasi.')
+    get_object_or_404(AsuhanPpa, pk=pk, profesi='FARMASI', active=True)
+    keputusan = (request.POST.get('keputusan') or '').strip()
+    catatan = request.POST.get('catatan') or ''
+    try:
+        tutup_telaah_drp(request.user, pk, keputusan, catatan)
+    except WorkflowValidation as exc:
+        pesan = '; '.join(msg for items in exc.errors.values() for msg in items)
+        messages.error(request, pesan or 'Telaah DRP tidak valid.')
+    except WorkflowConflict as exc:
+        messages.error(request, str(exc))
+    else:
+        if keputusan == 'SESUAI':
+            messages.success(request, 'Telaah DRP disimpan dan catatan ditandai teratasi.')
+        else:
+            messages.success(request, 'Telaah DRP disimpan dengan tanda perlu konfirmasi DPJP.')
+    return redirect('pasien:farmasi_antrean')
+
+
 def worklist(request):
     grants=PharmacyServiceGrant.objects.filter(user=request.user)
     qs=ResepElektronik.objects.filter(serving_unit_id__in=grants.values('unit_id')).exclude(status='DRAFT').select_related('kunjungan__pasien','dokter_peresep','apoteker').prefetch_related('items')
@@ -121,4 +150,6 @@ def worklist(request):
         for d in drp:
             d.masalah_belum_ditinjau=('MASALAH',d.kode) in belum
             d.penyebab_belum_ditinjau=('PENYEBAB',d.isi.get('penyebab')) in belum
+            telaah=d.isi.get('telaah_farmasi') if isinstance(d.isi,dict) else None
+            d.telaah_label=KEPUTUSAN_DRP_LABEL.get(telaah.get('keputusan'),'') if isinstance(telaah,dict) else ''
     return render(request,'pasien/farmasi_antrean.html',{'resep_list':page,'page_obj':page,'status_filter':status,'q':q,'counts':counts,'ppra_requests':ppra,'drp_list':drp[:50],'drp_terpotong':len(drp)>50})
