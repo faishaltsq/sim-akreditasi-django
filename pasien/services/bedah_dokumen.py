@@ -717,6 +717,22 @@ def asuhan_ppa_baris(visit):
     return baris
 
 
+def penunjang_jejak_waktu_baris(visit):
+    """Jejak waktu tiap order penunjang untuk PDF RM lengkap; nilai kosong dicetak ``-``."""
+    from pasien.models import OrderPenunjang
+
+    waktu = '%d/%m/%Y %H:%M'
+    baris = []
+    for order in OrderPenunjang.objects.filter(kunjungan=visit).order_by('created_at', 'pk'):
+        t_order = _tgl(order.created_at, waktu) if order.created_at else '-'
+        t_terima = _tgl(order.diterima_at, waktu) if order.diterima_at else '-'
+        t_valid = _tgl(order.result_recorded_at, waktu) if order.result_recorded_at else '-'
+        ringkas = (f'Order: {t_order} | Diterima: {t_terima} | Tervalidasi: {t_valid} | '
+                   f'Status: {order.get_status_display()}')
+        baris.append((escape(order.nama_pemeriksaan), ringkas))
+    return baris
+
+
 def bangun_rm_lengkap(visit, workflow, rs):
     """Seluruh langkah terisi, CPPT bertanda tangan, dan persetujuan tindakan."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
@@ -734,6 +750,8 @@ def bangun_rm_lengkap(visit, workflow, rs):
                 baris.append((item.label or item.name, tampil))
         if baris:
             bagian.append((escape(f'Langkah {nomor}: {spec.title}'), baris))
+        if nomor == 7 and (jejak := penunjang_jejak_waktu_baris(visit)):
+            bagian.append(('Jejak Waktu Pemeriksaan Penunjang', jejak))
         if nomor == 8 and (asuhan := asuhan_ppa_baris(visit)):
             bagian.append(('Asuhan Terstruktur (Langkah 8)', asuhan))
         if nomor == 9 and (asuhan := asuhan_terstruktur_baris(draf)):

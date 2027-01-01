@@ -266,3 +266,47 @@
 
   Array.prototype.forEach.call(rincian, function (r) { r.addEventListener('toggle', ikuti); });
 }());
+
+/* IBS: pencarian kode ICD-9-CM dari master tanpa menghalangi isian manual. */
+(function () {
+  'use strict';
+  var kolom = document.querySelector('[data-icd9-url]');
+  var daftar = document.getElementById('ibs-icd9-list');
+  if (!kolom || !daftar) { return; }
+  var tindakan = document.getElementById('ibs-tindakan');
+  var timer = null;
+  var permintaan = 0;
+  var petaNama = {};
+
+  function isi(baris) {
+    daftar.textContent = '';
+    petaNama = {};
+    baris.forEach(function (item) {
+      petaNama[item.kode] = item.nama;
+      var opt = document.createElement('option');
+      opt.value = item.kode;
+      opt.textContent = item.kode + ' - ' + item.nama;
+      daftar.appendChild(opt);
+    });
+  }
+
+  function cari() {
+    var q = (kolom.value || '').trim();
+    if (q.length < 2) { permintaan++; daftar.textContent = ''; return; }
+    var nomor = ++permintaan;
+    fetch(kolom.getAttribute('data-icd9-url') + '?q=' + encodeURIComponent(q), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (res) { return res.ok ? res.json() : []; })
+      .then(function (data) { if (nomor === permintaan && Array.isArray(data)) { isi(data); } })
+      .catch(function () { /* Isian manual tetap dapat dikirim dan diperiksa server. */ });
+  }
+
+  kolom.addEventListener('input', function () {
+    var kode = (kolom.value || '').trim();
+    if (tindakan && !tindakan.value.trim() && petaNama[kode]) {
+      tindakan.value = petaNama[kode];
+    }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(cari, 250);
+  });
+}());

@@ -2772,3 +2772,49 @@ def poli_draf_bedah_simpan(request, pk):
             visit.pk, request.user, isi['jenis'], isi.get('ticket'), isi.get('butir'))}
 
     return _tulis_asuhan(request, pk, {'jenis'}, {'ticket', 'butir', 'hapus'}, tulis)
+
+
+@login_required
+@require_POST
+@never_cache
+def poli_brosur_kirim_wa(request, pk):
+    """Kirim pemberitahuan umum brosur edukasi Poli Bedah lewat WhatsApp (tanpa diagnosis)."""
+    from django.utils import timezone
+    from akreditasi.models import RumahSakitProfile
+    from .services import whatsapp
+
+    require_poli_rollout(pk)
+    poli = poli_for_pk(pk)
+    if poli.service_line != 'RAJAL_BEDAH':
+        raise Http404
+    visit, _workflow = get_visit(pk, request.user, service_line=poli.service_line)
+    authorize_step(request.user, visit, 9, 'fill')
+    back = f'{reverse("pasien:poli_workflow", args=[visit.pk])}?step=9&lapis=12'
+    nomor = (visit.pasien.no_hp or '').strip()
+    if not nomor:
+        messages.error(request, 'Nomor WhatsApp pasien belum tercatat.')
+        return redirect(back)
+    rs = RumahSakitProfile.objects.first()
+    nama_rs = (rs.name if rs is not None and rs.name else 'Rumah Sakit')
+    req_id = (request.POST.get('request_id') or timezone.localdate().isoformat()).strip()[:64]
+    pesan = (
+        f'Yth. Bapak/Ibu, materi brosur edukasi pelayanan rawat jalan Anda telah disiapkan '
+        f'oleh {nama_rs}. Silakan terima lembar cetak dari petugas poli atau hubungi '
+        f'layanan rumah sakit bila membutuhkan penjelasan ulang.'
+    )
+    hasil = whatsapp.kirim_pesan_wa(
+        nomor, pesan, jenis_pesan='BROSUR_EDUKASI', kunjungan=visit,
+        idempotency_key=f'brosur-bedah-{visit.pk}-{req_id}',
+    )
+    mode = hasil.get('mode')
+    if mode in ('fonnte', 'waba'):
+        messages.success(request, 'Pemberitahuan brosur edukasi dikirim ke WhatsApp pasien.')
+    elif mode == 'simulated':
+        messages.info(request, 'Mode simulasi: pemberitahuan brosur edukasi dicatat tanpa pengiriman keluar.')
+    elif mode == 'throttled':
+        messages.warning(request, 'Pengiriman dibatasi sementara karena batas frekuensi pesan. Coba lagi nanti.')
+    elif mode == 'duplicate':
+        messages.info(request, 'Pemberitahuan brosur edukasi ini sudah dikirim sebelumnya.')
+    else:
+        messages.error(request, 'Pengiriman pemberitahuan brosur edukasi gagal.')
+    return redirect(back)
