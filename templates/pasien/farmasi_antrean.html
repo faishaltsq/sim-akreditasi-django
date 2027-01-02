@@ -243,13 +243,14 @@
                                             <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Selesaikan
                                         </button>
                                     </form>
+                                    {% endif %}
+
                                     <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold"
                                             style="font-size:.75rem;"
                                             data-bs-toggle="collapse"
                                             data-bs-target="#row-detail-{{ r.pk }}">
                                         <i class="bi bi-eye me-1"></i>Obat
                                     </button>
-                                    {% endif %}
 
                                     {% if r.status != 'SELESAI' and r.status != 'BATAL' %}
                                     <button type="button" class="btn btn-sm btn-outline-danger fw-semibold"
@@ -307,11 +308,40 @@
                                             </tbody>
                                         </table>
                                     </div>
+                                    <div class="mt-2 p-2 bg-white border rounded small" data-resep-jejak="{{ r.pk }}">
+                                        <strong class="d-block mb-1">Jejak Waktu Resep (PKPO 5 &amp; 6)</strong>
+                                        <span class="me-3">Order dokter: <span class="font-monospace">{{ r.tanggal_resep|date:"d/m/Y H:i" }}</span></span>
+                                        <span class="me-3">Telaah apoteker: {% if r.telaah_at %}<span class="font-monospace">{{ r.telaah_at|date:"d/m/Y H:i" }}</span> ({{ r.telaah_label }}{% if r.telaah_oleh %}, {{ r.telaah_oleh }}{% endif %}){% if r.telaah_catatan %} · {{ r.telaah_catatan }}{% endif %}{% else %}belum tercatat{% endif %}</span>
+                                        <span class="me-3">Diterima apoteker: {% if r.diterima_at %}<span class="font-monospace">{{ r.diterima_at|date:"d/m/Y H:i" }}</span>{% else %}belum tercatat{% endif %}</span>
+                                        <span>Serah terima: {% if r.waktu_selesai %}<span class="font-monospace">{{ r.waktu_selesai|date:"d/m/Y H:i" }}</span>{% else %}belum diserahkan{% endif %}</span>
+                                    </div>
                                     {% if r.catatan_apoteker %}
                                     <div class="mt-2">
                                         <small class="text-muted fw-semibold">Catatan Apoteker:</small>
                                         <span class="ms-1" style="font-size:.8rem;">{{ r.catatan_apoteker }}</span>
                                     </div>
+                                    {% endif %}
+                                    {% if is_apoteker and r.status == 'DIKIRIM' or is_apoteker and r.status == 'DISPENSING' %}
+                                    <form method="post" action="{% url 'pasien:resep_telaah' resep_pk=r.pk %}" class="mt-2 pt-2 border-top" data-resep-telaah-form>
+                                        {% csrf_token %}
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-12 col-md-4">
+                                                <label class="form-label small mb-1" for="resep-telaah-keputusan-{{ r.pk }}">Hasil telaah resep</label>
+                                                <select id="resep-telaah-keputusan-{{ r.pk }}" name="keputusan" class="form-select" style="min-height:48px" required>
+                                                    <option value="">Pilih hasil telaah</option>
+                                                    <option value="SESUAI">Sesuai</option>
+                                                    <option value="PERLU_KONFIRMASI_DPJP">Perlu konfirmasi DPJP</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-12 col-md-5">
+                                                <label class="form-label small mb-1" for="resep-telaah-catatan-{{ r.pk }}">Catatan telaah resep</label>
+                                                <textarea id="resep-telaah-catatan-{{ r.pk }}" name="catatan" class="form-control" rows="2" maxlength="250" placeholder="Wajib min. 5 karakter bila perlu konfirmasi DPJP"></textarea>
+                                            </div>
+                                            <div class="col-12 col-md-3">
+                                                <button type="submit" class="btn btn-outline-primary w-100" style="min-height:48px">Simpan telaah resep</button>
+                                            </div>
+                                        </div>
+                                    </form>
                                     {% endif %}
                                 </div>
                             </td>

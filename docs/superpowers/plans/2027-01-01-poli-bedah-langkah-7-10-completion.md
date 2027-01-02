@@ -305,9 +305,12 @@ Currently demo/dummy rows are noted in `docs/superpowers/plans/2026-12-19-poli-b
   - Updated `DrpDiAntreanFarmasiTest.test_catatan_aktif_tampil_lengkap` (previously asserted read-only absence of form/button/input) to assert the `drp_telaah` form contract.
   - Local checks: `makemigrations --check --dry-run` ("No changes detected"), `manage.py check` ("System check identified no issues (1 silenced)"), combined run `124/125` (single error in new test fixture `'MENUNGGU'` status fixed to `status_awal`), rerun `pasien.tests_bedah_drp_telaah` `5/5 OK`.
 
+- **Task 5 (`K-132` — pharmacist prescription review step, branch `feat/bedah-resep-telaah`):**
+  - Implemented zero-migration pharmacist prescription review (`PKPO 5 & 6`): `telaah_resep` / `authorize_apoteker_telaah` in `pasien/services/prescriptions.py` (Apoteker-only + `PharmacyServiceGrant` for `serving_unit_id`, validates `SESUAI`/`PERLU_KONFIRMASI_DPJP`, does not bump `ResepElektronik.version` or `status`, stores `AuditLog` `action='telaah_resep'` and updates `catatan_apoteker` when provided), `POST /pasien/farmasi/resep/<resep_pk>/telaah/` (`pharmacy_views.resep_telaah`, 403 before lookup for non-pharmacists / TTK / no-grant users), `riwayat_farmasi` in `pasien/services/resep_tagihan.py`, expandable `Obat` button on all statuses plus `Jejak Waktu Resep (PKPO 5 & 6)` strip and Apoteker-only review form in `templates/pasien/farmasi_antrean.html`, dynamic caption in `templates/pasien/poli_workflow.html`, and `resep_jejak_waktu_baris` in `pasien/services/bedah_dokumen.py` (RM PDF).
+  - Local checks: `manage.py check` ("System check identified no issues (1 silenced)"), `makemigrations --check --dry-run` ("No changes detected"), combined regression run (`106/106` existing tests passed; `2` fixture errors in new `tests_bedah_resep_telaah.py` fixed), rerun `pasien.tests_bedah_resep_telaah` `5/5 OK`.
+
 ### Not Done, Needs Live Manual Check / Design / Hospital Data
 - **Task 0 Step 5 (`C4` manual UI check):** Verify `/pasien/rajal/?poli=Poli Bedah` Steps 7–10 manually in production as Nurse and DPJP.
-- **Task 5 (`K-132` — separate pharmacist prescription-review step):** Requires pharmacy workflow/billing alignment and `ResepElektronik` schema design.
 - **Phase 2 (`K-131`, `K-272`, `K-170`, `K-99/118/142`, `K-50/205/289`, `K-179`, `K-60`, `K-229/313-315`, `K-255`, `K-260-264`, `K-321`) & Phase 3 (`B5`/`C2` real hospital data):** Blocked on hospital datasets, clinical sign-off, or external API credentials.
 
 ### Skipped on Purpose

@@ -16,7 +16,8 @@ from pasien.asuhan_models import AsuhanPpa
 from pasien.decorators import require_patient_module
 from pasien.models import ResepElektronik, PharmacyServiceGrant, PpraReviewRequest
 from .services.igd_assessment_workflow import WorkflowConflict, WorkflowValidation, get_visit
-from .services.prescriptions import transition_prescription
+from .services.prescriptions import telaah_resep, transition_prescription
+from .services.resep_tagihan import riwayat_farmasi
 from .services.ppra_review import review_ppra
 from .services.asuhan_ppa import (
     KEPUTUSAN_DRP_LABEL, drp_belum_ditinjau, drp_belum_teratasi, tutup_telaah_drp,
@@ -128,6 +129,30 @@ def drp_telaah(request, pk):
     return redirect('pasien:farmasi_antrean')
 
 
+@login_required
+@require_patient_module('farmasi')
+@require_POST
+@never_cache
+def resep_telaah(request, resep_pk):
+    profile = getattr(request.user, 'profile', None)
+    if (not profile or profile.role == 'ASESOR' or profile.profesi != 'APOTEKER'
+            or not PharmacyServiceGrant.objects.filter(user=request.user).exists()):
+        raise PermissionDenied('Telaah resep hanya untuk apoteker dengan hak layanan farmasi.')
+    get_object_or_404(ResepElektronik, pk=resep_pk)
+    keputusan = (request.POST.get('keputusan') or '').strip()
+    catatan = request.POST.get('catatan') or ''
+    try:
+        telaah_resep(request.user, resep_pk, keputusan, catatan)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        if keputusan == 'SESUAI':
+            messages.success(request, 'Telaah resep disimpan dengan hasil sesuai.')
+        else:
+            messages.success(request, 'Telaah resep disimpan dengan tanda perlu konfirmasi DPJP.')
+    return redirect('pasien:farmasi_antrean')
+
+
 def worklist(request):
     grants=PharmacyServiceGrant.objects.filter(user=request.user)
     qs=ResepElektronik.objects.filter(serving_unit_id__in=grants.values('unit_id')).exclude(status='DRAFT').select_related('kunjungan__pasien','dokter_peresep','apoteker').prefetch_related('items')
@@ -140,8 +165,17 @@ def worklist(request):
     elif status in ('DIKIRIM','DISPENSING','SELESAI','BATAL'):
         qs=qs.filter(status=status)
     page=Paginator(qs,50).get_page(request.GET.get('page'))
+    jejak=riwayat_farmasi([rx.no_resep for rx in page])
     for rx in page:
         rx.operation_key=str(uuid4())
+        info=jejak.get(rx.no_resep,{})
+        rx.diterima_at=info.get('diterima_at')
+        rx.telaah_at=info.get('telaah_at')
+        rx.telaah_label=info.get('telaah_label','')
+        rx.telaah_oleh=info.get('telaah_oleh','')
+        rx.telaah_catatan=info.get('telaah_catatan','')
+    profile=getattr(request.user,'profile',None)
+    is_apoteker=bool(profile and profile.role!='ASESOR' and profile.profesi=='APOTEKER')
     ppra=PpraReviewRequest.objects.filter(resep__serving_unit_id__in=grants.filter(can_ppra_review=True).values('unit_id'),decision='PENDING').exclude(requested_by=request.user).exclude(resep__dokter_peresep=request.user).select_related('resep').prefetch_related('resep__items')
     # Catatan DRP Poli Bedah hanya untuk pemegang unit layanan farmasi, sama seperti resep.
     drp=drp_belum_teratasi(50) if grants.exists() else []
@@ -152,4 +186,4 @@ def worklist(request):
             d.penyebab_belum_ditinjau=('PENYEBAB',d.isi.get('penyebab')) in belum
             telaah=d.isi.get('telaah_farmasi') if isinstance(d.isi,dict) else None
             d.telaah_label=KEPUTUSAN_DRP_LABEL.get(telaah.get('keputusan'),'') if isinstance(telaah,dict) else ''
-    return render(request,'pasien/farmasi_antrean.html',{'resep_list':page,'page_obj':page,'status_filter':status,'q':q,'counts':counts,'ppra_requests':ppra,'drp_list':drp[:50],'drp_terpotong':len(drp)>50})
+    return render(request,'pasien/farmasi_antrean.html',{'resep_list':page,'page_obj':page,'status_filter':status,'q':q,'counts':counts,'ppra_requests':ppra,'drp_list':drp[:50],'drp_terpotong':len(drp)>50,'is_apoteker':is_apoteker})

@@ -26,6 +26,7 @@ urlpatterns = [
     path('kunjungan/<int:pk>/asesmen-igd/katalog-obat/', pharmacy_views.medication_catalogue, name='igd_medication_catalogue'),
     path('farmasi/ppra/<int:pk>/', pharmacy_views.ppra_decision, name='ppra_decision'),
     path('farmasi/drp/<int:pk>/telaah/', pharmacy_views.drp_telaah, name='drp_telaah'),
+    path('farmasi/resep/<int:resep_pk>/telaah/', pharmacy_views.resep_telaah, name='resep_telaah'),
     path('igd/rekam-final/', igd_workflow_views.igd_workflow_records, name='igd_workflow_records'),
     path('kunjungan/<int:pk>/asesmen-igd/', igd_workflow_views.igd_workflow, name='igd_workflow'),
     path('kunjungan/<int:pk>/asesmen-poli/', poli_workflow_views.poli_workflow, name='poli_workflow'),

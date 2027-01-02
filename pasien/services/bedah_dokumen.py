@@ -733,6 +733,31 @@ def penunjang_jejak_waktu_baris(visit):
     return baris
 
 
+def resep_jejak_waktu_baris(visit):
+    """Jejak waktu resep elektronik untuk PDF RM lengkap (PKPO 5 & 6); nilai kosong dicetak ``-``."""
+    from pasien.services.resep_tagihan import ringkasan_resep
+
+    waktu = '%d/%m/%Y %H:%M'
+    baris = []
+    for resep in ringkasan_resep(visit, penerimaan=True):
+        if resep['status'] == 'Draft Dokter':
+            continue
+        t_order = _tgl(resep['waktu_order'], waktu) if resep['waktu_order'] else '-'
+        t_terima = _tgl(resep['waktu_diterima_apoteker'], waktu) if resep['waktu_diterima_apoteker'] else '-'
+        if resep['waktu_telaah_apoteker']:
+            t_telaah = f"{_tgl(resep['waktu_telaah_apoteker'], waktu)} ({resep['telaah_label']})"
+        else:
+            t_telaah = '-'
+        t_serah = _tgl(resep['waktu_serah_terima'], waktu) if resep['waktu_serah_terima'] else '-'
+        ringkas = (
+            f'Order: {t_order} | Diterima: {t_terima} | Telaah apoteker: {t_telaah} | '
+            f'Serah terima: {t_serah} | Status: {resep["status"]} | '
+            f'Tagihan: Rp {resep["total_tagihan"]}'
+        )
+        baris.append((escape(resep['no_resep']), escape(ringkas)))
+    return baris
+
+
 def bangun_rm_lengkap(visit, workflow, rs):
     """Seluruh langkah terisi, CPPT bertanda tangan, dan persetujuan tindakan."""
     from pasien.workflow_schemas import RAJAL_BEDAH_STEPS
@@ -756,6 +781,8 @@ def bangun_rm_lengkap(visit, workflow, rs):
             bagian.append(('Asuhan Terstruktur (Langkah 8)', asuhan))
         if nomor == 9 and (asuhan := asuhan_terstruktur_baris(draf)):
             bagian.append(('Asuhan Terstruktur (Langkah 9)', asuhan))
+        if nomor == 9 and (resep := resep_jejak_waktu_baris(visit)):
+            bagian.append(('Jejak Waktu Resep Elektronik (PKPO 5 & 6)', resep))
     for judul, baris in cppt_bertanda_tangan(visit):
         bagian.append((escape(f'CPPT {judul}'), baris))
     bagian += [(escape(judul), baris) for judul, baris in consent_tindakan_terekam(visit)]
