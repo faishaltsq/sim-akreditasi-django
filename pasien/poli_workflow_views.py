@@ -211,8 +211,17 @@ def poli_workflow(request, pk):
                              for item in _missing_step_numbers(visit, workflow, steps_schema)],
         'data_wajib_kurang': _data_wajib_kurang_context(workflow, poli),
         'layer_mode': layer_mode,
-        'layer_modes': [{'value': mode, 'label': label}
-                        for mode, label in LAYER_MODES[:lapis_maks]],
+        'layer_modes': [
+            {
+                'value': mode,
+                'label': (
+                    'Lab Satuan (Lapis 1)' if mode == 'L1'
+                    else 'Paket & Radiologi (Lapis 1 + 2)' if mode == 'L12'
+                    else label
+                ) if (step == 7 and poli.service_line == 'RAJAL_BEDAH') else label,
+            }
+            for mode, label in LAYER_MODES[:lapis_maks]
+        ],
         # Angka lapis tertinggi yang tampil; dipakai penanda data-poli-layer di template.
         'lapis_aktif': len(layer_mode) - 1,
         'step_total': len(steps_schema),
@@ -222,8 +231,13 @@ def poli_workflow(request, pk):
         'poli': poli,
         'clinical': clinical,
         'step7': step == 7,
+        'step7_bedah': step == 7 and poli.service_line == 'RAJAL_BEDAH',
+        'ringkasan_tertutup': step == 7 and poli.service_line == 'RAJAL_BEDAH',
         # Task 11: layar order penunjang Lapis 1 dan Lapis 2.
-        'penunjang': _konteks_penunjang(request.user, visit, can_fill, request) if step == 7 else None,
+        'penunjang': (
+            _konteks_penunjang(request.user, visit, can_fill, request, workflow=workflow)
+            if step == 7 else None
+        ),
         **konteks_step8,
         **_mode_input_bedah(poli, step, values, bisa_simpan),
         **_bedah_context(poli, visit, workflow, step, role),
@@ -1461,6 +1475,7 @@ def _clinical_context(visit, workflow, values):
     clinical = {
         'delta_bb': delta_bb,
         'delta_bb_text': delta_bb_text,
+        'bb_belum_dicatat': delta_bb_text == BB_BELUM_DICATAT,
         'map_value': hitung_map(sistole, diastole),
         'map_kategori': map_kategori(sistole, diastole),
         # ADR-14: ambang hipertensi berasal dari konfigurasi, jadi sumbernya
@@ -2244,7 +2259,7 @@ def _data_wajib_kurang_context(workflow, poli):
 
 
 
-def _konteks_penunjang(user, visit, can_fill, request):
+def _konteks_penunjang(user, visit, can_fill, request, workflow=None):
     """Konteks layar order penunjang Langkah 7, dihitung hanya saat step == 7."""
     from .services.poli_penunjang import daftar_order, kartu_penunjang, kategori_lapis1
 
@@ -2260,12 +2275,30 @@ def _konteks_penunjang(user, visit, can_fill, request):
         'can_order': bool(can_fill) and profesi in ('DOKTER_UMUM', 'DOKTER_SPESIALIS'),
     }
     if poli.service_line == 'RAJAL_BEDAH':
-        _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request)
+        _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request, workflow=workflow)
     return konteks
 
 
-def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
+def _indikasi_awal_bedah(visit, workflow):
+    """Indikasi awal non-karangan dari diagnosis utama aktif atau keluhan utama."""
+    from .models import DiagnosisKunjungan
+
+    dx = (DiagnosisKunjungan.objects
+          .filter(kunjungan=visit, active=True, is_primary=True)
+          .order_by('-pk').first())
+    if dx is not None:
+        return f'{dx.kode} {dx.nama}'.strip()[:300]
+    draft = (workflow.draft_payload or {}) if workflow else {}
+    for nomor in ('2', '3'):
+        keluhan = str((draft.get(nomor) or {}).get('keluhan_utama') or '').strip()
+        if keluhan:
+            return keluhan[:300]
+    return ''
+
+
+def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request, workflow=None):
     """Konteks tambahan panel Langkah 7 Poli Bedah: usulan, nilai kritis, paket."""
+    from klinis.models import AturanEpAsesmen
     from klinis.services.poli_bedah_seed import bundel_bedah
     from .models import ConsentPenunjang
     from .services import eskalasi_kritis
@@ -2296,6 +2329,13 @@ def _lengkapi_penunjang_bedah(konteks, user, visit, can_fill, request):
     konteks['rujukan_terbuka'] = visit.order_penunjang.filter(
         non_katalog=True, status='DIPROSES', hasil_eksternal=False)
     konteks['bundel'] = bundel_berestimasi(bundel_bedah(), visit.penjamin)
+    konteks['indikasi_awal'] = _indikasi_awal_bedah(visit, workflow)
+    konteks['ep_terkait'] = list(
+        AturanEpAsesmen.objects
+        .filter(layanan='RAJAL_BEDAH', sub_standard__in=('PP 1.1', 'SKP 2', 'HPK 4.1'))
+        .order_by('sub_standard')
+        .values('sub_standard', 'label')
+    )
 
 
 def _alasan_tanpa_consent(request, visit):
@@ -2552,6 +2592,28 @@ def poli_penunjang_katalog(request, pk):
 
     visit, _workflow = get_visit(pk, request.user, service_line=poli_for_pk(pk).service_line)
     authorize_step(request.user, visit, 7, 'read')
+    cari = (request.GET.get('q') or '').strip()
+    if cari:
+        if len(cari) < 2 or len(cari) > 100:
+            return JsonResponse({'results': [], 'leaf': True, 'q': cari})
+        from django.db.models import Q
+        from klinis.services.penunjang_catalogue import item_snapshot, orderable_items
+
+        qs = (orderable_items()
+              .filter(kode__startswith=prefix, group__active=True,
+                      group__parent__active=True, group__parent__parent__active=True)
+              .filter(Q(kode__icontains=cari) | Q(nama__icontains=cari))
+              .select_related('group__parent__parent')
+              .order_by('nama')[:20])
+        data = {'results': [item_snapshot(item) for item in qs], 'page': 1,
+                'has_more': False, 'leaf': True, 'q': cari}
+        if poli_for_pk(pk).service_line == 'RAJAL_BEDAH':
+            _lengkapi_katalog_bedah(data, visit, None, prefix)
+            # Gunakan kode akar dari path agar lapis akurat saat pencarian datar.
+            for row in data['results']:
+                kode_akar = row['path'][0]['kode'] if row.get('path') else row['kode']
+                row['lapis'] = 1 if kode_akar == f'{prefix}lab' else 2
+        return JsonResponse(data)
     parent_id = None
     mentah = request.GET.get('parent')
     if mentah:
@@ -2623,6 +2685,7 @@ def poli_brosur_penunjang(request, pk):
         'rs': bedah_dokumen.profil_rs_bedah(visit),
         'brosur': brosur_penunjang.susun([ada[int(m)] for m in mentah], visit.penjamin),
         'tertinjau': brosur_penunjang.TERTINJAU,
+        'draf_belum_order': request.GET.get('draf') == '1',
     })
 
 

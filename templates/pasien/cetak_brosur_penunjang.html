@@ -41,6 +41,10 @@
         <tr><td class="label">Penjamin</td><td>{{ kunjungan.get_penjamin_display }}</td></tr>
     </table>
 
+    {% if draf_belum_order %}
+    <p class="tinjau" data-brosur-draf>DRAF: Order pemeriksaan ini belum dikirim atau disahkan DPJP. Gunakan hanya sebagai pratinjau persiapan pasien.</p>
+    {% endif %}
+
     {% if not tertinjau %}
     <p class="tinjau">Isi brosur ini perlu ditinjau klinisi sebelum dipakai resmi.</p>
     {% endif %}
