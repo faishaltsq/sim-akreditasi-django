@@ -156,7 +156,8 @@ def daftar_order(visit, dengan_hasil=False):
     hari = timezone.localdate()
     hasil = []
     for order in (OrderPenunjang.objects.filter(kunjungan=visit)
-                  .select_related('billing_item', 'catalogue_item', 'kunjungan__pasien')
+                  .select_related('billing_item', 'catalogue_item', 'kunjungan__pasien',
+                                  'ordered_by', 'usulan__diusulkan_oleh')
                   .order_by('pk')):
         tarif_kunjungan = (
             tarif_aktif(order.catalogue_item, order.kunjungan.penjamin, hari)
@@ -179,12 +180,27 @@ def daftar_order(visit, dengan_hasil=False):
             or order_terjadwal_terbuka(order),
         }
         if dengan_hasil:
+            from django.core.exceptions import ObjectDoesNotExist
+
+            try:
+                usulan_order = order.usulan
+            except ObjectDoesNotExist:
+                usulan_order = None
             jasa, alat = komponen_tarif(tarif_kunjungan)
             baris.update({
                 'item_id': order.catalogue_item_id,
                 'waktu_order': order.created_at,
                 'diterima_at': order.diterima_at,
                 'tervalidasi_at': order.result_recorded_at if order.status == 'SELESAI' else None,
+                'spesimen': (order.preparation.get('specimen') or '') if isinstance(order.preparation, dict) else '',
+                'pengusul': (
+                    (usulan_order.diusulkan_oleh.get_full_name() or usulan_order.diusulkan_oleh.username)
+                    if usulan_order and usulan_order.diusulkan_oleh_id else ''
+                ),
+                'dpjp_pengirim': (
+                    (order.ordered_by.get_full_name() or order.ordered_by.username)
+                    if order.ordered_by_id else ''
+                ),
                 'jasa': jasa, 'alat': alat,
                 'pembebanan': PEMBEBANAN_BPJS if order.kunjungan.penjamin == 'BPJS' else PEMBEBANAN_KASIR,
             })

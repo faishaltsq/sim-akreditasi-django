@@ -58,9 +58,11 @@
   }
 
   function applyVersion(next) {
-    root.setAttribute('data-version', String(Number(next)));
-    var badge = root.querySelector('[data-poli-version]');
-    if (badge) badge.textContent = String(Number(next));
+    var val = String(Number(next));
+    root.setAttribute('data-version', val);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-poli-version]'), function (badge) {
+      badge.textContent = val;
+    });
   }
 
   function post(url, body) {
@@ -364,7 +366,8 @@
           return berjalan || changes !== dikirim ? simpan() : sebab;
         });
       }
-      var node = stepForm.querySelector('[data-poli-status]');
+      var node = stepForm.querySelector('[data-poli-status]') ||
+        root.querySelector('.pj-step7-footer [data-poli-status]');
       setStatus(node, 'Menyimpan…', false);
       var sending = changes;
       dikirim = sending;

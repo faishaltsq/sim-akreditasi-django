@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="pj-shell" data-poli-root{% if poli.service_line == 'RAJAL_BEDAH' %} data-poli-bedah{% endif %}
+<div class="pj-shell{% if step7_bedah %} pj-shell--bedah-s7{% endif %}" data-poli-root{% if poli.service_line == 'RAJAL_BEDAH' %} data-poli-bedah{% endif %}
      data-draft-url="{% url 'pasien:poli_workflow_draft' kunjungan.pk step %}"
      data-action-url="{% url 'pasien:poli_workflow_action' kunjungan.pk %}"
      data-version="{{ version }}" data-step="{{ step }}" data-layer="{{ layer_mode }}"
@@ -106,7 +106,14 @@
     <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
       <h2 id="pj-step-heading" class="h5 mb-0">
         <span class="pj-steps__num pj-mono">{{ step|stringformat:"02d" }}</span> {{ step_title }}
-        <small class="pj-field__hint d-block">Langkah {{ step }} dari {{ step_total }}</small>
+        <small class="pj-field__hint d-block">
+          Langkah {{ step }} dari {{ step_total }}
+          {% if step7_bedah %}
+          · <span class="pj-badge pj-badge--neutral">Versi <span class="pj-mono" data-poli-version>{{ version }}</span></span>
+          <span class="pj-badge pj-badge--neutral">{{ workflow.get_status_display|default:"Belum dimulai" }}</span>
+          <span class="pj-badge pj-badge--neutral">{{ role_label }}</span>
+          {% endif %}
+        </small>
       </h2>
       <div class="pj-toggle{% if poli.service_line == 'RAJAL_BEDAH' %} pj-toggle--bedah{% endif %}" role="group" aria-label="Mode tampilan lapis" data-poli-layer-toggle{% if langkah_tanpa_isian %} hidden{% endif %}>
         {% for mode in layer_modes %}
@@ -115,6 +122,13 @@
         {% endfor %}
       </div>
     </div>
+    {% if step7_bedah and clinical.bb_belum_dicatat %}
+    <p class="pj-banner pj-banner--draft mb-0" role="status">
+      <a class="pj-bb-link" href="?step=4">{{ clinical.delta_bb_text }}</a>
+      <span class="pj-field__hint"> (klik untuk membuka Langkah 04: Tanda-Tanda Vital &amp; Antropometri).</span>
+    </p>
+    {% endif %}
+
     {% if not fields_l2 and not langkah_tanpa_isian and sebut_tanpa_lapis2 %}
     <p class="pj-field__hint mb-0">Langkah ini tidak memiliki isian Lapis 2; pilihan mode berlaku di langkah lain.</p>
     {% endif %}
@@ -171,6 +185,7 @@
       <p class="pj-field__hint">Langkah ini tidak memiliki isian langsung.</p>
       {% endif %}
 
+      {% if not step7_bedah %}
       {% if can_fill or next_step %}
       <div class="pj-actions">
         {% if bisa_simpan and not langkah_tanpa_isian %}
@@ -183,6 +198,7 @@
         <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
         {% endif %}
       </div>
+      {% endif %}
       {% endif %}
     </form>
 
@@ -199,6 +215,22 @@
 
     {% if step7 %}
     {% include 'pasien/_poli_penunjang.html' %}
+    {% endif %}
+
+    {% if step7_bedah %}
+    {% if can_fill or next_step %}
+    <div class="pj-actions pj-step7-footer" data-poli-step7-footer>
+      {% if bisa_simpan and not langkah_tanpa_isian %}
+      <button type="submit" form="poli-step-form" class="btn btn-primary">Simpan langkah {{ step }}</button>
+      {% endif %}
+      {% if next_step %}
+      <a class="btn btn-outline-secondary" data-poli-next-step href="?step={{ next_step }}{% if next_tujuan.lapis %}&amp;lapis={{ next_tujuan.lapis }}{% endif %}"{% if next_tujuan.lapis_maks %} data-poli-lapis-maks="{{ next_tujuan.lapis_maks }}"{% endif %}>Langkah berikutnya <span class="pj-mono">{{ next_step|stringformat:"02d" }}</span></a>
+      {% endif %}
+      {% if can_fill %}
+      <span class="pj-status" data-poli-status role="status" aria-live="polite"></span>
+      {% endif %}
+    </div>
+    {% endif %}
     {% endif %}
 
     {% if step8 %}
@@ -1007,7 +1039,8 @@
   </section>
 
   <aside class="pj-panel" aria-labelledby="pj-panel-heading">
-    <h2 id="pj-panel-heading">Ringkasan kunjungan</h2>
+    <details class="pj-panel-drawer"{% if not ringkasan_tertutup %} open{% endif %}>
+      <summary class="pj-panel-drawer__toggle" id="pj-panel-heading">Ringkasan kunjungan</summary>
     <dl>
       <dt>Versi draft</dt>
       <dd class="pj-mono" data-poli-version>{{ version }}</dd>
@@ -1030,7 +1063,7 @@
       </dd>
       {% endif %}
       <dt>Selisih berat badan</dt>
-      <dd data-poli-delta-bb><span data-poli-derived="delta_bb">{{ clinical.delta_bb_text }}</span></dd>
+      <dd data-poli-delta-bb>{% if clinical.bb_belum_dicatat %}<a class="pj-bb-link" href="?step=4" data-poli-derived="delta_bb">{{ clinical.delta_bb_text }}</a>{% else %}<span data-poli-derived="delta_bb">{{ clinical.delta_bb_text }}</span>{% endif %}</dd>
       {% if clinical.map_value is not None %}
       <dt>MAP</dt>
       <dd><span data-poli-derived="map">{{ clinical.derived.map }}</span>
@@ -1123,6 +1156,7 @@
     {% if bedah %}<div data-poli-layer="3"{% if lapis_aktif < 3 %} hidden{% endif %}>{% include "pasien/_poli_right_panel_bedah.html" %}</div>
     {% else %}{% include "pasien/_poli_right_panel.html" %}{% endif %}
     {% endif %}
+    </details>
   </aside>
 </div>
 {% endblock %}
